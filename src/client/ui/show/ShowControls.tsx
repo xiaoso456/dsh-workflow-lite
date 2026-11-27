@@ -7,7 +7,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowControls
  */
 
-import { Fragment, useState } from 'react'
+import { Fragment, useCallback, useState } from 'react'
 import {
   type CanvasMode,
   PRESET_TYPES,
@@ -22,7 +22,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
-import { useGlide } from '../motion/exits.tsx'
+import { Presence, useGlide } from '../motion/exits.tsx'
 import { FadeMark } from '../motion/marks.tsx'
 import { SwapText } from '../motion/swapText.tsx'
 import css from './showControls.module.css'
@@ -62,16 +62,27 @@ const MODES: readonly {
 ]
 
 /**
- * 左边药丸后面单独一颗：「编辑」「展示」两个按钮（选中的点亮底色，不另套底槽），展示模式里后面跟着「显示」。
- * 「显示」一直挂着：编辑模式里挪出排版、原处淡出，切到展示时回到排版里淡入，药丸的底面同时横向展开（useGlide）。
+ * 左边药丸后面单独一颗：「编辑」「展示」两个按钮，展示模式里后面跟着「显示」。
+ * 不铺底色：选中的那个带字、字和图标是强调色，另一个只留一个暗色图标（分量轻，和右边那排图标按钮相当）。
+ * 切换时宽度一变，药丸底面横向展开收缩、按钮滑到新位置（useGlide，两个按钮都是 `data-glide`）；
+ * 新选中的字淡入，旧的字挪出排版、原处淡出。
+ * 「显示」一直挂着：编辑模式里挪出排版、原处淡出，切到展示时回到排版里淡入。
  */
 export function ModePill(props: ShowControlsProps & { t: T }): React.JSX.Element {
   const { t } = props
   const glide = useGlide(0)
+  const [pill, setPill] = useState<HTMLDivElement | null>(null)
+  const pillRef = useCallback(
+    (element: HTMLDivElement | null) => {
+      glide(element)
+      setPill(element)
+    },
+    [glide],
+  )
   const showing = props.mode === 'show'
   return (
     <div
-      ref={glide}
+      ref={pillRef}
       className={cx(top.pill, top.glide)}
       role="group"
       aria-label={t('show.mode.label')}
@@ -84,9 +95,11 @@ export function ModePill(props: ShowControlsProps & { t: T }): React.JSX.Element
           <button
             key={item.mode}
             type="button"
-            className={cx(ui.btn, ui.fillOn, css.mode)}
+            className={cx(ui.btn, css.mode)}
             aria-pressed={on}
+            aria-label={t(item.label)}
             data-on={on}
+            data-glide=""
             data-wl-tip={`${t(item.tip)}  E`}
             data-testid={`wl-canvas-mode-${item.mode}`}
             onClick={() => {
@@ -107,19 +120,29 @@ export function ModePill(props: ShowControlsProps & { t: T }): React.JSX.Element
         {...(showing ? {} : { inert: '' })}
       >
         <span className={ui.divider} />
-        <ShowPicker t={t} pick={props.pick} onPick={props.onPick} active={showing} />
+        <ShowPicker t={t} pick={props.pick} onPick={props.onPick} active={showing} layer={pill} />
       </span>
     </div>
   )
 }
 
-/** 「显示」按钮与弹层：常用组合、按类型开关、步骤说明。 */
+/**
+ * 弹层挂在药丸上、和药丸左边对齐；上沿和别的顶栏下拉一样在按钮底边下 8px，就是药丸底边下 3px（药丸内边距 5px）。
+ * 药丸左边不随宽度动，按钮上的字变长变短时弹层不跟着漂。
+ */
+const PICK_PLACE: React.CSSProperties = { top: 'calc(100% + 3px)', left: 0 }
+
+/**
+ * 「显示」按钮与弹层：常用组合、按类型开关、步骤说明。
+ */
 export function ShowPicker(props: {
   t: T
   pick: ShowPick
   onPick(pick: ShowPick): void
   /** 不在展示模式（按钮藏着）时弹层不开。 */
   active: boolean
+  /** 弹层挂到这颗药丸上（定位的参照，要 `position: relative`）。 */
+  layer: HTMLElement | null
 }): React.JSX.Element {
   const { t, pick } = props
   const [open, setOpen] = useState(false)
@@ -136,9 +159,10 @@ export function ShowPicker(props: {
     <Popover
       open={open && props.active}
       onClose={() => setOpen(false)}
-      align="end"
       label={t('show.pick.title')}
       className={css.pop}
+      layer={props.layer}
+      style={PICK_PLACE}
       trigger={
         <button
           type="button"
@@ -205,22 +229,24 @@ export function ShowPicker(props: {
               <span className={ui.knob} />
             </button>
           </div>
-          {/* 资源开着时才有：一个资源里有好几项时拆不拆开。 */}
-          {type === 'resource' && pick.types.includes('resource') && (
-            <div className={cx(css.row, css.sub)} data-wl-tip={t('show.splitTip')}>
-              <span className={css.typeName}>{t('show.split')}</span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={pick.split}
-                aria-label={t('show.split')}
-                className={ui.switch}
-                data-testid="wl-show-split"
-                onClick={() => props.onPick({ ...pick, split: !pick.split })}
-              >
-                <span className={ui.knob} />
-              </button>
-            </div>
+          {/* 资源开着时才有：一个资源里有好几项时拆不拆开。跟着资源的开关展开、收起。 */}
+          {type === 'resource' && (
+            <Presence show={pick.types.includes('resource')}>
+              <div className={cx(css.row, css.sub)} data-wl-tip={t('show.splitTip')}>
+                <span className={css.typeName}>{t('show.split')}</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={pick.split}
+                  aria-label={t('show.split')}
+                  className={ui.switch}
+                  data-testid="wl-show-split"
+                  onClick={() => props.onPick({ ...pick, split: !pick.split })}
+                >
+                  <span className={ui.knob} />
+                </button>
+              </div>
+            </Presence>
           )}
         </Fragment>
       ))}

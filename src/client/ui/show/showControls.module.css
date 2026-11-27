@@ -2,18 +2,51 @@
  * 顶栏上的「编辑 / 展示」切换与「显示」弹层（ShowControls.tsx）。
  */
 
+/*
+ * 「编辑 / 展示」：不铺底色。选中的带字、字和图标是强调色；没选中的只留图标（暗一档），宽度收成方按钮。
+ * 图标的颜色由 FadeMark 交叉淡过去；字只在选中的那个里占位，换过去时新的淡入（稍晚于按钮滑动起步），
+ * 旧的挪出排版、留在原处很快淡掉（另一颗正滑过来盖住那块，慢了会叠字）。
+ */
 .mode {
   gap: 6px;
   padding: 0 10px;
-  color: var(--wl-text-2);
+  color: var(--wl-text-3);
 }
 
 .mode[data-on="true"] {
-  color: var(--wl-text);
+  --btn-hover-text: var(--wl-accent-text);
+  color: var(--wl-accent-text);
+}
+
+.mode[data-on="false"] {
+  width: 32px;
+  padding: 0;
+}
+
+.modeText {
+  color: var(--wl-accent-text);
+  transition: opacity 180ms linear 100ms;
+}
+
+/* 字原来的左边：内边距 10 + 图标 14 + 间距 6。 */
+.mode[data-on="false"] .modeText {
+  position: absolute;
+  left: 30px;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 60ms linear,
+    visibility 0s 60ms;
+  pointer-events: none;
 }
 
 /* 窄窗口：只留图标，悬停看提示。 */
 @container (max-width: 760px) {
+  .mode {
+    width: 32px;
+    padding: 0;
+  }
+
   .modeText {
     display: none;
   }
@@ -46,7 +79,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .pickSeat,
-  .pickSeat[data-on="false"] {
+  .pickSeat[data-on="false"],
+  .modeText,
+  .mode[data-on="false"] .modeText {
     transition: none;
   }
 }

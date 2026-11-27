@@ -317,6 +317,8 @@
   position: absolute;
   top: 0;
   right: calc(100% + 8px);
+  /* 挪出排版后按可用宽度收缩会把「问题」挤出药丸、压到右边那颗上（淡出那一下看得见）：保持原宽。 */
+  width: max-content;
   visibility: hidden;
   opacity: 0;
   transform: scale(0.94);
