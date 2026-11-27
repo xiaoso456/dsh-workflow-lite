@@ -4,7 +4,9 @@
  * - 骨架：列按执行先后（回边不算，即执行批次），同一列按编辑画布上的上下顺序排；每一步尽量和它的前置齐平
  *   （直线最多），同一列里放不下时按顺序上下让开，挪动的总量最小。不存盘、每次现算。
  * - 停靠：读的停在步骤上方（执行前提问、只被读的资料、步骤记忆），写的停在下方；几步都用的停在第一个用它的步骤上，
- *   其余步骤悬停时连一条虚线过去。整个工作流都用的（工作流记忆、一条线都没连的资料）停在第一步上方最上面。
+ *   其余步骤悬停时连一条虚线过去。整个工作流都用的（工作流记忆、一条线都没连的资料）停在第一步上方，带「全流程」。
+ *   停靠条宽度随名字，像码货一样码成几排（{@link packRows}）：宽的挨着步骤、靠左，一排不超过步骤宽。
+ *   一个资源里有好几项时，缺省拆成一项一条（{@link ShowPick.split}）。
  * - 展台：看板按写它的步骤的先后排，保留编辑时的大小与相对大小，整排用同一个倍数放大；只有一排又比骨架窄时
  *   放大到骨架宽（最多 {@link SHOW_GEO.boardMaxScale} 倍），太宽才折行。
  * - 藏起来的类型在步骤上留记号：带着记忆、写了几个文件。
@@ -19,6 +21,16 @@ import { edgeWhen, type GraphAnalysis } from '../../shared/graph.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { edgeKind, nodeIndex, resourceGraph } from '../../shared/resources.ts'
 import type { StepNode, WorkflowDocument, WorkflowNode } from '../../shared/types.ts'
+import { packRows } from './packRows.ts'
+import {
+  CHIP_H,
+  type ChipBox,
+  chipWidth,
+  type Lane,
+  type LaneAsk,
+  laneUp,
+  placeChip,
+} from './showLanes.ts'
 import { type WhenKind, whenKind } from './whenKind.ts'
 
 // ─────────────────────────────────────────────────────────────
@@ -29,10 +41,12 @@ import { type WhenKind, whenKind } from './whenKind.ts'
 export const SHOW_TYPES = ['resource', 'board', 'input', 'memory', 'trigger'] as const
 export type ShowType = (typeof SHOW_TYPES)[number]
 
-/** 展示模式显示什么：哪些类型、步骤卡上带不带一行说明。 */
+/** 展示模式显示什么：哪些类型、步骤卡上带不带一行说明、资源组拆不拆开。 */
 export interface ShowPick {
   types: readonly ShowType[]
   desc: boolean
+  /** 一个资源里有好几项时一项停一条（关掉 = 整个资源一条）。 */
+  split: boolean
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -46,10 +60,13 @@ export const SHOW_GEO = {
   descH: 20,
   colGap: 112,
   laneGap: 36,
-  dockH: 28,
-  dockGap: 6,
-  /** 停靠条与步骤卡之间的空。 */
-  dockOff: 8,
+  dockH: 26,
+  /** 停靠条之间（左右、上下）的缝。 */
+  dockGap: 4,
+  /** 停靠条与步骤卡之间的空（让得开步骤的选中环）。 */
+  dockOff: 6,
+  /** 停靠条最窄多宽（名字很短时）。 */
+  dockMinW: 52,
   /** 入口小圆圈在步骤左边多远（圆心）。 */
   entry: 52,
   triggerW: 168,
@@ -102,7 +119,12 @@ export interface ShowStep extends Box {
 export type DockKind = 'input' | 'resource' | 'memory'
 
 export interface ShowDock extends Box {
+  /** 这一条的 id：整个资源一条时就是节点 id，拆开的是 `节点 id#第几项`。 */
   id: string
+  /** 它是哪张卡（节点 id）。 */
+  node: string
+  /** 拆开时是资源里的第几项；整个资源一条是 `null`。 */
+  item: number | null
   kind: DockKind
   /** 停在哪一步上：上方（读）、下方（写）。 */
   side: 'above' | 'below'
@@ -183,6 +205,8 @@ const EMPTY_MARKS: ShowMarks = { memory: false, files: 0 }
 
 interface Placed {
   id: string
+  node: string
+  item: number | null
   kind: DockKind
   side: 'above' | 'below'
   step: string
@@ -198,7 +222,7 @@ interface Sorted {
   marks: Map<string, ShowMarks>
 }
 
-/** 上方停靠条的先后：全流程的在最上，然后是提问、资料、记忆。 */
+/** 一样宽时停靠条的先后：提问、资料、记忆。 */
 const ABOVE_ORDER: Record<DockKind, number> = { input: 1, resource: 2, memory: 3 }
 
 function sortNodes(
@@ -225,32 +249,26 @@ function sortNodes(
     const related = [...new Set([...writers, ...readers])].filter((id) => rank.has(id))
     const writer = earliest(writers.filter((id) => rank.has(id)))
     const reader = earliest(readers.filter((id) => rank.has(id)))
+    // 资源组拆开：一项一条，停在同一个地方。
+    const count = kind === 'resource' && isResource(node) ? node.data.items.length : 0
+    const pieces =
+      pick.split && count > 1
+        ? Array.from({ length: count }, (_, i) => ({ id: `${node.id}#${i}`, item: i }))
+        : [{ id: node.id, item: null }]
+    const push = (at: Pick<Placed, 'side' | 'step' | 'wide' | 'writers'>): void => {
+      for (const piece of pieces)
+        sorted.docks.push({ ...piece, node: node.id, kind, related, ...at })
+    }
     if (writer !== undefined && kind === 'resource') {
-      sorted.docks.push({
-        id: node.id,
-        kind,
-        side: 'below',
-        step: writer,
-        wide: false,
-        related,
-        writers: [...writers],
-      })
+      push({ side: 'below', step: writer, wide: false, writers: [...writers] })
       return
     }
     const step = kind === 'memory' ? earliest(related) : reader
     if (step === undefined) {
-      sorted.docks.push({
-        id: node.id,
-        kind,
-        side: 'above',
-        step: first,
-        wide: true,
-        related,
-        writers: [],
-      })
+      push({ side: 'above', step: first, wide: true, writers: [] })
       return
     }
-    sorted.docks.push({ id: node.id, kind, side: 'above', step, wide: false, related, writers: [] })
+    push({ side: 'above', step, wide: false, writers: [] })
   }
 
   for (const node of doc.nodes) {
@@ -329,10 +347,34 @@ export function packColumn(want: readonly number[], gaps: readonly number[]): nu
   return out
 }
 
-function stackHeight(count: number): number {
-  return count === 0
+/** 一个停靠条显示出来大约多宽（名字、回答、「全流程」）；布局按它码排，不量 DOM。 */
+export type DockWidth = (dock: Pick<ShowDock, 'node' | 'item' | 'wide'>) => number
+
+/** 一步一侧码好的停靠条：每条在第几排（0 = 挨着步骤）、离步骤左边多远、多宽。 */
+interface Stack {
+  slots: { item: Placed; row: number; x: number; w: number }[]
+  rows: number
+}
+
+const NO_STACK: Stack = { slots: [], rows: 0 }
+
+/** 码一步一侧的停靠条（全流程的和其余的一起码，一样按宽窄）。 */
+function stackDocks(list: readonly Placed[], widthOf: DockWidth): Stack {
+  const G = SHOW_GEO
+  const widths = list.map((item) => Math.max(G.dockMinW, widthOf(item)))
+  const rows = packRows(widths, G.stepW, G.dockGap)
+  return {
+    slots: rows.flatMap((row, r) =>
+      row.map((one) => ({ item: list[one.index] as Placed, row: r, x: one.x, w: one.w })),
+    ),
+    rows: rows.length,
+  }
+}
+
+function stackHeight(stack: Stack): number {
+  return stack.rows === 0
     ? 0
-    : count * SHOW_GEO.dockH + (count - 1) * SHOW_GEO.dockGap + SHOW_GEO.dockOff
+    : stack.rows * SHOW_GEO.dockH + (stack.rows - 1) * SHOW_GEO.dockGap + SHOW_GEO.dockOff
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -440,10 +482,12 @@ function placeStage(
 // 主函数
 // ─────────────────────────────────────────────────────────────
 
+/** 算展示布局。`dockWidth` 给出每个停靠条显示出来要多宽（按它码排）。 */
 export function showLayout(
   doc: WorkflowDocument,
   analysis: GraphAnalysis,
   pick: ShowPick,
+  dockWidth: DockWidth,
 ): ShowLayout {
   const G = SHOW_GEO
   const stepNodes = doc.nodes.filter(isStep)
@@ -488,11 +532,9 @@ export function showLayout(
     const into = item.side === 'above' ? above : below
     into.set(item.step, [...(into.get(item.step) ?? []), item])
   }
-  for (const list of above.values()) {
-    list.sort(
-      (a, b) => Number(b.wide) - Number(a.wide) || ABOVE_ORDER[a.kind] - ABOVE_ORDER[b.kind],
-    )
-  }
+  for (const list of above.values()) list.sort((a, b) => ABOVE_ORDER[a.kind] - ABOVE_ORDER[b.kind])
+  const aboveStack = new Map([...above].map(([id, list]) => [id, stackDocks(list, dockWidth)]))
+  const belowStack = new Map([...below].map(([id, list]) => [id, stackDocks(list, dockWidth)]))
 
   // 流程线（回边单独画）。
   const nodes = nodeIndex(doc)
@@ -513,8 +555,8 @@ export function showLayout(
 
   // 骨架：一列一列排，每一步想和前置的中线齐平。
   const tileH = G.stepH + (pick.desc ? G.descH : 0)
-  const aboveH = (id: string): number => stackHeight(above.get(id)?.length ?? 0)
-  const belowH = (id: string): number => stackHeight(below.get(id)?.length ?? 0)
+  const aboveH = (id: string): number => stackHeight(aboveStack.get(id) ?? NO_STACK)
+  const belowH = (id: string): number => stackHeight(belowStack.get(id) ?? NO_STACK)
   const center = new Map<string, number>()
   const columns: string[][] = []
   for (const id of order) {
@@ -552,37 +594,30 @@ export function showLayout(
   const stepOf = new Map(steps.map((step) => [step.id, step]))
 
   const docks: ShowDock[] = []
+  const rowStep = G.dockH + G.dockGap
   for (const step of steps) {
-    const list = above.get(step.id) ?? []
-    const top = step.y - stackHeight(list.length)
-    list.forEach((item, i) => {
-      docks.push({
-        id: item.id,
-        kind: item.kind,
-        side: 'above',
-        step: step.id,
-        wide: item.wide,
-        others: item.related.filter((id) => id !== step.id),
-        x: step.x,
-        y: top + i * (G.dockH + G.dockGap),
-        w: G.stepW,
-        h: G.dockH,
-      })
-    })
-    ;(below.get(step.id) ?? []).forEach((item, i) => {
-      docks.push({
-        id: item.id,
-        kind: item.kind,
-        side: 'below',
-        step: step.id,
-        wide: false,
-        others: item.related.filter((id) => id !== step.id),
-        x: step.x,
-        y: step.y + step.h + G.dockOff + i * (G.dockH + G.dockGap),
-        w: G.stepW,
-        h: G.dockH,
-      })
-    })
+    for (const side of ['above', 'below'] as const) {
+      const stack = (side === 'above' ? aboveStack : belowStack).get(step.id) ?? NO_STACK
+      for (const { item, row, x, w } of stack.slots) {
+        docks.push({
+          id: item.id,
+          node: item.node,
+          item: item.item,
+          kind: item.kind,
+          side,
+          step: step.id,
+          wide: item.wide,
+          others: item.related.filter((id) => id !== step.id),
+          x: step.x + x,
+          y:
+            side === 'above'
+              ? step.y - G.dockOff - G.dockH - row * rowStep
+              : step.y + step.h + G.dockOff + row * rowStep,
+          w,
+          h: G.dockH,
+        })
+      }
+    }
   }
 
   // 每一列占的上下范围（线绕开它们）。
@@ -596,8 +631,11 @@ export function showLayout(
   const skBottom = Math.max(...steps.map(blockBottom))
   const skRight = Math.max(...steps.map((step) => step.x + step.w))
 
-  // 流程线。
+  // 流程线。从骨架上方横过去的（回边、跨过中间几列的）先记下要走的范围，最后一起分道（showLanes）。
   const lines: ShowLine[] = []
+  const asks: LaneAsk[] = []
+  /** 分好道之后补上路径和小字。 */
+  const pending: { line: ShowLine; ask: number; points: (y: number) => Pt[] }[] = []
   const backs = flow
     .filter((line) => line.back)
     .sort(
@@ -607,23 +645,20 @@ export function showLayout(
           ((column.get(b.source) ?? 0) - (column.get(b.target) ?? 0)) ||
         (rank.get(a.target) ?? 0) - (rank.get(b.target) ?? 0),
     )
-  let loopTop = skTop
+  const spanTopOf = (from: number, to: number): number =>
+    Math.min(...colSpan.slice(from, to).flatMap((spans) => spans.map((span) => span[0])))
   backs.forEach((line, index) => {
     const s = stepOf.get(line.source) as ShowStep
     const t = stepOf.get(line.target) as ShowStep
     const lo = Math.min(s.column, t.column)
     const hi = Math.max(s.column, t.column)
-    const spanTop = Math.min(
-      ...colSpan.slice(lo, hi + 1).flatMap((spans) => spans.map((span) => span[0])),
-    )
-    const ly = spanTop - G.loopGap - index * G.loopStep
-    loopTop = Math.min(loopTop, ly)
     const sx = s.x + s.w
     const sy = s.y + s.h / 2
     const ty = t.y + t.h / 2
+    // 几条回边的竖段错开一点，不叠在一起。
     const outX = sx + 18 + index * 6
     const dropX = t.x - G.loopDrop + index * 6
-    lines.push({
+    const shown: ShowLine = {
       id: line.edge.id,
       source: line.source,
       target: line.target,
@@ -631,17 +666,30 @@ export function showLayout(
       condition: edgeWhen(line.edge),
       label: line.edge.data?.label,
       back: true,
-      path: orthPath([
+      path: '',
+      chip: null,
+    }
+    asks.push({
+      x1: Math.min(dropX, outX),
+      x2: Math.max(dropX, outX),
+      floor: spanTopOf(lo, hi + 1) - G.loopGap,
+      chipW: chipWidth(shown),
+    })
+    pending.push({
+      line: shown,
+      ask: asks.length - 1,
+      points: (ly) => [
         [sx, sy],
         [outX, sy],
         [outX, ly],
         [dropX, ly],
         [dropX, ty],
         [t.x, ty],
-      ]),
-      chip: { x: (outX + dropX) / 2, y: ly },
+      ],
     })
+    lines.push(shown)
   })
+  const chipsPlaced: ChipBox[] = []
   const freeAt = (y: number, from: number, to: number): boolean =>
     colSpan
       .slice(from, to)
@@ -655,61 +703,71 @@ export function showLayout(
     const tx = t.x
     const ty = t.y + t.h / 2
     const half = G.colGap / 2
-    let points: Pt[]
-    let chip: { x: number; y: number }
-    if (t.column === s.column + 1 || freeAt(sy, s.column + 1, t.column)) {
-      // 相邻两列，或中间几列在出发的高度上是空的：横着走到目标前的空隙里再拐。
-      const mx = tx - half
-      points = [
-        [sx, sy],
-        [mx, sy],
-        [mx, ty],
-        [tx, ty],
-      ]
-      // 小字放在进目标前那一小段上；相邻两列又齐平的放在整条线的正中。
-      chip =
-        sy === ty && t.column === s.column + 1
-          ? { x: (sx + tx) / 2, y: ty }
-          : { x: (mx + tx) / 2, y: ty }
-    } else if (freeAt(ty, s.column + 1, t.column)) {
-      const mx = sx + half
-      points = [
-        [sx, sy],
-        [mx, sy],
-        [mx, ty],
-        [tx, ty],
-      ]
-      chip = { x: tx - half, y: ty }
-    } else {
-      // 中间几列都挡着：从它们上方越过去。
-      const spanTop = Math.min(
-        ...colSpan.slice(s.column + 1, t.column).flatMap((spans) => spans.map((span) => span[0])),
-      )
-      const ly = spanTop - 24
-      loopTop = Math.min(loopTop, ly)
-      points = [
-        [sx, sy],
-        [sx + half, sy],
-        [sx + half, ly],
-        [tx - half, ly],
-        [tx - half, ty],
-        [tx, ty],
-      ]
-      chip = { x: (sx + tx) / 2, y: ly }
-    }
     const when = edgeWhen(line.edge)
-    const label = line.edge.data?.label
-    lines.push({
+    const shown: ShowLine = {
       id: line.edge.id,
       source: line.source,
       target: line.target,
       when: whenKind(when),
       condition: when,
-      label,
+      label: line.edge.data?.label,
       back: false,
-      path: orthPath(points),
-      chip: when === undefined && (label === undefined || label === '') ? null : chip,
-    })
+      path: '',
+      chip: null,
+    }
+    const chipW = chipWidth(shown)
+    lines.push(shown)
+    // 横 → 竖 → 横。小字依次试：进目标前那一小段、出发那一小段、竖段中间
+    // （几条进同一步骤时末段共用，小字换到各自那一段上）；齐平的直线先试正中。
+    const bend = (mx: number): void => {
+      shown.path = orthPath([
+        [sx, sy],
+        [mx, sy],
+        [mx, ty],
+        [tx, ty],
+      ])
+      const tail = { x: (mx + tx) / 2, y: ty }
+      const head = { x: (sx + mx) / 2, y: sy }
+      const candidates =
+        sy === ty
+          ? [{ x: (sx + tx) / 2, y: ty }, tail, head]
+          : [tail, head, ...(Math.abs(sy - ty) > CHIP_H + 8 ? [{ x: mx, y: (sy + ty) / 2 }] : [])]
+      if (chipW !== null) shown.chip = placeChip(candidates, chipW, chipsPlaced)
+    }
+    if (t.column === s.column + 1 || freeAt(sy, s.column + 1, t.column)) {
+      // 相邻两列，或中间几列在出发的高度上是空的：横着走到目标前的空隙里再拐。
+      bend(tx - half)
+    } else if (freeAt(ty, s.column + 1, t.column)) {
+      bend(sx + half)
+    } else {
+      // 中间几列都挡着：从它们上方越过去（和回边一起分道）。
+      asks.push({
+        x1: sx + half,
+        x2: tx - half,
+        floor: spanTopOf(s.column + 1, t.column) - 24,
+        chipW,
+      })
+      pending.push({
+        line: shown,
+        ask: asks.length - 1,
+        points: (ly) => [
+          [sx, sy],
+          [sx + half, sy],
+          [sx + half, ly],
+          [tx - half, ly],
+          [tx - half, ty],
+          [tx, ty],
+        ],
+      })
+    }
+  }
+  const lanes = laneUp(asks, G.loopStep)
+  let loopTop = skTop
+  for (const { line, ask, points } of pending) {
+    const lane = lanes[ask] as Lane
+    loopTop = Math.min(loopTop, lane.y)
+    line.path = orthPath(points(lane.y))
+    line.chip = asks[ask]?.chipW === null ? null : { x: lane.chipX, y: lane.y }
   }
 
   // 入口与触发。

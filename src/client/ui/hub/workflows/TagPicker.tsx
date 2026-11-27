@@ -70,7 +70,7 @@ export function TagPicker(props: {
         aria-label={props.label}
         aria-haspopup="dialog"
         aria-expanded={open}
-        data-tip={open ? undefined : t('hub.addTagTip')}
+        data-wl-tip={open ? undefined : t('hub.addTagTip')}
         data-testid={props.testId}
         onClick={toggle}
         onKeyDown={menu.onKeyDown}

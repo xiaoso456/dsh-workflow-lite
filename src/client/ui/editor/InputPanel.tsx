@@ -415,7 +415,7 @@ export function InputPanel(props: InputPanelProps): React.JSX.Element {
         <button
           type="button"
           className={cx(ui.btn, ui.icon, ui.small, ui.danger)}
-          data-tip={t('input.delete')}
+          data-wl-tip={t('input.delete')}
           aria-label={t('input.delete')}
           data-testid="wl-delete-node"
           onClick={() => props.onRemove(node.id)}

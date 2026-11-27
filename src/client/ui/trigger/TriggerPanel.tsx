@@ -190,7 +190,7 @@ export function TriggerPanel(props: TriggerPanelProps): React.JSX.Element {
         <button
           type="button"
           className={cx(ui.btn, ui.icon, ui.small, ui.danger)}
-          data-tip={t('trigger.delete')}
+          data-wl-tip={t('trigger.delete')}
           aria-label={t('trigger.delete')}
           data-testid="wl-delete-node"
           onClick={() => props.onRemove(node.id)}

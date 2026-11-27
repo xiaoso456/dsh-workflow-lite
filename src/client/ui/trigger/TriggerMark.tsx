@@ -78,7 +78,7 @@ export function ModeChip(props: {
       className={css.mode}
       style={{ '--wl-kind': triggerTint(props.kind) } as React.CSSProperties}
       data-mode={mode}
-      data-tip={props.named === true ? `${kindName} · ${say}` : say}
+      data-wl-tip={props.named === true ? `${kindName} · ${say}` : say}
       data-testid={props.testId}
     >
       <Icon name={mode === 'active' ? 'arrowOut' : 'arrowIn'} size={10} />

@@ -106,7 +106,7 @@ export function SkillPreview(props: {
         source === null ? (
           ' '
         ) : (
-          <span data-tip={source.full}>
+          <span data-wl-tip={source.full}>
             {source.short}
             {' · '}
             {skill?.path === undefined ? t('skill.virtual') : <code>{skill.path}</code>}

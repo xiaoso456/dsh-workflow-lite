@@ -172,7 +172,7 @@ function groupFace(
           type="button"
           className={hub.wfAction}
           aria-label={`${t('hub.tagRename')} ${tag}`}
-          data-tip={t('hub.tagRename')}
+          data-wl-tip={t('hub.tagRename')}
           data-testid={`wl-hub-tag-rename-${tag}`}
           onClick={() => actions.onRename(tag)}
         >
@@ -185,7 +185,7 @@ function groupFace(
           data-danger="true"
           aria-label={`${t('hub.tagDelete')} ${tag}`}
           aria-expanded={doomed && actions.confirming}
-          data-tip={t('hub.tagDelete')}
+          data-wl-tip={t('hub.tagDelete')}
           data-testid={`wl-hub-tag-delete-${tag}`}
           onClick={() => actions.onDelete(tag)}
         >

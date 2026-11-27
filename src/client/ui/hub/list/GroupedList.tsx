@@ -197,7 +197,7 @@ export function GroupHead(props: {
           onClick={props.onFold}
         >
           {face.mark}
-          <span className={css.groupName} data-tip={face.tip} data-tip-align="start">
+          <span className={css.groupName} data-wl-tip={face.tip} data-wl-tip-align="start">
             {face.label}
           </span>
           {face.badge}

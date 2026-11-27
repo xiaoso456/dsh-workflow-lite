@@ -119,7 +119,7 @@ export function TriggerHead(props: {
               testId="wl-hub-trg-morph-tag"
             />
           </div>
-          <p className={css.say} data-tip={sourceSay(t, source)}>
+          <p className={css.say} data-wl-tip={sourceSay(t, source)}>
             <SwapText text={sourceSay(t, source)} />
           </p>
         </div>
@@ -144,7 +144,7 @@ export function TriggerHead(props: {
           <button
             type="button"
             className={cx(ui.btn, ui.small, ui.soft)}
-            data-tip={t('hub.trgOpenTip')}
+            data-wl-tip={t('hub.trgOpenTip')}
             data-testid="wl-hub-trg-open"
             onClick={props.onOpenCard}
           >

@@ -7,7 +7,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowControls
  */
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import {
   type CanvasMode,
   PRESET_TYPES,
@@ -87,7 +87,7 @@ export function ModePill(props: ShowControlsProps & { t: T }): React.JSX.Element
             className={cx(ui.btn, ui.fillOn, css.mode)}
             aria-pressed={on}
             data-on={on}
-            data-tip={`${t(item.tip)}  E`}
+            data-wl-tip={`${t(item.tip)}  E`}
             data-testid={`wl-canvas-mode-${item.mode}`}
             onClick={() => {
               if (!on) props.onMode(item.mode)
@@ -170,7 +170,7 @@ export function ShowPicker(props: {
         ))}
       </div>
       <p className={css.head}>{t('show.pick.byType')}</p>
-      <div className={css.row} data-tip={t('show.type.stepLocked')}>
+      <div className={css.row} data-wl-tip={t('show.type.stepLocked')}>
         <span className={css.typeIcon} style={{ color: 'var(--wl-accent)' }}>
           <Icon name="implement" size={14} />
         </span>
@@ -187,23 +187,42 @@ export function ShowPicker(props: {
         </button>
       </div>
       {SHOW_TYPES.map((type) => (
-        <div key={type} className={css.row}>
-          <span className={css.typeIcon} style={{ color: TYPE_LOOK[type].tint }}>
-            <Icon name={TYPE_LOOK[type].icon} size={14} />
-          </span>
-          <span className={css.typeName}>{t(TYPE_LOOK[type].name)}</span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={pick.types.includes(type)}
-            aria-label={t(TYPE_LOOK[type].name)}
-            className={ui.switch}
-            data-testid={`wl-show-type-${type}`}
-            onClick={() => toggle(type)}
-          >
-            <span className={ui.knob} />
-          </button>
-        </div>
+        <Fragment key={type}>
+          <div className={css.row}>
+            <span className={css.typeIcon} style={{ color: TYPE_LOOK[type].tint }}>
+              <Icon name={TYPE_LOOK[type].icon} size={14} />
+            </span>
+            <span className={css.typeName}>{t(TYPE_LOOK[type].name)}</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={pick.types.includes(type)}
+              aria-label={t(TYPE_LOOK[type].name)}
+              className={ui.switch}
+              data-testid={`wl-show-type-${type}`}
+              onClick={() => toggle(type)}
+            >
+              <span className={ui.knob} />
+            </button>
+          </div>
+          {/* 资源开着时才有：一个资源里有好几项时拆不拆开。 */}
+          {type === 'resource' && pick.types.includes('resource') && (
+            <div className={cx(css.row, css.sub)} data-wl-tip={t('show.splitTip')}>
+              <span className={css.typeName}>{t('show.split')}</span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={pick.split}
+                aria-label={t('show.split')}
+                className={ui.switch}
+                data-testid="wl-show-split"
+                onClick={() => props.onPick({ ...pick, split: !pick.split })}
+              >
+                <span className={ui.knob} />
+              </button>
+            </div>
+          )}
+        </Fragment>
       ))}
       <div className={cx(css.row, css.foot)}>
         <span className={css.typeIcon}>

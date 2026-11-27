@@ -590,7 +590,7 @@ function FilePane(props: {
           type="button"
           className={cx(css.paneBack, ui.btn, ui.icon, ui.small)}
           aria-label={t('folder.back')}
-          data-tip={t('folder.back')}
+          data-wl-tip={t('folder.back')}
           onClick={props.onBack}
         >
           <Icon name="chevronLeft" size={15} />

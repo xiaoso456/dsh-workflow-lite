@@ -43,7 +43,7 @@ export function RowTags(props: {
   if (tags.length === 0) return null
   const rest = tags.length - ROW_TAGS
   return (
-    <span className={css.chips} data-tip={rest > 0 ? tags.join('、') : undefined}>
+    <span className={css.chips} data-wl-tip={rest > 0 ? tags.join('、') : undefined}>
       {tags.slice(0, ROW_TAGS).map((tag) => (
         <TintChip
           key={tag}
@@ -126,7 +126,7 @@ export function TagRow(props: {
         data-row-hidden={folded === 0}
         aria-expanded={open}
         aria-label={moreTip}
-        data-tip={moreTip}
+        data-wl-tip={moreTip}
         data-testid="wl-hub-wf-tags-more"
         onClick={() => setExpandedFor(open ? null : props.name)}
       >
@@ -191,7 +191,7 @@ function TagChip(props: {
         className={css.tagName}
         aria-haspopup="dialog"
         aria-expanded={open}
-        data-tip={open ? undefined : t('hub.tagMenuTip')}
+        data-wl-tip={open ? undefined : t('hub.tagMenuTip')}
         data-testid="wl-hub-wf-tag-chip"
         onClick={() => menu.setState(open ? 'off' : 'pinned')}
         onKeyDown={menu.onKeyDown}
@@ -204,7 +204,7 @@ function TagChip(props: {
         className={css.tagRemove}
         data-glide=""
         aria-label={remove}
-        data-tip={remove}
+        data-wl-tip={remove}
         data-testid="wl-hub-wf-tag-remove"
         onClick={props.onRemove}
       >

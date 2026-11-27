@@ -135,7 +135,7 @@ export function StepResourcesField(props: {
           type="button"
           className={cx(ui.btn, ui.icon, ui.small, rows.fileRowRemove)}
           aria-label={t('res.unlink')}
-          data-tip={t('res.unlink')}
+          data-wl-tip={t('res.unlink')}
           onClick={() => props.onEdit({ type: 'removeEdge', id: edge.id })}
         >
           <Icon name="x" size={13} />

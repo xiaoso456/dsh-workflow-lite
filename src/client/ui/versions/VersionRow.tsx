@@ -134,7 +134,7 @@ export function VersionRow(props: {
             ref={restore.anchorRef}
             type="button"
             className={v.action}
-            data-tip={entry.current ? undefined : t('ver.restore')}
+            data-wl-tip={entry.current ? undefined : t('ver.restore')}
             aria-label={t('ver.restore')}
             aria-expanded={restore.open}
             disabled={entry.current || entry.invalid === true || versions.busy}
@@ -146,7 +146,7 @@ export function VersionRow(props: {
           <button
             type="button"
             className={v.action}
-            data-tip={t('ver.editNote')}
+            data-wl-tip={t('ver.editNote')}
             aria-label={t('ver.editNote')}
             disabled={entry.invalid === true}
             data-testid={`${testId}-note`}
@@ -159,7 +159,7 @@ export function VersionRow(props: {
             type="button"
             className={v.action}
             data-danger="true"
-            data-tip={t('ver.delete')}
+            data-wl-tip={t('ver.delete')}
             aria-label={t('ver.delete')}
             aria-expanded={remove.open}
             disabled={versions.busy}

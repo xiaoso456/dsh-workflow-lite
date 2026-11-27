@@ -39,7 +39,7 @@ export const InputCard = memo(function InputCard(
       data-tone={data.tone}
       data-dim={data.dim}
       data-testid="wl-input"
-      data-tip={data.note === '' ? undefined : data.note}
+      data-wl-tip={data.note === '' ? undefined : data.note}
     >
       <span className={css.inputTab} aria-hidden="true">
         <Icon name={INPUT_ICON[data.kind]} size={14} />
@@ -60,7 +60,7 @@ export const InputCard = memo(function InputCard(
         type="source"
         position={Position.Right}
         className={cx(shared.handle, shared.handleOut, shared.handleRead, shared.handleAsk)}
-        data-tip={data.connectText}
+        data-wl-tip={data.connectText}
       />
       <BusHandles used={data.used} ask />
     </div>

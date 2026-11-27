@@ -10,41 +10,29 @@
 import { memo } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
-import type {
-  InputAnswer,
-  WorkflowDocument,
-  WorkflowEntry,
-  WorkflowNode,
-} from '../../../shared/types.ts'
+import type { InputAnswer, WorkflowDocument, WorkflowEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
-import type { ShowDock, ShowLayout } from '../../model/showLayout.ts'
+import type { ShowLayout } from '../../model/showLayout.ts'
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { cx } from '../kit/cx.ts'
-import { Icon, type IconName } from '../kit/Icon.tsx'
+import { Icon } from '../kit/Icon.tsx'
 import { ACCESS_COLOR, WHEN_COLOR } from '../kit/lineColors.ts'
-import { KIND_ICON } from '../kit/resourceUi.ts'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { SwapIcon } from '../motion/swapText.tsx'
 import { ShowBoard } from './ShowBoard.tsx'
+import { DockBox } from './ShowDockBox.tsx'
 import css from './show.module.css'
-import {
-  answerText,
-  descOf,
-  labelOf,
-  lineText,
-  nodeTitle,
-  STATUS_ICON,
-  STATUS_TEXT,
-} from './showText.ts'
+import { descOf, labelOf, lineText, nodeTitle, STATUS_ICON, STATUS_TEXT } from './showText.ts'
 
 /** 悬停着什么：步骤、停靠条、看板（只改属性，不插拔）。 */
 export interface ShowHover {
   step: string | null
   board: string | null
+  dock: string | null
 }
 
-export const NO_HOVER: ShowHover = { step: null, board: null }
+export const NO_HOVER: ShowHover = { step: null, board: null, dock: null }
 
 export interface ShowSceneProps {
   t: T
@@ -57,7 +45,7 @@ export interface ShowSceneProps {
   /** 工作流目录（接续触发写上游的名字）。 */
   workflows: readonly WorkflowEntry[] | undefined
   hover: ShowHover
-  /** 速看卡开着的那一步。 */
+  /** 速看卡开着的那一张（步骤或停靠条）。 */
   peek: string | null
   /** 正在交互的看板。 */
   live: string | null
@@ -65,6 +53,8 @@ export interface ShowSceneProps {
   enter: ReadonlyMap<string, { dx: number; dy: number }> | null
   onHover(hover: ShowHover): void
   onStep(id: string, anchor: HTMLElement): void
+  /** 点停靠条：开它的速看卡。 */
+  onDock(id: string): void
   onStatus(id: string, anchor: Element): void
   onBoard(id: string): void
   onBoardOpen(id: string, item: number): void
@@ -82,6 +72,19 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
     lit.add(hover.board)
     for (const link of layout.links) if (link.to === hover.board) lit.add(link.step)
   }
+  // 悬停一条停靠条：同一个资源拆出来的几条一起亮，连同停着的那一步和其他用它的步骤。
+  const group = new Set<string>()
+  if (hover.dock !== null) {
+    const node = layout.docks.find((one) => one.id === hover.dock)?.node
+    for (const dock of layout.docks) {
+      if (dock.node !== node) continue
+      group.add(dock.id)
+      for (const id of [dock.id, dock.step, ...dock.others]) lit.add(id)
+    }
+  }
+  /** 悬停虚线亮不亮：悬停的步骤连出去的、连到悬停的停靠条（同一组）或看板的。 */
+  const linkOn = (link: ShowLayout['links'][number]): boolean =>
+    hover.step === link.step || hover.board === link.to || group.has(link.to)
   /** 摆到 (x, y)；进场时先加上从编辑位置过来的位移。 */
   const at = (id: string, x: number, y: number, w: number, h: number): React.CSSProperties => {
     const from = props.enter?.get(id)
@@ -121,17 +124,6 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             </marker>
           ))}
         </defs>
-        {layout.links.map((link) => (
-          <path
-            key={link.id}
-            className={css.link}
-            d={link.path}
-            data-on={hover.step === link.step || hover.board === link.to}
-            style={{
-              stroke: link.access === 'board' ? 'var(--wl-accent)' : ACCESS_COLOR[link.access],
-            }}
-          />
-        ))}
         {layout.lines.map((line) => {
           const walked = run === undefined || run.taken.has(line.id)
           return (
@@ -171,7 +163,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
               color: WHEN_COLOR[line.when],
             }}
             data-walked={run === undefined || run.taken.has(line.id)}
-            data-tip={text}
+            data-wl-tip={text}
           >
             {line.back && <Icon name="loop" size={11} />}
             <span className={css.chipText}>{text}</span>
@@ -193,7 +185,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             className={cx(css.box, css.trigger)}
             style={at(box.id, box.x, box.y, box.w, box.h)}
             data-on={on}
-            data-tip={`${nodeTitle(node, null)} · ${on ? t('show.trigger.on') : t('show.trigger.off')}`}
+            data-wl-tip={`${nodeTitle(node, null)} · ${on ? t('show.trigger.on') : t('show.trigger.off')}`}
             data-testid="wl-show-trigger"
             data-box={box.id}
           >
@@ -206,16 +198,19 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
       })}
 
       {layout.docks.map((dock) => (
-        <Dock
+        <DockBox
           key={dock.id}
           t={t}
           dock={dock}
-          node={byId.get(dock.id)}
+          node={byId.get(dock.node)}
           memories={props.memories}
-          answer={props.answers?.[dock.id]}
-          made={run?.files[dock.id]}
+          answer={props.answers?.[dock.node]}
+          made={run?.files[dock.node]}
           lit={lit.has(dock.id)}
+          peek={props.peek === dock.id}
           style={at(dock.id, dock.x, dock.y, dock.w, dock.h)}
+          onHover={(on) => props.onHover(on ? { ...NO_HOVER, dock: dock.id } : NO_HOVER)}
+          onOpen={() => props.onDock(dock.id)}
         />
       ))}
 
@@ -239,7 +234,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             data-mark={state?.mark}
             data-testid="wl-show-step"
             data-box={step.id}
-            onPointerEnter={() => props.onHover({ step: step.id, board: null })}
+            onPointerEnter={() => props.onHover({ ...NO_HOVER, step: step.id })}
             onPointerLeave={() => props.onHover(NO_HOVER)}
             onClick={(event) => {
               event.stopPropagation()
@@ -260,7 +255,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 {marks.memory && (
                   <span
                     className={css.mark}
-                    data-tip={t('show.mark.memory')}
+                    data-wl-tip={t('show.mark.memory')}
                     style={{ color: 'var(--wl-memory)' }}
                   >
                     <Icon name="memory" size={12} />
@@ -269,7 +264,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 {marks.files > 0 && (
                   <span
                     className={css.mark}
-                    data-tip={t('show.mark.files').replace('{n}', String(marks.files))}
+                    data-wl-tip={t('show.mark.files').replace('{n}', String(marks.files))}
                     style={{ color: 'var(--wl-file)' }}
                   >
                     <Icon name="file" size={12} />
@@ -284,7 +279,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 className={css.status}
                 data-status={state.status}
                 data-edited={state.edited || undefined}
-                data-tip={
+                data-wl-tip={
                   state.round > 1
                     ? `${t(STATUS_TEXT[state.status])} · ${t('run.round').replace('{n}', String(state.round))}`
                     : t(STATUS_TEXT[state.status])
@@ -327,64 +322,32 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             lit={lit.has(board.id)}
             live={props.live === board.id}
             style={at(board.id, board.x, board.y, board.w, board.h)}
-            onHover={(on) => props.onHover(on ? { step: null, board: board.id } : NO_HOVER)}
+            onHover={(on) => props.onHover(on ? { ...NO_HOVER, board: board.id } : NO_HOVER)}
             onClick={() => props.onBoard(board.id)}
             onOpen={() => props.onBoardOpen(board.id, board.display.item)}
           />
         )
       })}
+
+      {/* 悬停虚线画在所有块上面：从停靠条、步骤之间穿过去时不被盖住。 */}
+      <svg
+        className={cx(css.lines, css.links)}
+        style={{ left: b.x - 40, top: b.y - 40, width: b.w + 80, height: b.h + 80 }}
+        viewBox={`${b.x - 40} ${b.y - 40} ${b.w + 80} ${b.h + 80}`}
+        aria-hidden="true"
+      >
+        {layout.links.map((link) => (
+          <path
+            key={link.id}
+            className={css.link}
+            d={link.path}
+            data-on={linkOn(link)}
+            style={{
+              stroke: link.access === 'board' ? 'var(--wl-accent)' : ACCESS_COLOR[link.access],
+            }}
+          />
+        ))}
+      </svg>
     </div>
   )
 })
-
-function Dock(props: {
-  t: T
-  dock: ShowDock
-  node: WorkflowNode | undefined
-  memories: readonly MemoryEntry[] | null | undefined
-  answer: InputAnswer | undefined
-  made: readonly (boolean | null)[] | undefined
-  lit: boolean
-  style: React.CSSProperties
-}): React.JSX.Element | null {
-  const { t, dock, node } = props
-  if (node === undefined) return null
-  const title = nodeTitle(node, props.memories)
-  let icon: IconName = 'file'
-  let color = 'var(--wl-file)'
-  if (dock.kind === 'input') {
-    icon = 'ask'
-    color = 'var(--wl-io-ask)'
-  } else if (dock.kind === 'memory') {
-    icon = 'memory'
-    color = 'var(--wl-memory)'
-  } else if (isResource(node)) {
-    const first = node.data.items[0]
-    icon = first === undefined ? 'file' : KIND_ICON[first.kind]
-  }
-  const answer = answerText(props.answer)
-  // 实例里写的文件还没生成时淡一些。
-  const pending =
-    dock.side === 'below' && props.made !== undefined && props.made.every((one) => one !== true)
-  return (
-    <div
-      className={cx(css.box, css.dock)}
-      style={{ ...props.style, '--k': color } as React.CSSProperties}
-      data-side={dock.side}
-      data-kind={dock.kind}
-      data-lit={props.lit}
-      data-pending={pending || undefined}
-      data-tip={answer === '' ? title : `${title} · ${answer}`}
-      data-testid="wl-show-dock"
-      data-box={dock.id}
-      data-id={dock.id}
-    >
-      <span className={css.dockIcon}>
-        <Icon name={icon} size={12} />
-      </span>
-      <span className={css.dockText}>{title}</span>
-      {answer !== '' && <span className={css.dockAnswer}>{answer}</span>}
-      {dock.wide && <span className={css.wide}>{t('show.wide')}</span>}
-    </div>
-  )
-}

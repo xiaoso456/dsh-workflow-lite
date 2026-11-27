@@ -122,7 +122,7 @@ export function InfoTab(props: {
           rows={[
             [
               t('hub.runSession'),
-              <span key="session" data-tip={props.session.text}>
+              <span key="session" data-wl-tip={props.session.text}>
                 {props.session.text}
                 {props.session.mine && (
                   <>
@@ -139,7 +139,7 @@ export function InfoTab(props: {
               props.workspace.path === undefined ? (
                 <Muted key="ws">{t('hub.noWorkspace')}</Muted>
               ) : (
-                <span key="ws" data-tip={props.workspace.path}>
+                <span key="ws" data-wl-tip={props.workspace.path}>
                   {props.workspace.name}
                   {props.workspace.here && (
                     <>

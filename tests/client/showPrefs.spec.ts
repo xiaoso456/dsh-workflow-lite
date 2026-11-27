@@ -35,11 +35,13 @@ describe('编辑 / 展示模式与显示选择按工作流记在浏览器里', (
     expect(readMode(null, 'run')).toBe('show')
   })
 
-  it('显示选择缺省是「步骤与产出」；记下的按类型顺序读回来，认不得的类型丢掉', () => {
-    expect(presetOf(readPick('a').types)).toBe('out')
-    writePick('a', { types: ['memory', 'board'], desc: true })
+  it('显示选择缺省是「全部」；记下的按类型顺序读回来，认不得的类型丢掉', () => {
+    expect(presetOf(readPick('a').types)).toBe('all')
+    // 资源组缺省拆开。
+    expect(readPick('a').split).toBe(true)
+    writePick('a', { types: ['memory', 'board'], desc: true, split: false })
     resetShowPrefsCache()
-    expect(readPick('a')).toEqual({ types: ['board', 'memory'], desc: true })
+    expect(readPick('a')).toEqual({ types: ['board', 'memory'], desc: true, split: false })
     store.set('workflow-lite.show', JSON.stringify({ a: { types: ['board', 'nope'], run: 'x' } }))
     resetShowPrefsCache()
     expect(readPick('a').types).toEqual(['board'])

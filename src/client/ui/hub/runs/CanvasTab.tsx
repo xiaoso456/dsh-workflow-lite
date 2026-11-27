@@ -157,7 +157,7 @@ export function CanvasTab(props: {
                     key={`when-${line.id}`}
                     className={css.when}
                     data-taken={line.taken || undefined}
-                    data-tip={whenText(t, line.when)}
+                    data-wl-tip={whenText(t, line.when)}
                     style={{ left: `${String(line.mid.x)}px`, top: `${String(line.mid.y)}px` }}
                   >
                     {whenText(t, line.when)}
@@ -174,7 +174,7 @@ export function CanvasTab(props: {
                   className={css.card}
                   data-run-status={status}
                   aria-pressed={card.id === focused?.id}
-                  data-tip={`${name} · ${t(RUN_TEXT[status])}`}
+                  data-wl-tip={`${name} · ${t(RUN_TEXT[status])}`}
                   data-testid="wl-hub-run-map-card"
                   data-id={card.id}
                   style={{
@@ -217,7 +217,7 @@ export function CanvasTab(props: {
                 type="button"
                 className={cx(ui.btn, ui.icon, ui.small)}
                 aria-label={t('hub.runPrevStep')}
-                data-tip={t('hub.runPrevStep')}
+                data-wl-tip={t('hub.runPrevStep')}
                 disabled={index === 0}
                 onClick={() => flip(-1)}
               >
@@ -227,7 +227,7 @@ export function CanvasTab(props: {
                 type="button"
                 className={cx(ui.btn, ui.icon, ui.small)}
                 aria-label={t('hub.runNextStep')}
-                data-tip={t('hub.runNextStep')}
+                data-wl-tip={t('hub.runNextStep')}
                 disabled={index === steps.length - 1}
                 onClick={() => flip(1)}
               >

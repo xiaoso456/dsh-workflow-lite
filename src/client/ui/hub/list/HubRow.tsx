@@ -68,8 +68,8 @@ export function HubRow(props: {
         onPointerOverCapture={(event) => {
           const host = event.currentTarget
           if (compact || props.tipAlways === true) {
-            host.dataset.tip = props.tip
-            host.dataset.tipAlign = 'start'
+            host.dataset.wlTip = props.tip
+            host.dataset.wlTipAlign = 'start'
             return
           }
           tipWhenCut(

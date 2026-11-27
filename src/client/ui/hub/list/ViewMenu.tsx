@@ -173,7 +173,7 @@ export function ViewMenu(props: {
           aria-label={t('hub.viewOptions')}
           aria-haspopup="menu"
           aria-expanded={open}
-          data-tip={open ? undefined : t('hub.viewOptions')}
+          data-wl-tip={open ? undefined : t('hub.viewOptions')}
           data-testid={props.testId}
           onClick={() => {
             if (open) return close()

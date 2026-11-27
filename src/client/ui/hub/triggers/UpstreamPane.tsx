@@ -95,7 +95,7 @@ export function UpstreamPane(props: {
                   <button
                     type="button"
                     className={css.runMain}
-                    data-tip={t('trigger.openRun')}
+                    data-wl-tip={t('trigger.openRun')}
                     onClick={() => props.onOpenRun(run.id)}
                   >
                     <time className={css.runAt}>{momentText(t, run.at)}</time>

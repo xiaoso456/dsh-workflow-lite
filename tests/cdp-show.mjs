@@ -83,6 +83,13 @@ const DOC = {
       items: [{ kind: 'file', value: 'docs/spec.md' }],
     }),
     resource('reviewmd', 620, 420, { items: [{ kind: 'file', value: 'review.md' }] }),
+    /** 资源组：两项，展示时缺省拆成两条。 */
+    resource('kit', 620, 0, {
+      items: [
+        { kind: 'skill', value: 'code-review' },
+        { kind: 'url', value: 'https://example.com/style-guide' },
+      ],
+    }),
     resource('notes', 300, 600, {
       label: '汇总',
       items: [{ kind: 'text', value: '# 本次结论\n\n- 验签补上时间窗\n- 新增 12 个测试' }],
@@ -113,6 +120,7 @@ const DOC = {
     edge('spec', 'review'),
     edge('review', 'reviewmd'),
     edge('reviewmd', 'fix'),
+    edge('kit', 'review'),
     edge('notes', 'sum'),
     edge('impl', 'cov'),
   ],
@@ -151,7 +159,17 @@ try {
     )) === 'fix,impl,review,sum',
     '四个步骤都在',
   )
-  check((await session.evaluate(ids('wl-show-dock'))) === 'reviewmd,spec', '缺省停靠读写的文件')
+  const docked = (await session.evaluate(ids('wl-show-dock'))).split(',')
+  check(
+    ['ask', 'kit#0', 'kit#1', 'reviewmd', 'spec'].every((id) => docked.includes(id)) &&
+      !docked.includes('kit'),
+    `缺省「全部」：停靠读写的文件和提问，资源组拆成一项一条：${docked}`,
+  )
+  check(await session.evaluate(exists('wl-show-trigger')), '缺省「全部」带触发')
+  check(
+    (await session.evaluate(`${q('[data-id="kit#1"]')}.textContent`)).includes('example.com'),
+    '拆开的一条写的是那一项',
+  )
   check((await session.evaluate(ids('wl-show-board'))) === 'cov,notes', '两块看板在展台上')
   const scales = await session.evaluate(
     `[...document.querySelectorAll('[data-testid="wl-show-board"] [style*="scale"]')].map((el) => el.style.transform)`,
@@ -192,7 +210,8 @@ try {
     '只看流程：没有看板',
   )
   check(
-    (await session.evaluate(`${q('[data-step="impl"] [data-tip]')}?.textContent.trim()`)) === '1',
+    (await session.evaluate(`${q('[data-step="impl"] [data-wl-tip]')}?.textContent.trim()`)) ===
+      '1',
     '只看流程：「实现改动」上标着写了 1 个文件',
   )
   await session.evaluate(click('[data-testid="wl-show-type-input"]'))
@@ -203,10 +222,22 @@ try {
   )
   await session.evaluate(click('[data-testid="wl-show-preset-out"]'))
   await session.evaluate(click('[data-testid="wl-show-desc"]'))
+  // 「资源与产出」开着时才有「拆开资源组」；关掉就整个资源一条。
+  await waitFor(session, exists('wl-show-split'))
+  await session.evaluate(click('[data-testid="wl-show-split"]'))
+  await waitFor(session, `${q('[data-testid="wl-show-dock"][data-id="kit"]')} !== null`)
+  check((await session.evaluate(prefs())).split === false, '拆不拆开记住')
+  await session.evaluate(click('[data-testid="wl-show-split"]'))
+  await waitFor(session, `${q('[data-testid="wl-show-dock"][data-id="kit#0"]')} !== null`)
+  await session.evaluate(click('[data-testid="wl-show-type-resource"]'))
+  await waitFor(session, `${q('[data-testid="wl-show-split"]')} === null`)
+  await session.evaluate(click('[data-testid="wl-show-type-resource"]'))
   await session.evaluate(togglePick)
   await waitFor(session, `${q('[data-testid="wl-show-preset-out"]')} === null`)
   await sleep(700)
-  pass('「显示」：全部带提问、触发与说明；只看流程时步骤上标文件数；单开类型是「自定义」')
+  pass(
+    '「显示」：全部带提问、触发与说明；只看流程时步骤上标文件数；单开类型是「自定义」；资源组拆不拆开',
+  )
 
   // 3) 悬停与速看卡。
   const fix = await centerOf(session, '[data-step="fix"]')
@@ -227,6 +258,33 @@ try {
   await pressKey(session, 'Escape')
   await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
   pass('悬停亮出读写线；点步骤出速看卡，← → 换步骤，Esc 关')
+
+  // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），点开速看卡看配置。
+  // 上一步的左右键把视口挪走了：F 看全图，等它停下再量位置。
+  await pressKey(session, 'f')
+  await sleep(700)
+  const spec = '[data-testid="wl-show-dock"][data-id="spec"]'
+  await mouseMove(session, await centerOf(session, spec))
+  await waitFor(session, `${q('[data-step="review"]')}.dataset.lit === 'true'`)
+  check(
+    await session.evaluate(
+      `${q('[data-testid="wl-show"] svg [data-on="true"]')}?.closest('svg').nextElementSibling === null`,
+    ),
+    '悬停虚线那一层在所有块后面挂（画在上面）',
+  )
+  await mouseClick(session, await centerOf(session, spec))
+  await waitFor(session, exists('wl-show-peek'))
+  const peekText = await session.evaluate(`${q('[data-testid="wl-show-peek"]')}.textContent`)
+  check(
+    peekText.includes('需求说明') && peekText.includes('docs/spec.md'),
+    `资料的速看卡列出名字和路径：${peekText}`,
+  )
+  check(peekText.includes('实现改动') && peekText.includes('代码审查'), '列出读它的步骤')
+  check((await session.evaluate(`${q(spec)}.dataset.peek`)) === 'true', '点开的停靠条标成选中')
+  await screenshot(session, `show-03b-dock-peek-${theme}.png`)
+  await pressKey(session, 'Escape')
+  await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
+  pass('停靠条：悬停亮出用它的步骤，点开速看卡看名字、路径和谁读')
 
   await mouseClick(session, await centerOf(session, '[data-step="review"]'))
   await waitFor(session, exists('wl-show-peek-action'))

@@ -44,7 +44,7 @@ export function RunItem(props: {
       name={item.workflow}
       badge={
         item.current && (
-          <span className={hub.tag} data-tip={t('run.current')}>
+          <span className={hub.tag} data-wl-tip={t('run.current')}>
             {t('hub.current')}
           </span>
         )

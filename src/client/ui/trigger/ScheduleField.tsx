@@ -205,7 +205,7 @@ function TimesRow(props: {
                   type="button"
                   className={css.timeRemove}
                   aria-label={t('trigger.timeRemove')}
-                  data-tip={t('trigger.timeRemove')}
+                  data-wl-tip={t('trigger.timeRemove')}
                   data-testid={`wl-trigger-time-remove-${String(index)}`}
                   onClick={() => {
                     rowKeys.drop(index)

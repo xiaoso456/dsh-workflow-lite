@@ -297,13 +297,13 @@ function SkillRow(props: {
         </span>
       </button>
       <span className={css.skillSide}>
-        <span className={css.skillSource} data-tip={source.full}>
+        <span className={css.skillSource} data-wl-tip={source.full}>
           {source.short}
         </span>
         <button
           type="button"
           className={css.skillPeek}
-          data-tip={t('skill.preview')}
+          data-wl-tip={t('skill.preview')}
           aria-label={`${t('skill.preview')}：${entry.name}`}
           data-testid="wl-skill-preview-open"
           onClick={props.onPreview}

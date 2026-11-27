@@ -39,7 +39,7 @@ export function DeleteButton(props: {
         className={cx(ui.btn, ui.icon, ui.small, ui.dangerQuiet)}
         data-danger="true"
         aria-label={props.label ?? t('common.delete')}
-        data-tip={confirm.open ? undefined : t('common.delete')}
+        data-wl-tip={confirm.open ? undefined : t('common.delete')}
         aria-expanded={confirm.open}
         data-testid={props.testId}
         onClick={() => {

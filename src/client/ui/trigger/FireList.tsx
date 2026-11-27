@@ -96,7 +96,7 @@ export function FireList(props: {
             type="button"
             className={cx(ui.btn, ui.icon, ui.small, css.fireOpen)}
             aria-label={t('trigger.openRun')}
-            data-tip={t('trigger.openRun')}
+            data-wl-tip={t('trigger.openRun')}
             data-testid="wl-trigger-open-run"
             onClick={() => props.onOpenRun(record.instance as string)}
           >

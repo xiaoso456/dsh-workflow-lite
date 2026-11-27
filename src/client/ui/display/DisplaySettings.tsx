@@ -148,7 +148,7 @@ function LookPicker(props: {
           role="radio"
           aria-checked={option.value === current}
           className={css.lookTile}
-          data-tip={
+          data-wl-tip={
             option.value === 'auto'
               ? t('display.look.autoTip').replace('{look}', t(LOOK_NAME[fallback]))
               : undefined
@@ -240,7 +240,7 @@ export function DisplayOptions(props: {
               }}
             />
           </div>
-          <span className={css.dims} data-tip={sizeTip}>
+          <span className={css.dims} data-wl-tip={sizeTip}>
             <RollInput
               label={t('display.width')}
               value={display.width}
@@ -328,7 +328,7 @@ export function DisplayOptions(props: {
           role="switch"
           aria-checked={display.hideTitle}
           className={shared.optSwitch}
-          data-tip={t('display.hideTitleTip')}
+          data-wl-tip={t('display.hideTitleTip')}
           data-testid="wl-display-hide-title"
           onClick={() => set({ hideTitle: display.hideTitle ? undefined : true })}
         >
@@ -345,7 +345,7 @@ export function DisplayOptions(props: {
             role="switch"
             aria-checked={display.adapt}
             className={shared.optSwitch}
-            data-tip={t('display.adaptDesc')}
+            data-wl-tip={t('display.adaptDesc')}
             data-testid="wl-display-adapt"
             onClick={() => set({ adapt: display.adapt ? false : undefined })}
           >

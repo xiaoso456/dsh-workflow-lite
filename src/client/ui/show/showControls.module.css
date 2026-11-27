@@ -117,6 +117,14 @@
   padding: 0 2px;
 }
 
+/* 跟在某个类型下面的子开关：缩进到类型名那一列，字小一号。 */
+.sub {
+  min-height: 28px;
+  padding-left: 24px;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+}
+
 .foot {
   margin-top: 6px;
   padding-top: 6px;

@@ -52,7 +52,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
       data-run={data.run?.status}
       data-mark={data.run?.mark}
       data-testid="wl-step"
-      data-tip={data.note === '' ? undefined : data.note}
+      data-wl-tip={data.note === '' ? undefined : data.note}
     >
       {data.run !== null && (
         <button
@@ -114,7 +114,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
             type="button"
             className={cx(shared.memToggle, 'nodrag')}
             data-on={data.memory}
-            data-tip={data.memoryText}
+            data-wl-tip={data.memoryText}
             aria-label={data.memoryText}
             aria-pressed={data.memory}
             data-testid="wl-step-memory"
@@ -143,7 +143,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
         type="source"
         position={Position.Right}
         className={cx(shared.handle, shared.handleOut, shared.handleSource)}
-        data-tip={data.addText}
+        data-wl-tip={data.addText}
         onClick={(event) => data.onAdd(id, event.currentTarget)}
       />
       {/* 底边偏左的方点（文件树的树干）：拖到文件卡上 = 写它；拖到空白处 = 就地新建一个产出文件。
@@ -155,7 +155,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
         className={cx(shared.handle, shared.handleOut, shared.handleFile, shared.spotted)}
         style={spotVar(STEP_SPOTS.file)}
         data-used={data.used.includes('file')}
-        data-tip={data.fileText}
+        data-wl-tip={data.fileText}
       />
       <Handle
         id="fileUp"

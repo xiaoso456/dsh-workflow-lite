@@ -29,7 +29,7 @@ export function EventText(props: {
       <span
         className={css.mark}
         hidden={parts === null}
-        data-tip={parts === null ? undefined : props.t('out.eventTip')}
+        data-wl-tip={parts === null ? undefined : props.t('out.eventTip')}
       >
         {parts?.mark ?? ''}
       </span>

@@ -408,7 +408,7 @@ export async function pressShortcut(session, key, mods = ['ctrl']) {
  * 组标题的名字悬停看完整路径，按它认。
  */
 export const hubWorkspaceExpr = (workspacePath) =>
-  `[...document.querySelectorAll('[data-testid="wl-hub-run-group"]')].find((head) => head.dataset.value?.startsWith('workspace:') && head.querySelector('[data-tip]')?.dataset.tip === ${JSON.stringify(workspacePath)})`
+  `[...document.querySelectorAll('[data-testid="wl-hub-run-group"]')].find((head) => head.dataset.value?.startsWith('workspace:') && head.querySelector('[data-wl-tip]')?.dataset.wlTip === ${JSON.stringify(workspacePath)})`
 
 /**
  * 「运行实例」页里选中某个实例：点左栏它那一行，等右栏换成它。

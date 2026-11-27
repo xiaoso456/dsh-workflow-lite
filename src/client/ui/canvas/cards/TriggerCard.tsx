@@ -54,7 +54,7 @@ export const TriggerCard = memo(function TriggerCard(
       data-kind={data.kind}
       data-dim={data.dim}
       data-testid="wl-trigger"
-      data-tip={data.note === '' ? undefined : data.note}
+      data-wl-tip={data.note === '' ? undefined : data.note}
     >
       {/* 挂在上沿的圆标：开着是琥珀实心，全部暂停是空心描边，关着是灰的。 */}
       <span className={css.badge} aria-hidden="true">
@@ -100,7 +100,7 @@ export const TriggerCard = memo(function TriggerCard(
         <span
           className={css.note}
           data-testid="wl-trigger-note"
-          data-tip={note === '' ? undefined : note}
+          data-wl-tip={note === '' ? undefined : note}
         >
           {note}
         </span>

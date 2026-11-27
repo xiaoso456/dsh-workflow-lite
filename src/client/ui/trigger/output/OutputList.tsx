@@ -147,7 +147,10 @@ function Row(props: {
         <span className={css.chev} aria-hidden="true">
           <Icon name="chevronRight" size={12} />
         </span>
-        <span className={css.time} data-tip={entry === undefined ? undefined : fullTime(entry.at)}>
+        <span
+          className={css.time}
+          data-wl-tip={entry === undefined ? undefined : fullTime(entry.at)}
+        >
           {entry === undefined ? '' : clockTime(entry.at)}
         </span>
         <span className={css.verdict}>{entry === undefined ? '' : verdictText(t, entry)}</span>
@@ -158,7 +161,7 @@ function Row(props: {
           className={css.preview}
         />
         <span className={css.end}>
-          <span className={css.merged} hidden={merged === ''} data-tip={tipOf(t, entry)}>
+          <span className={css.merged} hidden={merged === ''} data-wl-tip={tipOf(t, entry)}>
             {merged}
           </span>
           <span className={css.code} hidden={entry?.kind !== 'check'} data-tone={chip?.tone}>
@@ -250,7 +253,7 @@ function Line(props: { t: T; line: OutputLine | undefined; stamped: boolean }): 
       <span
         className={css.repeat}
         hidden={line?.repeat === undefined}
-        data-tip={
+        data-wl-tip={
           line?.repeat === undefined
             ? undefined
             : t('out.repeatTip').replace('{n}', String(line.repeat))

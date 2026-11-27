@@ -38,7 +38,7 @@ export function InfoCard(props: {
             type="button"
             className={css.pen}
             aria-label={edit}
-            data-tip={edit}
+            data-wl-tip={edit}
             data-testid={`${props.testId}-edit`}
             onClick={props.onEdit}
           >

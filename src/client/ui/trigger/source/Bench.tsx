@@ -76,7 +76,7 @@ export function BenchTabs<V extends string>(props: {
           aria-selected={option.value === props.value}
           aria-disabled={option.off === undefined ? undefined : true}
           className={css.tab}
-          data-tip={option.off}
+          data-wl-tip={option.off}
           data-testid={option.testId}
           onClick={() => {
             if (option.off === undefined) props.onChange(option.value)

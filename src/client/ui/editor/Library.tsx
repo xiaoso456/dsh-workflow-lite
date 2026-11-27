@@ -195,7 +195,7 @@ export function Library(props: {
         <button
           type="button"
           className={cx(ui.btn, ui.icon, ui.small)}
-          data-tip={t('lib.collapse')}
+          data-wl-tip={t('lib.collapse')}
           aria-label={t('lib.collapse')}
           onClick={props.onClose}
         >
@@ -332,7 +332,7 @@ export function Library(props: {
             <button
               type="button"
               className={cx(ui.btn, ui.icon, ui.small, ui.fillOn)}
-              data-tip={t('lib.newCustom')}
+              data-wl-tip={t('lib.newCustom')}
               aria-label={t('lib.newCustom')}
               data-testid="wl-lib-new"
               data-on={focus?.kind === 'new'}

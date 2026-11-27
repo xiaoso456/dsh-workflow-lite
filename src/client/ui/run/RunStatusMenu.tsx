@@ -77,7 +77,7 @@ export function StatusMenu(props: {
               className={ui.menuItem}
               data-active={props.node.status === status}
               data-status={status}
-              data-tip={t(nodeHint(status))}
+              data-wl-tip={t(nodeHint(status))}
               onClick={() => props.onStatus(status)}
             >
               <span

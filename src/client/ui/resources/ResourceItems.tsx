@@ -292,7 +292,7 @@ function ItemRow(props: {
       <button
         type="button"
         className={css.rowMain}
-        data-tip={item.value.trim() === '' ? undefined : item.value.trim()}
+        data-wl-tip={item.value.trim() === '' ? undefined : item.value.trim()}
         onClick={props.onOpen}
       >
         <span className={css.rowIcon} data-kind={item.kind}>
@@ -309,7 +309,7 @@ function ItemRow(props: {
         {note !== '' && (
           <span
             className={css.rowNote}
-            data-tip={notePreview}
+            data-wl-tip={notePreview}
             data-custom={props.note === undefined ? undefined : custom}
             data-testid="wl-resource-item-note"
           >
@@ -322,7 +322,7 @@ function ItemRow(props: {
           type="button"
           className={cx(ui.btn, ui.icon, ui.small, ui.danger, css.rowRemove)}
           aria-label={t('res.removeItem')}
-          data-tip={t('res.removeItem')}
+          data-wl-tip={t('res.removeItem')}
           data-testid="wl-resource-item-remove"
           onClick={props.onRemove}
         >

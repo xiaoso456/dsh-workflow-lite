@@ -165,7 +165,7 @@ export function HubStorage(props: {
               className={cx(ui.btn, ui.small, ui.soft)}
               disabled={busy !== null || stats.finished === 0}
               aria-expanded={clearFinished.open}
-              data-tip={clearFinished.open ? undefined : t('hub.clearFinishedHint')}
+              data-wl-tip={clearFinished.open ? undefined : t('hub.clearFinishedHint')}
               data-testid="wl-hub-clear-finished"
               onClick={clearFinished.toggle}
             >
@@ -194,7 +194,7 @@ export function HubStorage(props: {
               className={cx(ui.btn, ui.small, ui.soft)}
               disabled={busy !== null || stats.historyBytes === 0}
               aria-expanded={clearHistory.open}
-              data-tip={clearHistory.open ? undefined : t('hub.clearHistoryHint')}
+              data-wl-tip={clearHistory.open ? undefined : t('hub.clearHistoryHint')}
               data-testid="wl-hub-clear-history"
               onClick={clearHistory.toggle}
             >

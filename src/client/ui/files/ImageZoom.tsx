@@ -414,7 +414,7 @@ function ImageCanvas(props: {
         type="button"
         className={css.tool}
         aria-label={t('image.zoomOut')}
-        data-tip={t('image.zoomOut')}
+        data-wl-tip={t('image.zoomOut')}
         data-testid="wl-image-zoom-out"
         disabled={natural === null}
         onClick={() => zoomAt(1 / ZOOM_STEP, ORIGIN, true)}
@@ -443,7 +443,7 @@ function ImageCanvas(props: {
         type="button"
         className={css.tool}
         aria-label={t('image.zoomIn')}
-        data-tip={t('image.zoomIn')}
+        data-wl-tip={t('image.zoomIn')}
         data-testid="wl-image-zoom-in"
         disabled={natural === null}
         onClick={() => zoomAt(ZOOM_STEP, ORIGIN, true)}
@@ -462,7 +462,7 @@ function ImageCanvas(props: {
           className={css.tool}
           aria-label={t('image.fit')}
           aria-pressed={fitting}
-          data-tip={t('image.fit')}
+          data-wl-tip={t('image.fit')}
           data-testid="wl-image-zoom-fit"
           disabled={natural === null}
           onClick={fitWindow}
@@ -473,7 +473,7 @@ function ImageCanvas(props: {
           type="button"
           className={cx(css.tool, css.actual)}
           aria-pressed={actualOn}
-          data-tip={t('image.actual')}
+          data-wl-tip={t('image.actual')}
           data-testid="wl-image-zoom-actual"
           disabled={natural === null}
           onClick={actual}
@@ -486,7 +486,7 @@ function ImageCanvas(props: {
         type="button"
         className={css.tool}
         aria-label={t('image.rotateLeft')}
-        data-tip={t('image.rotateLeft')}
+        data-wl-tip={t('image.rotateLeft')}
         data-testid="wl-image-zoom-rotate-left"
         disabled={natural === null}
         onClick={() => turn(-90)}
@@ -497,7 +497,7 @@ function ImageCanvas(props: {
         type="button"
         className={css.tool}
         aria-label={t('image.rotateRight')}
-        data-tip={t('image.rotateRight')}
+        data-wl-tip={t('image.rotateRight')}
         data-testid="wl-image-zoom-rotate-right"
         disabled={natural === null}
         onClick={() => turn(90)}
@@ -581,7 +581,7 @@ function ImageCanvas(props: {
             type="button"
             className={cx(ui.btn, ui.icon, ui.small)}
             aria-label={t('common.close')}
-            data-tip={t('common.close')}
+            data-wl-tip={t('common.close')}
             onClick={props.onClose}
           >
             <Icon name="x" size={15} />

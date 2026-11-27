@@ -42,7 +42,7 @@ export function PanelHead(props: {
         type="button"
         className={cx(ui.btn, ui.icon, ui.small)}
         aria-label={t('common.close')}
-        data-tip={t('common.close')}
+        data-wl-tip={t('common.close')}
         data-testid={props.closeTestId}
         onClick={props.onClose}
       >
@@ -59,7 +59,7 @@ function IdLine(props: { t: T; id: string }): React.JSX.Element {
     <button
       type="button"
       className={css.idLine}
-      data-tip={copied ? t('common.copied') : t('ins.copyId')}
+      data-wl-tip={copied ? t('common.copied') : t('ins.copyId')}
       aria-label={t('ins.copyId')}
       data-testid="wl-panel-id"
       onClick={() => {

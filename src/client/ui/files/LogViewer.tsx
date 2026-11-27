@@ -332,7 +332,7 @@ export function LogViewer(props: {
               <button
                 type="button"
                 className={cx(ui.btn, ui.icon, ui.small)}
-                data-tip={t('file.logTop')}
+                data-wl-tip={t('file.logTop')}
                 aria-label={t('file.logTop')}
                 data-testid="wl-log-top"
                 onClick={() => void jump('start')}
@@ -342,7 +342,7 @@ export function LogViewer(props: {
               <button
                 type="button"
                 className={cx(ui.btn, ui.icon, ui.small)}
-                data-tip={t('file.logEnd')}
+                data-wl-tip={t('file.logEnd')}
                 aria-label={t('file.logEnd')}
                 data-testid="wl-log-end"
                 onClick={() => void jump('end')}
@@ -450,7 +450,7 @@ function ViewerLine(props: {
         ? {
             type: 'button' as const,
             onClick: props.onLocate,
-            'data-tip': props.t('file.logLocate'),
+            'data-wl-tip': props.t('file.logLocate'),
           }
         : {})}
       className={css.line}

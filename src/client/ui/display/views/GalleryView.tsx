@@ -210,7 +210,7 @@ export function GalleryView(props: {
             className={css.tile}
             data-hero={hero || undefined}
             data-new={marks?.items.has(index) === true ? marks.parity : undefined}
-            data-tip={props.interactive && !hero ? entry.name : undefined}
+            data-wl-tip={props.interactive && !hero ? entry.name : undefined}
             aria-label={entry.name}
             style={
               hero

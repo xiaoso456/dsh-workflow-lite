@@ -146,7 +146,7 @@ export function OpenWith(props: OpenWithProps): React.JSX.Element | null {
             props.compact === true ? cx(ui.btn, ui.icon, ui.small) : cx(ui.btn, ui.small, ui.soft)
           }
           aria-label={t('file.openWith')}
-          data-tip={props.compact === true ? t('file.openWith') : undefined}
+          data-wl-tip={props.compact === true ? t('file.openWith') : undefined}
           aria-expanded={open}
           aria-haspopup="menu"
           data-testid="wl-open-with"

@@ -74,7 +74,7 @@ export function RunStepDetail(props: {
   return (
     <>
       {description !== '' && (
-        <p className={desc.desc} data-tip={description}>
+        <p className={desc.desc} data-wl-tip={description}>
           {description}
         </p>
       )}

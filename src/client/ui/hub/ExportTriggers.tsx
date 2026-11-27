@@ -89,7 +89,7 @@ export function TriggerCategory(props: {
             packed && (
               <span
                 className={css.plainMark}
-                data-tip={t('pack.trg.plain')}
+                data-wl-tip={t('pack.trg.plain')}
                 data-testid="wl-pack-trigger-plain"
               >
                 <Icon name="alert" size={13} />

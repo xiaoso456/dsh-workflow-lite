@@ -386,7 +386,7 @@ function LaunchRows(props: {
     onLaunch: (launch) => props.onPatch({ launch }),
   })
   const local = (
-    <span className={css.local} data-tip={t('trigger.localHint')}>
+    <span className={css.local} data-wl-tip={t('trigger.localHint')}>
       {t('hub.trgLocal')}
     </span>
   )

@@ -67,7 +67,7 @@ export function LookPicker<V extends string>(props: {
         <button
           type="button"
           className={css.trigger}
-          data-tip={props.change}
+          data-wl-tip={props.change}
           aria-label={props.change}
           aria-expanded={open}
           data-testid={props.testId}
@@ -121,7 +121,7 @@ export function LookPicker<V extends string>(props: {
             aria-checked={props.icon === item.value}
             aria-disabled={item.disabled === true ? true : undefined}
             aria-label={item.tip ?? item.value}
-            data-tip={item.tip}
+            data-wl-tip={item.tip}
             className={css.icon}
             data-testid={`${props.testId}-icon-${item.value}`}
             onClick={() => {

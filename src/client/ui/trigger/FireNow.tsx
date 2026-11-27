@@ -141,7 +141,7 @@ export function useFireNow(props: FireNowProps): {
         aria-expanded={open}
         aria-haspopup="dialog"
         aria-label={iconOnly ? t('trigger.fireNow') : undefined}
-        data-tip={iconOnly ? (shown?.text ?? t('trigger.fireNow')) : undefined}
+        data-wl-tip={iconOnly ? (shown?.text ?? t('trigger.fireNow')) : undefined}
         data-tone={iconOnly ? shown?.tone : undefined}
         data-testid={`${testId}-fire`}
         onClick={() => (open ? close() : setState('pinned'))}
@@ -193,7 +193,7 @@ export function useFireNow(props: FireNowProps): {
               <button
                 type="button"
                 className={cx(ui.btn, ui.small, ui.primary)}
-                data-tip={t('trigger.fireSendTip')}
+                data-wl-tip={t('trigger.fireSendTip')}
                 data-testid={`${testId}-fire-send`}
                 onClick={() => void send()}
               >

@@ -205,7 +205,7 @@ try {
   await settleAnimations(session)
   const side = await session.evaluate(`(() => {
     const head = ${wsItem};
-    return { text: head.textContent, tip: head.querySelector('[data-tip]').dataset.tip };
+    return { text: head.textContent, tip: head.querySelector('[data-wl-tip]').dataset.wlTip };
   })()`)
   check(
     side.text.includes(basename(WORKSPACE)) && /2$/.test(side.text.trim()),
@@ -213,7 +213,7 @@ try {
   )
   check(side.tip === WORKSPACE, `悬停组名看完整路径：${side.tip}`)
   // 真悬停：提示贴着名字出来，和名字左对齐、不越出工作流中心。
-  const wsName = `(${wsItem}).querySelector('[data-tip]')`
+  const wsName = `(${wsItem}).querySelector('[data-wl-tip]')`
   // 先挪开再移过去：上一跑停下的指针可能正好就在这个点上，原地"移动"不会触发悬停。
   await mouseMove(session, { x: 2, y: 2 })
   await mouseMove(
@@ -246,7 +246,7 @@ try {
   await waitFor(session, `document.querySelector('[data-testid="wl-hub-run-gantt"]') !== null`)
   const segs = await session.evaluate(`(() => {
     const strip = document.querySelector('[data-testid="wl-hub-run-detail"] [data-testid="wl-hub-run-strip"]');
-    const parts = [...(strip?.querySelectorAll('[data-run-status][data-tip]') ?? [])];
+    const parts = [...(strip?.querySelectorAll('[data-run-status][data-wl-tip]') ?? [])];
     return { n: parts.length, zero: parts.filter((part) => part.offsetWidth === 0).length };
   })()`)
   check(segs.n > 0 && segs.zero === 0, `状态条应一步一段、每段有宽度：${JSON.stringify(segs)}`)
@@ -284,7 +284,7 @@ try {
     const pane = document.querySelector('[data-testid="wl-hub-run-detail"]')
     return {
       text: pane.textContent,
-      path: [...pane.querySelectorAll('[data-tip]')].some((e) => e.dataset.tip === ${JSON.stringify(WORKSPACE)}),
+      path: [...pane.querySelectorAll('[data-wl-tip]')].some((e) => e.dataset.wlTip === ${JSON.stringify(WORKSPACE)}),
       row: document.querySelector('${rowSel}').textContent,
     }
   })()`)
@@ -1260,7 +1260,7 @@ try {
   )
   await waitFor(
     session,
-    `document.querySelector('[data-testid="wl-tip"]')?.textContent === ${moveButton}.dataset.tip`,
+    `document.querySelector('[data-testid="wl-tip"]')?.textContent === ${moveButton}.dataset.wlTip`,
   )
   check(
     await session.evaluate(`(() => {
@@ -1567,7 +1567,7 @@ try {
     (await panelText('[data-testid="wl-run-item-note"]')) === '说明' &&
       (
         await session.evaluate(
-          `document.querySelector('[data-testid="wl-run-resource-item"] button').dataset.tip`,
+          `document.querySelector('[data-testid="wl-run-resource-item"] button').dataset.wlTip`,
         )
       ).includes('列出现状与风险'),
     '有说明的那一行挂「说明」小签，全文在悬停提示里',

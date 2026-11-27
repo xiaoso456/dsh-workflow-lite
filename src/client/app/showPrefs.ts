@@ -2,7 +2,8 @@
  * dsh-workflow-lite — 画布的编辑 / 展示模式与展示模式显示哪些类型：按工作流记在浏览器里，不写进工作流文件。
  *
  * - 模式按「模板 / 实例」分开记：模板缺省编辑，实例缺省展示；在某个工作流上切过就记住这个工作流的最后选择。
- * - 显示哪些类型、带不带步骤说明：同一个工作流的模板和实例共用一份；没选过是「步骤与产出」。
+ * - 显示哪些类型、带不带步骤说明、资源组拆不拆开：同一个工作流的模板和实例共用一份；
+ *   没选过是「全部」、不带说明、资源组拆开。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/showPrefs
  */
@@ -27,7 +28,7 @@ export const PRESET_TYPES: Record<ShowPreset, readonly ShowType[]> = {
   all: SHOW_TYPES,
 }
 
-const DEFAULT_PICK: ShowPick = { types: PRESET_TYPES.out, desc: false }
+const DEFAULT_PICK: ShowPick = { types: PRESET_TYPES.all, desc: false, split: true }
 const DEFAULT_MODE: Record<ShowView, CanvasMode> = { template: 'edit', run: 'show' }
 
 /** 这组类型对得上哪个常用组合；对不上是 `null`（「自定义」）。 */
@@ -46,6 +47,7 @@ interface Entry {
   run?: CanvasMode
   types?: ShowType[]
   desc?: boolean
+  split?: boolean
 }
 
 type Store = Record<string, Entry>
@@ -64,6 +66,7 @@ function readEntry(raw: unknown): Entry | null {
   const types = value.types
   if (Array.isArray(types)) entry.types = SHOW_TYPES.filter((type) => types.includes(type))
   if (typeof value.desc === 'boolean') entry.desc = value.desc
+  if (typeof value.split === 'boolean') entry.split = value.split
   return entry
 }
 
@@ -118,11 +121,17 @@ export function readPick(name: string | null): ShowPick {
   return {
     types: entry?.types ?? DEFAULT_PICK.types,
     desc: entry?.desc ?? DEFAULT_PICK.desc,
+    split: entry?.split ?? DEFAULT_PICK.split,
   }
 }
 
 export function writePick(name: string, pick: ShowPick): void {
-  update(name, (entry) => ({ ...entry, types: [...pick.types], desc: pick.desc }))
+  update(name, (entry) => ({
+    ...entry,
+    types: [...pick.types],
+    desc: pick.desc,
+    split: pick.split,
+  }))
 }
 
 function subscribe(listener: () => void): () => void {
@@ -158,6 +167,7 @@ export function useShowPrefs(name: string | null, view: ShowView): ShowPrefs {
   const mode = entry?.[view] ?? DEFAULT_MODE[view]
   const types = entry?.types ?? DEFAULT_PICK.types
   const desc = entry?.desc ?? DEFAULT_PICK.desc
+  const split = entry?.split ?? DEFAULT_PICK.split
   const setMode = useCallback(
     (next: CanvasMode): void => {
       if (name !== null) writeMode(name, view, next)
@@ -170,21 +180,22 @@ export function useShowPrefs(name: string | null, view: ShowView): ShowPrefs {
     },
     [name],
   )
-  return { mode, setMode, pick: pickOf(types, desc), setPick }
+  return { mode, setMode, pick: pickOf(types, desc, split), setPick }
 }
 
-/** 同一份类型与说明给出同一个对象（布局按它缓存）。 */
-const pickMemo = new WeakMap<readonly ShowType[], Map<boolean, ShowPick>>()
-function pickOf(types: readonly ShowType[], desc: boolean): ShowPick {
-  let byDesc = pickMemo.get(types)
-  if (byDesc === undefined) {
-    byDesc = new Map()
-    pickMemo.set(types, byDesc)
+/** 同一份类型、说明、拆不拆开给出同一个对象（布局按它缓存）。 */
+const pickMemo = new WeakMap<readonly ShowType[], Map<string, ShowPick>>()
+function pickOf(types: readonly ShowType[], desc: boolean, split: boolean): ShowPick {
+  let byFlags = pickMemo.get(types)
+  if (byFlags === undefined) {
+    byFlags = new Map()
+    pickMemo.set(types, byFlags)
   }
-  let pick = byDesc.get(desc)
+  const key = `${desc}|${split}`
+  let pick = byFlags.get(key)
   if (pick === undefined) {
-    pick = { types, desc }
-    byDesc.set(desc, pick)
+    pick = { types, desc, split }
+    byFlags.set(key, pick)
   }
   return pick
 }

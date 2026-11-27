@@ -128,7 +128,7 @@ export function HubSettings(props: {
               autoComplete="off"
               aria-label={t('cfg.dataDir')}
               aria-invalid={state.errors.dataDir !== undefined}
-              data-tip={state.errors.dataDir}
+              data-wl-tip={state.errors.dataDir}
               data-testid="wl-cfg-dataDir"
               onChange={(event) => state.edit('dataDir', event.currentTarget.value)}
               onBlur={(event) => {
@@ -287,7 +287,7 @@ function Row(
       disabled={off}
       tabIndex={off ? -1 : undefined}
       aria-hidden={off || undefined}
-      data-tip={off ? undefined : t('cfg.reset').replace('{v}', defaultText)}
+      data-wl-tip={off ? undefined : t('cfg.reset').replace('{v}', defaultText)}
       aria-label={t('cfg.reset').replace('{v}', defaultText)}
       data-testid={off ? undefined : `wl-cfg-${name}-reset`}
       onClick={() => state.toDefault(name)}
@@ -351,7 +351,7 @@ function NumberInput(
     .replace('{max}', String(range.max ?? ''))
   const text = state.draft?.[name] ?? ''
   return (
-    <span className={css.number} data-tip={tip}>
+    <span className={css.number} data-wl-tip={tip}>
       <Stepper
         label={t(LABEL[name])}
         value={text === '' ? range.min : Number(text)}

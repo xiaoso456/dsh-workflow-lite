@@ -67,7 +67,7 @@ export function Segmented<V extends string>(props: {
           className={css.segItem}
           disabled={props.disabled}
           aria-disabled={option.off === undefined ? undefined : true}
-          data-tip={option.off ?? option.warn ?? option.tip}
+          data-wl-tip={option.off ?? option.warn ?? option.tip}
           aria-label={option.tip}
           data-testid={props.testId === undefined ? undefined : `${props.testId}-${option.value}`}
           onClick={() => {

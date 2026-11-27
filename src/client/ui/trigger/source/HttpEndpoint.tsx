@@ -105,7 +105,7 @@ export function HttpEndpoint(props: {
         onSave={(hook) => onChange({ hook: hook.normalize('NFC') })}
         before={<span className={css.method}>POST</span>}
         shown={
-          <code className={css.url} data-tip={shown} data-testid="wl-trigger-url">
+          <code className={css.url} data-wl-tip={shown} data-testid="wl-trigger-url">
             {shown}
           </code>
         }
@@ -141,7 +141,7 @@ export function HttpEndpoint(props: {
               type="button"
               className={cx(ui.btn, ui.icon, ui.small)}
               aria-label={t(reveal ? 'trigger.hideToken' : 'trigger.showToken')}
-              data-tip={t(reveal ? 'trigger.hideToken' : 'trigger.showToken')}
+              data-wl-tip={t(reveal ? 'trigger.hideToken' : 'trigger.showToken')}
               data-testid="wl-trigger-reveal"
               onClick={() => props.onReveal(!reveal)}
             >
@@ -152,7 +152,7 @@ export function HttpEndpoint(props: {
               type="button"
               className={cx(ui.btn, ui.icon, ui.small)}
               aria-label={t('trigger.resetToken')}
-              data-tip={t('trigger.resetToken')}
+              data-wl-tip={t('trigger.resetToken')}
               data-testid="wl-trigger-reset-token"
               onClick={reset.toggle}
             >
@@ -259,7 +259,7 @@ function EditableRow(props: {
             {editing ? (
               <span className={css.edit}>
                 {props.prefix !== undefined && (
-                  <span className={css.prefix} data-tip={props.prefix}>
+                  <span className={css.prefix} data-wl-tip={props.prefix}>
                     {props.prefix}
                   </span>
                 )}
@@ -298,7 +298,7 @@ function EditableRow(props: {
                     type="button"
                     className={cx(ui.btn, ui.icon, ui.small)}
                     aria-label={t('trigger.applyEdit')}
-                    data-tip={t('trigger.applyEdit')}
+                    data-wl-tip={t('trigger.applyEdit')}
                     data-testid={`${props.testId}-save`}
                     onClick={save}
                   >
@@ -308,7 +308,7 @@ function EditableRow(props: {
                     type="button"
                     className={cx(ui.btn, ui.icon, ui.small)}
                     aria-label={t('trigger.cancelEdit')}
-                    data-tip={t('trigger.cancelEdit')}
+                    data-wl-tip={t('trigger.cancelEdit')}
                     data-testid={`${props.testId}-cancel`}
                     onClick={close}
                   >
@@ -323,7 +323,7 @@ function EditableRow(props: {
                     type="button"
                     className={cx(ui.btn, ui.icon, ui.small)}
                     aria-label={props.editLabel}
-                    data-tip={props.editLabel}
+                    data-wl-tip={props.editLabel}
                     data-testid={props.testId}
                     onClick={() => setText(props.value)}
                   >
@@ -367,7 +367,7 @@ export function CopyIcon(props: { t: T; text: string; testId: string }): React.J
       type="button"
       className={cx(ui.btn, ui.icon, ui.small)}
       aria-label={t('trigger.copy')}
-      data-tip={t(copied ? 'trigger.copied' : 'trigger.copy')}
+      data-wl-tip={t(copied ? 'trigger.copied' : 'trigger.copy')}
       data-testid={props.testId}
       onClick={() => void copyText(props.text).then(setCopied)}
     >

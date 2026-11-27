@@ -55,7 +55,7 @@ export function WorkflowRow(props: WorkflowRowProps): React.JSX.Element {
       // 画布上正开着的那张：名字后面「当前」（和「运行实例」页本会话当前的实例同一个签）。
       badge={
         props.open && (
-          <span className={hub.tag} data-tip={t('hub.wfEditing')}>
+          <span className={hub.tag} data-wl-tip={t('hub.wfEditing')}>
             {t('hub.current')}
           </span>
         )

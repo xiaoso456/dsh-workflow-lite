@@ -103,7 +103,7 @@ export function HubRunStatus(props: {
         aria-haspopup="menu"
         aria-expanded={open || confirm.open}
         aria-label={`${t('hub.setStatus')}：${t(RUN_STATUS_TEXT[status])}`}
-        data-tip={open || confirm.open ? undefined : t('hub.setStatus')}
+        data-wl-tip={open || confirm.open ? undefined : t('hub.setStatus')}
         data-testid="wl-hub-status"
         onClick={() => {
           if (confirm.open) confirm.hide()
@@ -172,7 +172,7 @@ export function HubRunStatus(props: {
           onConfirm: () => props.onChange(target, { notify, note }),
           children: (
             <div className={css.statusOptions}>
-              <label className={badge.notify} htmlFor={notifyId} data-tip={t('run.notifyTip')}>
+              <label className={badge.notify} htmlFor={notifyId} data-wl-tip={t('run.notifyTip')}>
                 <button
                   id={notifyId}
                   type="button"

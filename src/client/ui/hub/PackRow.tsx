@@ -58,7 +58,7 @@ export function PackRow(props: {
     <span
       className={css.rowLead}
       data-tone={checkable ? undefined : props.lead?.tone}
-      data-tip={checkable ? undefined : props.lead?.tip}
+      data-wl-tip={checkable ? undefined : props.lead?.tip}
     >
       {checkable ? checkbox : <Icon name={props.lead?.icon ?? 'info'} size={15} />}
     </span>
@@ -66,7 +66,7 @@ export function PackRow(props: {
     checkbox
   )
   const text = (
-    <span className={pack.rowText} data-tip={props.tip}>
+    <span className={pack.rowText} data-wl-tip={props.tip}>
       <span className={css.rowTitle}>
         <span className={cx(css.rowName, props.mono === true && css.mono)}>{props.title}</span>
         {props.badge}
@@ -226,7 +226,7 @@ export function Callout(props: {
           className={css.calloutClose}
           data-testid={props.testId === undefined ? undefined : `${props.testId}-close`}
           aria-label={props.closeLabel}
-          data-tip={props.closeLabel}
+          data-wl-tip={props.closeLabel}
           onClick={props.onClose}
         >
           <Icon name="x" size={12} />

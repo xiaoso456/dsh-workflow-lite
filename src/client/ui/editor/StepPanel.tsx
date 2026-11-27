@@ -395,7 +395,7 @@ function MineEditor(
             ref={remove.anchorRef}
             type="button"
             className={cx(ui.btn, ui.icon, ui.small, ui.danger)}
-            data-tip={remove.open ? undefined : t('step.delete')}
+            data-wl-tip={remove.open ? undefined : t('step.delete')}
             aria-label={t('step.delete')}
             aria-expanded={remove.open}
             data-testid="wl-step-delete"

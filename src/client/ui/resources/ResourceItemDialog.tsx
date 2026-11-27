@@ -279,7 +279,7 @@ export function ResourceItemDialog(props: {
                       <button
                         type="button"
                         className={css.valuePeek}
-                        data-tip={t('skill.preview')}
+                        data-wl-tip={t('skill.preview')}
                         aria-label={t('skill.preview')}
                         data-testid="wl-resource-skill-preview"
                         onClick={() => setPreviewing(known.name)}

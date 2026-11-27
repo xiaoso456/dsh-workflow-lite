@@ -133,7 +133,7 @@ export function VersionsDialog(props: {
                       aria-current={on ? 'true' : undefined}
                       data-testid="wl-ver-memory"
                       data-memory-id={entry.id}
-                      data-tip={entry.id}
+                      data-wl-tip={entry.id}
                       onClick={() => setPicked(entry.id)}
                     >
                       <span className={wf.wfIcon}>

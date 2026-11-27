@@ -488,7 +488,7 @@ function MemoryDetail(props: {
           <button
             type="button"
             className={cx(ui.btn, ui.small, ui.soft)}
-            data-tip={t('mem.viewTip')}
+            data-wl-tip={t('mem.viewTip')}
             data-testid="wl-hub-mem-view"
             onClick={() => setViewing(entry.id)}
           >
@@ -546,7 +546,7 @@ function MemoryDetail(props: {
                     key={workflow}
                     type="button"
                     className={css.usedChip}
-                    data-tip={t('hub.wfOpenTip')}
+                    data-wl-tip={t('hub.wfOpenTip')}
                     data-testid="wl-hub-mem-workflow"
                     onClick={() => props.onOpen(workflow)}
                   >

@@ -62,7 +62,7 @@ export function CallPane(props: { t: T; hub: TriggerHub; entry: TriggerEntry }):
       <div className={css.box}>
         <div className={css.field}>
           <span className={css.key}>{t('trigger.url')}</span>
-          <code className={css.value} data-tip={readableUrl(endpoint.url)}>
+          <code className={css.value} data-wl-tip={readableUrl(endpoint.url)}>
             {readableUrl(endpoint.url)}
           </code>
           <CopyButton t={t} text={endpoint.url} testId="wl-hub-trg-copy-url" />
@@ -126,7 +126,7 @@ export function CallPane(props: { t: T; hub: TriggerHub; entry: TriggerEntry }):
                 type="button"
                 className={cx(ui.btn, ui.small)}
                 disabled={!live || ping === 'sending'}
-                data-tip={live ? undefined : t('trigger.pingOff')}
+                data-wl-tip={live ? undefined : t('trigger.pingOff')}
                 data-testid="wl-hub-trg-ping"
                 onClick={confirm.toggle}
               >

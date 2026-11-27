@@ -112,7 +112,7 @@ function TrialSummary(props: {
     <span
       className={css.summary}
       data-tone={verdict.tone}
-      data-tip={full}
+      data-wl-tip={full}
       data-testid="wl-trigger-try-result"
     >
       {verdict.tone === 'bad' && <Icon name="alert" size={14} />}

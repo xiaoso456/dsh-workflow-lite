@@ -33,7 +33,7 @@ export function WhenChip(props: {
     ) : null
   }
   return (
-    <span className={css.whenChip} data-when={whenKind(when)} data-tip={when}>
+    <span className={css.whenChip} data-when={whenKind(when)} data-wl-tip={when}>
       {when === 'pass' ? t('edge.pass') : when === 'fail' ? t('edge.fail') : when}
     </span>
   )
@@ -63,7 +63,7 @@ export function LinkRow(props: {
       data-testid={props.testId}
       data-id={edge.id}
       data-taken={props.taken}
-      data-tip={props.takenLabel}
+      data-wl-tip={props.takenLabel}
       onClick={props.onPick}
     >
       <span className={css.lead}>

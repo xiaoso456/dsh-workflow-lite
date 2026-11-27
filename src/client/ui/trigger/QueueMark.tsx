@@ -27,7 +27,7 @@ export function QueueMark(props: {
     <span
       className={cx(css.queue, props.className)}
       hidden={count === 0}
-      data-tip={count === 0 ? undefined : t('trigger.queuedTip').replace('{n}', n)}
+      data-wl-tip={count === 0 ? undefined : t('trigger.queuedTip').replace('{n}', n)}
       data-testid={props.testId}
     >
       <Icon name="hourglass" size={11} />

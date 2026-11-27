@@ -84,7 +84,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
       <button
         type="button"
         className={cx(ui.btn, ui.icon)}
-        data-tip={t('tool.preview')}
+        data-wl-tip={t('tool.preview')}
         aria-label={t('tool.preview')}
         data-testid="wl-preview"
         disabled={props.empty}
@@ -104,7 +104,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
             <button
               type="button"
               className={css.runMain}
-              data-tip={runTip}
+              data-wl-tip={runTip}
               aria-label={runTip}
               data-testid="wl-run-start"
               data-busy={props.starting}
@@ -122,7 +122,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
             <button
               type="button"
               className={css.runMore}
-              data-tip={t('launch.pick')}
+              data-wl-tip={t('launch.pick')}
               aria-label={t('launch.pick')}
               aria-expanded={open}
               aria-haspopup="dialog"

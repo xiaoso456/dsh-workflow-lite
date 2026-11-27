@@ -24,7 +24,7 @@ export function EditActions(props: {
         type="button"
         className={css.editAction}
         data-tone="confirm"
-        data-tip={`${t('common.confirm')} · Enter`}
+        data-wl-tip={`${t('common.confirm')} · Enter`}
         aria-label={t('common.confirm')}
         data-testid="wl-edit-confirm"
         onMouseDown={(event) => event.preventDefault()}
@@ -35,7 +35,7 @@ export function EditActions(props: {
       <button
         type="button"
         className={css.editAction}
-        data-tip={`${t('common.cancel')} · Esc`}
+        data-wl-tip={`${t('common.cancel')} · Esc`}
         aria-label={t('common.cancel')}
         data-testid="wl-edit-cancel"
         onMouseDown={(event) => event.preventDefault()}

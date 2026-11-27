@@ -38,7 +38,7 @@ export function FilterChip(props: { t: T; filter: SearchFilter }): React.JSX.Ele
       type="button"
       className={cx(hub.filterChip, ui.fade)}
       aria-label={`${filter.label} · ${t('hub.clearShow')}`}
-      data-tip={t('hub.showing')
+      data-wl-tip={t('hub.showing')
         .replace('{label}', filter.label)
         .replace('{n}', String(filter.count))}
       data-testid={filter.testId}

@@ -78,7 +78,7 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
                 data-when={data.when}
                 data-selected={props.selected === true}
                 // 长条件在线上只露一截，悬停时弹出全文。
-                data-tip={text.length > LABEL_FULL_AT ? text : undefined}
+                data-wl-tip={text.length > LABEL_FULL_AT ? text : undefined}
                 onClick={() => data.onPick(id)}
               >
                 {data.back && <Icon name="loop" size={11} />}

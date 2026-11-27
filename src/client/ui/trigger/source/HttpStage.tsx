@@ -226,7 +226,7 @@ function Snippets(props: {
             type="button"
             className={cx(benchButton, benchPrimary)}
             disabled={blocked !== undefined}
-            data-tip={blocked}
+            data-wl-tip={blocked}
             data-testid="wl-trigger-ping"
             onClick={confirm.toggle}
           >

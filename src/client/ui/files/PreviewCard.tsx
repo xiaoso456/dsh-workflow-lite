@@ -73,7 +73,7 @@ export function PreviewCard(props: {
             <button
               type="button"
               className={cx(ui.btn, ui.icon, ui.small)}
-              data-tip={t('file.edit')}
+              data-wl-tip={t('file.edit')}
               aria-label={t('file.edit')}
               data-testid={`${props.testId}-edit`}
               onClick={() => setOpen('edit')}
@@ -84,7 +84,7 @@ export function PreviewCard(props: {
           <button
             type="button"
             className={cx(ui.btn, ui.icon, ui.small)}
-            data-tip={t('run.viewAll')}
+            data-wl-tip={t('run.viewAll')}
             aria-label={t('run.viewAll')}
             data-testid={`${props.testId}-view`}
             onClick={() => setOpen('view')}

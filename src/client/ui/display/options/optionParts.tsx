@@ -24,7 +24,7 @@ export function FromPicker(props: {
   const { t } = props
   return (
     <div className={filterCss.optLine}>
-      <span className={filterCss.optLabel} data-tip={props.tip}>
+      <span className={filterCss.optLabel} data-wl-tip={props.tip}>
         {t('display.from')}
       </span>
       <div className={css.optGrow}>
@@ -58,7 +58,7 @@ export function OptSwitch(props: {
       role="switch"
       aria-checked={props.on}
       className={css.optSwitch}
-      data-tip={props.tip}
+      data-wl-tip={props.tip}
       data-testid={props.testId}
       onClick={props.onToggle}
     >
@@ -79,7 +79,7 @@ export function SegLine<V extends string>(props: {
 }): React.JSX.Element {
   return (
     <div className={filterCss.optLine}>
-      <span className={filterCss.optLabel} data-tip={props.tip}>
+      <span className={filterCss.optLabel} data-wl-tip={props.tip}>
         {props.label}
       </span>
       <div className={css.optGrow}>
@@ -113,7 +113,7 @@ export function GroupHead(props: {
         <span className={css.optHeadSub}>{props.sub}</span>
       )}
       {props.tip !== undefined && (
-        <span className={css.optTip} data-tip={props.tip} aria-label={props.tip} role="img">
+        <span className={css.optTip} data-wl-tip={props.tip} aria-label={props.tip} role="img">
           <Icon name="info" size={12} />
         </span>
       )}

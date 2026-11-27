@@ -94,7 +94,7 @@ export function MemoryPicker(props: {
             disabled={props.busy}
             data-testid="wl-memory-option"
             data-memory-id={entry.id}
-            {...(entry.description.trim() === '' ? {} : { 'data-tip': entry.description })}
+            {...(entry.description.trim() === '' ? {} : { 'data-wl-tip': entry.description })}
             onClick={() => props.onPick(entry)}
           >
             <Icon name="memory" size={14} />

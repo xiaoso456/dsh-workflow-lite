@@ -34,7 +34,7 @@ import css from './fireRow.module.css'
 /** 方式：图标 + 名字（清单里名字收起来，悬停看）。 */
 function How(props: { icon: IconName; text: string }): React.JSX.Element {
   return (
-    <span className={css.how} data-tip={props.text}>
+    <span className={css.how} data-wl-tip={props.text}>
       <Icon name={props.icon} size={13} />
       <span className={css.howText}>{props.text}</span>
     </span>
@@ -108,7 +108,7 @@ export function FireRow(props: {
         <button
           type="button"
           className={css.run}
-          data-tip={t('trigger.openRun')}
+          data-wl-tip={t('trigger.openRun')}
           data-testid="wl-trigger-open-run"
           onClick={() => props.onOpenRun(run)}
         >

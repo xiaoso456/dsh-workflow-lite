@@ -297,7 +297,7 @@ function Preview(props: {
               }
               badge={
                 version.n === preview.current ? (
-                  <span className={hub.tag} data-tip={t('pack.contentIs')}>
+                  <span className={hub.tag} data-wl-tip={t('pack.contentIs')}>
                     {t('ver.current')}
                   </span>
                 ) : null
@@ -734,7 +734,7 @@ function ImportTriggers(props: {
                 aria-label={t('pack.trg.switch').replace('{name}', name)}
                 className={ui.switch}
                 disabled={blocked}
-                data-tip={blocked ? [...gaps, t('pack.trg.gapFix')].join('\n') : undefined}
+                data-wl-tip={blocked ? [...gaps, t('pack.trg.gapFix')].join('\n') : undefined}
                 data-testid={`wl-pack-trigger-on-${card.node}`}
                 onClick={() =>
                   props.onEnable(

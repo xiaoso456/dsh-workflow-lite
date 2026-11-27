@@ -128,7 +128,7 @@ export function RunTopBar(
               <button
                 type="button"
                 className={cx(ui.btn, ui.icon)}
-                data-tip={`${t('tool.undo')}  Ctrl+Z`}
+                data-wl-tip={`${t('tool.undo')}  Ctrl+Z`}
                 aria-label={t('tool.undo')}
                 data-testid="wl-undo"
                 disabled={!props.history.canUndo}
@@ -139,7 +139,7 @@ export function RunTopBar(
               <button
                 type="button"
                 className={cx(ui.btn, ui.icon)}
-                data-tip={`${t('tool.redo')}  Ctrl+Shift+Z`}
+                data-wl-tip={`${t('tool.redo')}  Ctrl+Shift+Z`}
                 aria-label={t('tool.redo')}
                 data-testid="wl-redo"
                 disabled={!props.history.canRedo}
@@ -151,7 +151,7 @@ export function RunTopBar(
               <button
                 type="button"
                 className={cx(ui.btn, ui.icon)}
-                data-tip={`${t('tool.tidy')}  L`}
+                data-wl-tip={`${t('tool.tidy')}  L`}
                 aria-label={t('tool.tidy')}
                 data-testid="wl-tidy"
                 onClick={props.onTidy}
@@ -175,7 +175,7 @@ export function RunTopBar(
                 type="button"
                 className={cx(ui.btn, ui.small)}
                 disabled={!props.workflows.some((entry) => entry.name === summary.workflow)}
-                data-tip={
+                data-wl-tip={
                   props.workflows.some((entry) => entry.name === summary.workflow)
                     ? undefined
                     : t('run.templateGone')
@@ -190,7 +190,7 @@ export function RunTopBar(
                 <button
                   type="button"
                   className={cx(ui.btn, ui.small)}
-                  data-tip={summary.statePath}
+                  data-wl-tip={summary.statePath}
                   onClick={() =>
                     void copyText(summary.statePath ?? '').then((ok) => {
                       setCopied(ok)
@@ -211,7 +211,7 @@ export function RunTopBar(
                   <button
                     type="button"
                     className={cx(ui.btn, ui.icon, ui.fillOn)}
-                    data-tip={t('run.panelToggle')}
+                    data-wl-tip={t('run.panelToggle')}
                     aria-label={t('run.panelToggle')}
                     aria-pressed={props.panelOpen}
                     data-on={props.panelOpen}
@@ -299,7 +299,11 @@ export function RunMenuRow(props: {
         <Highlight text={item.workflow} needle={props.needle} />
       </span>
       {props.current && (
-        <span className={css.currentTag} data-tip={t('run.current')} data-testid="wl-run-current">
+        <span
+          className={css.currentTag}
+          data-wl-tip={t('run.current')}
+          data-testid="wl-run-current"
+        >
           {t('hub.current')}
         </span>
       )}
@@ -334,7 +338,7 @@ export function RunMenuRow(props: {
             type="button"
             className={top.rowAction}
             data-tone="ok"
-            data-tip={t('run.setCurrent')}
+            data-wl-tip={t('run.setCurrent')}
             aria-label={t('run.setCurrent')}
             data-testid="wl-run-bind"
             onClick={props.onBind}

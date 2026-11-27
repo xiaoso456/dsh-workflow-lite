@@ -27,7 +27,7 @@ export function TintChip(props: {
       className={cx(css.chip, props.className)}
       data-size={size}
       style={{ '--wl-chip': `var(--wl-c-${props.color})` } as React.CSSProperties}
-      data-tip={props.tip}
+      data-wl-tip={props.tip}
       data-testid={props.testId}
     >
       <Icon name={props.icon} size={size === 'sm' ? 10 : 12} />

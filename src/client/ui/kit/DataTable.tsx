@@ -121,7 +121,7 @@ export function DataTable(props: {
             ? undefined
             : ({ '--bar': (Math.abs(amount) / max).toFixed(3) } as React.CSSProperties)
         }
-        data-tip={!props.compact && shown.length > CELL_TIP ? value : undefined}
+        data-wl-tip={!props.compact && shown.length > CELL_TIP ? value : undefined}
       >
         {shown}
       </td>
@@ -149,7 +149,7 @@ export function DataTable(props: {
           <button
             type="button"
             className={css.sortButton}
-            data-tip={t(
+            data-wl-tip={t(
               sorted === undefined
                 ? 'table.sortAsc'
                 : sorted === 'asc'

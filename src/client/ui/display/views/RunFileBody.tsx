@@ -136,7 +136,7 @@ export function RunFileBody(props: {
             <span
               className={css.chip}
               data-side="left"
-              data-tip={t('display.filterTip').replace('{pattern}', filter.pattern)}
+              data-wl-tip={t('display.filterTip').replace('{pattern}', filter.pattern)}
               data-testid="wl-display-match"
             >
               <Icon name="search" size={11} />

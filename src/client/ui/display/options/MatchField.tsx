@@ -31,7 +31,7 @@ export function MatchField(props: {
   }
   return (
     <div className={filterCss.optLine}>
-      <span className={filterCss.optLabel} data-tip={t('display.matchTip')}>
+      <span className={filterCss.optLabel} data-wl-tip={t('display.matchTip')}>
         {t('display.filter')}
       </span>
       <div className={filterCss.filterBox}>
@@ -50,7 +50,7 @@ export function MatchField(props: {
             type="button"
             className={filterCss.clearFilter}
             aria-label={t('display.filter.clear')}
-            data-tip={t('display.filter.clear')}
+            data-wl-tip={t('display.filter.clear')}
             onClick={() => commit('')}
           >
             <Icon name="x" size={12} />

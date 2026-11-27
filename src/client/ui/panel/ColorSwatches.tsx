@@ -35,7 +35,7 @@ export function ColorSwatches(props: {
           aria-checked={props.value === color}
           className={css.swatch}
           data-color={color}
-          data-tip={t(`look.c.${color}` as LocaleKey)}
+          data-wl-tip={t(`look.c.${color}` as LocaleKey)}
           aria-label={t(`look.c.${color}` as LocaleKey)}
           data-testid={`${props.testId}-${color}`}
           onClick={() => props.onPick(color)}

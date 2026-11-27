@@ -114,7 +114,7 @@ export function Choices<V extends string>(props: {
           data-run-status={option.status}
           data-testid={option.testId}
           data-value={option.testId === undefined ? undefined : option.value}
-          data-tip={option.tip}
+          data-wl-tip={option.tip}
           onClick={() => props.onPick(option.value)}
         >
           {option.mark !== undefined && (
@@ -184,7 +184,7 @@ export function StepStatus(props: {
             aria-pressed={pinned}
             data-on={pinned}
             data-testid="wl-run-step-pin"
-            data-tip={t('run.pinHint')}
+            data-wl-tip={t('run.pinHint')}
             onClick={() => current.setField(['next'], togglePin(pins, id))}
           >
             <FadeMark on={pinned}>

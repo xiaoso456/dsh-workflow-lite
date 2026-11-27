@@ -221,7 +221,7 @@ function GanttRow(props: {
         type="button"
         className={css.ganttName}
         data-run-status={step.status}
-        data-tip={step.name}
+        data-wl-tip={step.name}
         onClick={() => props.onFocus(step.id)}
       >
         <Icon name={STEP_ICON[step.status]} size={12} />
@@ -301,7 +301,7 @@ function GanttBar(props: {
       data-run-status={tone}
       data-live={part.open}
       aria-label={step.name}
-      data-tip={[
+      data-wl-tip={[
         step.name,
         t(RUN_TEXT[SPAN_TONE[part.status]]),
         `${clockTime(part.from)}–${part.open === true ? t('hub.runNow') : clockTime(part.to)}`,

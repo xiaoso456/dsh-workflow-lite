@@ -109,7 +109,7 @@ export function RunResourceDetail(props: {
       onPointerLeave={() => props.onFocusFile(null)}
     >
       {description !== '' && (
-        <p className={css.desc} data-tip={description}>
+        <p className={css.desc} data-wl-tip={description}>
           {description}
         </p>
       )}
@@ -279,7 +279,7 @@ function ItemRow(props: {
 
   return (
     <li className={css.row} data-kind={item.kind} data-testid="wl-run-resource-item">
-      <button type="button" className={css.main} data-tip={title} onClick={props.onView}>
+      <button type="button" className={css.main} data-wl-tip={title} onClick={props.onView}>
         <span className={cx(badge.kindIcon, badge.icon)} data-kind={item.kind}>
           <Icon name={KIND_ICON[item.kind]} size={14} />
         </span>
@@ -297,7 +297,7 @@ function ItemRow(props: {
         <button
           type="button"
           className={cx(ui.btn, ui.icon, ui.small)}
-          data-tip={item.kind === 'file' ? t('file.view') : t('res.detail')}
+          data-wl-tip={item.kind === 'file' ? t('file.view') : t('res.detail')}
           aria-label={item.kind === 'file' ? t('file.view') : t('res.detail')}
           data-testid="wl-run-item-view"
           onClick={props.onView}
@@ -319,7 +319,7 @@ function ItemRow(props: {
             href={item.value.trim()}
             target="_blank"
             rel="noopener noreferrer"
-            data-tip={t('res.openLink')}
+            data-wl-tip={t('res.openLink')}
             aria-label={t('res.openLink')}
           >
             <Icon name="external" size={14} />

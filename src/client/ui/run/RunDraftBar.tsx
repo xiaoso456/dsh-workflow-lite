@@ -166,7 +166,7 @@ export function DraftBar(props: {
             if (event.key === 'Enter' && props.blocked === null) props.onSave()
           }}
         />
-        <label className={badge.notify} htmlFor={notifyId} data-tip={t('run.notifyTip')}>
+        <label className={badge.notify} htmlFor={notifyId} data-wl-tip={t('run.notifyTip')}>
           <button
             id={notifyId}
             type="button"
@@ -208,7 +208,7 @@ export function DraftBar(props: {
             current.conflicts.length > 0 ||
             props.blocked !== null
           }
-          data-tip={
+          data-wl-tip={
             current.conflicts.length > 0 ? t('run.resolveFirst') : (props.blocked ?? undefined)
           }
           data-testid="wl-run-save"

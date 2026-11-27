@@ -120,7 +120,7 @@ export function CommandBox(props: {
             className={cx(benchButton, benchMenu)}
             aria-haspopup="menu"
             aria-expanded={menu !== null}
-            data-tip={template === undefined ? undefined : t(template.desc)}
+            data-wl-tip={template === undefined ? undefined : t(template.desc)}
             data-testid="wl-trigger-template"
             onClick={() =>
               setMenu(
@@ -180,7 +180,7 @@ export function CommandBox(props: {
             className={cx(benchButton, benchPrimary)}
             disabled={empty || trial.kind === 'running'}
             aria-busy={trial.kind === 'running'}
-            data-tip={workspace === undefined ? t('trigger.cmd.tryNoWorkspace') : undefined}
+            data-wl-tip={workspace === undefined ? t('trigger.cmd.tryNoWorkspace') : undefined}
             data-testid="wl-trigger-try"
             onClick={workspace === undefined ? undefined : confirm.toggle}
           >

@@ -84,7 +84,7 @@ export function SourceSummary(props: {
       data-testid="wl-trigger-summary"
     >
       <div className={css.lines}>
-        <p className={css.say} data-tip={say} data-testid="wl-trigger-rule-title">
+        <p className={css.say} data-wl-tip={say} data-testid="wl-trigger-rule-title">
           <SwapText text={say} />
         </p>
         <p

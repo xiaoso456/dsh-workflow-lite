@@ -221,7 +221,7 @@ export function ShellButton(
             aria-expanded={menu !== null}
             aria-label={`${t('trigger.shell')}：${current?.label ?? name}`}
             data-changed={props.changed || undefined}
-            data-tip={current?.label}
+            data-wl-tip={current?.label}
             data-testid={props.testId}
             onClick={() =>
               setMenu(

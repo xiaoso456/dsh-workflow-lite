@@ -175,7 +175,7 @@ export function HubDialog(props: {
               className={cx(ui.btn, ui.icon, ui.small, css.sidePage)}
               aria-pressed={page === item.page}
               aria-label={t(item.label)}
-              data-tip={t(item.label)}
+              data-wl-tip={t(item.label)}
               data-testid={`wl-hub-${item.page}`}
               onClick={() => turn(item.page)}
             >

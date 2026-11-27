@@ -263,7 +263,7 @@ export function HostPicker(props: {
             <button
               type="button"
               className={cx(ui.btn, ui.icon, ui.small)}
-              data-tip={t('pick.typePath')}
+              data-wl-tip={t('pick.typePath')}
               aria-label={t('pick.typePath')}
               aria-pressed={typing}
               data-testid="wl-picker-type"
@@ -304,7 +304,7 @@ export function HostPicker(props: {
                   type="button"
                   className={css.place}
                   aria-current={place.path === listing.path ? 'true' : undefined}
-                  data-tip={place.path}
+                  data-wl-tip={place.path}
                   onClick={() => go(place.path)}
                 >
                   <FadeMark on={place.path === listing.path}>

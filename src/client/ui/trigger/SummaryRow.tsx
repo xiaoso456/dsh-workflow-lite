@@ -86,7 +86,7 @@ export function SummaryRow(props: {
       <span
         className={cx(css.summary, props.lines === 2 && css.two)}
         data-blank={blank || undefined}
-        data-tip={props.tip}
+        data-wl-tip={props.tip}
         data-testid={`${props.testId}-summary`}
       >
         {blank ? (props.empty ?? '') : props.summary}

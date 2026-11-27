@@ -21,7 +21,7 @@ export function WorkflowTriggerMark(props: { t: T; mark: Mark }): React.JSX.Elem
     <span
       className={css.mark}
       data-tone={mark.on === 0 || mark.paused ? 'quiet' : 'on'}
-      data-tip={workflowTriggerTip(t, mark)}
+      data-wl-tip={workflowTriggerTip(t, mark)}
       data-testid="wl-wf-trigger-mark"
     >
       <Icon name="bolt" size={12} />

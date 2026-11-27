@@ -138,7 +138,7 @@ export function ResourcePanel(props: {
           type="button"
           className={cx(ui.btn, ui.icon, ui.small, rows.fileRowRemove)}
           aria-label={t('res.unlink')}
-          data-tip={t('res.unlink')}
+          data-wl-tip={t('res.unlink')}
           onClick={() => props.onEdit({ type: 'removeEdge', id: edge.id })}
         >
           <Icon name="x" size={13} />
@@ -233,7 +233,7 @@ export function ResourcePanel(props: {
               <button
                 type="button"
                 className={cx(ui.btn, ui.icon, ui.small, res.valueAction)}
-                data-tip={t('mem.view')}
+                data-wl-tip={t('mem.view')}
                 aria-label={t('mem.view')}
                 data-testid="wl-memory-view"
                 onClick={() => setViewing(true)}

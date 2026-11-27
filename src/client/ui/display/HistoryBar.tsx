@@ -119,7 +119,7 @@ export function HistoryBar(props: {
               type="button"
               className={cx(shared.historyBack, 'nodrag')}
               data-new={props.newer || undefined}
-              data-tip={props.newer ? t('history.newer') : t('history.back')}
+              data-wl-tip={props.newer ? t('history.newer') : t('history.back')}
               aria-label={t('history.back')}
               data-testid="wl-display-history-back"
               onClick={(event) => {

@@ -223,13 +223,13 @@ export function Stepper(props: StepperProps): React.JSX.Element {
       className={cx(css.zoom, props.className)}
       aria-disabled={off || undefined}
       data-compact={props.compact === true || undefined}
-      data-tip={props.tip}
+      data-wl-tip={props.tip}
     >
       <button
         type="button"
         className={css.zoomStep}
         aria-label={props.lessLabel}
-        data-tip={off ? undefined : props.lessLabel}
+        data-wl-tip={off ? undefined : props.lessLabel}
         disabled={off || atMin}
         data-testid={`${props.testId}-less`}
         {...less}
@@ -285,7 +285,7 @@ export function Stepper(props: StepperProps): React.JSX.Element {
         type="button"
         className={css.zoomStep}
         aria-label={props.moreLabel}
-        data-tip={off ? undefined : props.moreLabel}
+        data-wl-tip={off ? undefined : props.moreLabel}
         disabled={off || atMax}
         data-testid={`${props.testId}-more`}
         {...more}

@@ -58,7 +58,7 @@ export function ListenStatus(props: { t: T; rpc: WorkflowLiteRpc }): React.JSX.E
       </span>
       <div className={hub.itemText}>
         <span className={hub.itemTitle}>{t('cfg.listen')}</span>
-        <span className={cx(hub.itemDesc, css.listenDesc)} data-tip={desc} data-tone={tone}>
+        <span className={cx(hub.itemDesc, css.listenDesc)} data-wl-tip={desc} data-tone={tone}>
           <SwapText text={desc} />
         </span>
       </div>

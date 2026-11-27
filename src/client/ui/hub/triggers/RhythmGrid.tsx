@@ -76,7 +76,7 @@ export function RhythmGrid(props: {
                 className={css.cell}
                 data-night={hour < 7 || hour > 21 || undefined}
                 data-now={(row === today && hour === hourNow) || undefined}
-                data-tip={
+                data-wl-tip={
                   cell
                     ? t('hub.trgCellTip')
                         .replace('{day}', day)

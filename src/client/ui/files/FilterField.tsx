@@ -31,7 +31,7 @@ function FlagButton(props: {
       className={css.flag}
       aria-pressed={props.on}
       aria-label={props.label}
-      data-tip={props.label}
+      data-wl-tip={props.label}
       data-testid={props.testId}
       onClick={props.onToggle}
     >
@@ -133,7 +133,7 @@ export function FilterField(props: {
               type="button"
               className={css.clearFilter}
               aria-label={t('display.filter.clear')}
-              data-tip={t('display.filter.clear')}
+              data-wl-tip={t('display.filter.clear')}
               data-testid="wl-display-filter-clear"
               onClick={() => commit('')}
             >

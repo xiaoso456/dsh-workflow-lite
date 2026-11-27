@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 展示模式的画布：只读，步骤排成骨架、其余停靠在步骤上下、看板摆成展台（见 model/showLayout.ts）。
  *
  * - 平移、缩放沿用编辑画布的手势（同一个 React Flow，不交节点给它，画的东西挂在它的视口层里）。
- * - 点步骤：旁边弹出速看卡；左右键按先后走一遍；Esc 收起。双击空白回编辑模式（交给外面）。
+ * - 点步骤、停靠条：旁边弹出速看卡（配置详情）；左右键按步骤先后走一遍；Esc 收起。双击空白回编辑模式（交给外面）。
  * - 看板：单击进入交互，Esc 或点别处退出；双击放大查看。
  * - 切过来时步骤、停靠条、看板从编辑画布上的位置滑到展示位置，线淡入；只动 transform 和 opacity。
  *
@@ -27,7 +27,7 @@ import type {
   WorkflowEntry,
 } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
-import { type ShowLayout, type ShowPick, showLayout } from '../../model/showLayout.ts'
+import { type Box, type ShowLayout, type ShowPick, showLayout } from '../../model/showLayout.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
 import { MAX_ZOOM, MIN_ZOOM, useWheelZoom } from '../canvas/hooks/useWheelZoom.ts'
@@ -36,6 +36,7 @@ import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import { dockWidthOf } from './ShowDockBox.tsx'
 import { PEEK_W, ShowPeek } from './ShowPeek.tsx'
 import { NO_HOVER, type ShowHover, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
@@ -82,7 +83,14 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const flow = useReactFlow<FlowNode, FlowEdge>()
   const wrapRef = useRef<HTMLDivElement>(null)
   useWheelZoom({ wrapRef, flow })
-  const layout = useMemo(() => showLayout(doc, analysis, pick), [doc, analysis, pick])
+  const dockWidth = useMemo(
+    () => dockWidthOf(t, doc, props.memories, props.answers),
+    [t, doc, props.memories, props.answers],
+  )
+  const layout = useMemo(
+    () => showLayout(doc, analysis, pick, dockWidth),
+    [doc, analysis, pick, dockWidth],
+  )
   const layoutRef = useRef(layout)
   layoutRef.current = layout
 
@@ -180,17 +188,17 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     if (ready) fitAll()
   }, [pick, ready, fitAll])
 
-  // 图变了、速看卡指着的步骤没了：收起来。
+  // 图变了、速看卡指着的步骤或停靠条没了：收起来。
   useEffect(() => {
-    if (peek !== null && !layout.order.includes(peek.id)) setPeek(null)
+    if (peek !== null && boxOf(layout, peek.id) === undefined) setPeek(null)
     if (live !== null && !layout.boards.some((board) => board.id === live)) setLive(null)
   }, [layout, peek, live])
 
-  /** 速看卡摆在步骤旁边：右边放得下放右边，否则放左边；上沿和步骤对齐，夹在视图里。 */
+  /** 速看卡摆在点开的那张旁边：右边放得下放右边，否则放左边；上沿和它对齐，夹在视图里。 */
   const peekAt = useCallback(
     (id: string, viewport: Viewport): { left: number; top: number } | null => {
       const wrap = wrapRef.current
-      const step = layoutRef.current.steps.find((one) => one.id === id)
+      const step = boxOf(layoutRef.current, id)
       if (wrap === null || step === undefined) return null
       const z = viewport.zoom
       const right = (step.x + step.w) * z + viewport.x + 12
@@ -221,8 +229,11 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const wrap = wrapRef.current
       const shown = layoutRef.current
       if (wrap === null || shown.order.length === 0) return
+      // 开着的是停靠条：从它停的那一步接着走。
+      const from =
+        peek === null ? null : (shown.docks.find((dock) => dock.id === peek.id)?.step ?? peek.id)
       const index =
-        peek === null ? (dir === 1 ? -1 : shown.order.length) : shown.order.indexOf(peek.id)
+        from === null ? (dir === 1 ? -1 : shown.order.length) : shown.order.indexOf(from)
       const id = shown.order[Math.max(0, Math.min(shown.order.length - 1, index + dir))] as string
       const step = shown.steps.find((one) => one.id === id)
       if (step === undefined) return
@@ -282,7 +293,17 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     [peek, openPeek],
   )
 
-  const peekStep = peek === null ? null : peek.id
+  const onDock = useCallback(
+    (id: string): void => {
+      if (peek?.id === id) setPeek(null)
+      else openPeek(id)
+    },
+    [peek, openPeek],
+  )
+
+  const peekId = peek === null ? null : peek.id
+  /** 速看卡讲的是哪张卡：点的是拆开的一条时是它所在的资源，并标出是第几项。 */
+  const peekDock = peek === null ? undefined : layout.docks.find((dock) => dock.id === peek.id)
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 在这一层收展示画布里的按键（左右键、Esc）
     <div
@@ -341,11 +362,12 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               memories={props.memories}
               workflows={props.workflows}
               hover={hover}
-              peek={peekStep}
+              peek={peekId}
               live={live}
               enter={enter}
               onHover={setHover}
               onStep={onStep}
+              onDock={onDock}
               onStatus={onStatus}
               onBoard={onBoard}
               onBoardOpen={onBoardOpen}
@@ -359,8 +381,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
           key={peek.id}
           t={t}
           doc={doc}
-          step={peek.id}
+          id={peekDock?.node ?? peek.id}
+          item={peekDock?.item ?? null}
           run={run?.nodes[peek.id]}
+          files={run?.files}
           memories={props.memories}
           answers={props.answers}
           at={peek.at}
@@ -382,6 +406,11 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   )
 }
 
+/** 一张步骤或停靠条在展示布局里的框。 */
+function boxOf(shown: ShowLayout, id: string): Box | undefined {
+  return shown.steps.find((one) => one.id === id) ?? shown.docks.find((one) => one.id === id)
+}
+
 /**
  * 进场位移：每块在编辑画布上的屏幕位置换算到展示画布的坐标，减去展示位置。
  * 编辑画布上没有对应卡片的（入口、线）不在表里，直接淡入。
@@ -401,8 +430,15 @@ function enterOffsets(
     const sy = p.y * was.zoom + was.y
     out.set(id, { dx: (sx - now.x) / now.zoom - x, dy: (sy - now.y) / now.zoom - y })
   }
-  for (const box of [...shown.steps, ...shown.docks, ...shown.boards, ...shown.triggers]) {
-    put(box.id, box.x, box.y)
+  for (const box of [...shown.steps, ...shown.boards, ...shown.triggers]) put(box.id, box.x, box.y)
+  // 拆开的几条都从同一张卡的位置滑出来（按停靠条自己的 id 记位移）。
+  for (const dock of shown.docks) {
+    const p = at.get(dock.node)
+    if (p === undefined) continue
+    out.set(dock.id, {
+      dx: (p.x * was.zoom + was.x - now.x) / now.zoom - dock.x,
+      dy: (p.y * was.zoom + was.y - now.y) / now.zoom - dock.y,
+    })
   }
   return out
 }

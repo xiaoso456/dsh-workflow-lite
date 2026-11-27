@@ -159,7 +159,7 @@ export function UpRow(props: {
       type="button"
       className={cx(css.row, css.upRow)}
       data-testid={props.testId}
-      data-tip={props.tip}
+      data-wl-tip={props.tip}
       tabIndex={props.tabIndex}
       onClick={props.onClick}
     >

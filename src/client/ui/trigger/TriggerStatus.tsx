@@ -128,7 +128,7 @@ export function TriggerStatus(props: {
             <span
               className={cx(css.statusLine, tone.tone)}
               data-tone={stateTone(state, face)}
-              data-tip={status}
+              data-wl-tip={status}
             >
               <span className={tone.dot} aria-hidden="true" />
               {/*

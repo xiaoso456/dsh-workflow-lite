@@ -81,7 +81,7 @@ export function CopyButton(props: {
     <button
       type="button"
       className={cx(ui.btn, ui.icon, ui.small)}
-      data-tip={copied ? t('common.copied') : label}
+      data-wl-tip={copied ? t('common.copied') : label}
       aria-label={label}
       disabled={text === null}
       onClick={() => {
@@ -161,7 +161,7 @@ export function BrokenImagesHint(props: { t: T; count: number }): React.JSX.Elem
       className={css.brokenHint}
       role="img"
       aria-label={props.t('file.brokenImages').replace('{n}', String(props.count))}
-      data-tip={props.t('file.brokenImagesTip').replace('{n}', String(props.count))}
+      data-wl-tip={props.t('file.brokenImagesTip').replace('{n}', String(props.count))}
       data-testid="wl-broken-images"
     >
       <Icon name="alert" size={15} />

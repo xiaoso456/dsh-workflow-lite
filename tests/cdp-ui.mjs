@@ -324,7 +324,7 @@ async function run(session) {
     session,
     `${strokeOf(`scan->implement#${CONDITION}`)} === ${legendStroke('custom')}`,
   )
-  const conditionLabel = `[...document.querySelectorAll('.react-flow__edgelabel-renderer button[data-when]')].find((el) => el.dataset.tip === ${JSON.stringify(CONDITION)})`
+  const conditionLabel = `[...document.querySelectorAll('.react-flow__edgelabel-renderer button[data-when]')].find((el) => el.dataset.wlTip === ${JSON.stringify(CONDITION)})`
   check(
     await session.evaluate(`${conditionLabel} !== undefined`),
     '线上的长条件应带一份全文悬停提示',
@@ -361,7 +361,7 @@ async function run(session) {
   const hubButton = await session.evaluate(`(() => {
     const el = document.querySelector('[data-testid="wl-hub-open"]');
     const r = el.getBoundingClientRect();
-    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tip: el.dataset.tip };
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), tip: el.dataset.wlTip };
   })()`)
   await mouseMove(session, hubButton)
   await waitFor(session, `${tipText} === ${JSON.stringify(hubButton.tip)}`)

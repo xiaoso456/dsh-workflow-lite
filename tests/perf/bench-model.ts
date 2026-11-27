@@ -20,6 +20,9 @@ import { join } from 'node:path'
 import { mountedIn, regionFor, viewOf } from '../../src/client/model/cull.ts'
 import { sameRouting } from '../../src/client/model/docShape.ts'
 import { tidy } from '../../src/client/model/layout.ts'
+import { packRows } from '../../src/client/model/packRows.ts'
+import { SHOW_TYPES, showLayout } from '../../src/client/model/showLayout.ts'
+import { textWidth } from '../../src/client/model/textWidth.ts'
 import { buildRoutes, type RouteBase } from '../../src/client/ui/canvas/flow/buildRoutes.ts'
 import { workflowFile } from '../../src/host/store/paths.ts'
 import { createRepository, reportProblems } from '../../src/host/store/repository.ts'
@@ -63,6 +66,13 @@ async function laidOut(copies: number): Promise<WorkflowDocument> {
     ...doc,
     nodes: doc.nodes.map((node) => ({ ...node, position: positions[node.id] ?? node.position })),
   }
+}
+
+// 展示模式码停靠条：一边通常十来块，这里看块很多时（O(n²)）还撑不撑得住。
+console.log('\n■ 码停靠条')
+for (const n of [12, 100, 1000]) {
+  const widths = Array.from({ length: n }, (_, i) => 52 + ((i * 37) % 170))
+  row(`${n} 块`, ms(await time(50, () => packRows(widths, 216, 4))))
 }
 
 for (const copies of arg('copies', '4,16')) {
@@ -128,6 +138,12 @@ for (const copies of arg('copies', '4,16')) {
   row('改动比对', ms(await time(50, () => graphChanges(doc, edited))))
   // 打字时每个字判一次「结构 / 走线没变」，判成没变就沿用图分析和全图走线。
   row('判断走线没变', ms(await time(200, () => sameRouting(doc, edited))))
+
+  // 展示模式：整张图的展示布局（停靠条按名字估宽、码排）。
+  const analysis = analyzeGraph(doc)
+  const dockWidth = ({ node }: { node: string }): number => 40 + textWidth(node, 12)
+  const pickAll = { types: SHOW_TYPES, desc: false, split: true }
+  row('展示布局', ms(await time(20, () => showLayout(doc, analysis, pickAll, dockWidth))))
 
   // 大图只挂视口附近的：换区域时挑一次要挂哪些（1600×960 的视口，缩放 1 和 0.3）。
   const routes = buildRoutes({ doc, dragging: {}, sized: 0, sizes, routeBase: { current: null } })

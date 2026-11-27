@@ -233,7 +233,7 @@ export function DisplayCard(
         if (!settingsOpen) data.onFocusFile(null)
       }}
     >
-      <span className={dcss.head} data-tip={data.note === '' ? undefined : data.note}>
+      <span className={dcss.head} data-wl-tip={data.note === '' ? undefined : data.note}>
         <span
           className={dcss.tab}
           data-kind={display.item.kind}
@@ -266,7 +266,7 @@ export function DisplayCard(
               className={cx(own.action, 'nodrag')}
               aria-pressed={settingsOpen}
               aria-haspopup="dialog"
-              data-tip={settingsOpen ? undefined : env.t('display.settings')}
+              data-wl-tip={settingsOpen ? undefined : env.t('display.settings')}
               aria-label={env.t('display.settings')}
               data-testid="wl-display-settings-open"
               onClick={(event) => {
@@ -283,7 +283,7 @@ export function DisplayCard(
               type="button"
               className={cx(own.action, 'nodrag')}
               aria-pressed={interactive}
-              data-tip={interactive ? display.leaveText : display.interactText}
+              data-wl-tip={interactive ? display.leaveText : display.interactText}
               aria-label={interactive ? display.leaveText : display.interactText}
               data-testid="wl-display-interact"
               onClick={(event) => {
@@ -298,7 +298,7 @@ export function DisplayCard(
             <button
               type="button"
               className={cx(own.action, 'nodrag')}
-              data-tip={env.t('display.lastRunTip').replace('{time}', shortTime(found.mtime))}
+              data-wl-tip={env.t('display.lastRunTip').replace('{time}', shortTime(found.mtime))}
               aria-label={env.t('display.lastRun').replace('{time}', shortTime(found.mtime))}
               data-testid="wl-display-last-run"
               onClick={(event) => {
@@ -313,7 +313,7 @@ export function DisplayCard(
             <button
               type="button"
               className={cx(own.action, 'nodrag')}
-              data-tip={display.openText}
+              data-wl-tip={display.openText}
               aria-label={display.openText}
               data-testid="wl-display-open"
               onClick={(event) => {
@@ -350,7 +350,7 @@ export function DisplayCard(
       {data.shared && (
         <span
           className={css.resShared}
-          data-tip={data.sharedText}
+          data-wl-tip={data.sharedText}
           data-testid="wl-resource-shared-tag"
         >
           <Icon name="shared" size={11} />
@@ -359,7 +359,7 @@ export function DisplayCard(
       {selected && !interactive && (
         <span
           className={cx(own.grip, 'nodrag nopan')}
-          data-tip={display.resizeText}
+          data-wl-tip={display.resizeText}
           aria-hidden="true"
           data-testid="wl-display-resize"
           onPointerDown={startResize}
@@ -420,7 +420,7 @@ export function DisplayCard(
         type="source"
         position={Position.Right}
         className={cx(css.handle, css.handleOut, css.handleRead)}
-        data-tip={data.readText}
+        data-wl-tip={data.readText}
       />
       <BusHandles used={data.used} />
     </div>

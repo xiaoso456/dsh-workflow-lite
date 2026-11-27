@@ -50,7 +50,7 @@ export function TableOptions(props: {
         onChange={(from) => set({ from })}
       />
       <div className={filterCss.optLine} data-align="top">
-        <span className={filterCss.optLabel} data-tip={t('display.columnsTip')}>
+        <span className={filterCss.optLabel} data-wl-tip={t('display.columnsTip')}>
           {t('display.columns')}
         </span>
         {names.length === 0 ? (
@@ -69,7 +69,7 @@ export function TableOptions(props: {
                   aria-pressed={!off}
                   disabled={last}
                   data-off={off || undefined}
-                  data-tip={off ? undefined : t('table.hideColumn')}
+                  data-wl-tip={off ? undefined : t('table.hideColumn')}
                   data-testid="wl-display-column"
                   onClick={() => toggle(name)}
                 >
@@ -81,7 +81,7 @@ export function TableOptions(props: {
         )}
       </div>
       <div className={filterCss.optLine}>
-        <span className={filterCss.optLabel} data-tip={t('display.sortTip')}>
+        <span className={filterCss.optLabel} data-wl-tip={t('display.sortTip')}>
           {t('display.sort')}
         </span>
         <div className={css.optGrow}>

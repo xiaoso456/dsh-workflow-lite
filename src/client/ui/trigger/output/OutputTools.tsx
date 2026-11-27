@@ -87,7 +87,7 @@ export function OutputTools(props: {
         type="button"
         className={cx(ui.btn, ui.icon, ui.small, css.tool)}
         aria-label={t('out.copyAll')}
-        data-tip={t(copied ? 'trigger.copied' : 'out.copyAll')}
+        data-wl-tip={t(copied ? 'trigger.copied' : 'out.copyAll')}
         disabled={none}
         data-testid={`${props.testId}-copy`}
         onClick={() =>
@@ -121,7 +121,7 @@ function ClearButton(props: {
         className={cx(ui.btn, ui.icon, ui.small, css.tool)}
         aria-label={t('out.clear')}
         aria-expanded={confirm.open}
-        data-tip={confirm.open ? undefined : t('out.clear')}
+        data-wl-tip={confirm.open ? undefined : t('out.clear')}
         disabled={props.disabled}
         data-testid={props.testId}
         onClick={confirm.toggle}
@@ -152,7 +152,7 @@ function Tool(props: {
       type="button"
       className={cx(ui.btn, ui.icon, ui.small, css.tool)}
       aria-label={props.label}
-      data-tip={props.label}
+      data-wl-tip={props.label}
       disabled={props.disabled === true}
       data-testid={props.testId}
       onClick={props.onClick}
@@ -178,7 +178,7 @@ function Toggle(props: {
       aria-label={props.label}
       aria-pressed={props.on}
       data-tone={props.tone}
-      data-tip={props.label}
+      data-wl-tip={props.label}
       data-testid={props.testId}
       onClick={props.onClick}
     >

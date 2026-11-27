@@ -89,7 +89,7 @@ export function TitleEdit(props: {
         type="button"
         className={css.pen}
         aria-label={props.label}
-        data-tip={props.label}
+        data-wl-tip={props.label}
         data-testid={`${props.testId}-rename`}
         onClick={() => setEditing(true)}
       >

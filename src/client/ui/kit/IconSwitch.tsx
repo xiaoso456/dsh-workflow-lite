@@ -39,7 +39,7 @@ export function IconSwitch<V extends string>(props: {
           role="radio"
           aria-checked={option.value === props.value}
           aria-label={option.label}
-          data-tip={option.label}
+          data-wl-tip={option.label}
           data-testid={props.testId === undefined ? undefined : `${props.testId}-${option.value}`}
           className={css.item}
           onClick={() => props.onChange(option.value)}

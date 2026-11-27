@@ -70,7 +70,7 @@ export function RunHead(props: {
               <SwapText text={item.workflow} lead />
             </span>
             {item.current && (
-              <span className={hub.tag} data-tip={t('run.current')}>
+              <span className={hub.tag} data-wl-tip={t('run.current')}>
                 {t('hub.current')}
               </span>
             )}
@@ -84,7 +84,7 @@ export function RunHead(props: {
                 </span>
               </span>
             )}
-            <span className={css.subPart} data-tip={props.workspace.path}>
+            <span className={css.subPart} data-wl-tip={props.workspace.path}>
               <span className={css.subKey}>{t('hub.runWorkspace')}</span>
               <span className={css.subText}>
                 <SwapText
@@ -95,7 +95,7 @@ export function RunHead(props: {
                 />
               </span>
             </span>
-            <span className={css.subPart} data-tip={props.session.text}>
+            <span className={css.subPart} data-wl-tip={props.session.text}>
               <span className={css.subKey}>{t('hub.runSession')}</span>
               <span className={css.subText}>
                 <SwapText text={props.session.text} lead />
@@ -221,7 +221,7 @@ function Where(props: {
             key={step.id}
             className={css.seg}
             data-run-status={step.status}
-            data-tip={`${step.name} · ${t(RUN_TEXT[step.status])}`}
+            data-wl-tip={`${step.name} · ${t(RUN_TEXT[step.status])}`}
           />
         ))}
       </span>

@@ -91,7 +91,7 @@ export function WhenCard(props: {
             type="button"
             className={cx(ui.btn, ui.small, missing ? ui.primary : cx(ui.icon, css.edit))}
             aria-label={missing ? undefined : t('trigger.editWhen')}
-            data-tip={missing ? undefined : t('trigger.editWhen')}
+            data-wl-tip={missing ? undefined : t('trigger.editWhen')}
             data-missing={missing || undefined}
             data-testid="wl-trigger-when-edit"
             onClick={() => setEditing(true)}
@@ -120,7 +120,7 @@ export function WhenCard(props: {
                 type="button"
                 className={cx(ui.btn, ui.icon, ui.small, css.copy)}
                 aria-label={t('trigger.copyUrl')}
-                data-tip={t(copied ? 'trigger.copied' : 'trigger.copyUrl')}
+                data-wl-tip={t(copied ? 'trigger.copied' : 'trigger.copyUrl')}
                 disabled={url === undefined}
                 data-testid="wl-trigger-when-copy"
                 onClick={() => {
@@ -134,7 +134,7 @@ export function WhenCard(props: {
           <p
             className={css.detail}
             data-tone={detail.tone}
-            data-tip={detail.tone === 'code' ? detail.text : undefined}
+            data-wl-tip={detail.tone === 'code' ? detail.text : undefined}
             data-testid="wl-trigger-when-detail"
           >
             {detail.text}

@@ -59,7 +59,7 @@ export function VersionList(props: {
       saveAnyway={count > 0 && withMemories}
       extra={
         count > 0 && (
-          <label className={v.withMem} data-tip={t('ver.withMemTip')}>
+          <label className={v.withMem} data-wl-tip={t('ver.withMemTip')}>
             <Checkbox
               checked={withMemories}
               data-testid="wl-ver-with-memories"

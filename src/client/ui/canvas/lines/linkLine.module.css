@@ -30,7 +30,7 @@
   color: var(--wl-panel);
 }
 
-/* ── 长条件：截断（全文走 data-tip 悬停提示）──────────────── */
+/* ── 长条件：截断（全文走 data-wl-tip 悬停提示）──────────────── */
 
 .linkText {
   max-width: 120px;

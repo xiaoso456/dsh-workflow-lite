@@ -150,7 +150,7 @@ function Swatch(props: {
       role="radio"
       aria-checked={props.picked}
       className={css.swatch}
-      data-tip={t(DESC[id])}
+      data-wl-tip={t(DESC[id])}
       data-testid="wl-theme-option"
       data-theme={id}
       onClick={props.onPick}

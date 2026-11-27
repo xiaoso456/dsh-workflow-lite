@@ -355,7 +355,7 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
             <button
               type="button"
               className={cx(ui.btn, ui.icon, ui.small, ui.danger)}
-              data-tip={t('node.delete')}
+              data-wl-tip={t('node.delete')}
               aria-label={t('node.delete')}
               data-testid="wl-delete-node"
               onClick={() => props.onRemoveNode(node.id)}

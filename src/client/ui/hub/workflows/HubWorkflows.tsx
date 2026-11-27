@@ -267,7 +267,7 @@ export function HubWorkflows(props: {
         <button
           type="button"
           className={cx(ui.btn, ui.small, ui.soft)}
-          data-tip={t('pack.importTip')}
+          data-wl-tip={t('pack.importTip')}
           data-testid="wl-hub-wf-import"
           onClick={() => openImport(null)}
         >
@@ -352,7 +352,7 @@ export function HubWorkflows(props: {
             className={cx(ui.btn, ui.icon, ui.small)}
             aria-pressed={pane === 'import'}
             aria-label={t('pack.import')}
-            data-tip={t('pack.importTip')}
+            data-wl-tip={t('pack.importTip')}
             data-testid="wl-hub-wf-import"
             onClick={() => openImport(null)}
           >
@@ -458,7 +458,7 @@ export function HubWorkflows(props: {
                         {editing && (
                           <span
                             className={cx(hub.tag, hub.nameTag)}
-                            data-tip={t('hub.wfEditing')}
+                            data-wl-tip={t('hub.wfEditing')}
                             data-testid="wl-hub-wf-current"
                           >
                             {t('hub.current')}
@@ -493,7 +493,7 @@ export function HubWorkflows(props: {
                             />
                           </span>
                         )}
-                        <span className={hub.fact} data-tip={t('hub.wfUpdated')}>
+                        <span className={hub.fact} data-wl-tip={t('hub.wfUpdated')}>
                           <Icon name="clock" size={12} />
                           <SwapText text={shortTime(selected.updatedAt)} />
                         </span>
@@ -505,7 +505,7 @@ export function HubWorkflows(props: {
                           type="button"
                           className={cx(ui.btn, ui.icon, ui.small)}
                           aria-label={t('pack.export')}
-                          data-tip={`${t('pack.export')} · ${t('pack.exportTip')}`}
+                          data-wl-tip={`${t('pack.export')} · ${t('pack.exportTip')}`}
                           data-testid="wl-hub-wf-export"
                           onClick={() => {
                             const revision = ++pickRevision.current
@@ -541,7 +541,7 @@ export function HubWorkflows(props: {
                         <button
                           type="button"
                           className={cx(ui.btn, ui.small, ui.soft)}
-                          data-tip={t('hub.wfOpenTip')}
+                          data-wl-tip={t('hub.wfOpenTip')}
                           data-testid="wl-hub-wf-open"
                           onClick={() => props.onOpen(selected.name)}
                         >

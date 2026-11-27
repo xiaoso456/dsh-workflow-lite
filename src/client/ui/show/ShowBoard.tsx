@@ -78,7 +78,7 @@ export function ShowBoard(props: {
       <div
         className={cx(css.frame, props.live && 'nowheel nodrag nopan')}
         style={{ height: board.h - (board.frameY - board.y) }}
-        data-tip={props.live ? t('show.board.live') : t('show.board.tip')}
+        data-wl-tip={props.live ? t('show.board.live') : t('show.board.tip')}
         onClick={(event) => {
           event.stopPropagation()
           if (!props.live) props.onClick()

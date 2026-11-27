@@ -355,7 +355,7 @@ async function run(session) {
   const dataRow = `document.querySelector('[data-testid="wl-pack-trigger-data"]')`
   const box = (row) => `(${row})?.querySelector('input')`
   // 触发脚本带不带：原因写在行首图标的悬浮提示里。
-  const scriptsText = `(document.querySelector('[data-testid="wl-pack-trigger-scripts"] [data-tip]')?.getAttribute('data-tip') ?? '')`
+  const scriptsText = `(document.querySelector('[data-testid="wl-pack-trigger-scripts"] [data-wl-tip]')?.getAttribute('data-wl-tip') ?? '')`
   check(
     (await session.evaluate(
       `document.querySelectorAll('[data-testid="wl-pack-trigger"]').length`,
@@ -415,7 +415,7 @@ async function run(session) {
   await session.evaluate(`${box(secretsRow)}.click()`)
   await waitFor(
     session,
-    `(${secretsRow}).querySelector('[data-testid="wl-pack-trigger-plain"]')?.getAttribute('data-tip')?.includes('明文') === true`,
+    `(${secretsRow}).querySelector('[data-testid="wl-pack-trigger-plain"]')?.getAttribute('data-wl-tip')?.includes('明文') === true`,
   )
   await waitFor(session, exists('wl-pack-plain-note'))
   pass('导出：打开触发器总开关后逐张勾选，脚本跟着跑命令的卡片走')

@@ -89,7 +89,7 @@ export const ResourceCard = memo(function ResourceCard(
       data-dim={data.dim}
       data-tone={data.tone}
       data-testid="wl-resource"
-      data-tip={data.note === '' ? undefined : data.note}
+      data-wl-tip={data.note === '' ? undefined : data.note}
       onPointerEnter={() => data.onFocusFile(id)}
       onPointerLeave={() => data.onFocusFile(null)}
     >
@@ -153,7 +153,7 @@ export const ResourceCard = memo(function ResourceCard(
                     {item.text}
                   </span>
                   {item.made === true && (
-                    <span className={css.resItemMade} data-tip={data.generatedText}>
+                    <span className={css.resItemMade} data-wl-tip={data.generatedText}>
                       <Icon name="check" size={11} />
                     </span>
                   )}
@@ -167,7 +167,7 @@ export const ResourceCard = memo(function ResourceCard(
       {data.shared && data.memory !== 'step' && (
         <span
           className={shared.resShared}
-          data-tip={data.sharedText}
+          data-wl-tip={data.sharedText}
           data-testid="wl-resource-shared-tag"
         >
           <Icon name="shared" size={11} />
@@ -177,7 +177,7 @@ export const ResourceCard = memo(function ResourceCard(
         <span
           className={shared.resShared}
           data-beside={data.shared || undefined}
-          data-tip={data.memoryShared}
+          data-wl-tip={data.memoryShared}
           data-testid="wl-memory-shared-tag"
         >
           <Icon name="hub" size={11} />
@@ -190,7 +190,11 @@ export const ResourceCard = memo(function ResourceCard(
         </span>
       )}
       {madeAll && (
-        <span className={css.fileMade} data-tip={data.generatedText} data-testid="wl-resource-made">
+        <span
+          className={css.fileMade}
+          data-wl-tip={data.generatedText}
+          data-testid="wl-resource-made"
+        >
           <Icon name="check" size={12} />
         </span>
       )}
@@ -199,7 +203,7 @@ export const ResourceCard = memo(function ResourceCard(
         type="source"
         position={Position.Right}
         className={cx(shared.handle, shared.handleOut, shared.handleRead)}
-        data-tip={data.readText}
+        data-wl-tip={data.readText}
       />
       <BusHandles used={data.used} />
     </div>

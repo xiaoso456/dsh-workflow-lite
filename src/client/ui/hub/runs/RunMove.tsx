@@ -22,7 +22,7 @@ export function RunMove(props: { t: T; onMove(): void }): React.JSX.Element {
         className={cx(ui.btn, ui.icon, ui.small)}
         aria-label={t('hub.move')}
         aria-expanded={confirm.open}
-        data-tip={confirm.open ? undefined : `${t('hub.move')}\n${t('hub.moveHint')}`}
+        data-wl-tip={confirm.open ? undefined : `${t('hub.move')}\n${t('hub.moveHint')}`}
         data-testid="wl-hub-move"
         onClick={confirm.toggle}
       >

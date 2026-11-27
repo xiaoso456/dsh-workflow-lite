@@ -97,7 +97,7 @@ export function WorkflowRow(props: WorkflowRowProps): React.JSX.Element {
             <button
               type="button"
               className={shared.rowAction}
-              data-tip={t('wf.rename')}
+              data-wl-tip={t('wf.rename')}
               aria-label={`${t('wf.rename')} ${name}`}
               data-testid={`wl-wf-rename-${name}`}
               onClick={props.onEdit}
@@ -109,7 +109,7 @@ export function WorkflowRow(props: WorkflowRowProps): React.JSX.Element {
               type="button"
               className={shared.rowAction}
               data-danger="true"
-              data-tip={t('common.delete')}
+              data-wl-tip={t('common.delete')}
               aria-label={`${t('common.delete')} ${name}`}
               aria-expanded={props.busy}
               data-testid={`wl-wf-delete-${name}`}

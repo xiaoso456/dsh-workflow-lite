@@ -66,6 +66,11 @@
 }
 
 /* 悬停步骤 / 看板时才显出来的虚线（平时透明）。 */
+/* 悬停虚线那一层：在所有块上面。 */
+.links {
+  z-index: 1;
+}
+
 .link {
   fill: none;
   stroke-width: 1.5;
@@ -157,25 +162,84 @@
   box-shadow: var(--wl-shadow-1);
   cursor: pointer;
   outline: none;
+  transition:
+    transform 420ms var(--wl-ease-out),
+    height 300ms var(--wl-ease-out),
+    translate 160ms var(--wl-ease-out),
+    border-color 120ms linear,
+    opacity 160ms linear;
 }
 
-.step:hover,
+/*
+ * 和编辑画布的步骤卡一个样子：悬停描边加深、浮起 1px（位置用的是 transform，浮起走单独的 translate）；
+ * 速看卡开着 = 选中环；正在执行 = 外圈呼吸的光环；执行位置 = 外圈实线 / 虚线。
+ */
+
+/* 卡片、停靠条点了不像按钮那样按下去：压过外壳给所有 role="button" 的按下回弹。 */
+.box[role="button"]:active {
+  scale: none;
+}
+
+.step:hover {
+  border-color: var(--wl-line-strong);
+  translate: 0 -1px;
+}
+
 .step[data-lit="true"] {
   border-color: var(--wl-accent);
 }
 
-.step[data-peek="true"] {
-  border-color: var(--wl-accent);
-  box-shadow:
-    var(--wl-shadow-1),
-    0 0 0 1px var(--wl-accent);
+/* 选中环：画在伪元素上，渐显只动 opacity。 */
+.step::after {
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--wl-accent);
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px var(--wl-accent-soft);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms linear;
+}
+
+.step[data-peek="true"]::after {
+  opacity: 1;
+}
+
+.step[data-run="pending"] {
+  opacity: 0.8;
+}
+
+.step[data-run="skipped"] {
+  opacity: 0.5;
 }
 
 .step[data-run="running"] {
   border-color: var(--wl-accent);
-  box-shadow:
-    var(--wl-shadow-1),
-    0 0 0 1px var(--wl-accent);
+}
+
+.step[data-run="running"]::before {
+  position: absolute;
+  inset: -5px;
+  border: 2px solid var(--wl-accent);
+  border-radius: calc(var(--wl-r-card) + calc(5px * var(--wl-round, 1)));
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  animation: runPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes runPulse {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+
+  50% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
 }
 
 .step[data-run="failed"] {
@@ -184,6 +248,17 @@
 
 .step[data-run="waiting"] {
   border-color: var(--wl-warn);
+}
+
+/* 执行位置：最后执行 = 实线外圈、下一步 = 虚线外圈（outline 跟着圆角走，不另挂元素）。 */
+.step[data-mark="last"] {
+  outline: 2px solid color-mix(in srgb, var(--wl-text) 30%, transparent);
+  outline-offset: 4px;
+}
+
+.step[data-mark="next"] {
+  outline: 1.5px dashed color-mix(in srgb, var(--wl-text-3) 80%, transparent);
+  outline-offset: 4px;
 }
 
 .stepMark {
@@ -216,6 +291,10 @@
   font-size: var(--wl-fs-meta);
 }
 
+.step[data-run="skipped"] .stepTitle {
+  text-decoration: line-through;
+}
+
 .marks {
   display: inline-flex;
   flex: none;
@@ -238,14 +317,13 @@
   width: 22px;
   height: 22px;
   padding: 0;
-  border: 1px solid color-mix(in srgb, var(--wl-run) 40%, transparent);
+  border: 0;
   border-radius: 50%;
   background: color-mix(in srgb, var(--wl-run) 12%, var(--wl-panel));
   color: var(--wl-run);
   cursor: pointer;
   transition:
     background-color 160ms linear,
-    border-color 160ms linear,
     color 160ms linear,
     scale 160ms var(--wl-ease-sheet);
 }
@@ -287,19 +365,75 @@
   line-height: 18px;
 }
 
+/*
+ * 停靠条：中性的小箱子，只有图标按种类着色（和编辑画布同一套）。宽度由布局按内容估出来，
+ * 尺寸和 ShowDockBox.tsx 里的估宽一一对应。
+ */
 .dock {
+  --k: var(--wl-file);
   display: flex;
-  gap: 7px;
+  gap: 6px;
   align-items: center;
-  padding: 0 9px;
-  border: 1px solid color-mix(in srgb, var(--k) 30%, var(--wl-line));
-  border-radius: calc(8px * var(--wl-round, 1));
-  background: color-mix(in srgb, var(--k) 7%, var(--wl-panel));
+  padding: 0 10px 0 7px;
+  overflow: hidden;
+  border: 1px solid var(--wl-card-line, var(--wl-line-strong));
+  border-radius: var(--wl-r-card);
+  background: var(--wl-panel);
+  box-shadow: var(--wl-shadow-1);
   font-size: var(--wl-fs-meta);
+  cursor: pointer;
+  outline: none;
+  transition:
+    transform 420ms var(--wl-ease-out),
+    translate 160ms var(--wl-ease-out),
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+}
+
+/* 每种东西一个颜色（只用在图标上，和编辑画布同一套）：停靠条和速看卡里一样。 */
+:is(.dock, .peekKind, .peekEntry) {
+  --k: var(--wl-file);
+}
+
+:is(.dock, .peekKind)[data-kind="input"] {
+  --k: var(--wl-io-ask);
+}
+
+:is(.dock, .peekKind)[data-kind="memory"] {
+  --k: var(--wl-memory);
+}
+
+:is(.dock, .peekKind, .peekEntry)[data-item="folder"] {
+  --k: var(--wl-c-olive);
+}
+
+:is(.dock, .peekKind, .peekEntry)[data-item="url"] {
+  --k: var(--wl-c-teal);
+}
+
+:is(.dock, .peekKind, .peekEntry)[data-item="skill"] {
+  --k: var(--wl-c-pink);
+}
+
+:is(.dock, .peekKind, .peekEntry)[data-item="text"] {
+  --k: var(--wl-c-slate);
+}
+
+/* 和编辑画布的资源卡一样：悬停描边加深、浮起 1px；速看卡开着是蓝色的双线描边（箱子挨得近，不带外晕）。 */
+.dock:hover {
+  border-color: var(--wl-line-strong);
+  translate: 0 -1px;
 }
 
 .dock[data-lit="true"] {
   border-color: var(--k);
+}
+
+.dock[data-peek="true"] {
+  border-color: var(--wl-accent);
+  box-shadow:
+    var(--wl-shadow-1),
+    inset 0 0 0 1px var(--wl-accent);
 }
 
 .dock[data-pending] {
@@ -317,6 +451,7 @@
   flex: 1 1 auto;
   min-width: 0;
   color: var(--wl-text);
+  font-weight: 560;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -599,6 +734,83 @@
   color: var(--wl-text-2);
 }
 
+.peekKind {
+  display: inline-flex;
+  flex: none;
+  color: var(--k);
+}
+
+/* 资料里的每一项：图标、名字，下面一行是路径 / 网址 / 自定义的开头几行。 */
+.peekItems {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.peekEntry {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: var(--wl-fs-meta);
+}
+
+/* 点的是资源组拆开的那一项：在清单里垫一层浅底。 */
+.peekEntry[data-on] {
+  margin: -4px -6px;
+  padding: 4px 6px;
+  border-radius: var(--wl-r-control);
+  background: var(--wl-accent-soft);
+}
+
+.peekEntry .peekKind {
+  padding-top: 2px;
+}
+
+.peekEntryText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.peekEntryName {
+  overflow: hidden;
+  color: var(--wl-text);
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peekEntrySub {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--wl-text-3);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+
+.peekEntrySub[data-mono] {
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+}
+
+.peekMade {
+  display: inline-flex;
+  flex: none;
+  padding-top: 2px;
+  color: var(--wl-text-3);
+}
+
+.peekMade[data-made="true"] {
+  color: var(--wl-ok);
+}
+
 .peekFoot {
   display: flex;
   justify-content: flex-end;
@@ -675,9 +887,16 @@
   .chip,
   .line,
   .lines,
-  .peek {
+  .peek,
+  .step,
+  .step::after {
     animation: none;
     transition: none;
+  }
+
+  .step[data-run="running"]::before {
+    opacity: 0.35;
+    animation: none;
   }
 }
 
@@ -691,6 +910,7 @@
 :global([data-look="swiss"]) .dock {
   border-width: 0 0 1px;
   background: transparent;
+  box-shadow: none;
 }
 
 :global([data-look="swiss"]) .chip,
@@ -698,8 +918,6 @@
   border-radius: 0;
 }
 
-:global([data-look="swiss"]) .step[data-peek="true"],
-:global([data-look="swiss"]) .step[data-run="running"],
 :global([data-look="swiss"]) .board[data-live] .frame {
   box-shadow: 0 0 0 1px var(--wl-accent);
 }

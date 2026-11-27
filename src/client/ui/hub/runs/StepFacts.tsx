@@ -92,7 +92,7 @@ export function StepBody(props: {
             </span>
           )}
           {outputs.map((path) => (
-            <span key={path} className={css.file} data-tip={path}>
+            <span key={path} className={css.file} data-wl-tip={path}>
               <Icon name="file" size={12} />
               <span className={css.fileText}>{path}</span>
             </span>

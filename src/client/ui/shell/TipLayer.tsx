@@ -1,17 +1,18 @@
 /**
  * dsh-workflow-lite — 悬停提示：整个视图共用一个浮层。
  *
- * 元素上写 `data-tip="…"` 就有提示，不用包组件、也不用加类名（不用原生 `title`：
- * 浏览器自带的提示样子、延迟都和插件对不上）。
+ * 元素上写 `data-wl-tip="…"` 就有提示，不用包组件、也不用加类名（不用原生 `title`：
+ * 浏览器自带的提示样子、延迟都和插件对不上）。属性名带 `wl-`：别的插件有在整页上找 `data-tip` 弹自己提示的，
+ * 用通用名会同一处冒出两个提示。
  *
- * - 视图里、弹窗层里（modalLayer.ts）带 `data-tip` 的都算；浮层挂在弹窗层上，位置按它（和视图根一样大）算：
+ * - 视图里、弹窗层里（modalLayer.ts）带 `data-wl-tip` 的都算；浮层挂在弹窗层上，位置按它（和视图根一样大）算：
  *   不被滚动区、对话框裁掉，画布缩放时字号也不跟着变，弹出收起也不触发整页样式重算。
  * - 悬停一会儿或键盘聚焦才出来；刚收起一个又指向下一个时立刻出来，扫一排按钮不用每个都等。
  * - 文字比窗口还高、上下都放不下：放在空处大的一边，截到放得下为止，末尾淡出。
  * - 默认在元素正下方居中，下面放不下翻到上方，左右夹在视图里；长文字折行，`\n` 换行。
- *   窄栏里的短字配长提示（比如工作区名配完整路径）写 `data-tip-align="start"`：和元素左边对齐、往右展开，不越出栏外。
+ *   窄栏里的短字配长提示（比如工作区名配完整路径）写 `data-wl-tip-align="start"`：和元素左边对齐、往右展开，不越出栏外。
  * - 按下指针、滚动、滚轮、Esc 都收起；按过的那个元素在指针离开前不再弹，点完按钮不挡视线。
- * - `data-tip` 变了（比如「复制路径」→「已复制」）跟着换字；元素没了就收起。
+ * - `data-wl-tip` 变了（比如「复制路径」→「已复制」）跟着换字；元素没了就收起。
  * - 亮着时指向相邻的元素（扫一排工具按钮）：提示滑到新位置、换字，不先收再弹；
  *   中途划过按钮之间的空隙，稍等一下再收，接得上下一个。
  *
@@ -64,9 +65,9 @@ interface Shown {
 /** 指针 / 焦点所在处最近的、带非空提示的元素。 */
 function tipOf(node: EventTarget | null, areas: readonly HTMLElement[]): HTMLElement | null {
   if (!(node instanceof Element)) return null
-  const element = node.closest<HTMLElement>('[data-tip]')
+  const element = node.closest<HTMLElement>('[data-wl-tip]')
   if (element === null || !areas.some((area) => area.contains(element))) return null
-  return (element.dataset.tip ?? '') === '' ? null : element
+  return (element.dataset.wlTip ?? '') === '' ? null : element
 }
 
 export function TipLayer(props: {
@@ -104,7 +105,7 @@ export function TipLayer(props: {
     const watch = new MutationObserver(() => {
       if (current === null || !visible) return
       const target = current
-      const text = target.dataset.tip ?? ''
+      const text = target.dataset.wlTip ?? ''
       if (!target.isConnected || text === '') hide()
       else setShown((was) => (was === null || was.text === text ? was : { ...was, text }))
     })
@@ -120,13 +121,13 @@ export function TipLayer(props: {
     function show(target: HTMLElement): void {
       visible = true
       seq += 1
-      setShown({ seq, target, text: target.dataset.tip ?? '' })
+      setShown({ seq, target, text: target.dataset.wlTip ?? '' })
       for (const area of areas) {
         watch.observe(area, {
           subtree: true,
           childList: true,
           attributes: true,
-          attributeFilter: ['data-tip'],
+          attributeFilter: ['data-wl-tip'],
         })
       }
     }
@@ -137,7 +138,7 @@ export function TipLayer(props: {
         current = target
         // 亮着：指向别的就滑过去；指向空处稍等再收。
         if (target === null) timer = window.setTimeout(hide, LINGER_MS)
-        else setShown({ seq, target, text: target.dataset.tip ?? '' })
+        else setShown({ seq, target, text: target.dataset.wlTip ?? '' })
         return
       }
       const warm = performance.now() - hiddenAt < WARM_MS
@@ -219,7 +220,7 @@ export function TipLayer(props: {
     // `scrollHeight`：上一次截过的话 `offsetHeight` 是截后的，这里要量全文有多高。
     const height = tip.scrollHeight
     const start =
-      shown.target.dataset.tipAlign === 'start'
+      shown.target.dataset.wlTipAlign === 'start'
         ? box.left - area.left
         : box.left + box.width / 2 - area.left - width / 2
     const left = Math.max(GAP, Math.min(start, area.width - width - GAP))

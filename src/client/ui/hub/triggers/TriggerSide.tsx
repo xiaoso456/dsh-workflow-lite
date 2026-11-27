@@ -322,7 +322,7 @@ function PauseBar(props: {
         type="button"
         className={cx(ui.btn, ui.small, stopped && ui.soft)}
         disabled={busy}
-        data-tip={stopped ? undefined : t('hub.trgPauseTip')}
+        data-wl-tip={stopped ? undefined : t('hub.trgPauseTip')}
         data-testid="wl-hub-trg-pause"
         onClick={() => void flip()}
       >

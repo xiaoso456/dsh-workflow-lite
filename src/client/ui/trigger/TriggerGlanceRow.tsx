@@ -54,7 +54,7 @@ function renderShape(t: T, glance: TriggerGlance, view: TriggerView | undefined)
       return (
         <>
           <span className={css.soft}>cron</span>
-          <span className={css.code} data-tip={glance.expression}>
+          <span className={css.code} data-wl-tip={glance.expression}>
             {glance.expression}
           </span>
         </>
@@ -69,7 +69,7 @@ function renderShape(t: T, glance: TriggerGlance, view: TriggerView | undefined)
           <span
             className={css.code}
             data-idle={line === undefined}
-            data-tip={line ?? glance.command}
+            data-wl-tip={line ?? glance.command}
           >
             {line ?? glance.command}
           </span>
@@ -82,7 +82,7 @@ function renderShape(t: T, glance: TriggerGlance, view: TriggerView | undefined)
       return (
         <>
           <span className={css.tag}>POST</span>
-          <span className={css.code} data-idle={url === undefined} data-tip={url}>
+          <span className={css.code} data-idle={url === undefined} data-wl-tip={url}>
             {url === undefined ? glance.idle : endpointPath(url)}
           </span>
         </>
@@ -128,7 +128,10 @@ function AfterGlance(props: {
   return (
     <>
       <i className={css.upstream} data-run-status={status} aria-hidden="true" />
-      <span className={css.flowName} data-tip={`${glance.workflow} · ${upstreamText(t, upstream)}`}>
+      <span
+        className={css.flowName}
+        data-wl-tip={`${glance.workflow} · ${upstreamText(t, upstream)}`}
+      >
         {glance.workflow}
       </span>
       <span className={css.flowLine} data-outcome={glance.outcome} aria-hidden="true" />
@@ -144,7 +147,7 @@ function AfterGlance(props: {
         data-arrow="true"
         aria-hidden="true"
       />
-      <span className={css.flowTarget} data-tip={t('trigger.afterTarget')}>
+      <span className={css.flowTarget} data-wl-tip={t('trigger.afterTarget')}>
         <Icon name="hub" size={13} />
       </span>
     </>

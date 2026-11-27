@@ -61,7 +61,7 @@ export function PrevSessionLink(props: {
     <button
       type="button"
       className={cx(css.link, props.className)}
-      data-tip={t('trigger.prev.sessionTip').replace('{name}', title)}
+      data-wl-tip={t('trigger.prev.sessionTip').replace('{name}', title)}
       data-testid={props.testId}
       onClick={open}
     >

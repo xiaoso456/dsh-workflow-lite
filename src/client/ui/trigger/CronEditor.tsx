@@ -113,7 +113,7 @@ export function CronEditor(props: {
         ))}
       </div>
       {/* 一直挂着，只换字：光标在哪一格就说那一格，否则说五段是什么、可以直接粘贴整条。 */}
-      <p className={ins.help} data-tip={help} data-testid="wl-trigger-cron-help">
+      <p className={ins.help} data-wl-tip={help} data-testid="wl-trigger-cron-help">
         {help}
       </p>
     </div>

@@ -169,7 +169,7 @@ export function TimeField(props: {
             aria-label={t('common.pickTime')}
             aria-haspopup="dialog"
             aria-expanded={open}
-            data-tip={t('common.pickTime')}
+            data-wl-tip={t('common.pickTime')}
             data-testid={`${props.testId}-pick`}
             onClick={() => {
               if (!open && field.current !== null) {

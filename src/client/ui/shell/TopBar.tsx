@@ -111,7 +111,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
         <button
           type="button"
           className={cx(ui.btn, ui.icon)}
-          data-tip={t('hub.title')}
+          data-wl-tip={t('hub.title')}
           aria-label={t('hub.title')}
           data-testid="wl-hub-open"
           onClick={props.onOpenHub}
@@ -124,7 +124,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon, ui.fillOn)}
-              data-tip={t('tool.library')}
+              data-wl-tip={t('tool.library')}
               aria-label={t('tool.library')}
               aria-pressed={libraryOn}
               data-testid="wl-toggle-library"
@@ -170,7 +170,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             data-testid="wl-status"
             aria-live="polite"
             disabled={tone !== 'error'}
-            data-tip={state.saveError ?? undefined}
+            data-wl-tip={state.saveError ?? undefined}
             onClick={wf.retrySave}
           >
             <span className={css.dot} />
@@ -202,7 +202,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon)}
-              data-tip={`${t('tool.undo')}  Ctrl+Z`}
+              data-wl-tip={`${t('tool.undo')}  Ctrl+Z`}
               aria-label={t('tool.undo')}
               data-testid="wl-undo"
               disabled={view.past.length === 0}
@@ -213,7 +213,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon)}
-              data-tip={`${t('tool.redo')}  Ctrl+Shift+Z`}
+              data-wl-tip={`${t('tool.redo')}  Ctrl+Shift+Z`}
               aria-label={t('tool.redo')}
               data-testid="wl-redo"
               disabled={view.future.length === 0}
@@ -225,7 +225,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon)}
-              data-tip={`${t('tool.tidy')}  L`}
+              data-wl-tip={`${t('tool.tidy')}  L`}
               aria-label={t('tool.tidy')}
               data-testid="wl-tidy"
               disabled={view.doc === null || view.doc.nodes.length === 0}
@@ -236,7 +236,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon, css.versions)}
-              data-tip={
+              data-wl-tip={
                 props.versionsPending ? `${t('ver.title')} · ${t('ver.pending')}` : t('ver.title')
               }
               // 现在的内容还没存成版本时右上角挂一个黄点。
@@ -250,7 +250,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon)}
-              data-tip={t('pack.exportOpen')}
+              data-wl-tip={t('pack.exportOpen')}
               aria-label={t('pack.exportOpen')}
               data-testid="wl-export-open"
               disabled={view.doc === null}
@@ -261,7 +261,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             <button
               type="button"
               className={cx(ui.btn, ui.icon)}
-              data-tip={t('tool.settings')}
+              data-wl-tip={t('tool.settings')}
               aria-label={t('tool.settings')}
               data-testid="wl-settings-open"
               onClick={props.onSettings}
