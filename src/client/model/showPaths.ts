@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 展示模式里线的画法：直角折线（拐角圆一下）、量长度和对半分（断开的线悬停时从两头长出来）、
+ * dsh-workflow-lite — 展示模式里线的画法：直角折线（拐角圆一下）、量长度、对半分和两头加长（断开的线悬停时从两头长出来）、
  * 悬停虚线的曲线。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/showPaths
@@ -66,6 +66,21 @@ export function halves(points: readonly Pt[]): [Pt[], Pt[]] {
     walked += len
   }
   return [[...points], [points[points.length - 1] as Pt]]
+}
+
+/** 折线两头顺着头尾那一段各往外加长 `before`、`after`。 */
+export function stretch(points: readonly Pt[], before: number, after: number): Pt[] {
+  const out = [...points]
+  const push = (at: Pt, toward: Pt, by: number): Pt => {
+    const len = Math.hypot(at[0] - toward[0], at[1] - toward[1])
+    if (len === 0 || by === 0) return at
+    return [at[0] + ((at[0] - toward[0]) / len) * by, at[1] + ((at[1] - toward[1]) / len) * by]
+  }
+  if (out.length >= 2) {
+    out[0] = push(out[0] as Pt, out[1] as Pt, before)
+    out[out.length - 1] = push(out.at(-1) as Pt, out.at(-2) as Pt, after)
+  }
+  return out
 }
 
 /** 两点之间横着出、横着进的一段三次曲线（悬停虚线用）；给了 `bulge` 就两头都往同一边鼓出去。 */

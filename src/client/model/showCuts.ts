@@ -7,32 +7,34 @@
  * - 到达一头：从目标左边的缝里竖着出现（空心点），拐进入口。
  * 中段从两排之间的正中横过去，不占道；分成两半，悬停时从两个端点往中间长。
  *
+ * 画的时候整条线只画一条（线和光晕各一条），靠遮罩决定露哪些：两头一直露着，中段的两半悬停时长出来。
+ * 分成几段各画一条的话，接头处虚线节奏要对齐，半透明的光晕在接头叠两层、遮罩在接缝留一道细缝。
+ * 两半在遮罩里各往外多画一点，和两头、和对方叠上，长全了以后看不出接缝。
+ *
  * @module @xiaoso/dsh-workflow-lite/client/model/showCuts
  */
 
 import type { Box } from './showGeo.ts'
 import { CHIP_H } from './showLanes.ts'
-import { halves, orthPath, type Pt, polyLength } from './showPaths.ts'
+import { halves, orthPath, type Pt, polyLength, stretch } from './showPaths.ts'
 
-/** 断开画的线：平时只画两头，悬停时补上中段。 */
+/** 断开画的线：平时只露两头，悬停时补上中段（都是遮罩，线本身是整条）。 */
 export interface ShowCut {
-  /** 出发一头：出口到端点。 */
+  /** 出发一头：出口到端点（一直露着）。 */
   head: string
-  /** 到达一头：端点到入口（带箭头）。 */
+  /** 到达一头：端点到入口（一直露着）。 */
   tail: string
-  /** 中段：两个端点之间（悬停时补上）。 */
-  mid: string
-  /** 中段对半分，各从一个端点画到正中（悬停时从两头往中间长）。 */
-  halves: [string, string]
+  /** 中段对半分，各从一个端点长到正中（悬停时露出来），两头各多出 {@link OVERLAP}。 */
+  grow: [string, string]
   /** 两半各多长。 */
-  halfLen: [number, number]
-  /** 出发一头、中段各多长（后面几段接着前面的虚线节奏）。 */
-  headLen: number
-  midLen: number
+  growLen: [number, number]
   /** 两个端点（空心点）。 */
   from: Pt
   to: Pt
 }
+
+/** 中段的两半往外多画多少：和两头、和对方叠上，遮罩的接缝处不留细缝。 */
+const OVERLAP = 2
 
 /** 没挂条件签时，两个端点离卡片多远。 */
 const REACH = 16
@@ -126,17 +128,17 @@ export function cutPaths(
   const head: Pt[] = [start, [outX, sy], from]
   const mid: Pt[] = [from, [outX, ly], [inX, ly], to]
   const tail: Pt[] = [to, [inX, ty], [t.x, ty]]
-  const [a, b] = halves(mid)
+  const [half1, half2] = halves(mid)
+  // 前一半往回伸进出发一头、往前伸过正中；后一半往回伸进到达一头。
+  const a = stretch(half1, OVERLAP, OVERLAP)
+  const b = stretch(half2, OVERLAP, 0)
   return {
     full: [start, [outX, sy], [outX, ly], [inX, ly], [inX, ty], [t.x, ty]],
     cut: {
       head: orthPath(head),
       tail: orthPath(tail),
-      mid: orthPath(mid),
-      halves: [orthPath(a), orthPath(b)],
-      halfLen: [Math.ceil(polyLength(a)), Math.ceil(polyLength(b))],
-      headLen: polyLength(head),
-      midLen: polyLength(mid),
+      grow: [orthPath(a), orthPath(b)],
+      growLen: [Math.ceil(polyLength(a)), Math.ceil(polyLength(b))],
       from,
       to,
     },

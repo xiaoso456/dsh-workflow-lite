@@ -3,7 +3,8 @@
  * 端点是空心点；悬停一头、它的条件签或两头的步骤时，中段从两个端点往中间长出来，端点收起。
  * 箭头、活起来时的光晕和其他线一样（光晕的中段也一起长出来）。
  *
- * 中段一直挂着，靠遮罩的描边偏移藏起来；悬停只改属性，不插拔元素（宿主页面插拔元素要整页重算样式）。
+ * 线和光晕各是整条（悬停时看到的就是它），露哪些由遮罩管：两头一直露着，中段靠遮罩里描边偏移藏起来、
+ * 悬停时长出来。悬停只改属性，不插拔元素（宿主页面插拔元素要整页重算样式）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowCutLine
  */
@@ -57,6 +58,7 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
   }
   return (
     <g className={css.cut} data-opened={props.open} data-walked={props.walked}>
+      {/* 露哪些：两头一直露着，中段的两半悬停时从端点长出来。 */}
       <mask
         id={props.maskId}
         maskUnits="userSpaceOnUse"
@@ -65,41 +67,27 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
         width={area.w}
         height={area.h}
       >
-        <Grow d={cut.halves[0]} len={cut.halfLen[0]} />
-        <Grow d={cut.halves[1]} len={cut.halfLen[1]} />
+        <path className={css.cutShow} d={cut.head} />
+        <path className={css.cutShow} d={cut.tail} />
+        <Grow d={cut.grow[0]} len={cut.growLen[0]} />
+        <Grow d={cut.grow[1]} len={cut.growLen[1]} />
       </mask>
-      {[cut.head, cut.tail].map((d) => (
+      {/* 光晕和线都是整条（和不断开时一样），没有接头。 */}
+      <g mask={`url(#${props.maskId})`}>
         <path
-          key={d}
           className={lineFace.halo}
-          d={d}
+          d={line.path}
           data-active={props.active}
           style={{ stroke: color }}
         />
-      ))}
-      <path
-        className={lineFace.halo}
-        d={cut.mid}
-        data-active={props.active}
-        mask={`url(#${props.maskId})`}
-        style={{ stroke: color }}
-      />
-      {/* 虚线的节奏接着前一段走，补上以后看不出接缝。 */}
-      <path
-        className={look}
-        d={cut.mid}
-        data-lit={props.lit}
-        mask={`url(#${props.maskId})`}
-        style={{ stroke: color, strokeDashoffset: -cut.headLen }}
-      />
-      <path className={look} d={cut.head} data-lit={props.lit} style={{ stroke: color }} />
-      <path
-        className={look}
-        d={cut.tail}
-        data-lit={props.lit}
-        style={{ stroke: color, strokeDashoffset: -(cut.headLen + cut.midLen) }}
-        markerEnd={flowArrow(line.when)}
-      />
+        <path
+          className={look}
+          d={line.path}
+          data-lit={props.lit}
+          style={{ stroke: color }}
+          markerEnd={flowArrow(line.when)}
+        />
+      </g>
       {[cut.from, cut.to].map(([x, y]) => (
         <circle
           key={`${x},${y}`}

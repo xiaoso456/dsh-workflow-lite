@@ -490,17 +490,21 @@ describe('展示布局：折行', () => {
     const cut = wrap?.cut
     if (cut == null) throw new Error('上一排末尾接下一排开头的线应当断开')
     expect(ysOf(wrap?.path ?? '').some((y) => y > bottom0 && y < top1)).toBe(true)
-    // 出发一头从出口起、到达一头进入口；三段首尾相接，端点就是两个空心点。
+    // 出发一头从出口起、到达一头进入口，端点就是两个空心点；整条线也从出口到入口。
     near(endsOf(cut.head)[0], [last0.x + last0.w, last0.y + last0.h / 2])
     near(endsOf(cut.tail)[1], [first1.x, first1.y + first1.h / 2])
     near(endsOf(cut.head)[1], cut.from)
-    near(endsOf(cut.mid)[0], cut.from)
-    near(endsOf(cut.mid)[1], cut.to)
     near(endsOf(cut.tail)[0], cut.to)
-    // 两半各从一个端点出发，在中间碰头。
-    near(endsOf(cut.halves[0])[0], cut.from)
-    near(endsOf(cut.halves[1])[0], cut.to)
-    near(endsOf(cut.halves[0])[1], endsOf(cut.halves[1])[1])
+    near(endsOf(wrap?.path ?? '')[0], endsOf(cut.head)[0])
+    near(endsOf(wrap?.path ?? '')[1], endsOf(cut.tail)[1])
+    // 中段两半各从一个端点出发（往回多伸一点，和两头叠上），在中间碰头还叠过一点。
+    const a = endsOf(cut.grow[0])
+    const b = endsOf(cut.grow[1])
+    const gap = (p: readonly number[], q: readonly number[]): number =>
+      Math.hypot((p[0] as number) - (q[0] as number), (p[1] as number) - (q[1] as number))
+    expect(gap(a[0], cut.from)).toBeCloseTo(2, 0)
+    expect(gap(b[0], cut.to)).toBeCloseTo(2, 0)
+    expect(gap(a[1], b[1])).toBeCloseTo(2, 0)
     // 跨排的回边：也断开，中段从后一排上方横过去，条件签挂在出发一头上（后一排上方）。
     const back = out.lines.find((l) => l.back)
     const lastRow = rows.at(-1) ?? []

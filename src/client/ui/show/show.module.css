@@ -85,11 +85,15 @@ path.line[data-lit="true"] {
   opacity: 0.22;
 }
 
+.cutShow,
 .cutGrow {
   fill: none;
   stroke: #fff;
-  /* 盖得住光晕（宽 10）。 */
-  stroke-width: 12;
+  /* 盖得住光晕（宽 10）和描粗时的箭头。 */
+  stroke-width: 20;
+}
+
+.cutGrow {
   stroke-dasharray: var(--wl-cut-len) var(--wl-cut-len);
   stroke-dashoffset: var(--wl-cut-len);
   transition: stroke-dashoffset 320ms var(--wl-ease-out);
