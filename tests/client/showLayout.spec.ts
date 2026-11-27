@@ -55,8 +55,7 @@ function doc(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowDocument {
 }
 
 /** 停靠条的宽度：按 id 长短，像名字一样有长有短。 */
-const dockWidth: DockWidth = ({ node, item, wide }) =>
-  60 + node.length * 8 + (item ?? 0) * 4 + (wide ? 40 : 0)
+const dockWidth: DockWidth = ({ node, item }) => 60 + node.length * 8 + (item ?? 0) * 4
 
 function layout(d: WorkflowDocument, pick: ShowPick = ALL) {
   return showLayout(d, analyzeGraph(d), pick, dockWidth)
@@ -274,13 +273,40 @@ describe('展示布局：停靠', () => {
             true,
           )
     }
-    // 全流程的和其余的一起按宽窄码：宽的挨着步骤。
-    const a = out.docks.filter((d) => d.step === 'a' && d.side === 'above')
-    const nearest = Math.max(...a.map((d) => d.y))
-    const widest = Math.max(...a.map((d) => d.w))
-    expect(a.find((d) => d.w === widest)?.y).toBe(nearest)
+    // 全流程的框在一起：框和第一步一样宽，停在它上方，条都在框里。
+    const first = out.steps.find((s) => s.id === 'a') as (typeof out.steps)[number]
+    const box = out.wide as NonNullable<typeof out.wide>
+    expect(box).toMatchObject({ x: first.x, w: SHOW_GEO.stepW })
+    expect(box.y + box.h).toBeLessThanOrEqual(first.y - SHOW_GEO.dockOff)
+    for (const d of out.docks.filter((one) => one.wide)) {
+      expect(d.x).toBeGreaterThanOrEqual(box.x + SHOW_GEO.groupPad)
+      expect(d.x + d.w).toBeLessThanOrEqual(box.x + box.w - SHOW_GEO.groupPad)
+      expect(d.y).toBeGreaterThanOrEqual(box.y + SHOW_GEO.groupTop)
+      expect(d.y + d.h).toBeLessThanOrEqual(box.y + box.h - SHOW_GEO.groupPad)
+    }
     expect(out.triggers.map((t) => t.id)).toEqual(['cron'])
     expect(out.triggers[0]?.x ?? 0).toBeLessThan(out.entries[0]?.x ?? 0)
+  })
+
+  it('第一步自己读的挨着它，全流程的框在外面；没有全流程的就没有框', () => {
+    const out = layout(
+      doc(
+        [step('a'), step('b'), resource('own'), resource('loose1'), resource('loose2')],
+        [edge('a', 'b'), edge('own', 'a')],
+      ),
+    )
+    const own = out.docks.find((d) => d.id === 'own') as (typeof out.docks)[number]
+    const box = out.wide as NonNullable<typeof out.wide>
+    expect(own.wide).toBe(false)
+    expect(box.y + box.h).toBeLessThanOrEqual(own.y - SHOW_GEO.groupGap)
+    expect(
+      out.docks
+        .filter((d) => d.wide)
+        .map((d) => d.id)
+        .sort(),
+    ).toEqual(['loose1', 'loose2'])
+    const plain = layout(doc([step('a'), resource('own')], [edge('own', 'a')]))
+    expect(plain.wide).toBeNull()
   })
 
   it('宽度随名字码成几排：宽的挨着步骤、靠左，一排不超过步骤宽', () => {
@@ -304,10 +330,10 @@ describe('展示布局：停靠', () => {
       expect(row[0]?.x).toBe(a.x)
       expect(Math.max(...row.map((d) => d.x + d.w))).toBeLessThanOrEqual(a.x + a.w)
     }
-    // 每排打头那块，从里往外越来越窄；最外一排之外每排至少两块。
+    // 每排打头那块，从里往外越来越窄；名字不缩（放不下就自己一排）。
     const heads = rows.map((row) => row[0]?.w ?? 0)
     expect(heads).toEqual([...heads].sort((x, y) => y - x))
-    expect(rows.slice(0, -1).every((row) => row.length >= 2)).toBe(true)
+    for (const d of out.docks) expect(d.w).toBe(Math.min(SHOW_GEO.stepW, dockWidth(d)))
     // 整张图的范围包住最外一排。
     expect(out.bounds.y).toBeLessThanOrEqual(ys.at(-1) as number)
   })

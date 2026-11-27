@@ -314,7 +314,10 @@ try {
 
   // 5) 看板：单击交互、Esc 退出；双击放大。
   const board = '[data-testid="wl-show-board"][data-id="notes"]'
-  await mouseClick(session, await centerOf(session, `${board} [data-testid="wl-show-board-window"]`))
+  await mouseClick(
+    session,
+    await centerOf(session, `${board} [data-testid="wl-show-board-window"]`),
+  )
   await waitFor(session, `${q(board)}.dataset.live === 'true'`)
   await pressKey(session, 'Escape')
   await waitFor(session, `${q(board)}.dataset.live === undefined`)

@@ -17,18 +17,15 @@ function checkRows(widths: readonly number[], rows: Packed[][]): void {
       .sort((a, b) => a - b),
   ).toEqual(widths.map((_, i) => i))
   for (const row of rows) {
-    // 靠左、依次排开、不超过一排宽；块只会被缩，不会被撑。
+    // 靠左、依次排开、不超过一排宽；块保持自己的宽度（比一排宽的截到一排宽）。
     let x = 0
     for (const one of row) {
       expect(one.x).toBe(x)
-      expect(one.w).toBeLessThanOrEqual(Math.min(widths[one.index] as number, W))
-      expect(one.w).toBeGreaterThan(0)
+      expect(one.w).toBe(Math.min(widths[one.index] as number, W))
       x += one.w + GAP
     }
     expect(x - GAP).toBeLessThanOrEqual(W)
   }
-  // 除了最外一排，每排至少两块。
-  expect(rows.slice(0, -1).every((row) => row.length >= 2)).toBe(true)
   // 每排打头那块从里往外越来越窄，排内宽的靠左。
   const heads = rows.map((row) => row[0]?.w ?? 0)
   expect(heads).toEqual([...heads].sort((a, b) => b - a))
@@ -45,24 +42,15 @@ describe('码排', () => {
     expect(rows[0]?.map((one) => one.index)).toEqual([1, 3])
   })
 
-  it('长名字找不到伴：缩到正好能和最窄的一块并排，不独占一排', () => {
+  it('长名字放不下就自己一排，不缩成半宽', () => {
     const rows = packRows([180, 175, 90, 95], W, GAP)
-    expect(widthsOf(rows)).toEqual([
-      [W - GAP - 90, 90],
-      [W - GAP - 95, 95],
-    ])
+    expect(widthsOf(rows)).toEqual([[180], [175], [95, 90]])
     checkRows([180, 175, 90, 95], rows)
   })
 
-  it('两块都宽过半排：各占一半', () => {
+  it('两块都宽过半排：各占一排、名字给全', () => {
     const rows = packRows([200, 190], W, GAP)
-    expect(widthsOf(rows)).toEqual([[106, 106]])
-  })
-
-  it('前面几排被缩过、最后落单一块：它也不比下面的宽，留在最外面', () => {
-    const rows = packRows([200, 190, 180], W, GAP)
-    expect(widthsOf(rows)).toEqual([[106, 106], [106]])
-    expect(rows[1]?.[0]?.index).toBe(1)
+    expect(widthsOf(rows)).toEqual([[200], [190]])
   })
 
   it('只有一块：保持自己的宽度（超过一排宽时截到一排宽）', () => {

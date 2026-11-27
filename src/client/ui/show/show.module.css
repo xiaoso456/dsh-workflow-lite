@@ -246,16 +246,33 @@ path.line[data-lit="true"] {
   white-space: nowrap;
 }
 
-.wide {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: calc(5px * var(--wl-round, 1));
-  background: color-mix(in srgb, var(--wl-kind) 14%, transparent);
-  color: var(--wl-kind);
+/*
+ * 「全流程」：没有哪一步专门读写的停靠条框在一起，停在第一步上方最外面；框顶写一次「全流程」（压在虚线上）。
+ * 框只是个记号：不接鼠标，跟着排版挪（transform），进场时和线一起淡入。
+ */
+.wideBox {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border: 1px dashed var(--wl-line-strong);
+  border-radius: calc(10px * var(--wl-round, 1));
+  pointer-events: none;
+  transition:
+    transform 420ms var(--wl-ease-out),
+    opacity 320ms var(--wl-ease-out) 160ms;
+}
+
+.wideLabel {
+  position: absolute;
+  top: -8px;
+  left: 8px;
+  padding: 0 5px;
+  background: var(--wl-canvas);
+  color: var(--wl-text-3);
   font-size: var(--wl-fs-micro);
+  line-height: 14px;
+  white-space: nowrap;
 }
 
 /* 触发卡：长相是 faces/card.module.css（和编辑画布的触发卡同一套），排法和步骤卡一样。 */
@@ -524,7 +541,8 @@ path.line[data-lit="true"] {
 }
 
 .scene[data-entering] .lines,
-.scene[data-entering] .chip {
+.scene[data-entering] .chip,
+.scene[data-entering] .wideBox {
   opacity: 0;
   transition: none;
 }
@@ -552,7 +570,8 @@ path.line[data-lit="true"] {
   .line,
   .lines,
   .peek,
-  .step {
+  .step,
+  .wideBox {
     animation: none;
     transition: none;
   }

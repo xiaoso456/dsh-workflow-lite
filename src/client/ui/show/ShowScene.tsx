@@ -220,10 +220,23 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         )
       })}
 
+      {layout.wide !== null && (
+        <div
+          className={css.wideBox}
+          style={{
+            transform: `translate(${layout.wide.x}px, ${layout.wide.y}px)`,
+            width: layout.wide.w,
+            height: layout.wide.h,
+          }}
+          data-testid="wl-show-wide"
+        >
+          <span className={css.wideLabel}>{t('show.wide')}</span>
+        </div>
+      )}
+
       {layout.docks.map((dock) => (
         <DockBox
           key={dock.id}
-          t={t}
           dock={dock}
           node={byId.get(dock.node)}
           memories={props.memories}

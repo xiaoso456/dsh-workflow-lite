@@ -84,7 +84,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const wrapRef = useRef<HTMLDivElement>(null)
   useWheelZoom({ wrapRef, flow })
   const dockWidth = useMemo(
-    () => dockWidthOf(t, doc, props.memories, props.answers),
+    () => dockWidthOf(doc, props.memories, props.answers),
     [t, doc, props.memories, props.answers],
   )
   const layout = useMemo(

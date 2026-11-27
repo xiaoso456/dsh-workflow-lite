@@ -68,6 +68,10 @@ export const SHOW_GEO = {
   dockOff: 6,
   /** 停靠条最窄多宽（名字很短时）。 */
   dockMinW: 52,
+  /** 「全流程」那一框（只在第一步上方）：和步骤自己的停靠条隔多远、框的内边距、框顶留给「全流程」几个字的高。 */
+  groupGap: 10,
+  groupPad: 6,
+  groupTop: 14,
   /** 入口小圆圈在步骤左边多远（圆心）。 */
   entry: 52,
   /** 触发卡：和步骤卡一样宽，标题行下面一行写怎么触发。 */
@@ -131,7 +135,7 @@ export interface ShowDock extends Box {
   /** 停在哪一步上：上方（读）、下方（写）。 */
   side: 'above' | 'below'
   step: string
-  /** 整个工作流都用的：停在第一步上方最上面，带「全流程」。 */
+  /** 整个工作流都用的：停在第一步上方最外面，和别的「全流程」一起框在 {@link ShowLayout.wide} 里。 */
   wide: boolean
   /** 也用着它、但它没停在上面的步骤：悬停这些步骤时连虚线过来。 */
   others: string[]
@@ -196,6 +200,8 @@ export interface ShowLayout {
   entries: ShowEntry[]
   lines: ShowLine[]
   links: ShowLink[]
+  /** 「全流程」那一框（第一步上方最外面，框住没有哪一步专门读写的停靠条）；没有就是 `null`。 */
+  wide: Box | null
   /** 步骤按先后（列、再按列里的上下）：左右键按它走一遍。 */
   order: string[]
   bounds: Box
@@ -352,33 +358,49 @@ export function packColumn(want: readonly number[], gaps: readonly number[]): nu
 }
 
 /** 一个停靠条显示出来大约多宽（名字、回答、「全流程」）；布局按它码排，不量 DOM。 */
-export type DockWidth = (dock: Pick<ShowDock, 'node' | 'item' | 'wide'>) => number
+export type DockWidth = (dock: Pick<ShowDock, 'node' | 'item'>) => number
 
-/** 一步一侧码好的停靠条：每条在第几排（0 = 挨着步骤）、离步骤左边多远、多宽。 */
+/**
+ * 一步一侧码好的停靠条：每条离步骤边多远（`off`，往外量到它靠步骤的那条边）、离步骤左边多远、多宽；
+ * 整摞多高（含和步骤之间的空）；「全流程」那一框的位置（同样往外量）。
+ */
 interface Stack {
-  slots: { item: Placed; row: number; x: number; w: number }[]
-  rows: number
+  slots: { item: Placed; off: number; x: number; w: number }[]
+  height: number
+  group: { off: number; h: number } | null
 }
 
-const NO_STACK: Stack = { slots: [], rows: 0 }
+const NO_STACK: Stack = { slots: [], height: 0, group: null }
 
-/** 码一步一侧的停靠条（全流程的和其余的一起码，一样按宽窄）。 */
+/**
+ * 码一步一侧的停靠条：步骤自己的挨着步骤，按宽窄码；「全流程」的在外面另码一框（框和步骤一样宽，
+ * 框顶写一次「全流程」）。名字放不下就一条一排，不缩。
+ */
 function stackDocks(list: readonly Placed[], widthOf: DockWidth): Stack {
   const G = SHOW_GEO
-  const widths = list.map((item) => Math.max(G.dockMinW, widthOf(item)))
-  const rows = packRows(widths, G.stepW, G.dockGap)
-  return {
-    slots: rows.flatMap((row, r) =>
-      row.map((one) => ({ item: list[one.index] as Placed, row: r, x: one.x, w: one.w })),
-    ),
-    rows: rows.length,
+  const slots: Stack['slots'] = []
+  let off = G.dockOff
+  let height = 0
+  const lay = (items: readonly Placed[], maxW: number, left: number): void => {
+    const widths = items.map((item) => Math.max(G.dockMinW, widthOf(item)))
+    for (const row of packRows(widths, maxW, G.dockGap)) {
+      for (const one of row) {
+        slots.push({ item: items[one.index] as Placed, off, x: left + one.x, w: one.w })
+      }
+      height = off + G.dockH
+      off = height + G.dockGap
+    }
   }
-}
-
-function stackHeight(stack: Stack): number {
-  return stack.rows === 0
-    ? 0
-    : stack.rows * SHOW_GEO.dockH + (stack.rows - 1) * SHOW_GEO.dockGap + SHOW_GEO.dockOff
+  const own = list.filter((item) => !item.wide)
+  const wide = list.filter((item) => item.wide)
+  lay(own, G.stepW, 0)
+  if (wide.length === 0) return { slots, height, group: null }
+  // 框只会在上方：挨着步骤的一边留内边距，外边（框顶）多留一点给「全流程」几个字。
+  const start = own.length === 0 ? G.dockOff : height + G.groupGap
+  off = start + G.groupPad
+  lay(wide, G.stepW - 2 * G.groupPad, G.groupPad)
+  height += G.groupTop
+  return { slots, height, group: { off: start, h: height - start } }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -524,6 +546,7 @@ export function showLayout(
       entries: [],
       lines: [],
       links: [],
+      wide: null,
       order: [],
       bounds: { x: 0, y: 0, w: 0, h: 0 },
     }
@@ -559,8 +582,8 @@ export function showLayout(
 
   // 骨架：一列一列排，每一步想和前置的中线齐平。
   const tileH = G.stepH + (pick.desc ? G.descH : 0)
-  const aboveH = (id: string): number => stackHeight(aboveStack.get(id) ?? NO_STACK)
-  const belowH = (id: string): number => stackHeight(belowStack.get(id) ?? NO_STACK)
+  const aboveH = (id: string): number => (aboveStack.get(id) ?? NO_STACK).height
+  const belowH = (id: string): number => (belowStack.get(id) ?? NO_STACK).height
   const center = new Map<string, number>()
   const columns: string[][] = []
   for (const id of order) {
@@ -598,11 +621,18 @@ export function showLayout(
   const stepOf = new Map(steps.map((step) => [step.id, step]))
 
   const docks: ShowDock[] = []
-  const rowStep = G.dockH + G.dockGap
+  let wideBox: Box | null = null
   for (const step of steps) {
     for (const side of ['above', 'below'] as const) {
       const stack = (side === 'above' ? aboveStack : belowStack).get(step.id) ?? NO_STACK
-      for (const { item, row, x, w } of stack.slots) {
+      // 往外量的距离换成画布上的 y：上方从步骤上沿往上，下方从下沿往下。
+      const yOf = (off: number, h: number): number =>
+        side === 'above' ? step.y - off - h : step.y + step.h + off
+      if (stack.group !== null) {
+        const { off, h } = stack.group
+        wideBox = { x: step.x, y: yOf(off, h), w: G.stepW, h }
+      }
+      for (const { item, off, x, w } of stack.slots) {
         docks.push({
           id: item.id,
           node: item.node,
@@ -613,10 +643,7 @@ export function showLayout(
           wide: item.wide,
           others: item.related.filter((id) => id !== step.id),
           x: step.x + x,
-          y:
-            side === 'above'
-              ? step.y - G.dockOff - G.dockH - row * rowStep
-              : step.y + step.h + G.dockOff + row * rowStep,
+          y: yOf(off, G.dockH),
           w,
           h: G.dockH,
         })
@@ -881,6 +908,7 @@ export function showLayout(
     entries,
     lines,
     links,
+    wide: wideBox,
     order,
     bounds: { x: left, y: top, w: right - left, h: bottom - top },
   }

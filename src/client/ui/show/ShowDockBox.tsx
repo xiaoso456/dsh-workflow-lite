@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 展示画布上停在步骤上下的一条（提问、资料、记忆）：图标按种类着色，名字、回答、「全流程」。
+ * dsh-workflow-lite — 展示画布上停在步骤上下的一条（提问、资料、记忆）：图标按种类着色，名字、回答。
+ * 「全流程」的不在条上标，整组框在一起（框画在 ShowScene）。
  * 资源组拆开时一项一条，图标、名字取那一项的。
  *
  * 宽度随内容：布局按 {@link dockWidthOf} 估出来的宽度码排（不量 DOM），所以估宽要和这里画出来的一一对应——
@@ -11,7 +12,6 @@
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource } from '../../../shared/model.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowNode } from '../../../shared/types.ts'
-import type { T } from '../../i18n.ts'
 import type { DockWidth, ShowDock } from '../../model/showLayout.ts'
 import { textWidth } from '../../model/textWidth.ts'
 import tints from '../faces/kindTint.module.css'
@@ -30,8 +30,6 @@ const BOX = {
   font: 12,
   /** 名字比正文略粗。 */
   bold: 1.04,
-  tagFont: 11,
-  tagPad: 12,
   /** 估宽的余量：宁宽勿窄。 */
   slack: 4,
 } as const
@@ -63,27 +61,23 @@ export function dockFace(
 
 /** 每个停靠条大约要多宽（给布局码排用）。 */
 export function dockWidthOf(
-  t: T,
   doc: WorkflowDocument,
   memories: readonly MemoryEntry[] | null | undefined,
   answers: Readonly<Record<string, InputAnswer>> | undefined,
 ): DockWidth {
   const byId = new Map(doc.nodes.map((node) => [node.id, node]))
-  const tag = textWidth(t('show.wide'), BOX.tagFont)
-  return ({ node: id, item, wide }) => {
+  return ({ node: id, item }) => {
     const node = byId.get(id)
     if (node === undefined) return 0
     // 种类只影响图标，宽度一样：按资料算就行。
     const face = dockFace('resource', node, memories, answers?.[id], item)
     let w = BOX.chrome + BOX.icon + BOX.gap + textWidth(face.title, BOX.font) * BOX.bold
     if (face.answer !== '') w += BOX.gap + textWidth(face.answer, BOX.font)
-    if (wide) w += BOX.gap + BOX.tagPad + tag
     return Math.ceil(w + BOX.slack)
   }
 }
 
 export function DockBox(props: {
-  t: T
   dock: ShowDock
   node: WorkflowNode | undefined
   memories: readonly MemoryEntry[] | null | undefined
@@ -96,7 +90,7 @@ export function DockBox(props: {
   onHover(on: boolean): void
   onOpen(anchor: HTMLElement): void
 }): React.JSX.Element | null {
-  const { t, dock, node } = props
+  const { dock, node } = props
   if (node === undefined) return null
   const face = dockFace(dock.kind, node, props.memories, props.answer, dock.item)
   // 实例里写的文件还没生成时淡一些（拆开的看自己那一项）。
@@ -133,7 +127,6 @@ export function DockBox(props: {
       </span>
       <span className={css.dockText}>{face.title}</span>
       {face.answer !== '' && <span className={css.dockAnswer}>{face.answer}</span>}
-      {dock.wide && <span className={css.wide}>{t('show.wide')}</span>}
     </div>
   )
 }
