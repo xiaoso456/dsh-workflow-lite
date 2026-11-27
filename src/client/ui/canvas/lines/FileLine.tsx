@@ -6,14 +6,14 @@
 
 import { BaseEdge, type EdgeProps, getBezierPath } from '@xyflow/react'
 import { memo } from 'react'
+import { FlowStreaks } from '../../faces/FlowStreaks.tsx'
+import { OnLabels } from '../../faces/LabelLayer.tsx'
+import line from '../../faces/line.module.css'
 import { cx } from '../../kit/cx.ts'
 import { ACCESS_COLOR, type Access } from '../../kit/lineColors.ts'
 import { SwapIcon, SwapText, useLast } from '../../motion/swapText.tsx'
-import shared from '../canvas.module.css'
 import type { FileEdge } from '../types.ts'
-import { FlowStreaks } from './FlowStreaks.tsx'
 import css from './fileLine.module.css'
-import { OnLabels } from './LabelLayer.tsx'
 import { routedPath, writePath } from './route.ts'
 
 const ACCESS_ICON = { produce: 'pencil', update: 'reload', read: 'eye', ask: 'ask' } as const
@@ -53,7 +53,7 @@ export const FileLine = memo(function FileLine(props: EdgeProps<FileEdge>): Reac
   return (
     <>
       {/* 光晕常驻、平时透明：活起来时淡入，不活了淡出，不会一闪而现。 */}
-      <path d={path} className={shared.halo} data-active={active} style={{ stroke: color }} />
+      <path d={path} className={line.halo} data-active={active} style={{ stroke: color }} />
       <BaseEdge
         // 换色那一下重新挂：新颜色（连箭头）的一份淡入，和叠在上面淡出的旧颜色交叉。
         key={faded.n}

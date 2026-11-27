@@ -3,7 +3,7 @@
  *
  * 颜色由线自己内联给（按条件，见 kit/lineColors.ts）；这里只管粗细和线型：
  * 实线略粗，是图的骨架；回头的线疏的长虚线；只管先后、什么都不交的线点划。
- * 带上元素名，压过 React Flow 给路径的缺省样子。
+ * 带上元素名，压过 React Flow 给路径的缺省样子。线"活"起来时底下的光晕（读写线也用）也在这里。
  */
 
 path.flow {
@@ -19,4 +19,19 @@ path.back {
 path.orderOnly {
   stroke-dasharray: 2 5;
   stroke-linecap: round;
+}
+
+/* 活着的线底下垫一道同色的宽光晕。 */
+.halo {
+  fill: none;
+  stroke-width: 10;
+  stroke-linecap: round;
+  stroke-opacity: 0.16;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 280ms ease;
+}
+
+.halo[data-active="true"] {
+  opacity: 1;
 }

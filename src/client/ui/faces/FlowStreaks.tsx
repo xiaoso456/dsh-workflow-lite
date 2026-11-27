@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 连线上"流动"的光带：选中步骤/文件时，沿着和它相连的线按数据的方向走。
+ * dsh-workflow-lite — 连线上"流动"的光带：线活起来时（编辑画布选中、悬停，展示画布悬停，实例里通往正在执行的步骤）
+ * 沿着线按数据的方向走。编辑画布、展示画布共用；挂在 {@link OnLabels} 给的那一层（画布坐标）。
  *
  * 每道光带是一枚渐变短条，头亮尾淡，颜色随线。沿路径取样，按行进方向旋转，在两端收短、淡入淡出。
  *
@@ -12,7 +13,7 @@
  *
  * 系统设了「减少动态效果」就什么都不画。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/lines/FlowStreaks
+ * @module @xiaoso/dsh-workflow-lite/client/ui/faces/FlowStreaks
  */
 
 import {
@@ -24,10 +25,10 @@ import {
   useRef,
   useState,
 } from 'react'
-import { afterPaint } from '../../../app/reveal.ts'
-import { type MeasuredPath, measurePath, sampleOrientedPath } from '../../../model/pathSample.ts'
-import { useViewCovered } from '../../kit/viewCover.ts'
-import { useCanvasMoving } from '../../motion/canvasMoving.ts'
+import { afterPaint } from '../../app/reveal.ts'
+import { type MeasuredPath, measurePath, sampleOrientedPath } from '../../model/pathSample.ts'
+import { useViewCovered } from '../kit/viewCover.ts'
+import { useCanvasMoving } from '../motion/canvasMoving.ts'
 import css from './flowStreaks.module.css'
 import { OnLabels } from './LabelLayer.tsx'
 

@@ -52,6 +52,21 @@
     stroke-width 160ms linear;
 }
 
+/* 光晕（faces/line.module.css）换布局时跟着线走。 */
+path.lineHalo {
+  transition:
+    d 420ms var(--wl-ease-out),
+    opacity 280ms ease;
+}
+
+/* 光带挂的那一层：画布坐标的原点，不占地方。 */
+.streakLayer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+
 /* 实例里没走到的线：淡下去（和编辑画布一样，不改线型）。 */
 .line[data-walked="false"] {
   opacity: 0.22;
@@ -73,7 +88,8 @@ path.line[data-lit="true"] {
 .cutGrow {
   fill: none;
   stroke: #fff;
-  stroke-width: 8;
+  /* 盖得住光晕（宽 10）。 */
+  stroke-width: 12;
   stroke-dasharray: var(--wl-cut-len) var(--wl-cut-len);
   stroke-dashoffset: var(--wl-cut-len);
   transition: stroke-dashoffset 320ms var(--wl-ease-out);
@@ -626,6 +642,7 @@ path.line[data-lit="true"] {
   .cutEnd,
   .cutGrow,
   .line,
+  .lineHalo,
   .lines,
   .peek,
   .step,

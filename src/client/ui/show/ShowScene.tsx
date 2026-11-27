@@ -1,6 +1,7 @@
 /**
  * dsh-workflow-lite — 展示画布上画的东西：流程线与回边（换排的大回环断开画）、入口、触发标签、步骤块、停靠条、
- * 看板展台、悬停时的虚线。
+ * 看板展台、悬停时的虚线。线和编辑画布同一副样子：实心箭头，活起来（悬停、实例里通往正在执行的步骤）时
+ * 描粗、垫光晕、跑光带。
  *
  * 全部按 {@link ShowLayout} 的画布坐标摆（放在 React Flow 的视口层里，跟着平移缩放）。
  * 悬停、交互只改属性：悬停虚线、高亮预先都画好，平时透明（宿主页面插拔元素要整页重算样式）。
@@ -8,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo, useId } from 'react'
+import { memo, useId, useState } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import type { NodeStatus } from '../../../shared/runState.ts'
@@ -18,6 +19,9 @@ import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import face from '../faces/card.module.css'
+import { FlowArrowDefs, flowArrow } from '../faces/FlowArrows.tsx'
+import { FlowStreaks } from '../faces/FlowStreaks.tsx'
+import { LabelLayer } from '../faces/LabelLayer.tsx'
 import { LineChip } from '../faces/LineChip.tsx'
 import lineFace from '../faces/line.module.css'
 import { RunChip } from '../faces/RunChip.tsx'
@@ -93,6 +97,12 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
   const lineLit = (line: ShowLine): boolean =>
     line.id === hover.line ||
     (hover.step !== null && (line.source === hover.step || line.target === hover.step))
+  /** 线活起来（描粗、光晕、光带）：亮着的，或实例里通往正在执行的步骤（走过的）。 */
+  const lineActive = (line: ShowLine): boolean =>
+    lineLit(line) ||
+    (run?.taken.has(line.id) === true && run.nodes[line.target]?.status === 'running')
+  /** 光带挂的那一层（和编辑画布的标签层一样，画布坐标）。 */
+  const [streakLayer, setStreakLayer] = useState<HTMLElement | null>(null)
   const lineHover = (id: string) => (on: boolean) =>
     props.onHover(on ? { ...NO_HOVER, line: id } : NO_HOVER)
   if (hover.step !== null) {
@@ -132,29 +142,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         viewBox={`${b.x - 40} ${b.y - 40} ${b.w + 80} ${b.h + 80}`}
         aria-hidden="true"
       >
-        <defs>
-          {(['always', 'pass', 'fail', 'custom'] as const).map((kind) => (
-            <marker
-              key={kind}
-              id={`wl-show-arrow-${kind}`}
-              viewBox="0 0 10 10"
-              refX="9"
-              refY="5"
-              markerWidth="7"
-              markerHeight="7"
-              orient="auto-start-reverse"
-            >
-              <path
-                d="M1,1.5 L9,5 L1,8.5"
-                fill="none"
-                stroke={WHEN_COLOR[kind]}
-                strokeWidth="1.6"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
-            </marker>
-          ))}
-        </defs>
+        <FlowArrowDefs />
         {layout.lines.map((line, index) => {
           const walked = run === undefined || run.taken.has(line.id)
           if (line.cut !== null) {
@@ -167,27 +155,35 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 area={{ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }}
                 walked={walked}
                 lit={lineLit(line)}
+                active={lineActive(line)}
                 open={lineLit(line)}
                 onHover={lineHover(line.id)}
               />
             )
           }
+          const color = WHEN_COLOR[line.when]
           return (
-            <path
-              key={line.id}
-              className={cx(
-                lineFace.flow,
-                line.back && lineFace.back,
-                line.orderOnly && lineFace.orderOnly,
-                css.line,
-              )}
-              d={line.path}
-              data-back={line.back || undefined}
-              data-walked={walked}
-              data-lit={lineLit(line)}
-              style={{ stroke: WHEN_COLOR[line.when] }}
-              markerEnd={`url(#wl-show-arrow-${line.when})`}
-            />
+            <g key={line.id} className={css.line} data-walked={walked}>
+              <path
+                className={cx(lineFace.halo, css.lineHalo)}
+                d={line.path}
+                data-active={lineActive(line)}
+                style={{ stroke: color }}
+              />
+              <path
+                className={cx(
+                  lineFace.flow,
+                  line.back && lineFace.back,
+                  line.orderOnly && lineFace.orderOnly,
+                  css.line,
+                )}
+                d={line.path}
+                data-back={line.back || undefined}
+                data-lit={lineLit(line)}
+                style={{ stroke: color }}
+                markerEnd={flowArrow(line.when)}
+              />
+            </g>
           )
         })}
         {layout.triggers.map((trigger) =>
@@ -202,6 +198,19 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
           </g>
         ))}
       </svg>
+
+      {/* 光带：线活起来才挂上（断开画的线补上中段以后才跑）；只管先后的线不跑（什么都不交）。 */}
+      <div ref={setStreakLayer} className={css.streakLayer} />
+      <LabelLayer.Provider value={streakLayer}>
+        {layout.lines.map((line) => (
+          <FlowStreaks
+            key={`streak-${line.id}`}
+            path={line.path}
+            color={WHEN_COLOR[line.when]}
+            active={!line.orderOnly && lineActive(line) && (line.cut === null || lineLit(line))}
+          />
+        ))}
+      </LabelLayer.Provider>
 
       {layout.lines.map((line) => {
         if (line.chip === null) return null

@@ -423,21 +423,6 @@ span.memToggle {
   stroke-width: 2.8;
 }
 
-/* 活着的线底下垫一道同色的宽光晕。 */
-.halo {
-  fill: none;
-  stroke-width: 10;
-  stroke-linecap: round;
-  stroke-opacity: 0.16;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 280ms ease;
-}
-
-.halo[data-active="true"] {
-  opacity: 1;
-}
-
 /* ── 空态 ─────────────────────────────────────────────────── */
 
 .empty {

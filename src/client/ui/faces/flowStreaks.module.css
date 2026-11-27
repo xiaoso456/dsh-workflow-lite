@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 沿线流动的光带（FlowStreaks）。
  *
- * 共用的部分（卡片外壳、连接点、连线粗细线型）留在 canvas.module.css。
+ * 编辑画布、展示画布共用；连线的粗细线型、光晕在 line.module.css。
  */
 
 /*

@@ -7,15 +7,14 @@
 import { BaseEdge, type EdgeProps } from '@xyflow/react'
 import { memo } from 'react'
 import { flowPath } from '../../../model/route.ts'
+import { FlowStreaks } from '../../faces/FlowStreaks.tsx'
+import { OnLabels } from '../../faces/LabelLayer.tsx'
 import { LineChip } from '../../faces/LineChip.tsx'
 import line from '../../faces/line.module.css'
 import { cx } from '../../kit/cx.ts'
 import { WHEN_COLOR } from '../../kit/lineColors.ts'
-import shared from '../canvas.module.css'
 import type { LinkEdge } from '../types.ts'
-import { FlowStreaks } from './FlowStreaks.tsx'
 import { HandoffMark } from './HandoffMark.tsx'
-import { OnLabels } from './LabelLayer.tsx'
 import css from './linkLine.module.css'
 import { bypass, detour, laneStart } from './route.ts'
 
@@ -44,7 +43,7 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
     <>
       <path
         d={path}
-        className={shared.halo}
+        className={line.halo}
         data-active={data?.active === true}
         style={{ stroke: color }}
       />
