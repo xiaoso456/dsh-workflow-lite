@@ -26,6 +26,8 @@ export interface LineChipProps {
   onClick?: (() => void) | undefined
   /** 其余属性（data-*、testid）原样放到根元素上。 */
   attrs?: Record<`data-${string}`, string | boolean | undefined>
+  /** 鼠标移进、移出（展示画布上断开画的线：悬停牌子补上整条线）。 */
+  onHover?: ((on: boolean) => void) | undefined
 }
 
 export function LineChip(props: LineChipProps): React.JSX.Element {
@@ -42,6 +44,8 @@ export function LineChip(props: LineChipProps): React.JSX.Element {
     'data-selected': props.selected === true || undefined,
     'data-wl-tip': props.tip,
     ...props.attrs,
+    onPointerEnter: props.onHover === undefined ? undefined : () => props.onHover?.(true),
+    onPointerLeave: props.onHover === undefined ? undefined : () => props.onHover?.(false),
   }
   if (props.onClick === undefined) return <span {...shared}>{body}</span>
   const onClick = props.onClick

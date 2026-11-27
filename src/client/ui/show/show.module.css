@@ -62,6 +62,45 @@ path.line[data-lit="true"] {
   stroke-width: 2.4;
 }
 
+/*
+ * 断开画的线（换排时要从右往左横穿的）：平时只有两头，端点是空心点；悬停时中段从两个端点往中间长出来
+ * （遮罩里两半的描边偏移退到 0），端点收起。没走到的整条一起淡。
+ */
+.cut[data-walked="false"] {
+  opacity: 0.22;
+}
+
+.cutGrow {
+  fill: none;
+  stroke: #fff;
+  stroke-width: 8;
+  stroke-dasharray: var(--wl-cut-len) var(--wl-cut-len);
+  stroke-dashoffset: var(--wl-cut-len);
+  transition: stroke-dashoffset 320ms var(--wl-ease-out);
+}
+
+.cut[data-opened="true"] .cutGrow {
+  stroke-dashoffset: 0;
+}
+
+.cutEnd {
+  fill: var(--wl-panel);
+  stroke-width: 1.6;
+  transition: opacity 160ms linear;
+}
+
+.cut[data-opened="true"] .cutEnd {
+  opacity: 0;
+}
+
+/* 两头很细：鼠标判定放宽（线那一层整体不接鼠标，只有这里接）。 */
+.cutHit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  pointer-events: stroke;
+}
+
 /* 悬停步骤 / 看板时才显出来的虚线（平时透明）。 */
 /* 悬停虚线那一层：在所有块上面。 */
 .links {
@@ -584,6 +623,8 @@ path.line[data-lit="true"] {
   .box,
   .board,
   .chip,
+  .cutEnd,
+  .cutGrow,
   .line,
   .lines,
   .peek,

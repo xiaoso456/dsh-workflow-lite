@@ -3,9 +3,12 @@
  *
  * - 位置：从左往右一个个位置，先是「全流程」框、触发卡（有才占），再是一列列步骤。列按执行先后（回边不算，
  *   即执行批次），同一列按编辑画布上的上下顺序排；每一步尽量和它的前置齐平（直线最多），
- *   同一列里放不下时按顺序上下让开，挪动的总量最小。
+ *   同一列里放不下时按顺序上下让开，挪动的总量最小。相邻两列之间的线挂着条件签时，那道空隙按签放宽
+ *   （折行后各排同一位置一样宽，上下仍对齐）。
  * - 折行：位置太多一排放不下时按 Z 字折成几排，排数按画布的宽高比挑：连同展台一起，缩放最大的那种
- *   （一样大时排数少的优先）。换排的线从下一排上方横过去。
+ *   （一样大时排数少的优先）。换排的线在两排之间那一段从左往右走的，从后一排上方横过去；要从右往左走的
+ *   （横穿大半个画面的大回环）断开画，平时只画两头，悬停才补上中段。每排几个位置在「均分 ±1」里挑，
+ *   让断开的线最少（缩放不能比均分小）。
  * - 停靠：读的停在步骤上方（执行前提问、只被读的资料、步骤记忆），写的停在下方；几步都用的停在第一个用它的步骤上，
  *   其余步骤悬停时连一条虚线过去。整个工作流都用的（工作流记忆、一条线都没连的资料）框在「全流程」里。
  *   停靠条宽度随名字码成几排，一排不超过步骤宽；资源组缺省拆成一项一条（{@link ShowPick.split}）。
@@ -22,6 +25,7 @@ import { edgeWhen, type GraphAnalysis } from '../../shared/graph.ts'
 import { idKey, isStep } from '../../shared/model.ts'
 import { edgeKind, nodeIndex } from '../../shared/resources.ts'
 import type { StepNode, WorkflowDocument, WorkflowEdge } from '../../shared/types.ts'
+import { type CutEnds, cutEnds, cutPaths, type ShowCut } from './showCuts.ts'
 import {
   ABOVE_ORDER,
   EMPTY_MARKS,
@@ -32,6 +36,7 @@ import {
   sortNodes,
   stackDocks,
 } from './showDocks.ts'
+import { type FoldLine, folds, isCut, rowAt } from './showFold.ts'
 import { type Box, SHOW_GEO } from './showGeo.ts'
 import {
   CHIP_H,
@@ -46,6 +51,7 @@ import { curve, orthPath, type Pt } from './showPaths.ts'
 import { placeStage } from './showStage.ts'
 import { type WhenKind, whenKind } from './whenKind.ts'
 
+export type { ShowCut } from './showCuts.ts'
 export { type Box, SHOW_GEO } from './showGeo.ts'
 
 // ─────────────────────────────────────────────────────────────
@@ -152,9 +158,12 @@ export interface ShowLine {
   back: boolean
   /** 只管先后、什么都不交（交接关掉了）：画成点划。 */
   orderOnly: boolean
+  /** 整条线（断开画的线悬停时就是它）。 */
   path: string
   /** 条件小字的中心；无条件又没标签的线不挂小字。 */
   chip: { x: number; y: number } | null
+  /** 断开画（换排时要从右往左横穿的线）：平时只画两头；照常画是 `null`。 */
+  cut: ShowCut | null
 }
 
 /** 悬停时才显出来的虚线：步骤 ↔ 没停在它上面的资料，步骤 → 它写的看板。 */
@@ -179,7 +188,7 @@ export interface ShowLayout {
   wide: Box | null
   /** 步骤按先后（列、再按列里的上下）：左右键按它走一遍。 */
   order: string[]
-  /** 一排放几个位置（「全流程」框、触发卡、一列步骤各占一个）。 */
+  /** 最长的一排放几个位置（「全流程」框、触发卡、一列步骤各占一个）。 */
   perRow: number
   bounds: Box
 }
@@ -398,7 +407,10 @@ export function packColumn(want: readonly number[], gaps: readonly number[]): nu
 // 按一排几个位置摆出来
 // ─────────────────────────────────────────────────────────────
 
-/** 一条线怎么走：骨架里横竖横（`bend`，同一排），或从某一排上方的横段过去（`lane`）。 */
+/**
+ * 一条线怎么走：骨架里横竖横（`bend`，同一排），从某一排上方的横段过去（`lane`），
+ * 或断开画（`cut`，换排时要从右往左横穿的）。
+ */
 type Route =
   | { kind: 'bend'; line: ShowLine; mx: number }
   | {
@@ -408,6 +420,17 @@ type Route =
       ask: number
       points(ly: number, s: Box, t: Box): Pt[]
     }
+  | { kind: 'cut'; line: ShowLine; cut: CutRoute }
+
+/** 断开画的线：两头竖着走的位置、往哪走、两头停在哪（骨架坐标）。 */
+interface CutRoute {
+  outX: number
+  inX: number
+  down: boolean
+  /** 中段从哪两排之间横过去：这一排的上方。 */
+  gapRow: number
+  ends: CutEnds
+}
 
 /** 画布上占的范围：一边摆一边记。 */
 class Extent {
@@ -439,17 +462,56 @@ function makeLine(line: FlowLine): ShowLine {
     orderOnly: line.edge.data?.handoff === false,
     path: '',
     chip: null,
+    cut: null,
   }
 }
 
-function arrange(sk: Skeleton, perRow: number): ShowLayout {
+const slotOfIn = (sk: Skeleton, id: string): number => sk.lead + (sk.column.get(id) ?? 0)
+
+/** 均分：每排 `perRow` 个，最后一排放剩下的。 */
+const evenStarts = (count: number, perRow: number): number[] =>
+  Array.from({ length: Math.ceil(count / perRow) }, (_, row) => row * perRow)
+
+/** 条件签两边离卡片至少多远（目标那边还有箭头）。 */
+const CHIP_SIDE = 12
+
+/**
+ * 每排第几个位置左边的空隙多宽（下标 0 不用）：同一排相邻两列之间的线，条件签就挂在这道空隙里，
+ * 放不下时把空隙放宽到签的宽度。按排里第几个位置算、各排一样，折出来的几排上下仍对齐。
+ */
+function columnGaps(sk: Skeleton, starts: readonly number[], widest: number): number[] {
+  const gaps = Array.from({ length: widest }, (): number => SHOW_GEO.colGap)
+  for (const flow of sk.flow) {
+    if (flow.back) continue
+    const ss = slotOfIn(sk, flow.source)
+    const ts = slotOfIn(sk, flow.target)
+    const row = rowAt(starts, ts)
+    if (ts !== ss + 1 || rowAt(starts, ss) !== row) continue
+    const chipW = chipWidth(makeLine(flow))
+    if (chipW === null) continue
+    const pos = ts - (starts[row] ?? 0)
+    gaps[pos] = Math.max(gaps[pos] ?? 0, chipW + 2 * CHIP_SIDE)
+  }
+  return gaps
+}
+
+/** 按 `starts`（每排从第几个位置起）摆出来。 */
+function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   const G = SHOW_GEO
-  const pitch = G.stepW + G.colGap
-  const half = G.colGap / 2
-  const rowOf = (slot: number): number => Math.floor(slot / perRow)
-  const xOf = (slot: number): number => (slot % perRow) * pitch
-  const slotOf = (id: string): number => sk.lead + (sk.column.get(id) ?? 0)
-  const rows = Math.ceil(sk.slots.length / perRow)
+  const rowOf = (slot: number): number => rowAt(starts, slot)
+  /** 在这一排里是第几个位置。 */
+  const posOf = (slot: number): number => slot - (starts[rowOf(slot)] ?? 0)
+  const slotOf = (id: string): number => slotOfIn(sk, id)
+  const rows = starts.length
+  const widest = Math.max(...starts.map((from, row) => (starts[row + 1] ?? sk.slots.length) - from))
+  const gaps = columnGaps(sk, starts, widest)
+  const colX: number[] = [0]
+  for (let pos = 1; pos < widest; pos += 1) {
+    colX.push((colX[pos - 1] as number) + G.stepW + (gaps[pos] as number))
+  }
+  const xOf = (slot: number): number => colX[posOf(slot)] ?? 0
+  /** 这个位置左边那道空隙的一半（竖段走在空隙正中）。 */
+  const halfBefore = (slot: number): number => (gaps[posOf(slot)] ?? G.colGap) / 2
   const slotsOfRow = (row: number): number[] =>
     sk.slots.map((_, i) => i).filter((i) => rowOf(i) === row)
 
@@ -462,13 +524,41 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
   })
   const spanTop = (from: number, to: number): number =>
     Math.min(...sk.spans.slice(from, to).flatMap((spans) => spans.map((span) => span[0])))
+  /** 断开画的线两头占的地方（骨架坐标），按排记：排距、上方横段都要让开。 */
+  const stubs: { x1: number; x2: number; top: number; bottom: number }[][] = Array.from(
+    { length: rows },
+    () => [],
+  )
   /** 某一排里左右和 [x1, x2] 重叠的位置的最高处（都不重叠就是整排的最高处）。 */
   const rowTopOver = (row: number, x1: number, x2: number): number => {
     const all = slotsOfRow(row)
     const hit = all.filter((i) => xOf(i) < x2 && xOf(i) + G.stepW > x1)
     return Math.min(
       ...(hit.length > 0 ? hit : all).flatMap((i) => sk.spans[i]?.map((s) => s[0]) ?? []),
+      ...(stubs[row] ?? []).filter((s) => s.x1 < x2 && s.x2 > x1).map((s) => s.top),
     )
+  }
+  /** 某一排里已经摆了东西的地方（骨架坐标）：步骤卡、停靠条、「全流程」框、触发卡。断线的条件签避开它们。 */
+  const busyOf = (row: number): Box[] => {
+    const out: Box[] = []
+    for (const slot of slotsOfRow(row)) {
+      if (sk.slots[slot]?.kind === 'column') continue
+      for (const [top, bottom] of sk.spans[slot] ?? []) {
+        out.push({ x: xOf(slot), y: top, w: G.stepW, h: bottom - top })
+      }
+    }
+    for (const id of sk.order) {
+      if (rowOf(slotOf(id)) !== row) continue
+      const box = raw(id)
+      out.push(box)
+      for (const { off, x, w } of (sk.above.get(id) ?? NO_STACK).slots) {
+        out.push({ x: box.x + x, y: box.y - off - G.dockH, w, h: G.dockH })
+      }
+      for (const { off, x, w } of (sk.below.get(id) ?? NO_STACK).slots) {
+        out.push({ x: box.x + x, y: box.y + box.h + off, w, h: G.dockH })
+      }
+    }
+    return out
   }
   const freeAt = (y: number, from: number, to: number): boolean =>
     sk.spans
@@ -492,14 +582,71 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
           ((sk.column.get(b.source) ?? 0) - (sk.column.get(b.target) ?? 0)) ||
         (sk.rank.get(a.target) ?? 0) - (sk.rank.get(b.target) ?? 0),
     )
+  // 几条回边的竖段错开一点，不叠在一起。
+  const nudgeOf = (index: number): number => (index % 3) * 5
+
+  // 断开画的线先定下来：两头占的地方要算进排距，上方的横段也要让开它们。
+  const cutOf = new Map<FlowLine, CutRoute>()
+  const busy = new Map<number, Box[]>()
+  const outs = new Map<string, number>()
+  const ins = new Map<string, number>()
+  const planCut = (flow: FlowLine, nudge: number): void => {
+    const ss = slotOf(flow.source)
+    const ts = slotOf(flow.target)
+    if (!isCut(starts, ss, ts)) return
+    const s = raw(flow.source)
+    const t = raw(flow.target)
+    // 同一步出去、进来的几条断线竖段错开。
+    const no = outs.get(flow.source) ?? 0
+    const ni = ins.get(flow.target) ?? 0
+    outs.set(flow.source, no + 1)
+    ins.set(flow.target, ni + 1)
+    const outX = flow.back ? s.x + s.w + 18 + nudge : s.x + s.w + G.wrapJog + no * 10
+    const inX = flow.back ? t.x - G.loopDrop + nudge : t.x - G.wrapJog - ni * 10
+    const row = rowOf(ss)
+    const rowBusy = busy.get(row) ?? busyOf(row)
+    busy.set(row, rowBusy)
+    const chipW = chipWidth(makeLine(flow))
+    const ends = cutEnds({ s, t, outX, inX, down: !flow.back, chipW }, rowBusy)
+    const reach = chipW === null ? 4 : chipW / 2 + 40
+    stubs[row]?.push({
+      x1: outX - reach,
+      x2: outX + reach,
+      top: Math.min(s.y, ends.headEnd),
+      bottom: Math.max(s.y + s.h, ends.headEnd),
+    })
+    stubs[rowOf(ts)]?.push({
+      x1: inX - 4,
+      x2: inX + 4,
+      top: Math.min(t.y, ends.tailStart),
+      bottom: Math.max(t.y + t.h, ends.tailStart),
+    })
+    cutOf.set(flow, {
+      outX,
+      inX,
+      down: !flow.back,
+      gapRow: flow.back ? row : rowOf(ts),
+      ends,
+    })
+  }
+  backs.forEach((flow, index) => {
+    planCut(flow, nudgeOf(index))
+  })
+  for (const flow of sk.flow) if (!flow.back) planCut(flow, 0)
+
   backs.forEach((flow, index) => {
     const line = makeLine(flow)
+    const cut = cutOf.get(flow)
+    if (cut !== undefined) {
+      routes.push({ kind: 'cut', line, cut })
+      lines.push(line)
+      return
+    }
     const s = raw(flow.source)
     const t = raw(flow.target)
     const ss = slotOf(flow.source)
     const ts = slotOf(flow.target)
-    // 几条回边的竖段错开一点，不叠在一起。
-    const nudge = (index % 3) * 5
+    const nudge = nudgeOf(index)
     const outX = s.x + s.w + 18 + nudge
     const dropX = t.x - G.loopDrop + nudge
     const x1 = Math.min(dropX, outX)
@@ -530,6 +677,11 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
     if (flow.back) continue
     const line = makeLine(flow)
     lines.push(line)
+    const cut = cutOf.get(flow)
+    if (cut !== undefined) {
+      routes.push({ kind: 'cut', line, cut })
+      continue
+    }
     const s = raw(flow.source)
     const t = raw(flow.target)
     const ss = slotOf(flow.source)
@@ -539,7 +691,7 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
     const ty = t.y + t.h / 2
     const chipW = chipWidth(line)
     if (rowOf(ss) !== rowOf(ts)) {
-      // 换排：出发步骤右边竖下去，在目标那一排上方横过去，再从目标左边落下。
+      // 换排（两排之间从左往右）：出发步骤右边竖下去，在目标那一排上方横过去，再从目标左边落下。
       const outX = sx + G.wrapJog
       const inX = t.x - G.wrapJog
       const row = rowOf(ts)
@@ -561,13 +713,13 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
       })
     } else if (ts === ss + 1 || freeAt(sy, ss + 1, ts)) {
       // 相邻两列，或中间几列在出发的高度上是空的：横着走到目标前的空隙里再拐。
-      routes.push({ kind: 'bend', line, mx: t.x - half })
+      routes.push({ kind: 'bend', line, mx: t.x - halfBefore(ts) })
     } else if (freeAt(ty, ss + 1, ts)) {
-      routes.push({ kind: 'bend', line, mx: sx + half })
+      routes.push({ kind: 'bend', line, mx: sx + halfBefore(ss + 1) })
     } else {
       // 中间几列都挡着：从它们上方越过去（和回边一起分道）。
-      const x1 = sx + half
-      const x2 = t.x - half
+      const x1 = sx + halfBefore(ss + 1)
+      const x2 = t.x - halfBefore(ts)
       routes.push({
         kind: 'lane',
         line,
@@ -587,10 +739,15 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
   const lanes: Lane[][] = asks.map((list) => laneUp(list, G.loopStep))
 
   // 2. 每排上下挪多少：上一排的底往下隔一段，是这一排（连同上方横段、小字）的顶。
+  //    断开画的线的中段（悬停才露出来）从两排之间的正中横过去，不占道。
   const shift: number[] = []
+  const gapMid: number[] = []
   let floorY = 0
   for (let row = 0; row < rows; row += 1) {
-    const spans = slotsOfRow(row).flatMap((i) => sk.spans[i] ?? [])
+    const spans = [
+      ...slotsOfRow(row).flatMap((i) => sk.spans[i] ?? []),
+      ...(stubs[row] ?? []).map((s) => [s.top, s.bottom] as const),
+    ]
     const laneTops = (lanes[row] ?? []).map((lane, i) =>
       asks[row]?.[i]?.chipW === null ? lane.y - 4 : lane.y - CHIP_H / 2 - 2,
     )
@@ -598,6 +755,7 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
     const bottom = Math.max(...spans.map((span) => span[1]))
     const dy = row === 0 ? 0 : floorY + G.rowGap - top
     shift.push(dy)
+    gapMid.push(floorY + G.rowGap / 2)
     floorY = bottom + dy
   }
   const flowBottom = floorY
@@ -694,10 +852,40 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
 
   // 5. 线：横段换成画布上的高度，补上路径和小字。
   const chipsPlaced: ChipBox[] = []
+  // 断线的条件签已经定了位置：先记上，骨架里的线的小字让开它们。
+  for (const route of routes) {
+    if (route.kind !== 'cut' || route.cut.ends.chip === null) continue
+    const [x, y] = route.cut.ends.chip
+    const w = chipWidth(route.line) ?? 0
+    chipsPlaced.push({ x, y: y + (shift[rowOf(slotOf(route.line.source))] ?? 0), w })
+  }
   for (const route of routes) {
     const line = route.line
     const s = stepOf.get(line.source) as ShowStep
     const t = stepOf.get(line.target) as ShowStep
+    if (route.kind === 'cut') {
+      const { outX, inX, ends, gapRow } = route.cut
+      const shiftS = shift[rowOf(slotOf(line.source))] ?? 0
+      const shiftT = shift[rowOf(slotOf(line.target))] ?? 0
+      const { full, cut } = cutPaths(
+        s,
+        t,
+        outX,
+        inX,
+        ends.headEnd + shiftS,
+        ends.tailStart + shiftT,
+        gapMid[gapRow] ?? 0,
+      )
+      for (const [x, y] of full) extent.add(x, y)
+      line.path = orthPath(full)
+      line.cut = cut
+      if (ends.chip !== null) {
+        line.chip = { x: ends.chip[0], y: ends.chip[1] + shiftS }
+        const w = chipWidth(line) ?? 0
+        extent.add(line.chip.x - w / 2, line.chip.y - CHIP_H / 2, w, CHIP_H)
+      }
+      continue
+    }
     if (route.kind === 'lane') {
       const lane = lanes[route.row]?.[route.ask] as Lane
       const ly = lane.y + (shift[route.row] ?? 0)
@@ -730,14 +918,15 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
     const tail = { x: (mx + tx) / 2, y: ty }
     const headAt = { x: (sx + mx) / 2, y: sy }
     const fits = (length: number): boolean => chipW + 8 <= length
-    const upright = Math.abs(sy - ty) > CHIP_H + 8 ? [{ x: mx, y: (sy + ty) / 2 }] : []
+    // 竖段短时小字也盖住两个拐角，总比压到卡片好（空隙按小字放宽过）。
+    const upright = { x: mx, y: (sy + ty) / 2 }
     const candidates =
       sy === ty
         ? [{ x: (sx + tx) / 2, y: ty }, tail, headAt]
         : [
             ...(fits(tx - mx) ? [tail] : []),
             ...(fits(mx - sx) ? [headAt] : []),
-            ...upright,
+            upright,
             tail,
             headAt,
           ]
@@ -746,7 +935,7 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
   }
 
   // 6. 展台：流程下面，一排不超过流程宽。
-  const flowW = Math.min(perRow, sk.slots.length) * pitch - G.colGap
+  const flowW = (colX[widest - 1] ?? 0) + G.stepW
   const boards = placeStage(
     [...sk.sorted.boards].sort(
       (a, b) =>
@@ -769,7 +958,7 @@ function arrange(sk: Skeleton, perRow: number): ShowLayout {
     links: hoverLinks(sk, docks, boards, stepOf),
     wide,
     order: sk.order,
-    perRow,
+    perRow: widest,
     bounds: extent.box(),
   }
 }
@@ -863,25 +1052,63 @@ export function showLayout(
   const count = sk.slots.length
   // 第一列步骤和「全流程」、触发留在第一排（触发连着第一步）。
   const least = Math.min(count, sk.lead + 1)
-  let best: { layout: ShowLayout; fit: number } | null = null
+  const fitOf = (b: Box): number => Math.min(1, view.w / b.w, view.h / b.h)
+  let best: Even | null = null
   let last = 0
   let worse = 0
-  // 排数从少到多试（一排几个取那个排数下最少的，各排一样满）；一样大时排数少的优先。
+  // 排数从少到多试（均分：一排几个取那个排数下最少的，各排一样满）；一样大时排数少的优先。
   // 排数越多越窄越高，缩放先变大后变小：连着两次变小就不往下试了。
   for (let rows = 1; rows <= count; rows += 1) {
     const perRow = Math.max(least, Math.ceil(count / rows))
     if (perRow === last) continue
     last = perRow
-    const layout = arrange(sk, perRow)
-    const b = layout.bounds
-    const fit = Math.min(1, view.w / b.w, view.h / b.h)
+    const layout = arrange(sk, evenStarts(count, perRow))
+    const fit = fitOf(layout.bounds)
     if (best === null || fit > best.fit + 0.001) {
-      best = { layout, fit }
+      best = { layout, fit, perRow }
       worse = 0
     } else if (fit < best.fit - 0.001) {
       worse += 1
     }
     if (fit >= 1 || perRow === least || worse >= 2) break
   }
-  return (best as { layout: ShowLayout }).layout
+  return refold(sk, best as Even, least, fitOf)
+}
+
+/** 均分折出来的样子。 */
+interface Even {
+  layout: ShowLayout
+  fit: number
+  perRow: number
+}
+
+/** 挑出来的折法最多真摆几种（估的缩放够、摆出来不够时换下一种）。 */
+const REFOLD_TRIES = 3
+
+/**
+ * 排数定了以后换个折法：每排几个位置在「均分 ±1」里挑，断开的线最少的优先（{@link folds}）；
+ * 缩放不能比均分小（一屏放得下时都是 1，随便挑）。最好的就是均分时直接用均分。
+ */
+function refold(sk: Skeleton, even: Even, least: number, fitOf: (b: Box) => number): ShowLayout {
+  const count = sk.slots.length
+  if (count <= even.perRow) return even.layout
+  const pitch = SHOW_GEO.stepW + SHOW_GEO.colGap
+  const lines: FoldLine[] = sk.flow.map((flow) => ({
+    from: slotOfIn(sk, flow.source),
+    to: slotOfIn(sk, flow.target),
+  }))
+  const plain = evenStarts(count, even.perRow).join(',')
+  const b = even.layout.bounds
+  let tries = 0
+  for (const fold of folds(count, even.perRow, least, lines)) {
+    if (fold.starts.join(',') === plain) return even.layout
+    // 先按宽了几格估一下缩放，明显不够的不用真摆。
+    const wider = Math.max(0, fold.widest - even.perRow) * pitch
+    if (fitOf({ ...b, w: b.w + wider }) < even.fit - 0.001) continue
+    const layout = arrange(sk, fold.starts)
+    if (fitOf(layout.bounds) >= even.fit - 0.001) return layout
+    tries += 1
+    if (tries >= REFOLD_TRIES) break
+  }
+  return even.layout
 }

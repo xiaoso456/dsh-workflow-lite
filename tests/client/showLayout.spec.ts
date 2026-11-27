@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { chipWidth } from '../../src/client/model/showLanes.ts'
 import {
   type DockWidth,
   packColumn,
@@ -174,6 +175,38 @@ describe('展示布局：骨架', () => {
     expect(p).toBeTruthy()
     expect(f).toBeTruthy()
     expect(p?.x === f?.x && p?.y === f?.y).toBe(false)
+  })
+
+  it('相邻两列之间挂着长条件签时空隙放宽，签不压卡片；折行后各排同一位置一样宽', () => {
+    const long = '没有可重写的提交'
+    const d = doc(
+      [step('a'), step('b'), step('c'), step('d'), step('e'), step('f')],
+      [
+        edge('a', 'b', long),
+        edge('b', 'c'),
+        edge('c', 'd'),
+        edge('d', 'e'),
+        edge('e', 'f', 'fail'),
+      ],
+    )
+    const out = layout(d, FLOW)
+    const at = (id: string) => out.steps.find((s) => s.id === id) as (typeof out.steps)[number]
+    const chipW = chipWidth({ back: false, condition: long }) as number
+    const chip = out.lines.find((l) => l.id === `a->b#${long}`)?.chip
+    expect(chip).toBeTruthy()
+    expect((chip?.x ?? 0) - chipW / 2).toBeGreaterThanOrEqual(at('a').x + at('a').w + 8)
+    expect((chip?.x ?? 0) + chipW / 2).toBeLessThanOrEqual(at('b').x - 8)
+    // 没挂签的空隙照旧。
+    expect(at('c').x - at('b').x - at('b').w).toBe(SHOW_GEO.colGap)
+    const pass = out.lines.find((l) => l.id === 'e->f#fail')?.chip
+    const passW = chipWidth({ back: false, condition: 'fail' }) as number
+    expect((pass?.x ?? 0) - passW / 2).toBeGreaterThanOrEqual(at('e').x + at('e').w + 8)
+    expect((pass?.x ?? 0) + passW / 2).toBeLessThanOrEqual(at('f').x - 8)
+
+    // 折成几排：各排同一位置的空隙也一样宽，上下对齐（只有一排那么多种 x）。
+    const folded = layout(d, FLOW, { w: 700, h: 900 })
+    expect(new Set(folded.steps.map((s) => s.y)).size).toBeGreaterThan(1)
+    expect(new Set(folded.steps.map((s) => s.x)).size).toBe(folded.perRow)
   })
 
   it('孤立的步骤：自己一个入口，和别的步骤不重叠', () => {
@@ -434,21 +467,80 @@ describe('展示布局：折行', () => {
     }
   })
 
-  it('换排的线在两排之间横过去；回边跨排时从后一排上方回去', () => {
+  /** 路径的第一个点、最后一个点。 */
+  const endsOf = (path: string): [[number, number], [number, number]] => {
+    const pts = [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
+      (m) => [Number(m[1]), Number(m[2])] as [number, number],
+    )
+    return [pts[0] as [number, number], pts.at(-1) as [number, number]]
+  }
+  const near = (a: readonly number[], b: readonly number[]): void => {
+    expect(a[0]).toBeCloseTo(b[0] as number, 0)
+    expect(a[1]).toBeCloseTo(b[1] as number, 0)
+  }
+
+  it('换排时要从右往左走的线断开画：两头、中段首尾相接，整条线从两排之间过；回边跨排也一样', () => {
     const out = layout(chain([edge('j', 'a', 'fail')]), ALL, view)
     const rows = rowsOf(out)
     const bottom0 = Math.max(...(rows[0] ?? []).map((s) => s.y + s.h))
     const top1 = Math.min(...(rows[1] ?? []).map((s) => s.y))
-    const last0 = (rows[0] ?? []).at(-1)?.id as string
-    const first1 = rows[1]?.[0]?.id as string
-    const wrap = out.lines.find((line) => line.source === last0 && line.target === first1)
+    const last0 = (rows[0] ?? []).at(-1) as (typeof out.steps)[number]
+    const first1 = (rows[1] ?? [])[0] as (typeof out.steps)[number]
+    const wrap = out.lines.find((l) => l.source === last0.id && l.target === first1.id)
+    const cut = wrap?.cut
+    if (cut == null) throw new Error('上一排末尾接下一排开头的线应当断开')
     expect(ysOf(wrap?.path ?? '').some((y) => y > bottom0 && y < top1)).toBe(true)
-    const back = out.lines.find((line) => line.back)
+    // 出发一头从出口起、到达一头进入口；三段首尾相接，端点就是两个空心点。
+    near(endsOf(cut.head)[0], [last0.x + last0.w, last0.y + last0.h / 2])
+    near(endsOf(cut.tail)[1], [first1.x, first1.y + first1.h / 2])
+    near(endsOf(cut.head)[1], cut.from)
+    near(endsOf(cut.mid)[0], cut.from)
+    near(endsOf(cut.mid)[1], cut.to)
+    near(endsOf(cut.tail)[0], cut.to)
+    // 两半各从一个端点出发，在中间碰头。
+    near(endsOf(cut.halves[0])[0], cut.from)
+    near(endsOf(cut.halves[1])[0], cut.to)
+    near(endsOf(cut.halves[0])[1], endsOf(cut.halves[1])[1])
+    // 跨排的回边：也断开，中段从后一排上方横过去，条件签挂在出发一头上（后一排上方）。
+    const back = out.lines.find((l) => l.back)
     const lastRow = rows.at(-1) ?? []
-    const lane = back?.chip?.y as number
-    expect(ysOf(back?.path ?? '')).toContain(lane)
-    expect(lane).toBeLessThan(Math.min(...lastRow.map((s) => s.y)))
-    expect(lane).toBeGreaterThan(Math.max(...(rows.at(-2) ?? []).map((s) => s.y + s.h)))
+    expect(back?.cut).not.toBeNull()
+    const lastTop = Math.min(...lastRow.map((s) => s.y))
+    const aboveBottom = Math.max(...(rows.at(-2) ?? []).map((s) => s.y + s.h))
+    expect(ysOf(back?.path ?? '').some((y) => y > aboveBottom && y < lastTop)).toBe(true)
+    expect(back?.chip?.y).toBeLessThan(lastTop)
+  })
+
+  it('两排之间从左往右的线照画（目标在它那一排里更靠右）', () => {
+    const six = 'abcdef'.split('')
+    const d = doc(
+      six.map((id) => step(id)),
+      [...six.slice(1).map((id, i) => edge(six[i] as string, id)), edge('a', 'e')],
+    )
+    const out = layout(d, ALL, { w: 700, h: 900 })
+    expect(rowsOf(out).map((row) => row.map((s) => s.id))).toEqual([
+      ['a', 'b', 'c'],
+      ['d', 'e', 'f'],
+    ])
+    expect(out.lines.find((l) => l.source === 'a' && l.target === 'e')?.cut).toBeNull()
+    expect(out.lines.find((l) => l.source === 'c' && l.target === 'd')?.cut).not.toBeNull()
+  })
+
+  it('每排几个位置在「均分 ±1」里挑，断开的线最少；缩放不能比均分小', () => {
+    const eight = 'abcdefgh'.split('')
+    const d = doc(
+      eight.map((id) => step(id)),
+      [...eight.slice(1).map((id, i) => edge(eight[i] as string, id)), edge('b', 'f')],
+    )
+    const ids = (out: ReturnType<typeof layout>) => rowsOf(out).map((row) => row.length)
+    // 均分 4 + 4 要断 d→e、b→f 两条；3 + 5 只断 c→d（b→f 往右走，照画）。一屏放得下 5 格。
+    const wide = layout(d, ALL, { w: 1200, h: 900 })
+    expect(ids(wide)).toEqual([3, 5])
+    expect(wide.perRow).toBe(5)
+    expect(wide.lines.find((l) => l.source === 'b' && l.target === 'f')?.cut).toBeNull()
+    expect(wide.lines.filter((l) => l.cut !== null).map((l) => l.source)).toEqual(['c'])
+    // 放不下 5 格时宁可多断一条，也不缩小。
+    expect(ids(layout(d, ALL, { w: 1000, h: 900 }))).toEqual([4, 4])
   })
 
   it('「全流程」框、触发卡和第一步留在第一排', () => {

@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 展示画布上画的东西：流程线与回边、入口、触发标签、步骤块、停靠条、看板展台、悬停时的虚线。
+ * dsh-workflow-lite — 展示画布上画的东西：流程线与回边（换排的大回环断开画）、入口、触发标签、步骤块、停靠条、
+ * 看板展台、悬停时的虚线。
  *
  * 全部按 {@link ShowLayout} 的画布坐标摆（放在 React Flow 的视口层里，跟着平移缩放）。
  * 悬停、交互只改属性：悬停虚线、高亮预先都画好，平时透明（宿主页面插拔元素要整页重算样式）。
@@ -7,13 +8,13 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo } from 'react'
+import { memo, useId } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import type { NodeStatus } from '../../../shared/runState.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
-import { SHOW_GEO, type ShowLayout } from '../../model/showLayout.ts'
+import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import face from '../faces/card.module.css'
@@ -30,6 +31,7 @@ import { FadeRing } from '../motion/marks.tsx'
 import tone from '../trigger/stateTone.module.css'
 import { TriggerMark } from '../trigger/TriggerMark.tsx'
 import { ShowBoard } from './ShowBoard.tsx'
+import { ShowCutLine } from './ShowCutLine.tsx'
 import { DockBox } from './ShowDockBox.tsx'
 import css from './show.module.css'
 import { descOf, labelOf, lineText, nodeTitle } from './showText.ts'
@@ -39,14 +41,15 @@ function ringOf(status: NodeStatus | undefined): string | undefined {
   return status === 'running' || status === 'failed' || status === 'waiting' ? status : undefined
 }
 
-/** 悬停着什么：步骤、停靠条、看板（只改属性，不插拔）。 */
+/** 悬停着什么：步骤、停靠条、看板、断开画的线（只改属性，不插拔）。 */
 export interface ShowHover {
   step: string | null
   board: string | null
   dock: string | null
+  line: string | null
 }
 
-export const NO_HOVER: ShowHover = { step: null, board: null, dock: null }
+export const NO_HOVER: ShowHover = { step: null, board: null, dock: null, line: null }
 
 export interface ShowSceneProps {
   t: T
@@ -76,8 +79,22 @@ export interface ShowSceneProps {
 
 export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.JSX.Element {
   const { t, doc, layout, run, hover } = props
+  // 遮罩 id 放进 url(#…) 里：只留字母数字。
+  const maskBase = `wl-show${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const byId = new Map(doc.nodes.map((node) => [node.id, node]))
   const lit = new Set<string>()
+  // 悬停断开画的线：两头的步骤一起亮。
+  const hoverLine = layout.lines.find((line) => line.id === hover.line)
+  if (hoverLine !== undefined) {
+    lit.add(hoverLine.source)
+    lit.add(hoverLine.target)
+  }
+  /** 线描粗：悬停的步骤连着的、悬停的断线本身。 */
+  const lineLit = (line: ShowLine): boolean =>
+    line.id === hover.line ||
+    (hover.step !== null && (line.source === hover.step || line.target === hover.step))
+  const lineHover = (id: string) => (on: boolean) =>
+    props.onHover(on ? { ...NO_HOVER, line: id } : NO_HOVER)
   if (hover.step !== null) {
     lit.add(hover.step)
     for (const link of layout.links) if (link.step === hover.step) lit.add(link.to)
@@ -138,8 +155,23 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             </marker>
           ))}
         </defs>
-        {layout.lines.map((line) => {
+        {layout.lines.map((line, index) => {
           const walked = run === undefined || run.taken.has(line.id)
+          if (line.cut !== null) {
+            return (
+              <ShowCutLine
+                key={line.id}
+                line={line}
+                cut={line.cut}
+                maskId={`${maskBase}-cut-${index}`}
+                area={{ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }}
+                walked={walked}
+                lit={lineLit(line)}
+                open={lineLit(line)}
+                onHover={lineHover(line.id)}
+              />
+            )
+          }
           return (
             <path
               key={line.id}
@@ -152,9 +184,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
               d={line.path}
               data-back={line.back || undefined}
               data-walked={walked}
-              data-lit={
-                hover.step !== null && (line.source === hover.step || line.target === hover.step)
-              }
+              data-lit={lineLit(line)}
               style={{ stroke: WHEN_COLOR[line.when] }}
               markerEnd={`url(#wl-show-arrow-${line.when})`}
             />
@@ -192,6 +222,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             round={round > 1 ? t('run.round').replace('{n}', String(round)) : undefined}
             tip={text === '' ? undefined : text}
             attrs={{ 'data-walked': run === undefined || run.taken.has(line.id) }}
+            onHover={line.cut === null ? undefined : lineHover(line.id)}
           />
         )
       })}

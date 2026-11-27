@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 展示模式里线的画法：直角折线（拐角圆一下）、悬停虚线的曲线。
+ * dsh-workflow-lite — 展示模式里线的画法：直角折线（拐角圆一下）、量长度和对半分（断开的线悬停时从两头长出来）、
+ * 悬停虚线的曲线。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/showPaths
  */
@@ -33,6 +34,38 @@ export function orthPath(points: readonly Pt[], radius: number = SHOW_GEO.radius
   const last = pts[pts.length - 1] as Pt
   d += ` L${r1(last[0])},${r1(last[1])}`
   return d
+}
+
+/** 折线多长（不算圆角）。 */
+export function polyLength(points: readonly Pt[]): number {
+  let sum = 0
+  for (let i = 1; i < points.length; i += 1) {
+    const [ax, ay] = points[i - 1] as Pt
+    const [bx, by] = points[i] as Pt
+    sum += Math.hypot(bx - ax, by - ay)
+  }
+  return sum
+}
+
+/** 从正中把折线分成两半：前一半从起点走到正中，后一半从终点倒着走到正中。 */
+export function halves(points: readonly Pt[]): [Pt[], Pt[]] {
+  const half = polyLength(points) / 2
+  let walked = 0
+  for (let i = 1; i < points.length; i += 1) {
+    const [ax, ay] = points[i - 1] as Pt
+    const [bx, by] = points[i] as Pt
+    const len = Math.hypot(bx - ax, by - ay)
+    if (len > 0 && walked + len >= half) {
+      const f = (half - walked) / len
+      const mid: Pt = [ax + (bx - ax) * f, ay + (by - ay) * f]
+      return [
+        [...points.slice(0, i), mid],
+        [...points.slice(i).reverse(), mid],
+      ]
+    }
+    walked += len
+  }
+  return [[...points], [points[points.length - 1] as Pt]]
 }
 
 /** 两点之间横着出、横着进的一段三次曲线（悬停虚线用）；给了 `bulge` 就两头都往同一边鼓出去。 */
