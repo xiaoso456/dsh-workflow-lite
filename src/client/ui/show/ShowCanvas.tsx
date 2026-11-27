@@ -17,7 +17,15 @@ import {
   useReactFlow,
   ViewportPortal,
 } from '@xyflow/react'
-import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  type MutableRefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { GraphAnalysis } from '../../../shared/graph.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import type {
@@ -27,7 +35,13 @@ import type {
   WorkflowEntry,
 } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
-import { type Box, type ShowLayout, type ShowPick, showLayout } from '../../model/showLayout.ts'
+import {
+  type Box,
+  type ShowLayout,
+  type ShowPick,
+  type ShowView,
+  showLayout,
+} from '../../model/showLayout.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
 import { MAX_ZOOM, MIN_ZOOM, useWheelZoom } from '../canvas/hooks/useWheelZoom.ts'
@@ -87,9 +101,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     () => dockWidthOf(doc, props.memories, props.answers),
     [t, doc, props.memories, props.answers],
   )
+  const view = useViewSize(wrapRef, insets)
   const layout = useMemo(
-    () => showLayout(doc, analysis, pick, dockWidth),
-    [doc, analysis, pick, dockWidth],
+    () => showLayout(doc, analysis, pick, dockWidth, view ?? undefined),
+    [doc, analysis, pick, dockWidth, view],
   )
   const layoutRef = useRef(layout)
   layoutRef.current = layout
@@ -187,6 +202,14 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     pickRef.current = pick
     if (ready) fitAll()
   }, [pick, ready, fitAll])
+
+  // 视图变了大小（窗口、两边的面板）：折行跟着重挑，重新看全图。第一次量出来时还没摆，不用看。
+  const viewRef = useRef(view)
+  useEffect(() => {
+    if (viewRef.current === view) return
+    viewRef.current = view
+    if (ready) fitAll()
+  }, [view, ready, fitAll])
 
   // 图变了、速看卡指着的步骤或停靠条没了：收起来。
   useEffect(() => {
@@ -404,6 +427,38 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       )}
     </div>
   )
+}
+
+/** 视图量化到几像素（拖着改窗口大小时不每一像素都重排）。 */
+const VIEW_STEP = 16
+
+/**
+ * 摆展示布局用的视图大小：画布去掉看全图时四周让开的边（屏幕像素），跟着窗口、浮层变；
+ * 挂上时在绘制前先量一次（第一次摆进视口就按它折行）。还没量出来是 `null`。
+ */
+function useViewSize(
+  wrapRef: React.RefObject<HTMLDivElement | null>,
+  insets: { left: number; right: number },
+): ShowView | null {
+  const [view, setView] = useState<ShowView | null>(null)
+  const { left, right } = insets
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current
+    if (wrap === null) return
+    const measure = (): void => {
+      const pad = fitPadding({ left, right })
+      const q = (n: number): number => Math.max(VIEW_STEP, Math.round(n / VIEW_STEP) * VIEW_STEP)
+      const w = q(wrap.clientWidth - pad.left - pad.right)
+      const h = q(wrap.clientHeight - pad.top - pad.bottom)
+      if (wrap.clientWidth === 0 || wrap.clientHeight === 0) return
+      setView((was) => (was !== null && was.w === w && was.h === h ? was : { w, h }))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(wrap)
+    return () => observer.disconnect()
+  }, [wrapRef, left, right])
+  return view
 }
 
 /** 一张步骤或停靠条在展示布局里的框。 */

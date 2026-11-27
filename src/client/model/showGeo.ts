@@ -1,0 +1,58 @@
+/**
+ * dsh-workflow-lite — 展示模式的尺寸（画布坐标，缩放 100% 时的像素）：布局按它摆，界面按它画。
+ *
+ * @module @xiaoso/dsh-workflow-lite/client/model/showGeo
+ */
+
+import { DISPLAY_HEAD } from './display.ts'
+
+export const SHOW_GEO = {
+  /** 步骤卡：窄一些、矮一些，好一屏多放几步（名字放不下就省略，悬停看全）。 */
+  stepW: 168,
+  stepH: 40,
+  /** 「步骤说明」开着时步骤卡多出来的一行。 */
+  descH: 18,
+  /** 相邻两个位置（一列步骤、「全流程」框、触发卡）之间的空。 */
+  colGap: 64,
+  /** 同一列里上下两步（连同停靠条）之间的空。 */
+  laneGap: 28,
+  dockH: 26,
+  /** 停靠条之间（左右、上下）的缝。 */
+  dockGap: 4,
+  /** 停靠条与步骤卡之间的空（让得开步骤的选中环）。 */
+  dockOff: 6,
+  /** 停靠条最窄多宽（名字很短时）。 */
+  dockMinW: 52,
+  /** 「全流程」框：内边距、框顶留给「全流程」几个字的高。 */
+  groupPad: 6,
+  groupTop: 14,
+  /** 入口小圆圈在步骤左边多远（圆心）。 */
+  entry: 30,
+  /** 触发卡：和步骤卡一样宽，标题行下面一行写怎么触发。 */
+  triggerH: 58,
+  triggerGap: 10,
+  /** 回边在骨架上方多高处横过去，几条横段之间再错开多少。 */
+  loopGap: 24,
+  loopStep: 14,
+  /** 回边在目标左边多远处落下（前一个空隙里，避开流程线的竖段）。 */
+  loopDrop: 22,
+  /** 换行的线在出发步骤右边、目标左边多远处竖着走（和同一空隙里的折线错开）。 */
+  wrapJog: 12,
+  /** 折成几排时，上一排的底和下一排（连同它上方的横段）之间的空。 */
+  rowGap: 36,
+  /** 展台离流程多远、看板之间多宽、看板标题行多高（和编辑画布的展示卡同一行）。 */
+  stageGap: 48,
+  boardGap: 24,
+  capH: DISPLAY_HEAD,
+  /** 展台一排至少多宽（流程很窄时看板不跟着缩成一条）。 */
+  stageMinW: 560,
+  /** 线拐弯的圆角。 */
+  radius: 8,
+} as const
+
+export interface Box {
+  x: number
+  y: number
+  w: number
+  h: number
+}

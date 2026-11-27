@@ -136,6 +136,26 @@
   font-weight: 500;
 }
 
+/* 展示画布：缩成一个圆点，轮数挂在右上角。 */
+.dot {
+  justify-content: center;
+  width: 20px;
+  padding: 0;
+}
+
+.count {
+  position: absolute;
+  top: -7px;
+  right: -9px;
+  padding: 0 3px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-panel);
+  color: var(--wl-text-2);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+}
+
 /* 编辑画布：挂在卡片上沿、左边。 */
 .edge {
   position: absolute;

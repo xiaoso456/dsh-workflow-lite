@@ -144,6 +144,12 @@ for (const copies of arg('copies', '4,16')) {
   const dockWidth = ({ node }: { node: string }): number => 40 + textWidth(node, 12)
   const pickAll = { types: SHOW_TYPES, desc: false, split: true }
   row('展示布局', ms(await time(20, () => showLayout(doc, analysis, pickAll, dockWidth))))
+  // 按视图挑一排放几个：几种排数各摆一遍，取缩放最大的。
+  const screen = { w: 1400, h: 800 }
+  row(
+    '展示布局（折行）',
+    ms(await time(20, () => showLayout(doc, analysis, pickAll, dockWidth, screen))),
+  )
 
   // 大图只挂视口附近的：换区域时挑一次要挂哪些（1600×960 的视口，缩放 1 和 0.3）。
   const routes = buildRoutes({ doc, dragging: {}, sized: 0, sizes, routeBase: { current: null } })

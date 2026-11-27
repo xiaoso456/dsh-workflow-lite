@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
   type DockWidth,
-  orthPath,
   packColumn,
   SHOW_GEO,
   SHOW_TYPES,
   type ShowPick,
+  type ShowView,
   showLayout,
 } from '../../src/client/model/showLayout.ts'
+import { orthPath } from '../../src/client/model/showPaths.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import type {
   Point,
@@ -57,8 +58,8 @@ function doc(nodes: WorkflowNode[], edges: WorkflowEdge[]): WorkflowDocument {
 /** 停靠条的宽度：按 id 长短，像名字一样有长有短。 */
 const dockWidth: DockWidth = ({ node, item }) => 60 + node.length * 8 + (item ?? 0) * 4
 
-function layout(d: WorkflowDocument, pick: ShowPick = ALL) {
-  return showLayout(d, analyzeGraph(d), pick, dockWidth)
+function layout(d: WorkflowDocument, pick: ShowPick = ALL, view?: ShowView) {
+  return showLayout(d, analyzeGraph(d), pick, dockWidth, view)
 }
 
 const center = (box: { y: number; h: number }): number => box.y + box.h / 2
@@ -67,6 +68,7 @@ describe('展示布局：骨架', () => {
   it('一条直线：列按先后，中线齐平，只有第一步有入口', () => {
     const out = layout(doc([step('a'), step('b'), step('c')], [edge('a', 'b'), edge('b', 'c')]))
     expect(out.order).toEqual(['a', 'b', 'c'])
+    expect(out.steps.map((s) => s.num)).toEqual([1, 2, 3])
     expect(out.steps.map((s) => s.column)).toEqual([0, 1, 2])
     expect(new Set(out.steps.map(center)).size).toBe(1)
     expect(out.entries.map((e) => e.step)).toEqual(['a'])
@@ -261,7 +263,7 @@ describe('展示布局：停靠', () => {
     expect(dock('team')).toMatchObject({ step: 'a', side: 'above', wide: true, kind: 'memory' })
     // 码在步骤宽度以内，不和步骤块、彼此重叠。
     for (const s of out.steps) {
-      const stack = out.docks.filter((d) => d.step === s.id)
+      const stack = out.docks.filter((d) => d.step === s.id && !d.wide)
       for (const d of stack) {
         expect(d.y + d.h <= s.y || d.y >= s.y + s.h).toBe(true)
         expect(d.x).toBeGreaterThanOrEqual(s.x)
@@ -273,22 +275,27 @@ describe('展示布局：停靠', () => {
             true,
           )
     }
-    // 全流程的框在一起：框和第一步一样宽，停在它上方，条都在框里。
+    // 全流程的框占最前面一个位置：和步骤一样宽，框底和第一步的底齐平，条都在框里。
     const first = out.steps.find((s) => s.id === 'a') as (typeof out.steps)[number]
     const box = out.wide as NonNullable<typeof out.wide>
-    expect(box).toMatchObject({ x: first.x, w: SHOW_GEO.stepW })
-    expect(box.y + box.h).toBeLessThanOrEqual(first.y - SHOW_GEO.dockOff)
+    expect(box.w).toBe(SHOW_GEO.stepW)
+    expect(box.y + box.h).toBe(first.y + first.h)
     for (const d of out.docks.filter((one) => one.wide)) {
       expect(d.x).toBeGreaterThanOrEqual(box.x + SHOW_GEO.groupPad)
       expect(d.x + d.w).toBeLessThanOrEqual(box.x + box.w - SHOW_GEO.groupPad)
       expect(d.y).toBeGreaterThanOrEqual(box.y + SHOW_GEO.groupTop)
       expect(d.y + d.h).toBeLessThanOrEqual(box.y + box.h - SHOW_GEO.groupPad)
     }
+    // 触发卡占下一个位置，连到第一步的入口。
+    const trigger = out.triggers[0] as (typeof out.triggers)[number]
     expect(out.triggers.map((t) => t.id)).toEqual(['cron'])
-    expect(out.triggers[0]?.x ?? 0).toBeLessThan(out.entries[0]?.x ?? 0)
+    expect(box.x + box.w + SHOW_GEO.colGap).toBe(trigger.x)
+    expect(trigger.x + trigger.w + SHOW_GEO.colGap).toBe(first.x)
+    expect(trigger.x + trigger.w).toBeLessThan(out.entries[0]?.x ?? 0)
+    expect(trigger.feed).not.toBe('')
   })
 
-  it('第一步自己读的挨着它，全流程的框在外面；没有全流程的就没有框', () => {
+  it('第一步自己读的停在它上方，全流程的框在它前面；没有全流程的就没有框', () => {
     const out = layout(
       doc(
         [step('a'), step('b'), resource('own'), resource('loose1'), resource('loose2')],
@@ -296,9 +303,11 @@ describe('展示布局：停靠', () => {
       ),
     )
     const own = out.docks.find((d) => d.id === 'own') as (typeof out.docks)[number]
+    const a = out.steps.find((s) => s.id === 'a') as (typeof out.steps)[number]
     const box = out.wide as NonNullable<typeof out.wide>
     expect(own.wide).toBe(false)
-    expect(box.y + box.h).toBeLessThanOrEqual(own.y - SHOW_GEO.groupGap)
+    expect(own).toMatchObject({ x: a.x, y: a.y - SHOW_GEO.dockOff - SHOW_GEO.dockH })
+    expect(box.x + box.w + SHOW_GEO.colGap).toBe(a.x)
     expect(
       out.docks
         .filter((d) => d.wide)
@@ -379,11 +388,104 @@ describe('展示布局：停靠', () => {
   })
 })
 
+describe('展示布局：折行', () => {
+  const ids = 'abcdefghij'.split('')
+  const chain = (extra: WorkflowEdge[] = [], more: WorkflowNode[] = []): WorkflowDocument =>
+    doc(
+      [...ids.map((id) => step(id)), ...more],
+      [...ids.slice(1).map((id, i) => edge(ids[i] as string, id)), ...extra],
+    )
+  const view: ShowView = { w: 900, h: 900 }
+  const scaleOf = (out: ReturnType<typeof layout>): number =>
+    Math.min(1, view.w / out.bounds.w, view.h / out.bounds.h)
+  const pitch = SHOW_GEO.stepW + SHOW_GEO.colGap
+  /** 每排的步骤（按排的先后）。 */
+  const rowsOf = (out: ReturnType<typeof layout>) => {
+    const ys = [...new Set(out.steps.map((s) => s.y))].sort((p, q) => p - q)
+    return ys.map((y) => out.steps.filter((s) => s.y === y))
+  }
+  /** 路径上所有点的 y。 */
+  const ysOf = (path: string): number[] =>
+    [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => Number(m[2]))
+
+  it('不给视图大小就排成一排', () => {
+    const out = layout(chain())
+    expect(out.perRow).toBe(ids.length)
+    expect(rowsOf(out)).toHaveLength(1)
+  })
+
+  it('一排放不下时按 Z 字折成几排，挑缩放最大的那种', () => {
+    const out = layout(chain(), ALL, view)
+    const one = layout(chain())
+    expect(out.perRow).toBeLessThan(ids.length)
+    expect(scaleOf(out)).toBeGreaterThan(scaleOf(one))
+    const rows = rowsOf(out)
+    expect(rows.length).toBeGreaterThan(1)
+    // 每排从左往右按先后，位置一格一格。
+    for (const row of rows) expect(row.map((s) => s.x)).toEqual(row.map((_, i) => i * pitch))
+    expect(rows.flat().map((s) => s.id)).toEqual(ids)
+    // 排和排之间不重叠。
+    for (const [r, row] of rows.entries()) {
+      const next = rows[r + 1]
+      if (next === undefined) continue
+      expect(Math.max(...row.map((s) => s.y + s.h)) + SHOW_GEO.rowGap).toBeLessThanOrEqual(
+        Math.min(...next.map((s) => s.y)),
+      )
+    }
+  })
+
+  it('换排的线在两排之间横过去；回边跨排时从后一排上方回去', () => {
+    const out = layout(chain([edge('j', 'a', 'fail')]), ALL, view)
+    const rows = rowsOf(out)
+    const bottom0 = Math.max(...(rows[0] ?? []).map((s) => s.y + s.h))
+    const top1 = Math.min(...(rows[1] ?? []).map((s) => s.y))
+    const last0 = (rows[0] ?? []).at(-1)?.id as string
+    const first1 = rows[1]?.[0]?.id as string
+    const wrap = out.lines.find((line) => line.source === last0 && line.target === first1)
+    expect(ysOf(wrap?.path ?? '').some((y) => y > bottom0 && y < top1)).toBe(true)
+    const back = out.lines.find((line) => line.back)
+    const lastRow = rows.at(-1) ?? []
+    const lane = back?.chip?.y as number
+    expect(ysOf(back?.path ?? '')).toContain(lane)
+    expect(lane).toBeLessThan(Math.min(...lastRow.map((s) => s.y)))
+    expect(lane).toBeGreaterThan(Math.max(...(rows.at(-2) ?? []).map((s) => s.y + s.h)))
+  })
+
+  it('「全流程」框、触发卡和第一步留在第一排', () => {
+    const extra: WorkflowNode[] = [
+      resource('loose'),
+      {
+        id: 'cron',
+        type: 'wfTrigger',
+        position: { x: 0, y: 0 },
+        data: { source: { kind: 'schedule', schedule: { kind: 'every', seconds: 3600 } } },
+      },
+    ]
+    const out = layout(chain([], extra), ALL, { w: 300, h: 2000 })
+    const a = out.steps.find((s) => s.id === 'a') as (typeof out.steps)[number]
+    expect(out.perRow).toBe(3)
+    expect(out.wide?.x).toBe(0)
+    expect(out.triggers[0]?.x).toBe(pitch)
+    expect(a.x).toBe(2 * pitch)
+  })
+
+  it('看板一起算进缩放：展台在最后一排下面，一排不超过流程宽', () => {
+    const board = resource('panel', {
+      items: [{ kind: 'file', value: 'panel.md' }],
+      view: { width: 400, height: 300 },
+    })
+    const out = layout(chain([edge('c', 'panel')], [board]), ALL, view)
+    const b = out.boards[0] as (typeof out.boards)[number]
+    expect(b.y).toBeGreaterThan(Math.max(...out.steps.map((s) => s.y + s.h)))
+    expect(out.bounds.y + out.bounds.h).toBeGreaterThanOrEqual(b.y + b.h)
+  })
+})
+
 describe('展示布局：展台', () => {
   const board = (id: string, width: number, height: number): WorkflowNode =>
     resource(id, { items: [{ kind: 'file', value: `${id}.md` }], view: { width, height } })
 
-  it('只有一排、比骨架窄：同一个倍数放大到骨架宽，最多 1.6 倍，顶端对齐', () => {
+  it('保留编辑时的大小，按写它的步骤先后排在流程下面，顶端对齐', () => {
     const out = layout(
       doc(
         [step('a'), step('b'), step('c'), step('d'), board('x', 200, 100), board('y', 100, 160)],
@@ -392,10 +494,9 @@ describe('展示布局：展台', () => {
     )
     expect(out.boards.map((b) => b.id)).toEqual(['x', 'y'])
     const [x, y] = out.boards as [(typeof out.boards)[number], (typeof out.boards)[number]]
-    expect(x.scale).toBe(y.scale)
-    expect(x.scale).toBeLessThanOrEqual(SHOW_GEO.boardMaxScale)
+    expect([x.scale, y.scale]).toEqual([1, 1])
     expect(x.y).toBe(y.y)
-    expect(x.w / y.w).toBeCloseTo(2)
+    expect(x.w).toBe(200)
     const skBottom = Math.max(...out.steps.map((s) => s.y + s.h))
     expect(x.y).toBeGreaterThan(skBottom)
     expect(out.links.filter((link) => link.access === 'board').map((link) => link.to)).toEqual([
@@ -404,16 +505,22 @@ describe('展示布局：展台', () => {
     ])
   })
 
-  it('太宽才折行；折了行就不再放大', () => {
+  it('一排不超过流程宽（流程很窄时按最窄的一排），放不下折行；比一排还宽的等比缩小', () => {
     const out = layout(
       doc(
-        [step('a'), board('p', 900, 300), board('q', 900, 300)],
-        [edge('a', 'p'), edge('a', 'q')],
+        [step('a'), board('p', 500, 300), board('q', 500, 300), board('r', 1200, 600)],
+        [edge('a', 'p'), edge('a', 'q'), edge('a', 'r')],
       ),
     )
-    const [p, q] = out.boards as [(typeof out.boards)[number], (typeof out.boards)[number]]
+    const [p, q, r] = out.boards as [
+      (typeof out.boards)[number],
+      (typeof out.boards)[number],
+      (typeof out.boards)[number],
+    ]
     expect(q.y).toBeGreaterThan(p.y)
     expect(p.scale).toBe(1)
+    expect(r.scale).toBeCloseTo(SHOW_GEO.stageMinW / 1200)
+    expect(r.w).toBeCloseTo(SHOW_GEO.stageMinW)
   })
 
   it('看板关掉时当普通资源停靠；资源也关掉时只留记号', () => {
@@ -447,6 +554,6 @@ describe('折线', () => {
         [40, 0],
         [40, 40],
       ]),
-    ).toBe('M0,0 L30,0 Q40,0 40,10 L40,40')
+    ).toBe('M0,0 L32,0 Q40,0 40,8 L40,40')
   })
 })

@@ -13,7 +13,7 @@ import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import type { NodeStatus } from '../../../shared/runState.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
-import type { ShowLayout } from '../../model/showLayout.ts'
+import { SHOW_GEO, type ShowLayout } from '../../model/showLayout.ts'
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import face from '../faces/card.module.css'
@@ -21,6 +21,7 @@ import { LineChip } from '../faces/LineChip.tsx'
 import lineFace from '../faces/line.module.css'
 import { RunChip } from '../faces/RunChip.tsx'
 import { RUN_TEXT } from '../faces/runFace.ts'
+import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { ACCESS_COLOR, WHEN_COLOR } from '../kit/lineColors.ts'
@@ -159,9 +160,14 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             />
           )
         })}
+        {layout.triggers.map((trigger) =>
+          trigger.feed === '' ? null : (
+            <path key={`feed-${trigger.id}`} className={css.feed} d={trigger.feed} />
+          ),
+        )}
         {layout.entries.map((entry) => (
           <g key={entry.step} className={css.entry}>
-            <line x1={entry.x + 5} y1={entry.y} x2={entry.x + 52} y2={entry.y} />
+            <line x1={entry.x + 5} y1={entry.y} x2={entry.x + SHOW_GEO.entry} y2={entry.y} />
             <circle cx={entry.x} cy={entry.y} r={5} />
           </g>
         ))}
@@ -207,7 +213,14 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             {/* 和编辑画布的触发卡同一副样子：触发源的图标块、名字、开关状态的小标，下面一行是怎么触发。 */}
             <div className={face.head}>
               <TriggerMark kind={node.data.source.kind} />
-              <span className={face.title}>{nodeTitle(node, null)}</span>
+              <span
+                className={face.title}
+                onPointerOverCapture={(event) =>
+                  tipWhenCut(event.currentTarget, event.currentTarget, nodeTitle(node, null))
+                }
+              >
+                {nodeTitle(node, null)}
+              </span>
               <span className={cx(tone.pill, tone.tone)} data-tone={on ? 'armed' : 'off'}>
                 <span className={tone.dot} aria-hidden="true" />
                 {on ? t('show.trigger.on') : t('show.trigger.off')}
@@ -255,6 +268,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         if (node === undefined || !isStep(node)) return null
         const state = run?.nodes[step.id]
         const marks = step.marks
+        const title = labelOf(node.id, node.data.label)
         return (
           <div
             key={step.id}
@@ -283,8 +297,17 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             <FadeRing ring={ringOf(state?.status)} className={face.ring} />
             <FadeRing ring={state?.mark} className={face.markRing} />
             <div className={face.head}>
+              <span className={css.num}>{step.num}</span>
               <StepMark look={lookOf(node.id, node.data)} />
-              <span className={face.title}>{labelOf(node.id, node.data.label)}</span>
+              {/* 卡窄，名字常被省略：截断时悬停写全。 */}
+              <span
+                className={face.title}
+                onPointerOverCapture={(event) =>
+                  tipWhenCut(event.currentTarget, event.currentTarget, title)
+                }
+              >
+                {title}
+              </span>
               {(marks.memory || marks.files > 0) && (
                 <span className={css.marks}>
                   {marks.memory && (
@@ -315,8 +338,9 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                   round={
                     state.round > 1 ? t('run.round').replace('{n}', String(state.round)) : undefined
                   }
+                  rounds={state.round}
                   edited={state.edited}
-                  place="inline"
+                  place="dot"
                   testId="wl-show-status"
                   onOpen={(anchor) => props.onStatus(step.id, anchor)}
                 />
