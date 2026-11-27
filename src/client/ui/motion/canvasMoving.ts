@@ -38,9 +38,15 @@ export function expectCanvasMove(ms = 1000): void {
   expectTimer = setTimeout(() => setCanvasMoving(false), ms)
 }
 
-function onMovingChange(listener: () => void): () => void {
+/** 画布视口开始动、停下来时叫 `listener`（拿 {@link isCanvasMoving} 读现在的状态）；返回退订。 */
+export function onMovingChange(listener: () => void): () => void {
   movingListeners.add(listener)
   return () => movingListeners.delete(listener)
+}
+
+/** 画布视口现在是不是正在动。 */
+export function isCanvasMoving(): boolean {
+  return canvasMoving
 }
 
 /**
@@ -48,7 +54,7 @@ function onMovingChange(listener: () => void): () => void {
  * 每次平移起止都要把整张画布连同每张卡、每条线的外壳重渲染一遍。
  */
 export function useCanvasMoving(): boolean {
-  return useSyncExternalStore(onMovingChange, () => canvasMoving)
+  return useSyncExternalStore(onMovingChange, isCanvasMoving)
 }
 
 /**

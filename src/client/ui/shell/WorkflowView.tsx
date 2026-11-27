@@ -65,6 +65,7 @@ import { useLaunch } from './workflowView/useLaunch.ts'
 import { useMatchesVersion } from './workflowView/useMatchesVersion.ts'
 import { useOpenCard } from './workflowView/useOpenCard.ts'
 import { usePanelLink } from './workflowView/usePanelLink.ts'
+import { usePanThrough } from './workflowView/usePanThrough.ts'
 import { useSidePanels } from './workflowView/useSidePanels.ts'
 import { useStepEdit } from './workflowView/useStepEdit.ts'
 import { useTriggerScene } from './workflowView/useTriggerScene.ts'
@@ -234,6 +235,7 @@ function Shell(props: {
   })
   const flow = useReactFlow()
   const rootRef = useRef<HTMLDivElement>(null)
+  usePanThrough(rootRef)
   const { theme, themeVars, look, board } = useViewTheme({ rootRef })
   useScrollbarWidth(rootRef)
   /** 视图根（悬停提示要在它上面听指针）：要等根节点挂上才有，所以放 state。 */

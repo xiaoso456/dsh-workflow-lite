@@ -303,6 +303,11 @@
   }
 }
 
+/* 画布在动时禁用的控件不接鼠标：在它上面松手也能结束平移（见 workflowView/usePanThrough.ts）。 */
+.root[data-panning] :is(button, input, select, textarea):disabled {
+  pointer-events: none;
+}
+
 /*
  * 瑞士（国际主义风格）的「形」：亮色档选了瑞士主题时，视图根写 `data-look="swiss"`（见 model/themes.ts 的 themeLook）。
  * 颜色之外换四样：
