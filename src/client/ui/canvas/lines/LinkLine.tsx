@@ -7,8 +7,9 @@
 import { BaseEdge, type EdgeProps } from '@xyflow/react'
 import { memo } from 'react'
 import { flowPath } from '../../../model/route.ts'
+import { LineChip } from '../../faces/LineChip.tsx'
+import line from '../../faces/line.module.css'
 import { cx } from '../../kit/cx.ts'
-import { Icon } from '../../kit/Icon.tsx'
 import { WHEN_COLOR } from '../../kit/lineColors.ts'
 import shared from '../canvas.module.css'
 import type { LinkEdge } from '../types.ts'
@@ -51,6 +52,11 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
         id={id}
         path={path}
         interactionWidth={28}
+        className={cx(
+          line.flow,
+          data?.back === true && line.back,
+          handoff?.none === true && line.orderOnly,
+        )}
         style={{ stroke: color }}
         {...(markerEnd ? { markerEnd } : {})}
       />
@@ -72,18 +78,15 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
             }
           >
             {showWhen && (
-              <button
-                type="button"
-                className={css.linkLabel}
-                data-when={data.when}
-                data-selected={props.selected === true}
+              <LineChip
+                text={text}
+                back={data.back}
+                selected={props.selected === true}
                 // 长条件在线上只露一截，悬停时弹出全文。
-                data-wl-tip={text.length > LABEL_FULL_AT ? text : undefined}
+                tip={text.length > LABEL_FULL_AT ? text : undefined}
                 onClick={() => data.onPick(id)}
-              >
-                {data.back && <Icon name="loop" size={11} />}
-                {text !== '' && <span className={css.linkText}>{text}</span>}
-              </button>
+                attrs={{ 'data-when': data.when }}
+              />
             )}
             {handoff !== null && (
               <HandoffMark

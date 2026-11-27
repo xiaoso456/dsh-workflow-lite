@@ -1,6 +1,6 @@
 /*
  * 画布展示卡（资源卡开了「在画布上展示」）：上面一行标题，下面一块展示区。
- * 外框、折角、选中环沿用资源卡（canvas.module.css 的 .resCard），这里只改版式：
+ * 外框、折角、选中环沿用资源卡（faces/paper.module.css），这里只改版式（展示画布的看板也用这一份）：
  * 宽度跟着展示区走，标题行 38（含底下一道分隔线，和 model/display.ts 的 DISPLAY_HEAD 一致）。
  * 展示区和卡面是同一块：不另描边、不另垫底（看板的底色也是卡面色），只在标题行下面分一道线。
  * 卡里有网页框：悬停、拖动都不抬起、不放大（变换会让框里的页面重新栅格化，一拖就糊、就卡）。
@@ -15,6 +15,7 @@
 .card[data-display]:hover,
 :global(.react-flow__node.dragging) .card[data-display] {
   transform: none;
+  translate: none;
 }
 
 /* 拖柄、改尺寸时的读数要露在卡外：卡本身不裁。 */
@@ -87,6 +88,64 @@
 .card[data-display][data-interactive] .actions,
 .card[data-display][data-settings] .actions {
   opacity: 1;
+}
+
+/* 标题和紧跟其后的状态（生成中、刚更新、筛出几行）占住标题行剩下的地方；标题太长时标题省略，状态不让。 */
+.titleLine {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.statusSlot {
+  display: flex;
+  flex: none;
+}
+
+.statusSlot:empty {
+  display: none;
+}
+
+.action {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: transparent;
+  color: var(--wl-text-3);
+  cursor: pointer;
+}
+
+.action:hover {
+  background: var(--wl-hover);
+  color: var(--wl-text);
+}
+
+.action[aria-pressed="true"] {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+}
+
+.action:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: 1px;
+}
+
+/* 标题行里看的是哪一版（各轮产出），点开下拉各版。 */
+.historySlot {
+  display: flex;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 60%;
+}
+
+.historySlot:empty {
+  display: none;
 }
 
 /* ── 展示区 ── */

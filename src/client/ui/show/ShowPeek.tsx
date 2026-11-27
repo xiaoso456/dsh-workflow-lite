@@ -23,6 +23,8 @@ import type {
 import { findMemory } from '../../app/memories.ts'
 import type { T } from '../../i18n.ts'
 import type { RunNodeDecor } from '../canvas/Canvas.tsx'
+import tints from '../faces/kindTint.module.css'
+import { RUN_ICON, RUN_TEXT } from '../faces/runFace.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { itemLocation, itemName, KIND_ICON, KIND_LABEL } from '../kit/resourceUi.ts'
@@ -30,7 +32,7 @@ import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import ui from '../kit/ui.module.css'
 import { dockFace } from './ShowDockBox.tsx'
 import css from './show.module.css'
-import { answerText, descOf, labelOf, nodeTitle, STATUS_ICON, STATUS_TEXT } from './showText.ts'
+import { answerText, descOf, labelOf, nodeTitle } from './showText.ts'
 
 /** 速看卡的宽度（摆位时要用）。 */
 export const PEEK_W = 300
@@ -196,8 +198,8 @@ function StepPeek(props: ShowPeekProps & { node: WorkflowNode }): React.JSX.Elem
       status={
         run !== undefined && (
           <span className={css.peekStatus} data-status={run.status}>
-            <Icon name={STATUS_ICON[run.status]} size={11} />
-            {t(STATUS_TEXT[run.status])}
+            <Icon name={RUN_ICON[run.status]} size={11} />
+            {t(RUN_TEXT[run.status])}
             {run.round > 1 && ` · ${t('run.round').replace('{n}', String(run.round))}`}
           </span>
         )
@@ -315,8 +317,8 @@ function ItemPeek(props: ShowPeekProps & { node: ResourceNode | InputNode }): Re
             <li
               // biome-ignore lint/suspicious/noArrayIndexKey: 一项的内容可能重复，按位置区分
               key={i}
-              className={css.peekEntry}
-              data-item={item.kind}
+              className={cx(css.peekEntry, tints.tint)}
+              data-kind={item.kind}
               data-on={props.item === i || undefined}
             >
               <span className={css.peekKind}>
@@ -354,7 +356,7 @@ function ItemPeek(props: ShowPeekProps & { node: ResourceNode | InputNode }): Re
       t={t}
       title={face.title}
       mark={
-        <span className={css.peekKind} data-kind={kind} data-item={face.item}>
+        <span className={cx(css.peekKind, tints.tint)} data-kind={face.item ?? kind}>
           <Icon name={face.icon} size={14} />
         </span>
       }

@@ -14,6 +14,11 @@ export {
   fileKindOf,
 } from '../../shared/fileKind.ts'
 
+/** 卡片类型签上的扩展名：大写、最多 4 个字（`review.md` → `MD`）；没有就是空串。 */
+export function tabExt(name: string): string {
+  return extensionOf(name).toUpperCase().slice(0, 4)
+}
+
 /**
  * 比 {@link FileKind} 细的分类，只管图标和颜色（文件夹浏览、选择框里每个文件前面那一枚）：
  * 常见的文档、表格、幻灯片、压缩包、音视频、字体、数据库、脚本、网页、配置、锁文件、可执行文件各有各的。

@@ -8,11 +8,11 @@
 import { useEffect, useRef } from 'react'
 import { NODE_STATUSES, type NodeStatus } from '../../../shared/runState.ts'
 import type { T } from '../../i18n.ts'
-import { RUN_TEXT } from '../canvas/cards/cardParts.ts'
+import { RUN_ICON, RUN_TEXT } from '../faces/runFace.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
-import { NODE_ICON, nodeHint } from './RunNodeState.tsx'
+import { nodeHint } from './RunNodeState.tsx'
 import run from './run.module.css'
 
 export function StatusMenu(props: {
@@ -84,7 +84,7 @@ export function StatusMenu(props: {
                 data-run-status={status}
                 style={{ display: 'inline-flex', color: 'var(--wl-run)' }}
               >
-                <Icon name={NODE_ICON[status]} size={14} />
+                <Icon name={RUN_ICON[status]} size={14} />
               </span>
               <span className={ui.menuLabel}>{t(RUN_TEXT[status])}</span>
             </button>

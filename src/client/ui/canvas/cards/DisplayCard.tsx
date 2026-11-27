@@ -23,13 +23,14 @@ import {
   snapView,
 } from '../../../model/display.ts'
 import { shortTime } from '../../../model/time.ts'
+import { DisplayHead } from '../../display/DisplayHead.tsx'
 import { DisplayOptions, useDisplayFloat } from '../../display/DisplaySettings.tsx'
 import dcss from '../../display/display.module.css'
 import { DisplayContext, HistorySlotContext } from '../../display/displayEnv.ts'
 import { DisplayBody } from '../../display/ResourceDisplay.tsx'
+import paper from '../../faces/paper.module.css'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
-import { KIND_ICON } from '../../kit/resourceUi.ts'
 import ui from '../../kit/ui.module.css'
 import { useCanvasMoving } from '../../motion/canvasMoving.ts'
 import { useCrossfade } from '../../motion/crossfade.ts'
@@ -37,7 +38,6 @@ import css from '../canvas.module.css'
 import { useHandlesMeasured } from '../hooks/useHandlesMeasured.ts'
 import type { CardDisplay, ResourceFlowNode } from '../types.ts'
 import { BusHandles } from './BusHandles.tsx'
-import { tintStyle } from './cardParts.ts'
 import own from './displayCard.module.css'
 
 /**
@@ -213,7 +213,8 @@ export function DisplayCard(
   return (
     <div
       ref={cardRef}
-      className={cx(css.resCard, dcss.card, selected && css.cardSelected)}
+      className={cx(css.resCard, paper.paper, dcss.card, selected && css.cardSelected)}
+      data-selected={selected}
       data-measured={measured}
       data-display={display.info.kind}
       data-board-look={look === 'card' ? undefined : look}
@@ -233,25 +234,15 @@ export function DisplayCard(
         if (!settingsOpen) data.onFocusFile(null)
       }}
     >
-      <span className={dcss.head} data-wl-tip={data.note === '' ? undefined : data.note}>
-        <span
-          className={dcss.tab}
-          data-kind={display.item.kind}
-          data-tinted={data.tint !== null}
-          style={tintStyle(data.tint)}
-          aria-hidden="true"
-        >
-          {display.ext !== '' ? (
-            display.ext
-          ) : (
-            <Icon name={KIND_ICON[display.item.kind]} size={12} />
-          )}
-        </span>
-        <span className={own.titleLine}>
-          <span className={dcss.title}>{data.title}</span>
-          <span ref={setStatus} className={own.statusSlot} />
-        </span>
-        <span ref={setSlot} className={own.historySlot} />
+      <DisplayHead
+        kind={display.item.kind}
+        ext={display.ext}
+        tint={data.tint}
+        title={data.title}
+        tip={data.note}
+        onStatus={setStatus}
+        onSlot={setSlot}
+      >
         {data.tone !== 'ok' && (
           <span className={css.cardFlag} data-tone={data.tone}>
             <Icon name="alert" size={12} />
@@ -263,7 +254,7 @@ export function DisplayCard(
             <button
               ref={settings.anchorRef}
               type="button"
-              className={cx(own.action, 'nodrag')}
+              className={cx(dcss.action, 'nodrag')}
               aria-pressed={settingsOpen}
               aria-haspopup="dialog"
               data-wl-tip={settingsOpen ? undefined : env.t('display.settings')}
@@ -281,7 +272,7 @@ export function DisplayCard(
           {canInteract && (
             <button
               type="button"
-              className={cx(own.action, 'nodrag')}
+              className={cx(dcss.action, 'nodrag')}
               aria-pressed={interactive}
               data-wl-tip={interactive ? display.leaveText : display.interactText}
               aria-label={interactive ? display.leaveText : display.interactText}
@@ -297,7 +288,7 @@ export function DisplayCard(
           {latest !== undefined && found !== undefined && env !== null && (
             <button
               type="button"
-              className={cx(own.action, 'nodrag')}
+              className={cx(dcss.action, 'nodrag')}
               data-wl-tip={env.t('display.lastRunTip').replace('{time}', shortTime(found.mtime))}
               aria-label={env.t('display.lastRun').replace('{time}', shortTime(found.mtime))}
               data-testid="wl-display-last-run"
@@ -312,7 +303,7 @@ export function DisplayCard(
           {canOpen && (
             <button
               type="button"
-              className={cx(own.action, 'nodrag')}
+              className={cx(dcss.action, 'nodrag')}
               data-wl-tip={display.openText}
               aria-label={display.openText}
               data-testid="wl-display-open"
@@ -325,7 +316,7 @@ export function DisplayCard(
             </button>
           )}
         </span>
-      </span>
+      </DisplayHead>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: 双击展示区 = 点标题行的「打开」 */}
       <div
         className={cx(dcss.window, interactive && 'nowheel nodrag nopan')}

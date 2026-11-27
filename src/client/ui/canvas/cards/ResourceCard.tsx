@@ -8,6 +8,9 @@ import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { memo } from 'react'
 import type { StepColor } from '../../../../shared/appearance.ts'
 import type { ResourceKind } from '../../../../shared/types.ts'
+import tints from '../../faces/kindTint.module.css'
+import paper from '../../faces/paper.module.css'
+import { tintStyle } from '../../faces/tint.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { KIND_ICON } from '../../kit/resourceUi.ts'
@@ -15,7 +18,6 @@ import shared from '../canvas.module.css'
 import { useHandlesMeasured } from '../hooks/useHandlesMeasured.ts'
 import type { ResourceFlowNode } from '../types.ts'
 import { BusHandles } from './BusHandles.tsx'
-import { tintStyle } from './cardParts.ts'
 import { DisplayCard } from './DisplayCard.tsx'
 import css from './resourceCard.module.css'
 
@@ -47,7 +49,7 @@ function ResourceTab(props: {
   }
   return (
     <span
-      className={css.fileTab}
+      className={cx(css.fileTab, tints.tint)}
       data-kind={props.kind}
       data-long={props.ext.length > 3}
       data-tinted={tint !== undefined}
@@ -81,7 +83,8 @@ export const ResourceCard = memo(function ResourceCard(
   const madeAll = data.compact && data.items[0]?.made === true
   return (
     <div
-      className={cx(shared.resCard, selected && shared.cardSelected)}
+      className={cx(shared.resCard, paper.paper, selected && shared.cardSelected)}
+      data-selected={selected}
       data-measured={measured}
       data-compact={data.compact}
       data-memory={data.memory ?? undefined}
@@ -140,7 +143,7 @@ export const ResourceCard = memo(function ResourceCard(
             ) : (
               data.items.map((item, index) => (
                 // biome-ignore lint/suspicious/noArrayIndexKey: 资源里的一项没有自己的身份
-                <span key={index} className={css.resItem} data-kind={item.kind}>
+                <span key={index} className={cx(css.resItem, tints.tint)} data-kind={item.kind}>
                   <span className={css.resItemIcon}>
                     <Icon name={KIND_ICON[item.kind]} size={12} />
                   </span>

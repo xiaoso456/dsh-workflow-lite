@@ -21,6 +21,7 @@ import { edgeWhen, type GraphAnalysis } from '../../shared/graph.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { edgeKind, nodeIndex, resourceGraph } from '../../shared/resources.ts'
 import type { StepNode, WorkflowDocument, WorkflowNode } from '../../shared/types.ts'
+import { DISPLAY_HEAD } from './display.ts'
 import { packRows } from './packRows.ts'
 import {
   CHIP_H,
@@ -69,18 +70,19 @@ export const SHOW_GEO = {
   dockMinW: 52,
   /** 入口小圆圈在步骤左边多远（圆心）。 */
   entry: 52,
-  triggerW: 168,
-  triggerH: 30,
-  triggerGap: 8,
+  /** 触发卡：和步骤卡一样宽，标题行下面一行写怎么触发。 */
+  triggerW: 216,
+  triggerH: 68,
+  triggerGap: 12,
   /** 回边在骨架上方多高处横过去，几条回边之间再错开多少。 */
   loopGap: 30,
   loopStep: 14,
   /** 回边在目标左边多远处落下（前一列的空隙里，避开流程线的竖段）。 */
   loopDrop: 34,
-  /** 展台离骨架多远、看板之间多宽、看板标题行多高。 */
+  /** 展台离骨架多远、看板之间多宽、看板标题行多高（和编辑画布的展示卡同一行，不随看板放大）。 */
   stageGap: 72,
   boardGap: 32,
-  capH: 30,
+  capH: DISPLAY_HEAD,
   /** 看板最多放大到编辑时尺寸的几倍（再大图片发糊）。 */
   boardMaxScale: 1.6,
   /** 展台一排比骨架宽、又超过这么宽才折行。 */
@@ -169,6 +171,8 @@ export interface ShowLine {
   condition: string | undefined
   label: string | undefined
   back: boolean
+  /** 只管先后、什么都不交（交接关掉了）：画成点划。 */
+  orderOnly: boolean
   path: string
   /** 条件小字的中心；无条件又没标签的线不挂小字。 */
   chip: { x: number; y: number } | null
@@ -666,6 +670,7 @@ export function showLayout(
       condition: edgeWhen(line.edge),
       label: line.edge.data?.label,
       back: true,
+      orderOnly: line.edge.data?.handoff === false,
       path: '',
       chip: null,
     }
@@ -712,6 +717,7 @@ export function showLayout(
       condition: when,
       label: line.edge.data?.label,
       back: false,
+      orderOnly: line.edge.data?.handoff === false,
       path: '',
       chip: null,
     }

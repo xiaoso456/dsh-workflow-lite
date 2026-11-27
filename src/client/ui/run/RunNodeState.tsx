@@ -17,11 +17,11 @@ import type { Run } from '../../app/useRuns.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { samePath, togglePin } from '../../model/runDraft.ts'
 import { shortTime } from '../../model/time.ts'
-import { RUN_TEXT } from '../canvas/cards/cardParts.ts'
 import badge from '../chrome/runStatus.module.css'
+import { RUN_ICON, RUN_TEXT } from '../faces/runFace.ts'
 import { PreviewCard } from '../files/PreviewCard.tsx'
 import { cx } from '../kit/cx.ts'
-import { Icon, type IconName } from '../kit/Icon.tsx'
+import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
 import { FadeMark, FadeText } from '../motion/marks.tsx'
 import { SwapText, useTrend } from '../motion/swapText.tsx'
@@ -32,15 +32,6 @@ import css from './runNodeState.module.css'
 /** 步骤状态的一句话说明（悬停提示）。 */
 export function nodeHint(status: NodeStatus): LocaleKey {
   return status === 'skipped' ? 'run.hint.skipped' : (`run.nodeHint.${status}` as LocaleKey)
-}
-
-export const NODE_ICON: Record<NodeStatus, IconName> = {
-  pending: 'clock',
-  running: 'play',
-  waiting: 'hourglass',
-  done: 'check',
-  failed: 'alert',
-  skipped: 'skip',
 }
 
 export function isEdited(draft: readonly StateEdit[], path: readonly string[]): boolean {
@@ -164,7 +155,7 @@ export function StepStatus(props: {
             value: status,
             text: t(RUN_TEXT[status]),
             status,
-            mark: <Icon name={NODE_ICON[status]} size={12} />,
+            mark: <Icon name={RUN_ICON[status]} size={12} />,
             tip: t(nodeHint(status)),
             testId: 'wl-run-node-status',
           }))}

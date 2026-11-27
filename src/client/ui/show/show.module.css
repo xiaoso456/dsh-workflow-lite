@@ -44,24 +44,21 @@
   transition: opacity 320ms var(--wl-ease-out) 160ms;
 }
 
+/* 粗细线型是 faces/line.module.css（和编辑画布同一套）；这里只管换布局时的过渡、亮起、没走到。 */
 .line {
-  fill: none;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   transition:
     d 420ms var(--wl-ease-out),
     opacity 200ms linear,
     stroke-width 160ms linear;
 }
 
-/* 实例里没走到的线：变淡、变虚。 */
+/* 实例里没走到的线：淡下去（和编辑画布一样，不改线型）。 */
 .line[data-walked="false"] {
-  opacity: 0.4;
-  stroke-dasharray: 5 5;
+  opacity: 0.22;
 }
 
-.line[data-lit="true"] {
+/* 悬停的步骤连着的线：描粗（和编辑画布悬停一样）。带上元素名压过共用的粗细。 */
+path.line[data-lit="true"] {
   stroke-width: 2.4;
 }
 
@@ -94,23 +91,11 @@
   stroke-width: 1.8;
 }
 
+/* 线上的牌子（faces/LineChip）：这里只管摆位置、换布局时滑过去，实例里没走到的淡一些。 */
 .chip {
   position: absolute;
   top: 0;
   left: 0;
-  display: inline-flex;
-  gap: 3px;
-  align-items: center;
-  max-width: 120px;
-  height: 20px;
-  padding: 0 7px;
-  border: 1px solid currentcolor;
-  border-radius: calc(10px * var(--wl-round, 1));
-  background: var(--wl-panel);
-  font-size: var(--wl-fs-micro);
-  line-height: 1;
-  white-space: nowrap;
-  pointer-events: auto;
   transition:
     transform 420ms var(--wl-ease-out),
     opacity 320ms var(--wl-ease-out) 160ms;
@@ -118,15 +103,6 @@
 
 .chip[data-walked="false"] {
   opacity: 0.55;
-}
-
-.chipText {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.chipRound {
-  color: var(--wl-text-2);
 }
 
 /* ── 块：步骤、停靠条、触发 ───────────────────────────────── */
@@ -151,148 +127,39 @@
   }
 }
 
+/*
+ * 步骤卡：长相、悬停、选中环（速看卡开着）、运行态都是 faces/card.module.css，和编辑画布的步骤卡同一套；
+ * 这里只管排法（一行标题，开着「步骤说明」时下面一行）和动效时长（位置用的是 transform，悬停浮起走 translate）。
+ */
 .step {
   display: flex;
-  gap: 10px;
-  align-items: center;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
   padding: 0 10px 0 12px;
-  border: 1px solid var(--wl-card-line, var(--wl-line));
-  border-radius: var(--wl-r-card);
-  background: var(--wl-panel);
-  box-shadow: var(--wl-shadow-1);
   cursor: pointer;
   outline: none;
   transition:
     transform 420ms var(--wl-ease-out),
     height 300ms var(--wl-ease-out),
-    translate 160ms var(--wl-ease-out),
+    translate 340ms var(--wl-spring),
     border-color 120ms linear,
     opacity 160ms linear;
 }
-
-/*
- * 和编辑画布的步骤卡一个样子：悬停描边加深、浮起 1px（位置用的是 transform，浮起走单独的 translate）；
- * 速看卡开着 = 选中环；正在执行 = 外圈呼吸的光环；执行位置 = 外圈实线 / 虚线。
- */
 
 /* 卡片、停靠条点了不像按钮那样按下去：压过外壳给所有 role="button" 的按下回弹。 */
 .box[role="button"]:active {
   scale: none;
 }
 
-.step:hover {
-  border-color: var(--wl-line-strong);
-  translate: 0 -1px;
-}
-
+/* 悬停别的东西时连着的步骤亮起来。 */
 .step[data-lit="true"] {
   border-color: var(--wl-accent);
 }
 
-/* 选中环：画在伪元素上，渐显只动 opacity。 */
-.step::after {
-  position: absolute;
-  inset: -1px;
-  border: 2px solid var(--wl-accent);
-  border-radius: inherit;
-  box-shadow: 0 0 0 4px var(--wl-accent-soft);
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms linear;
-}
-
-.step[data-peek="true"]::after {
-  opacity: 1;
-}
-
-.step[data-run="pending"] {
-  opacity: 0.8;
-}
-
-.step[data-run="skipped"] {
-  opacity: 0.5;
-}
-
-.step[data-run="running"] {
-  border-color: var(--wl-accent);
-}
-
-.step[data-run="running"]::before {
-  position: absolute;
-  inset: -5px;
-  border: 2px solid var(--wl-accent);
-  border-radius: calc(var(--wl-r-card) + calc(5px * var(--wl-round, 1)));
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  animation: runPulse 1.8s ease-in-out infinite;
-}
-
-@keyframes runPulse {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-
-  50% {
-    opacity: 0.5;
-    transform: scale(1);
-  }
-}
-
-.step[data-run="failed"] {
-  border-color: var(--wl-danger);
-}
-
-.step[data-run="waiting"] {
-  border-color: var(--wl-warn);
-}
-
-/* 执行位置：最后执行 = 实线外圈、下一步 = 虚线外圈（outline 跟着圆角走，不另挂元素）。 */
-.step[data-mark="last"] {
-  outline: 2px solid color-mix(in srgb, var(--wl-text) 30%, transparent);
-  outline-offset: 4px;
-}
-
-.step[data-mark="next"] {
-  outline: 1.5px dashed color-mix(in srgb, var(--wl-text-3) 80%, transparent);
-  outline-offset: 4px;
-}
-
-.stepMark {
-  flex: none;
-}
-
-.stepText {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.stepTitle,
+/* 步骤说明、触发卡怎么触发：一行。 */
 .stepDesc {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stepTitle {
-  color: var(--wl-text);
-  font-weight: 600;
-  font-size: var(--wl-fs-body);
-}
-
-.stepDesc {
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-meta);
-}
-
-.step[data-run="skipped"] .stepTitle {
-  text-decoration: line-through;
+  --wl-body-lines: 1;
 }
 
 .marks {
@@ -309,68 +176,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-.status {
-  --wl-run: var(--wl-text-3);
-  display: inline-grid;
-  flex: none;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: color-mix(in srgb, var(--wl-run) 12%, var(--wl-panel));
-  color: var(--wl-run);
-  cursor: pointer;
-  transition:
-    background-color 160ms linear,
-    color 160ms linear,
-    scale 160ms var(--wl-ease-sheet);
-}
-
-.status:hover {
-  scale: 1.08;
-}
-
-.status:active {
-  scale: 0.94;
-}
-
-.status[data-status="running"] {
-  --wl-run: var(--wl-accent);
-}
-
-.status[data-status="done"] {
-  --wl-run: var(--wl-ok);
-}
-
-.status[data-status="failed"] {
-  --wl-run: var(--wl-danger);
-}
-
-.status[data-status="waiting"] {
-  --wl-run: var(--wl-warn);
-}
-
-.round {
-  position: absolute;
-  top: -10px;
-  right: 10px;
-  height: 18px;
-  padding: 0 6px;
-  border-radius: calc(9px * var(--wl-round, 1));
-  background: var(--wl-accent);
-  color: var(--wl-accent-on);
-  font-size: var(--wl-fs-micro);
-  line-height: 18px;
-}
-
 /*
- * 停靠条：中性的小箱子，只有图标按种类着色（和编辑画布同一套）。宽度由布局按内容估出来，
+ * 停靠条：中性的小箱子，只有图标按种类着色（`--wl-kind`，faces/kindTint.module.css，和编辑画布同一份）。宽度由布局按内容估出来，
  * 尺寸和 ShowDockBox.tsx 里的估宽一一对应。
  */
 .dock {
-  --k: var(--wl-file);
   display: flex;
   gap: 6px;
   align-items: center;
@@ -390,35 +200,6 @@
     box-shadow 160ms linear;
 }
 
-/* 每种东西一个颜色（只用在图标上，和编辑画布同一套）：停靠条和速看卡里一样。 */
-:is(.dock, .peekKind, .peekEntry) {
-  --k: var(--wl-file);
-}
-
-:is(.dock, .peekKind)[data-kind="input"] {
-  --k: var(--wl-io-ask);
-}
-
-:is(.dock, .peekKind)[data-kind="memory"] {
-  --k: var(--wl-memory);
-}
-
-:is(.dock, .peekKind, .peekEntry)[data-item="folder"] {
-  --k: var(--wl-c-olive);
-}
-
-:is(.dock, .peekKind, .peekEntry)[data-item="url"] {
-  --k: var(--wl-c-teal);
-}
-
-:is(.dock, .peekKind, .peekEntry)[data-item="skill"] {
-  --k: var(--wl-c-pink);
-}
-
-:is(.dock, .peekKind, .peekEntry)[data-item="text"] {
-  --k: var(--wl-c-slate);
-}
-
 /* 和编辑画布的资源卡一样：悬停描边加深、浮起 1px；速看卡开着是蓝色的双线描边（箱子挨得近，不带外晕）。 */
 .dock:hover {
   border-color: var(--wl-line-strong);
@@ -426,10 +207,10 @@
 }
 
 .dock[data-lit="true"] {
-  border-color: var(--k);
+  border-color: var(--wl-kind);
 }
 
-.dock[data-peek="true"] {
+.dock[data-selected="true"] {
   border-color: var(--wl-accent);
   box-shadow:
     var(--wl-shadow-1),
@@ -443,7 +224,7 @@
 .dockIcon {
   display: inline-flex;
   flex: none;
-  color: var(--k);
+  color: var(--wl-kind);
 }
 
 .dockText {
@@ -472,51 +253,18 @@
   height: 18px;
   padding: 0 6px;
   border-radius: calc(5px * var(--wl-round, 1));
-  background: color-mix(in srgb, var(--k) 14%, transparent);
-  color: var(--k);
+  background: color-mix(in srgb, var(--wl-kind) 14%, transparent);
+  color: var(--wl-kind);
   font-size: var(--wl-fs-micro);
 }
 
+/* 触发卡：长相是 faces/card.module.css（和编辑画布的触发卡同一套），排法和步骤卡一样。 */
 .trigger {
   display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 0 10px;
-  border: 1px solid color-mix(in srgb, var(--wl-trigger) 35%, var(--wl-line));
-  border-radius: calc(15px * var(--wl-round, 1));
-  background: var(--wl-panel);
-  color: var(--wl-trigger);
-  font-size: var(--wl-fs-meta);
-}
-
-.triggerDot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--wl-text-3);
-}
-
-.trigger[data-on="true"] .triggerDot {
-  background: var(--wl-ok-dot);
-}
-
-.triggerName {
-  flex: none;
-  max-width: 50%;
-  overflow: hidden;
-  color: var(--wl-text);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.triggerBrief {
-  overflow: hidden;
-  flex: 1 1 auto;
-  min-width: 0;
-  color: var(--wl-text-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex-direction: column;
+  gap: 2px;
+  justify-content: center;
+  padding: 0 10px 0 12px;
 }
 
 /* ── 看板 ───────────────────────────────────────────────── */
@@ -532,95 +280,11 @@
   animation: boxIn 320ms var(--wl-ease-out) backwards;
 }
 
-.caption {
+/* 看板的卡面是编辑画布的展示卡（paper + display 的 .card）：这里只补编辑画布上由节点外壳给的版式。 */
+.boardCard {
   display: flex;
-  flex: none;
-  gap: 6px;
-  align-items: center;
-  height: 30px;
-  padding: 0 2px;
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-meta);
-  white-space: nowrap;
-  transition: color 120ms linear;
-}
-
-.board[data-lit="true"] .caption {
-  color: var(--wl-accent-text);
-}
-
-.captionMark {
-  flex: none;
-}
-
-.captionStep {
-  overflow: hidden;
-  flex: 0 1 auto;
-  min-width: 0;
-  color: var(--wl-text);
-  font-weight: 600;
-  text-overflow: ellipsis;
-}
-
-.board[data-lit="true"] .captionStep {
-  color: inherit;
-}
-
-.captionSep {
-  color: var(--wl-text-3);
-}
-
-.captionFile {
-  display: inline-flex;
-  flex: 0 1 auto;
-  gap: 4px;
-  align-items: center;
-  min-width: 0;
-  font-family: var(--wl-mono);
-}
-
-.captionName {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.captionStatus,
-.captionSlot {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
-  align-items: center;
-}
-
-.writing {
-  flex: none;
-  color: var(--wl-accent-text);
-}
-
-.frame {
-  position: relative;
-  overflow: hidden;
-  flex: none;
-  border: 1px solid var(--wl-line);
-  border-radius: var(--wl-r-card);
-  background: var(--wl-panel);
-  box-shadow: var(--wl-shadow-1);
+  box-sizing: border-box;
   cursor: pointer;
-  transition:
-    border-color 120ms linear,
-    box-shadow 160ms linear;
-}
-
-.board[data-lit="true"] .frame {
-  border-color: var(--wl-accent);
-}
-
-.board[data-live] .frame {
-  border-color: var(--wl-accent);
-  box-shadow:
-    var(--wl-shadow-1),
-    0 0 0 1px var(--wl-accent);
-  cursor: default;
 }
 
 /* 内容按编辑时的尺寸排版，整体等比放大（左上角对齐）。 */
@@ -737,7 +401,7 @@
 .peekKind {
   display: inline-flex;
   flex: none;
-  color: var(--k);
+  color: var(--wl-kind);
 }
 
 /* 资料里的每一项：图标、名字，下面一行是路径 / 网址 / 自定义的开头几行。 */
@@ -888,36 +552,16 @@
   .line,
   .lines,
   .peek,
-  .step,
-  .step::after {
+  .step {
     animation: none;
     transition: none;
-  }
-
-  .step[data-run="running"]::before {
-    opacity: 0.35;
-    animation: none;
   }
 }
 
 /* ── 瑞士 ───────────────────────────────────────────────── */
 
-:global([data-look="swiss"]) .step,
-:global([data-look="swiss"]) .frame {
-  box-shadow: none;
-}
-
 :global([data-look="swiss"]) .dock {
   border-width: 0 0 1px;
   background: transparent;
   box-shadow: none;
-}
-
-:global([data-look="swiss"]) .chip,
-:global([data-look="swiss"]) .trigger {
-  border-radius: 0;
-}
-
-:global([data-look="swiss"]) .board[data-live] .frame {
-  box-shadow: 0 0 0 1px var(--wl-accent);
 }

@@ -1,0 +1,22 @@
+/**
+ * dsh-workflow-lite — 步骤之间的流程线怎么画：编辑画布（LinkLine 的路径）、展示画布的线共用。
+ *
+ * 颜色由线自己内联给（按条件，见 kit/lineColors.ts）；这里只管粗细和线型：
+ * 实线略粗，是图的骨架；回头的线疏的长虚线；只管先后、什么都不交的线点划。
+ * 带上元素名，压过 React Flow 给路径的缺省样子。
+ */
+
+path.flow {
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+
+path.back {
+  stroke-dasharray: 11 6;
+}
+
+path.orderOnly {
+  stroke-dasharray: 2 5;
+  stroke-linecap: round;
+}

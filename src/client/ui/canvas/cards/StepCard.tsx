@@ -7,13 +7,14 @@
 import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { memo } from 'react'
 import type { ResourceRole } from '../../../../shared/resources.ts'
-import type { NodeStatus } from '../../../../shared/runState.ts'
 import { STEP_SPOTS } from '../../../model/route.ts'
+import face from '../../faces/card.module.css'
+import { RunChip } from '../../faces/RunChip.tsx'
 import { cx } from '../../kit/cx.ts'
-import { Icon, type IconName } from '../../kit/Icon.tsx'
+import { Icon } from '../../kit/Icon.tsx'
 import { StepMark } from '../../kit/StepMark.tsx'
 import { FadeRing } from '../../motion/marks.tsx'
-import { SwapIcon, SwapText } from '../../motion/swapText.tsx'
+import { SwapText } from '../../motion/swapText.tsx'
 import shared from '../canvas.module.css'
 import { useHandlesMeasured } from '../hooks/useHandlesMeasured.ts'
 import type { StepData, StepFlowNode } from '../types.ts'
@@ -21,16 +22,6 @@ import { spotVar } from './BusHandles.tsx'
 import css from './stepCard.module.css'
 
 const ROLES = ['producer', 'updater', 'reader'] as const satisfies readonly ResourceRole[]
-
-/** 运行状态的图标与文案。 */
-const RUN_ICON: Record<NodeStatus, IconName> = {
-  pending: 'clock',
-  running: 'play',
-  waiting: 'hourglass',
-  done: 'check',
-  failed: 'alert',
-  skipped: 'skip',
-}
 
 /** 卡片描边是哪一层：运行中 / 失败 / 等待优先，其次是悬停资源时的读写角色。 */
 function ringOf(data: StepData): string | undefined {
@@ -44,7 +35,8 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
   const measured = useHandlesMeasured(id)
   return (
     <div
-      className={cx(shared.card, selected && shared.cardSelected)}
+      className={cx(shared.card, face.card, selected && shared.cardSelected)}
+      data-selected={selected}
       data-measured={measured}
       data-tone={data.tone}
       data-dim={data.dim}
@@ -55,22 +47,16 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
       data-wl-tip={data.note === '' ? undefined : data.note}
     >
       {data.run !== null && (
-        <button
-          type="button"
-          className={cx(css.runChip, 'nodrag')}
-          data-status={data.run.status}
-          data-edited={data.run.edited}
-          data-testid="wl-run-chip"
-          aria-haspopup="menu"
-          onClick={(event) => {
-            event.stopPropagation()
-            data.onRunStatus(id, event.currentTarget)
-          }}
-        >
-          <SwapIcon name={RUN_ICON[data.run.status]} size={11} />
-          <SwapText text={data.run.label} />
-          {data.run.round > 1 && <span className={css.runRound}>{data.run.roundText}</span>}
-        </button>
+        <RunChip
+          status={data.run.status}
+          label={data.run.label}
+          round={data.run.round > 1 ? data.run.roundText : undefined}
+          edited={data.run.edited}
+          place="edge"
+          className="nodrag"
+          testId="wl-run-chip"
+          onOpen={(anchor) => data.onRunStatus(id, anchor)}
+        />
       )}
       {data.role === null && data.run?.mark !== undefined && (
         <span className={css.markTag} data-mark={data.run.mark} data-testid="wl-run-mark">
@@ -79,8 +65,8 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
         </span>
       )}
       {/* 卡片的描边（运行态 / 角色）和执行位置的外圈：换状态时旧的淡出、新的淡入，不是颜色瞬切。 */}
-      <FadeRing ring={ringOf(data)} className={css.cardRing} />
-      <FadeRing ring={data.run?.mark} className={css.markRing} />
+      <FadeRing ring={ringOf(data)} className={face.ring} />
+      <FadeRing ring={data.run?.mark} className={face.markRing} />
       {data.role !== null && (
         <span className={css.roleTag} data-role={data.role} data-testid="wl-step-role">
           {ROLES.map((role) => (
@@ -100,9 +86,9 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
         position={Position.Left}
         className={cx(shared.handle, shared.hStepIn)}
       />
-      <div className={css.cardHead}>
+      <div className={face.head}>
         <StepMark look={data.look} />
-        <span className={shared.cardTitle}>{data.title}</span>
+        <span className={face.title}>{data.title}</span>
         {data.tone !== 'ok' && (
           <span className={shared.cardFlag} data-tone={data.tone}>
             <Icon name="alert" size={13} />
@@ -134,9 +120,9 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
         )}
       </div>
       {data.excerpt === '' ? (
-        <p className={cx(css.cardBody, css.cardBodyEmpty)}>{data.noPromptText}</p>
+        <p className={cx(face.body, css.cardBodyEmpty)}>{data.noPromptText}</p>
       ) : (
-        <p className={css.cardBody}>{data.excerpt}</p>
+        <p className={face.body}>{data.excerpt}</p>
       )}
       <Handle
         id="out"

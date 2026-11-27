@@ -1,8 +1,9 @@
 /**
  * dsh-workflow-lite — 画布上触发卡片（TriggerCard）自己的样子。
  *
- * 外壳（宽度、内边距、圆角、悬停、选中环、变暗、入场）和步骤卡共用 canvas.module.css 的 `.card`；
- * 这里只有：挂在上沿的闪电圆标、标题行右边的状态小标、底行的「主动 / 被动」小标和状态的后半句。
+ * 长相（描边、圆角、悬停、选中环）和标题行是 faces/card.module.css，画布上的外壳（宽度、内边距、变暗、入场）
+ * 和步骤卡共用 canvas.module.css 的 `.card`；状态小标是 trigger/stateTone.module.css 的 `.pill`（展示画布也用）。
+ * 这里只有：挂在上沿的闪电圆标、底行的「主动 / 被动」小标和状态的后半句。
  * 中间的速览在 ui/trigger/triggerGlance.module.css；触发源的颜色由卡片写在 `--wl-kind` 上。
  * 宽度和 model/layout.ts 的 `TRIGGER_W` 是同一个数（= 步骤卡）。
  */
@@ -88,13 +89,6 @@
   opacity: 1;
 }
 
-.head {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  min-width: 0;
-}
-
 /* 速览外面那层按钮（卡片选中后点了打开「何时触发」）：自己不占样子；选中时悬停把速览的底色换深一档、换手形。 */
 .glanceHit {
   display: block;
@@ -143,27 +137,6 @@
   white-space: nowrap;
 }
 
-/* 标题右边的状态小标：实心圆点 + 两三个字；颜色按状态分组（trigger/stateTone.module.css），关着是灰底，其余是状态色的淡底。 */
-.pill {
-  display: inline-flex;
-  flex: none;
-  gap: 5px;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px 0 7px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-fill);
-  color: var(--tone-text);
-  font-size: var(--wl-fs-micro);
-  font-weight: 600;
-  line-height: 1;
-  white-space: nowrap;
-}
-
-.pill:not([data-tone="off"]) {
-  background: color-mix(in srgb, var(--tone) 14%, transparent);
-}
-
 .card[data-state="invalid"] .note,
 .card[data-state="error"] .note,
 .card[data-state="stopped"] .note {
@@ -176,11 +149,4 @@
   .badge::after {
     transition: none;
   }
-}
-
-/* 瑞士：小标反白成线框。 */
-
-:global([data-look="swiss"]) .pill.pill {
-  background: none;
-  box-shadow: inset 0 0 0 1px var(--tone);
 }

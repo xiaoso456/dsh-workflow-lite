@@ -50,6 +50,10 @@
 
 /* ── 步骤卡 ───────────────────────────────────────────────── */
 
+/*
+ * 长相（描边、圆角、底色、悬停、选中环、运行态）是 faces/card.module.css 的 `.card`，和展示画布共用；
+ * 这里只管画布上的事：尺寸排法、拖动、入场、连接点。
+ */
 .card {
   position: relative;
   display: flex;
@@ -57,15 +61,12 @@
   gap: 6px;
   width: 216px;
   padding: 10px 12px 12px;
-  border: 1px solid var(--wl-card-line, var(--wl-line));
-  border-radius: var(--wl-r-card);
-  background: var(--wl-panel);
-  box-shadow: var(--wl-shadow-1);
   cursor: grab;
   /* 只填充"开始之前"：动画走完就交还给普通样式，悬停的 transform 过渡才生效。 */
   animation: cardIn 380ms var(--wl-spring) backwards;
   transition:
     transform 340ms var(--wl-spring),
+    translate 340ms var(--wl-spring),
     opacity 160ms linear,
     border-color 120ms linear;
 }
@@ -98,28 +99,6 @@
   opacity: 1;
 }
 
-/* 选中环画在伪元素上，渐显只动它的 opacity。 */
-.card::after {
-  position: absolute;
-  inset: -1px;
-  border: 2px solid var(--wl-accent);
-  border-radius: inherit;
-  box-shadow: 0 0 0 4px var(--wl-accent-soft);
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms linear;
-}
-
-.card:hover {
-  border-color: var(--wl-line-strong);
-  transform: translateY(-1px);
-}
-
-.cardSelected::after {
-  opacity: 1;
-}
-
 :global(.react-flow__node.dragging) .card {
   cursor: grabbing;
   transform: scale(1.03);
@@ -135,16 +114,6 @@
     opacity: 0;
     transform: scale(0.9);
   }
-}
-
-.cardTitle {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  font-size: var(--wl-fs-body);
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .cardFlag {
@@ -420,20 +389,16 @@ span.memToggle {
 /*
  * 版式语法：「左右走流程，上下走文件」。八种线各一色（见 shell.module.css 的线色），色由线组件内联给出，
  * 这里只管粗细和线型：
- * - 流程线（步骤 → 步骤）：实线，略粗，是图的骨架；回头的线虚线，只管先后的点划。
+ * - 流程线（步骤 → 步骤）：粗细线型在 faces/line.module.css，和展示画布共用。
  * - 读写线（步骤 ↔ 文件）：产出、更新实线（更新两头箭头），读取虚线；交回答（输入 → 步骤）圆点线。
  * 选中 / 悬停 / 与选中的东西相连时线会"活"起来：描粗 + 光晕 + 光带流动（见 FlowStreaks），其余的淡下去。
  */
-
-.link :global(.react-flow__edge-path) {
-  stroke-width: 1.8;
-}
 
 .fileLink :global(.react-flow__edge-path) {
   stroke-width: 1.7;
 }
 
-/* 读取是密的短虚线、回头的流程线是疏的长虚线：两种虚线挨在一起时节奏也不一样。 */
+/* 读取是密的短虚线（流程线回头时是疏的长虚线，见 faces/line.module.css）：两种虚线挨在一起时节奏也不一样。 */
 .fileLinkRead :global(.react-flow__edge-path) {
   stroke-dasharray: 4 4;
 }
@@ -441,16 +406,6 @@ span.memToggle {
 /* 交回答的线（输入 → 步骤）：圆点线，和读取的短虚线节奏不同。 */
 .fileLinkAsk :global(.react-flow__edge-path) {
   stroke-dasharray: 1 4;
-  stroke-linecap: round;
-}
-
-.linkBack :global(.react-flow__edge-path) {
-  stroke-dasharray: 11 6;
-}
-
-/* 只管先后的步骤间线：点划，它不交任何东西。 */
-.linkOrderOnly :global(.react-flow__edge-path) {
-  stroke-dasharray: 2 5;
   stroke-linecap: round;
 }
 
@@ -519,7 +474,6 @@ span.memToggle {
 @media (prefers-reduced-motion: reduce) {
   .card,
   .card::before,
-  .card::after,
   .handle::after,
   .handleSource::before {
     animation: none;
@@ -557,67 +511,25 @@ span.memToggle {
 /* ── 资源卡 ───────────────────────────────────────────────── */
 
 /*
- * 资源卡要和步骤卡一眼分开——步骤是"会做事的卡片"，资源是"一张贴了类型签的纸"：
- * - 右上角一个折角，圆角更小（步骤 12px，资源 7px）；平铺，没有投影，描边清楚；
+ * 资源卡：长相（描边、折角、圆角、悬停、选中环、聚焦）是 faces/paper.module.css，和展示画布的看板共用；
+ * 这里只管画布上的事：尺寸排法、拖动、入场。
  * - 紧凑的一行（只有一项、没起名字）：左边一条类型签，上面是资源的「一叠」记号，下面印扩展名（MD / JSON……）或种类图标；
  * - 展开的清单（起了名字 / 好几项）：标题一行、描述一行、一行一项（种类图标 + 简称），多了折成「还有 N 项」。
  *   各段高度写死，和 layout.ts 里的估算一致（标题 38、描述 18、每项 22、「还有」20、上下留白共 10）。
  * 左边的点接写入（步骤 → 资源），右边的点拖出去是读取（资源 → 步骤）。
  */
 .resCard {
-  position: relative;
   display: flex;
   align-items: stretch;
   width: 200px;
   min-height: 48px;
-  border: 1px solid var(--wl-file-border);
-  border-radius: calc(7px * var(--wl-round, 1)) 0 calc(7px * var(--wl-round, 1))
-    calc(7px * var(--wl-round, 1));
-  background: var(--wl-file-surface);
   cursor: grab;
   animation: cardIn 380ms var(--wl-spring) backwards;
   transition:
     transform 340ms var(--wl-spring),
+    translate 340ms var(--wl-spring),
     opacity 160ms linear,
     border-color 120ms linear;
-}
-
-/* 折角：右上角切掉一块（画布色），露出纸背，左下一道细阴影。 */
-.resCard::before {
-  position: absolute;
-  top: -1px;
-  right: -1px;
-  width: 16px;
-  height: 16px;
-  border-bottom-left-radius: calc(3px * var(--wl-round, 1));
-  background: linear-gradient(225deg, var(--wl-canvas) 50%, var(--wl-file-back) 50%);
-  box-shadow: -1px 1px 1.5px light-dark(rgb(var(--wl-l-shade) / 16%), rgb(var(--wl-d-shade) / 40%));
-  content: "";
-}
-
-.resCard::after {
-  position: absolute;
-  inset: -1px;
-  border: 2px solid var(--wl-accent);
-  border-radius: inherit;
-  box-shadow: 0 0 0 4px var(--wl-accent-soft);
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms linear;
-}
-
-.resCard:hover {
-  border-color: var(--wl-line-strong);
-  transform: translateY(-1px);
-}
-
-.resCard.cardSelected::after {
-  opacity: 1;
-}
-
-.resCard[data-focused="true"] {
-  border-color: var(--wl-file);
 }
 
 :global(.react-flow__node.dragging) .resCard {
@@ -686,8 +598,7 @@ span.memToggle {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .resCard,
-  .resCard::after {
+  .resCard {
     animation: none;
     transition: none;
   }
@@ -769,51 +680,5 @@ span.memToggle {
   .inputCard::after {
     animation: none;
     transition: none;
-  }
-}
-
-/* ── 工作流实例：运行状态 ──────────────────────────────────── */
-
-.card[data-run="pending"] {
-  opacity: 0.8;
-}
-
-.card[data-run="skipped"] {
-  opacity: 0.5;
-}
-
-.card[data-run="skipped"] .cardTitle {
-  text-decoration: line-through;
-}
-
-/* 正在执行：外圈一道呼吸的光环（只动 opacity 与 transform）。 */
-.card[data-run="running"]::before {
-  position: absolute;
-  inset: -5px;
-  border: 2px solid var(--wl-accent);
-  border-radius: calc(var(--wl-r-card) + calc(5px * var(--wl-round, 1)));
-  content: "";
-  opacity: 0;
-  pointer-events: none;
-  animation: runPulse 1.8s ease-in-out infinite;
-}
-
-@keyframes runPulse {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(0.985);
-  }
-
-  50% {
-    opacity: 0.5;
-    transform: scale(1);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .card[data-run="running"]::before {
-    opacity: 0.35;
-    animation: none;
   }
 }

@@ -22,6 +22,7 @@
 import type { NodeProps } from '@xyflow/react'
 import { memo, useRef } from 'react'
 import { stateBadge, stateNote, stateTone } from '../../../model/triggerText.ts'
+import face from '../../faces/card.module.css'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { QueueMark } from '../../trigger/QueueMark.tsx'
@@ -47,7 +48,8 @@ export const TriggerCard = memo(function TriggerCard(
   const note = env === null || queued > 0 ? '' : stateNote(data.t, view, data.face)
   return (
     <div
-      className={cx(shared.card, css.card, selected && shared.cardSelected)}
+      className={cx(shared.card, face.card, css.card, selected && shared.cardSelected)}
+      data-selected={selected}
       data-measured={measured}
       style={{ '--wl-kind': triggerTint(data.kind) } as React.CSSProperties}
       data-state={env === null ? undefined : (view?.state ?? 'off')}
@@ -60,9 +62,9 @@ export const TriggerCard = memo(function TriggerCard(
       <span className={css.badge} aria-hidden="true">
         <Icon name="bolt" size={11} />
       </span>
-      <div className={css.head}>
+      <div className={face.head}>
         <TriggerMark kind={data.kind} />
-        <span className={shared.cardTitle}>{data.title}</span>
+        <span className={face.title}>{data.title}</span>
         {data.tone !== 'ok' && (
           <span className={shared.cardFlag} data-tone={data.tone}>
             <Icon name="alert" size={13} />
@@ -71,7 +73,7 @@ export const TriggerCard = memo(function TriggerCard(
         {env !== null && (
           <UnseenFailures t={data.t} env={env} node={id} lastFailure={view?.lastFailure}>
             <span
-              className={cx(css.pill, tone.tone)}
+              className={cx(tone.pill, tone.tone)}
               data-tone={stateTone(view?.state ?? 'off', data.face)}
               data-testid="wl-trigger-state"
             >

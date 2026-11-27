@@ -108,8 +108,8 @@ describe('展示布局：骨架', () => {
     const top = Math.min(...out.steps.map((s) => s.y))
     const lane = laneOf(back[0]?.path ?? '')
     expect(lane < top).toBe(true)
-    // 没条件也没名字的回边不挂小字。
-    expect(back[0]?.chip).toBeNull()
+    // 没条件也没名字的回边也挂牌子（只有循环图标，和编辑画布一样），在横段上。
+    expect(back[0]?.chip?.y).toBe(lane)
     const fail = out.lines.find((line) => line.id === 'review->fix#fail')
     expect(fail?.when).toBe('fail')
     expect(fail?.chip).not.toBeNull()

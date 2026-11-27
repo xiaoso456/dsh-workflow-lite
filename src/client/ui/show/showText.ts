@@ -8,31 +8,10 @@ import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { memoryTitle } from '../../../shared/memoryLib.ts'
 import { isInput, isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import { resourceTitle } from '../../../shared/resources.ts'
-import type { NodeStatus } from '../../../shared/runState.ts'
 import type { InputAnswer, WorkflowNode } from '../../../shared/types.ts'
 import { findMemory } from '../../app/memories.ts'
-import type { LocaleKey, T } from '../../i18n.ts'
+import type { T } from '../../i18n.ts'
 import type { ShowLine } from '../../model/showLayout.ts'
-import type { IconName } from '../kit/Icon.tsx'
-
-/** 步骤右边的状态记号。 */
-export const STATUS_ICON: Record<NodeStatus, IconName> = {
-  pending: 'clock',
-  running: 'play',
-  waiting: 'hourglass',
-  done: 'check',
-  failed: 'alert',
-  skipped: 'skip',
-}
-
-export const STATUS_TEXT: Record<NodeStatus, LocaleKey> = {
-  pending: 'run.status.pending',
-  running: 'run.status.running',
-  waiting: 'run.status.waiting',
-  done: 'run.status.done',
-  failed: 'run.status.failed',
-  skipped: 'run.status.skipped',
-}
 
 /** 卡片上的名字：写了名字用名字，没写用 id（和编辑画布的卡片一样）。 */
 export function labelOf(id: string, label: string | undefined): string {

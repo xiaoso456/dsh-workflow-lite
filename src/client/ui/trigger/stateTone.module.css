@@ -3,7 +3,7 @@
  *
  * 带 `.tone` 和 `data-tone` 的元素上写两个变量：`--tone`（圆点、淡底）、`--tone-text`（字，过 4.5:1 的那一档）；
  * 里面的 `.dot` 是实心圆点，`live` 时外面一圈一呼一吸（只动 transform / opacity）。
- * 画布卡片的状态小标、工作流中心「触发」页的状态行都用它。
+ * 画布卡片（编辑、展示）的状态小标 `.pill`、工作流中心「触发」页的状态行都用它。
  */
 
 .tone {
@@ -74,4 +74,31 @@
   .tone[data-tone="live"] .dot::after {
     animation: none;
   }
+}
+
+/* 状态小标：实心圆点 + 两三个字；颜色按状态分组（上面的 data-tone），关着是灰底，其余是状态色的淡底。 */
+.pill {
+  display: inline-flex;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px 0 7px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--tone-text);
+  font-size: var(--wl-fs-micro);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.pill:not([data-tone="off"]) {
+  background: color-mix(in srgb, var(--tone) 14%, transparent);
+}
+
+/* 瑞士：小标反白成线框。 */
+:global([data-look="swiss"]) .pill.pill {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--tone);
 }

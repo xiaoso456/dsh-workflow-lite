@@ -1,0 +1,50 @@
+/**
+ * dsh-workflow-lite — 线上的牌子（LineChip.tsx）：编辑画布的流程线、展示画布的线共用。
+ *
+ * 和它那条线同色（`--wl-chip` 由线给），整块一个颜色；选中时填满。位置由用它的地方摆。
+ */
+
+.chip {
+  position: relative;
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid color-mix(in srgb, var(--wl-chip) 45%, transparent);
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: color-mix(in srgb, var(--wl-chip) 10%, var(--wl-panel));
+  color: var(--wl-chip);
+  font: inherit;
+  font-size: var(--wl-fs-micro);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  /* 外层的标签层不接指针，牌子自己接（点它、悬停看全文）。 */
+  pointer-events: auto;
+}
+
+button.chip {
+  cursor: pointer;
+}
+
+.chip[data-selected="true"] {
+  border-color: var(--wl-chip);
+  background: var(--wl-chip);
+  color: var(--wl-panel);
+}
+
+/* 长条件：截断（全文走悬停提示）。 */
+.text {
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 回头线走到第几轮：同色，竖线隔开。 */
+.round {
+  padding-left: 4px;
+  border-left: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
+  font-weight: 500;
+}

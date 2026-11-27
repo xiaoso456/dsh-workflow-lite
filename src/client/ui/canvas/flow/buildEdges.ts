@@ -167,13 +167,7 @@ export function buildEdges({
       targetHandle: 'in',
       selected,
       zIndex: active ? 1 : 0,
-      className: cx(
-        css.link,
-        back && css.linkBack,
-        !handoff.result && css.linkOrderOnly,
-        active && css.linkActive,
-        dim && css.linkDim,
-      ),
+      className: cx(css.link, active && css.linkActive, dim && css.linkDim),
       // 箭头颜色传 CSS 变量：React Flow 把它写进箭头的内联样式，跟着主题与语气走。
       markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16, color },
       data: {

@@ -1,0 +1,36 @@
+/**
+ * dsh-workflow-lite — 每种东西一个颜色（只用在小图标、标签上，不和线色抢），写在 `--wl-kind` 上：
+ * 文件 = 文件色、文件夹 = 橄榄、网址 = 青、Skill = 粉、自定义 = 石板灰；执行前提问 = 墨色、记忆 = 记忆色。
+ *
+ * 元素带上 `.tint` 和 `data-kind`。编辑画布的资源卡、资源图标、展示画布的停靠条和速看卡都用这一份。
+ */
+
+.tint,
+.tint[data-kind="file"],
+.tint[data-kind="many"] {
+  --wl-kind: var(--wl-file);
+}
+
+.tint[data-kind="folder"] {
+  --wl-kind: var(--wl-c-olive);
+}
+
+.tint[data-kind="url"] {
+  --wl-kind: var(--wl-c-teal);
+}
+
+.tint[data-kind="skill"] {
+  --wl-kind: var(--wl-c-pink);
+}
+
+.tint[data-kind="text"] {
+  --wl-kind: var(--wl-c-slate);
+}
+
+.tint[data-kind="input"] {
+  --wl-kind: var(--wl-io-ask);
+}
+
+.tint[data-kind="memory"] {
+  --wl-kind: var(--wl-memory);
+}

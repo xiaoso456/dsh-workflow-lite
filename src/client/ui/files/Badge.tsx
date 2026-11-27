@@ -8,6 +8,7 @@
  */
 
 import type { ResourceItem } from '../../../shared/types.ts'
+import tints from '../faces/kindTint.module.css'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { KIND_ICON } from '../kit/resourceUi.ts'
@@ -15,7 +16,7 @@ import css from './badge.module.css'
 
 export function Badge(props: { kind: ResourceItem['kind'] }): React.JSX.Element {
   return (
-    <span className={cx(css.kindIcon, css.icon)} data-kind={props.kind}>
+    <span className={cx(css.kindIcon, tints.tint, css.icon)} data-kind={props.kind}>
       <Icon name={KIND_ICON[props.kind]} size={15} />
     </span>
   )

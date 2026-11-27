@@ -1,33 +1,8 @@
 /**
  * dsh-workflow-lite — 一种内容的小图标（Badge.tsx）：资源详情框的标题行、实例视图的清单（run/RunResource.tsx）都用它。
  *
- * 每种内容一个颜色（只用在小图标上，不和线色抢）：文件 = 文件色、文件夹 = 橄榄、网址 = 青、
- * Skill = 粉、自定义 = 石板灰。画布上的资源卡用同一套（见 canvas.module.css）。
+ * 每种内容的颜色（`--wl-kind`）在 faces/kindTint.module.css，画布上的资源卡、展示画布都用同一份。
  */
-
-.kindIcon[data-kind="file"] {
-  --wl-kind: var(--wl-file);
-}
-
-.kindIcon[data-kind="folder"] {
-  --wl-kind: var(--wl-c-olive);
-}
-
-.kindIcon[data-kind="url"] {
-  --wl-kind: var(--wl-c-teal);
-}
-
-.kindIcon[data-kind="skill"] {
-  --wl-kind: var(--wl-c-pink);
-}
-
-.kindIcon[data-kind="text"] {
-  --wl-kind: var(--wl-c-slate);
-}
-
-.kindIcon[data-kind="many"] {
-  --wl-kind: var(--wl-file);
-}
 
 /* 一种内容的小图标（实例视图的清单也用它）。 */
 .kindIcon {

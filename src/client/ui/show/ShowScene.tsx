@@ -10,20 +10,33 @@
 import { memo } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
+import type { NodeStatus } from '../../../shared/runState.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
 import type { ShowLayout } from '../../model/showLayout.ts'
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
+import face from '../faces/card.module.css'
+import { LineChip } from '../faces/LineChip.tsx'
+import lineFace from '../faces/line.module.css'
+import { RunChip } from '../faces/RunChip.tsx'
+import { RUN_TEXT } from '../faces/runFace.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { ACCESS_COLOR, WHEN_COLOR } from '../kit/lineColors.ts'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
-import { SwapIcon } from '../motion/swapText.tsx'
+import { FadeRing } from '../motion/marks.tsx'
+import tone from '../trigger/stateTone.module.css'
+import { TriggerMark } from '../trigger/TriggerMark.tsx'
 import { ShowBoard } from './ShowBoard.tsx'
 import { DockBox } from './ShowDockBox.tsx'
 import css from './show.module.css'
-import { descOf, labelOf, lineText, nodeTitle, STATUS_ICON, STATUS_TEXT } from './showText.ts'
+import { descOf, labelOf, lineText, nodeTitle } from './showText.ts'
+
+/** 步骤卡的描边层：运行中 / 失败 / 等待用户各一色（和编辑画布的步骤卡一样）。 */
+function ringOf(status: NodeStatus | undefined): string | undefined {
+  return status === 'running' || status === 'failed' || status === 'waiting' ? status : undefined
+}
 
 /** 悬停着什么：步骤、停靠条、看板（只改属性，不插拔）。 */
 export interface ShowHover {
@@ -129,7 +142,12 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
           return (
             <path
               key={line.id}
-              className={css.line}
+              className={cx(
+                lineFace.flow,
+                line.back && lineFace.back,
+                line.orderOnly && lineFace.orderOnly,
+                css.line,
+              )}
               d={line.path}
               data-back={line.back || undefined}
               data-walked={walked}
@@ -152,25 +170,23 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
       {layout.lines.map((line) => {
         if (line.chip === null) return null
         const text = lineText(t, line)
-        if (text === '') return null
         const round = line.back ? (run?.nodes[line.target]?.round ?? 0) : 0
         return (
-          <span
+          <LineChip
             key={`chip-${line.id}`}
             className={css.chip}
-            style={{
-              transform: `translate(${line.chip.x}px, ${line.chip.y}px) translate(-50%, -50%)`,
-              color: WHEN_COLOR[line.when],
-            }}
-            data-walked={run === undefined || run.taken.has(line.id)}
-            data-wl-tip={text}
-          >
-            {line.back && <Icon name="loop" size={11} />}
-            <span className={css.chipText}>{text}</span>
-            {round > 1 && (
-              <span className={css.chipRound}>{t('run.round').replace('{n}', String(round))}</span>
-            )}
-          </span>
+            style={
+              {
+                transform: `translate(${line.chip.x}px, ${line.chip.y}px) translate(-50%, -50%)`,
+                '--wl-chip': WHEN_COLOR[line.when],
+              } as React.CSSProperties
+            }
+            text={text}
+            back={line.back}
+            round={round > 1 ? t('run.round').replace('{n}', String(round)) : undefined}
+            tip={text === '' ? undefined : text}
+            attrs={{ 'data-walked': run === undefined || run.taken.has(line.id) }}
+          />
         )
       })}
 
@@ -182,17 +198,24 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         return (
           <div
             key={box.id}
-            className={cx(css.box, css.trigger)}
+            className={cx(css.box, face.card, css.trigger)}
             style={at(box.id, box.x, box.y, box.w, box.h)}
             data-on={on}
-            data-wl-tip={`${nodeTitle(node, null)} · ${on ? t('show.trigger.on') : t('show.trigger.off')}`}
             data-testid="wl-show-trigger"
             data-box={box.id}
           >
-            <span className={css.triggerDot} />
-            <Icon name="bolt" size={12} />
-            <span className={css.triggerName}>{nodeTitle(node, null)}</span>
-            <span className={css.triggerBrief}>{brief}</span>
+            {/* 和编辑画布的触发卡同一副样子：触发源的图标块、名字、开关状态的小标，下面一行是怎么触发。 */}
+            <div className={face.head}>
+              <TriggerMark kind={node.data.source.kind} />
+              <span className={face.title}>{nodeTitle(node, null)}</span>
+              <span className={cx(tone.pill, tone.tone)} data-tone={on ? 'armed' : 'off'}>
+                <span className={tone.dot} aria-hidden="true" />
+                {on ? t('show.trigger.on') : t('show.trigger.off')}
+              </span>
+            </div>
+            <p className={cx(face.body, css.stepDesc)} data-wl-tip={brief}>
+              {brief}
+            </p>
           </div>
         )
       })}
@@ -218,20 +241,18 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         const node = byId.get(step.id)
         if (node === undefined || !isStep(node)) return null
         const state = run?.nodes[step.id]
-        const desc = props.desc ? descOf(node) : ''
         const marks = step.marks
         return (
           <div
             key={step.id}
             role="button"
             tabIndex={-1}
-            className={cx(css.box, css.step)}
+            className={cx(css.box, face.card, css.step)}
             style={at(step.id, step.x, step.y, step.w, step.h)}
             data-step={step.id}
             data-lit={lit.has(step.id)}
-            data-peek={props.peek === step.id}
+            data-selected={props.peek === step.id}
             data-run={state?.status}
-            data-mark={state?.mark}
             data-testid="wl-show-step"
             data-box={step.id}
             onPointerEnter={() => props.onHover({ ...NO_HOVER, step: step.id })}
@@ -245,61 +266,50 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
               props.onStep(step.id, event.currentTarget)
             }}
           >
-            <StepMark look={lookOf(node.id, node.data)} size={14} className={css.stepMark} />
-            <span className={css.stepText}>
-              <span className={css.stepTitle}>{labelOf(node.id, node.data.label)}</span>
-              {props.desc && <span className={css.stepDesc}>{desc}</span>}
-            </span>
-            {(marks.memory || marks.files > 0) && (
-              <span className={css.marks}>
-                {marks.memory && (
-                  <span
-                    className={css.mark}
-                    data-wl-tip={t('show.mark.memory')}
-                    style={{ color: 'var(--wl-memory)' }}
-                  >
-                    <Icon name="memory" size={12} />
-                  </span>
-                )}
-                {marks.files > 0 && (
-                  <span
-                    className={css.mark}
-                    data-wl-tip={t('show.mark.files').replace('{n}', String(marks.files))}
-                    style={{ color: 'var(--wl-file)' }}
-                  >
-                    <Icon name="file" size={12} />
-                    {marks.files}
-                  </span>
-                )}
-              </span>
-            )}
-            {state !== undefined && (
-              <button
-                type="button"
-                className={css.status}
-                data-status={state.status}
-                data-edited={state.edited || undefined}
-                data-wl-tip={
-                  state.round > 1
-                    ? `${t(STATUS_TEXT[state.status])} · ${t('run.round').replace('{n}', String(state.round))}`
-                    : t(STATUS_TEXT[state.status])
-                }
-                aria-label={t(STATUS_TEXT[state.status])}
-                aria-haspopup="menu"
-                data-testid="wl-show-status"
-                onClick={(event) => {
-                  event.stopPropagation()
-                  props.onStatus(step.id, event.currentTarget)
-                }}
-              >
-                <SwapIcon name={STATUS_ICON[state.status]} size={12} />
-              </button>
-            )}
-            {state !== undefined && state.status === 'running' && state.round > 1 && (
-              <span className={css.round}>
-                {t('run.round').replace('{n}', String(state.round))}
-              </span>
-            )}
+            {/* 运行态的描边和执行位置的外圈：和编辑画布的步骤卡同一套。 */}
+            <FadeRing ring={ringOf(state?.status)} className={face.ring} />
+            <FadeRing ring={state?.mark} className={face.markRing} />
+            <div className={face.head}>
+              <StepMark look={lookOf(node.id, node.data)} />
+              <span className={face.title}>{labelOf(node.id, node.data.label)}</span>
+              {(marks.memory || marks.files > 0) && (
+                <span className={css.marks}>
+                  {marks.memory && (
+                    <span
+                      className={css.mark}
+                      data-wl-tip={t('show.mark.memory')}
+                      style={{ color: 'var(--wl-memory)' }}
+                    >
+                      <Icon name="memory" size={12} />
+                    </span>
+                  )}
+                  {marks.files > 0 && (
+                    <span
+                      className={css.mark}
+                      data-wl-tip={t('show.mark.files').replace('{n}', String(marks.files))}
+                      style={{ color: 'var(--wl-file)' }}
+                    >
+                      <Icon name="file" size={12} />
+                      {marks.files}
+                    </span>
+                  )}
+                </span>
+              )}
+              {state !== undefined && (
+                <RunChip
+                  status={state.status}
+                  label={t(RUN_TEXT[state.status])}
+                  round={
+                    state.round > 1 ? t('run.round').replace('{n}', String(state.round)) : undefined
+                  }
+                  edited={state.edited}
+                  place="inline"
+                  testId="wl-show-status"
+                  onOpen={(anchor) => props.onStatus(step.id, anchor)}
+                />
+              )}
+            </div>
+            {props.desc && <p className={cx(face.body, css.stepDesc)}>{descOf(node)}</p>}
           </div>
         )
       })}

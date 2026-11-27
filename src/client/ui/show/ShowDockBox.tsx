@@ -14,6 +14,7 @@ import type { InputAnswer, WorkflowDocument, WorkflowNode } from '../../../share
 import type { T } from '../../i18n.ts'
 import type { DockWidth, ShowDock } from '../../model/showLayout.ts'
 import { textWidth } from '../../model/textWidth.ts'
+import tints from '../faces/kindTint.module.css'
 import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import { itemText, KIND_ICON } from '../kit/resourceUi.ts'
@@ -105,13 +106,12 @@ export function DockBox(props: {
     <div
       role="button"
       tabIndex={-1}
-      className={cx(css.box, css.dock)}
+      className={cx(css.box, css.dock, tints.tint)}
       style={props.style}
       data-side={dock.side}
-      data-kind={dock.kind}
-      data-item={face.item}
+      data-kind={face.item ?? dock.kind}
       data-lit={props.lit}
-      data-peek={props.peek}
+      data-selected={props.peek}
       data-pending={pending || undefined}
       data-wl-tip={face.answer === '' ? face.title : `${face.title} · ${face.answer}`}
       data-testid="wl-show-dock"

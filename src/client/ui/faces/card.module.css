@@ -1,0 +1,173 @@
+/**
+ * dsh-workflow-lite — 步骤卡（以及和它同一副外壳的触发卡）的样子：编辑画布、展示画布共用。
+ *
+ * 这里只管长相和状态：描边、圆角、底色、投影，悬停、选中环、运行态（淡、划掉、呼吸光环、描边层），
+ * 标题行、标题、摘要。尺寸、内边距、排法、动效的时长和拖动相关的样子由用它的地方给：
+ * 编辑画布的位置归 React Flow 的外层，展示画布的位置用的是 `transform`，所以悬停浮起走单独的 `translate`。
+ *
+ * 状态写在属性上：`data-selected`（选中环）、`data-run`（运行状态）。
+ */
+
+.card {
+  border: 1px solid var(--wl-card-line, var(--wl-line));
+  border-radius: var(--wl-r-card);
+  background: var(--wl-panel);
+  box-shadow: var(--wl-shadow-1);
+}
+
+.card:hover {
+  border-color: var(--wl-line-strong);
+  translate: 0 -1px;
+}
+
+/* 选中环：画在伪元素上，渐显只动 opacity。 */
+.card::after {
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--wl-accent);
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px var(--wl-accent-soft);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms linear;
+}
+
+.card[data-selected="true"]::after {
+  opacity: 1;
+}
+
+/* ── 运行状态 ─────────────────────────────────────────────── */
+
+.card[data-run="pending"] {
+  opacity: 0.8;
+}
+
+.card[data-run="skipped"] {
+  opacity: 0.5;
+}
+
+/* 正在执行：外圈一道呼吸的光环（只动 opacity 与 transform）。 */
+.card[data-run="running"]::before {
+  position: absolute;
+  inset: -5px;
+  border: 2px solid var(--wl-accent);
+  border-radius: calc(var(--wl-r-card) + calc(5px * var(--wl-round, 1)));
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  animation: runPulse 1.8s ease-in-out infinite;
+}
+
+@keyframes runPulse {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+
+  50% {
+    opacity: 0.5;
+    transform: scale(1);
+  }
+}
+
+/*
+ * 卡片的描边层（FadeRing）：运行态 / 角色的边框、执行位置的外圈各一层，换状态时交叉淡。
+ * 层的颜色、粗细、位置按 `data-ring`；卡片自己的边框保持平时的灰。
+ */
+.ring {
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--wl-ring);
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.ring[data-ring="producer"] {
+  --wl-ring: var(--wl-io-produce);
+}
+
+.ring[data-ring="updater"] {
+  --wl-ring: var(--wl-io-update);
+}
+
+.ring[data-ring="reader"] {
+  --wl-ring: var(--wl-io-read);
+}
+
+.ring[data-ring="running"] {
+  --wl-ring: var(--wl-accent);
+}
+
+.ring[data-ring="failed"] {
+  --wl-ring: var(--wl-danger);
+}
+
+.ring[data-ring="waiting"] {
+  --wl-ring: var(--wl-warn);
+}
+
+/* 执行位置：最后执行 = 实线外圈、下一步 = 虚线外圈。 */
+.markRing {
+  position: absolute;
+  inset: -6px;
+  border: 2px solid color-mix(in srgb, var(--wl-text) 30%, transparent);
+  border-radius: calc(var(--wl-r-card) + calc(5px * var(--wl-round, 1)));
+  pointer-events: none;
+}
+
+.markRing[data-ring="next"] {
+  inset: -5.5px;
+  border: 1.5px dashed color-mix(in srgb, var(--wl-text-3) 80%, transparent);
+  border-radius: calc(var(--wl-r-card) + calc(4.5px * var(--wl-round, 1)));
+}
+
+/* ── 内容 ─────────────────────────────────────────────────── */
+
+/* 标题行：图标块、标题、行末的小标记。 */
+.head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--wl-fs-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.card[data-run="skipped"] .title {
+  text-decoration: line-through;
+}
+
+/* 摘要（提示词 / 步骤说明）：缺省两行，`--wl-body-lines` 改行数。 */
+.body {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.5;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--wl-body-lines, 2);
+  line-clamp: var(--wl-body-lines, 2);
+  word-break: break-word;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card::after {
+    transition: none;
+  }
+
+  .card[data-run="running"]::before {
+    opacity: 0.35;
+    animation: none;
+  }
+}

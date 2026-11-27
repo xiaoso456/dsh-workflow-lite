@@ -25,26 +25,7 @@
   background: color-mix(in oklab, var(--wl-tint) 14%, transparent);
 }
 
-/* 每种内容一个颜色（只用在小图标上）：文件 = 文件色、文件夹 = 橄榄、网址 = 青、Skill = 粉、自定义 = 石板灰。 */
-:is(.fileTab, .resItem)[data-kind="file"] {
-  --wl-kind: var(--wl-file);
-}
-
-:is(.fileTab, .resItem)[data-kind="folder"] {
-  --wl-kind: var(--wl-c-olive);
-}
-
-:is(.fileTab, .resItem)[data-kind="url"] {
-  --wl-kind: var(--wl-c-teal);
-}
-
-:is(.fileTab, .resItem)[data-kind="skill"] {
-  --wl-kind: var(--wl-c-pink);
-}
-
-:is(.fileTab, .resItem)[data-kind="text"] {
-  --wl-kind: var(--wl-c-slate);
-}
+/* 每种内容的颜色（`--wl-kind`）在 faces/kindTint.module.css，和展示画布、资源图标同一份。 */
 
 /*
  * 类型签：左侧整条浅底。上面是资源的「一叠」记号（资源色，和清单卡标题里的一样），

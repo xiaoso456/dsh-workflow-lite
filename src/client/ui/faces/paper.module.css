@@ -1,0 +1,61 @@
+/**
+ * dsh-workflow-lite — 资源卡（以及开了「在画布上展示」的看板）的样子：编辑画布、展示画布共用。
+ *
+ * 资源卡要和步骤卡一眼分开——步骤是"会做事的卡片"，资源是"一张纸"：右上角一个折角，圆角更小（7px），
+ * 平铺、没有投影、描边清楚。这里只管长相和状态（悬停、选中环 `data-selected`、聚焦 `data-focused`）；
+ * 尺寸、排法、拖动、入场由用它的地方给。悬停浮起走单独的 `translate`（展示画布的位置用的是 transform）。
+ */
+
+.paper {
+  position: relative;
+  border: 1px solid var(--wl-file-border);
+  border-radius: calc(7px * var(--wl-round, 1)) 0 calc(7px * var(--wl-round, 1))
+    calc(7px * var(--wl-round, 1));
+  background: var(--wl-file-surface);
+}
+
+/* 折角：右上角切掉一块（画布色），露出纸背，左下一道细阴影。 */
+.paper::before {
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 16px;
+  height: 16px;
+  border-bottom-left-radius: calc(3px * var(--wl-round, 1));
+  background: linear-gradient(225deg, var(--wl-canvas) 50%, var(--wl-file-back) 50%);
+  box-shadow: -1px 1px 1.5px light-dark(rgb(var(--wl-l-shade) / 16%), rgb(var(--wl-d-shade) / 40%));
+  content: "";
+}
+
+/* 选中环：画在伪元素上，渐显只动 opacity。 */
+.paper::after {
+  position: absolute;
+  inset: -1px;
+  border: 2px solid var(--wl-accent);
+  border-radius: inherit;
+  box-shadow: 0 0 0 4px var(--wl-accent-soft);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 160ms linear;
+}
+
+.paper:hover {
+  border-color: var(--wl-line-strong);
+  translate: 0 -1px;
+}
+
+.paper[data-selected="true"]::after {
+  opacity: 1;
+}
+
+/* 悬停别处时连着它（编辑：悬停用到它的步骤；展示：悬停写它的步骤）：描成文件色。 */
+.paper[data-focused="true"] {
+  border-color: var(--wl-file);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper::after {
+    transition: none;
+  }
+}

@@ -252,9 +252,14 @@ try {
     '速看卡列出读的文件',
   )
   await screenshot(session, `show-03-peek-${theme}.png`)
-  const before = await session.evaluate(`${q('[data-peek="true"]')}.dataset.step`)
+  const before = await session.evaluate(
+    `${q('[data-testid="wl-show-step"][data-selected="true"]')}.dataset.step`,
+  )
   await pressKey(session, 'ArrowRight')
-  await waitFor(session, `${q('[data-peek="true"]')}?.dataset.step !== ${JSON.stringify(before)}`)
+  await waitFor(
+    session,
+    `${q('[data-testid="wl-show-step"][data-selected="true"]')}?.dataset.step !== ${JSON.stringify(before)}`,
+  )
   await pressKey(session, 'Escape')
   await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
   pass('悬停亮出读写线；点步骤出速看卡，← → 换步骤，Esc 关')
@@ -280,7 +285,7 @@ try {
     `资料的速看卡列出名字和路径：${peekText}`,
   )
   check(peekText.includes('实现改动') && peekText.includes('代码审查'), '列出读它的步骤')
-  check((await session.evaluate(`${q(spec)}.dataset.peek`)) === 'true', '点开的停靠条标成选中')
+  check((await session.evaluate(`${q(spec)}.dataset.selected`)) === 'true', '点开的停靠条标成选中')
   await screenshot(session, `show-03b-dock-peek-${theme}.png`)
   await pressKey(session, 'Escape')
   await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
@@ -309,12 +314,12 @@ try {
 
   // 5) 看板：单击交互、Esc 退出；双击放大。
   const board = '[data-testid="wl-show-board"][data-id="notes"]'
-  await mouseClick(session, await centerOf(session, `${board} > :nth-child(2)`))
+  await mouseClick(session, await centerOf(session, `${board} [data-testid="wl-show-board-window"]`))
   await waitFor(session, `${q(board)}.dataset.live === 'true'`)
   await pressKey(session, 'Escape')
   await waitFor(session, `${q(board)}.dataset.live === undefined`)
   await session.evaluate(
-    `${q(`${board} > :nth-child(2)`)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`,
+    `${q(`${board} [data-testid="wl-show-board-window"]`)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`,
   )
   await waitFor(session, exists('wl-viewer-body'))
   await pressKey(session, 'Escape')

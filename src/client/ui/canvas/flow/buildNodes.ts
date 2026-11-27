@@ -24,15 +24,16 @@ import type { LocaleKey, T } from '../../../i18n.ts'
 import type { SizeTable } from '../../../model/canvasGeometry.ts'
 import { displayOf } from '../../../model/display.ts'
 import type { Selection } from '../../../model/editor.ts'
+import { tabExt } from '../../../model/fileKind.ts'
 import { isCompactResource, RES_SHOWN } from '../../../model/layout.ts'
 import { samePlain } from '../../../model/samePlain.ts'
 import { triggerGlance } from '../../../model/triggerGlance.ts'
 import { presentTriggerSource, sourceFace } from '../../../model/triggerText.ts'
+import { RUN_TEXT } from '../../faces/runFace.ts'
 import { itemText } from '../../kit/resourceUi.ts'
 import { lookOf } from '../../kit/StepMark.tsx'
 import { resourceTint } from '../../resources/ResourcePresets.tsx'
 import type { CanvasProps, RunDecor } from '../Canvas.tsx'
-import { RUN_TEXT } from '../cards/cardParts.ts'
 import type {
   CardDisplay,
   CardItem,
@@ -55,16 +56,6 @@ const ROLE_TEXT: Record<ResourceRole, LocaleKey> = {
 }
 
 const NO_HANDLES: readonly string[] = []
-
-/** 文件名的扩展名，大写、最多 4 个字（`review.md` → `MD`）；没有就是空串。 */
-function extensionOf(name: string): string {
-  const dot = name.lastIndexOf('.')
-  if (dot <= 0 || dot === name.length - 1) return ''
-  return name
-    .slice(dot + 1)
-    .toUpperCase()
-    .slice(0, 4)
-}
 
 /** 提示词压成一行摘要（卡片上最多露两行）。 */
 function excerptOf(prompt: string | undefined): string {
@@ -251,7 +242,7 @@ export function buildNodes({
               : first.kind === 'file' || first.kind === 'folder' || first.kind === 'url'
                 ? first.value.trim()
                 : texts.kinds[first.kind]
-      const ext = first?.kind === 'file' ? extensionOf(itemText(first)) : ''
+      const ext = first?.kind === 'file' ? tabExt(itemText(first)) : ''
       const description = (node.data.description ?? '').replace(/\s+/gu, ' ').trim()
       const shownView = memory === undefined ? displayOf(node.data) : null
       const shownItem = shownView === null ? undefined : all[shownView.item]
@@ -266,10 +257,7 @@ export function buildNodes({
                 info?.writers.some((writer) => run?.nodes[writer.id]?.status === 'running') ===
                 true,
               made: made === undefined ? null : (made[shownView.item] ?? null),
-              ext:
-                shownItem.kind === 'file'
-                  ? extensionOf(shownItem.value).toUpperCase().slice(0, 4)
-                  : '',
+              ext: shownItem.kind === 'file' ? tabExt(shownItem.value) : '',
               openText: texts.displayOpen,
               interactText: texts.displayInteract,
               leaveText: texts.displayLeave,
