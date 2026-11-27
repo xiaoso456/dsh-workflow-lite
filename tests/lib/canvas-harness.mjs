@@ -430,6 +430,23 @@ export async function viewHubRun(session, instanceId) {
   await revealHubRow(session, instanceId)
   await waitFor(session, `document.querySelector('[data-testid="wl-hub-detail-view"]') !== null`)
   await session.evaluate(`document.querySelector('[data-testid="wl-hub-detail-view"]').click()`)
+  await waitFor(
+    session,
+    `document.querySelector('[data-testid="wl-root"]')?.dataset.mode === 'run' && document.querySelector('[data-testid="wl-hub-detail-view"]') === null`,
+  )
+  await editCanvas(session)
+}
+
+/**
+ * 画布停在编辑模式：实例缺省是展示模式，要点卡片、改提示词的脚本先切回编辑。
+ * 切过一次就按工作流记住，同一工作流后开的实例直接是编辑模式（和用户切过一次一样）。
+ */
+export async function editCanvas(session, { timeoutMs = 25_000 } = {}) {
+  const either = `document.querySelector('[data-testid="wl-canvas"], [data-testid="wl-show"]')`
+  await waitFor(session, `${either} !== null`, { timeoutMs })
+  if (await session.evaluate(`${either}.dataset.testid === 'wl-canvas'`)) return
+  await session.evaluate(`document.querySelector('[data-testid="wl-canvas-mode-edit"]').click()`)
+  await waitFor(session, `document.querySelector('[data-testid="wl-canvas"]') !== null`, { timeoutMs })
 }
 
 /* ── 截图 ─────────────────────────────────────────────────── */

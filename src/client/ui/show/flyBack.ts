@@ -1,0 +1,120 @@
+/**
+ * dsh-workflow-lite — 展示切回编辑：卡片从展示画布上的位置飞回编辑画布上各自的位置（和进展示时对称）。
+ *
+ * 三段，全在 React 之外、只改属性和 `translate` / `opacity`，不插拔元素：
+ *
+ * 1. 切走前（{@link captureShow}）量下展示画布上每块的屏幕位置，给编辑画布的容器挂上「等着」：
+ *    编辑画布挂上后先藏着，免得在终点闪一下再跳回起点；
+ * 2. 编辑画布摆好视口后（{@link landEdit}，接在画布的 `onSettled` 上）：每张挂着的卡按中心对中心，
+ *    从展示里的位置、大小滑回原位；展示里没有的卡（藏起来的类型）原地淡入。这时连线还藏着；
+ * 3. 卡片落定，连线和线上的小牌子淡入。
+ *
+ * 编辑画布只挂视口附近的卡（大图），量、动的也只有这些。系统设了减少动效就直接露出来。
+ *
+ * @module @xiaoso/dsh-workflow-lite/client/ui/show/flyBack
+ */
+
+import { EASE, REDUCED } from '../motion/shared.ts'
+import css from './show.module.css'
+
+/** 展示画布上每块的屏幕位置（按节点 id）。 */
+export type ShowRects = ReadonlyMap<string, DOMRect>
+
+const FLY_MS = 420
+const FADE_MS = 220
+/** 卡片起飞时的缩放上下限（展示与编辑的缩放差太多时不缩得太离谱）。 */
+const MIN_K = 0.5
+const MAX_K = 2
+/** 编辑画布一直没摆好（出错、没卡片）时最多藏多久。 */
+const WAIT_MAX_MS = 1500
+
+const pending = new WeakMap<HTMLElement, number>()
+
+/**
+ * 切回编辑之前调用：量下展示画布上每块的位置，并让 `root` 里接下来挂上的编辑画布先藏着。
+ * 展示画布不在（已经是编辑模式）时返回 `null`、什么都不做。
+ */
+export function captureShow(root: HTMLElement | null): ShowRects | null {
+  const scene = root?.querySelector('[data-testid="wl-show"]')
+  if (root === null || scene === null || scene === undefined || REDUCED?.matches === true) {
+    return null
+  }
+  const rects = new Map<string, DOMRect>()
+  for (const box of scene.querySelectorAll<HTMLElement>('[data-box]')) {
+    const id = box.dataset.box
+    if (id !== undefined && !rects.has(id)) rects.set(id, box.getBoundingClientRect())
+  }
+  root.classList.remove(css.landFly, css.landEnd)
+  root.classList.add(css.landWait)
+  window.clearTimeout(pending.get(root))
+  pending.set(
+    root,
+    window.setTimeout(() => root.classList.remove(css.landWait), WAIT_MAX_MS),
+  )
+  return rects
+}
+
+/** 编辑画布摆好视口之后调用（同一帧里）：卡片从 `from` 里各自的位置飞回来。 */
+export function landEdit(root: HTMLElement | null, from: ShowRects): void {
+  if (root === null) return
+  window.clearTimeout(pending.get(root))
+  const canvas = root.querySelector<HTMLElement>('[data-testid="wl-canvas"]')
+  const viewport = canvas?.querySelector<HTMLElement>('.react-flow__viewport')
+  if (canvas === null || canvas === undefined || viewport === null || viewport === undefined) {
+    root.classList.remove(css.landWait)
+    return
+  }
+  const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a || 1
+  // 先把位置都读完，再一起写。
+  const nodes = [...viewport.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')]
+  const moves = nodes.map((node) => {
+    const was = from.get(node.dataset.id ?? '')
+    if (was === undefined) return { node, dx: null, dy: null, k: 1 }
+    const now = node.getBoundingClientRect()
+    return {
+      node,
+      dx: (was.left + was.width / 2 - (now.left + now.width / 2)) / zoom,
+      dy: (was.top + was.height / 2 - (now.top + now.height / 2)) / zoom,
+      k: now.width > 0 ? Math.min(Math.max(was.width / now.width, MIN_K), MAX_K) : 1,
+    }
+  })
+  const timing = { duration: FLY_MS, easing: EASE, fill: 'backwards' as const }
+  for (const { node, dx, dy, k } of moves) {
+    if (dx === null || dy === null) {
+      node.animate([{ opacity: 0 }, { opacity: 1 }], {
+        duration: FADE_MS,
+        delay: FLY_MS - FADE_MS,
+        easing: 'linear',
+        fill: 'backwards',
+      })
+      continue
+    }
+    node.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], timing)
+    // 大小也从展示里那么大收放回来：缩放放在里面那张卡上（绕它自己的中心），
+    // 外层的 transform 是 React Flow 定位用的，在外层缩放会连位置一起缩。
+    const card = node.firstElementChild
+    if (card instanceof HTMLElement && Math.abs(k - 1) > 0.02) {
+      card.animate([{ scale: `${k}` }, { scale: '1' }], timing)
+    }
+  }
+  root.classList.remove(css.landWait)
+  root.classList.add(css.landFly)
+  pending.set(
+    root,
+    window.setTimeout(() => {
+      root.classList.remove(css.landFly)
+      root.classList.add(css.landEnd)
+      pending.set(
+        root,
+        window.setTimeout(() => root.classList.remove(css.landEnd), FADE_MS),
+      )
+    }, FLY_MS),
+  )
+}
+
+/** 切走又切回来、或视图卸掉：收掉没走完的那几段。 */
+export function cancelLanding(root: HTMLElement | null): void {
+  if (root === null) return
+  window.clearTimeout(pending.get(root))
+  root.classList.remove(css.landWait, css.landFly, css.landEnd)
+}

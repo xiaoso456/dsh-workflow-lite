@@ -15,7 +15,14 @@ import ui from '../kit/ui.module.css'
 import { useGlide } from '../motion/exits.tsx'
 import css from './dock.module.css'
 
-const SHORTCUTS: readonly { key: LocaleKey; combos: readonly string[] }[] = [
+/** 快捷键说明里的一行；没有按键组合的写 `text`（缺省「右键空白处」）。 */
+interface KeyRow {
+  key: LocaleKey
+  combos: readonly string[]
+  text?: LocaleKey
+}
+
+const SHORTCUTS: readonly KeyRow[] = [
   { key: 'keys.add', combos: [] },
   { key: 'keys.undo', combos: ['Ctrl', 'Z'] },
   { key: 'keys.redo', combos: ['Ctrl', 'Shift', 'Z'] },
@@ -24,6 +31,15 @@ const SHORTCUTS: readonly { key: LocaleKey; combos: readonly string[] }[] = [
   { key: 'keys.deselect', combos: ['Esc'] },
   { key: 'keys.fit', combos: ['F'] },
   { key: 'keys.tidy', combos: ['L'] },
+]
+
+/** 展示模式的快捷键：没有改图的那几个。 */
+const SHOW_SHORTCUTS: readonly KeyRow[] = [
+  { key: 'keys.showToggle', combos: ['E'] },
+  { key: 'keys.showWalk', combos: ['←', '→'] },
+  { key: 'keys.fit', combos: ['F'] },
+  { key: 'keys.deselect', combos: ['Esc'] },
+  { key: 'keys.showBack', combos: [], text: 'keys.showBackCombo' },
 ]
 
 // ─────────────────────────────────────────────────────────────
@@ -35,6 +51,8 @@ export function ZoomDock(props: {
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
   onFit: () => void
+  /** 展示模式：快捷键换成展示的那几个，不放线条图例（展示画布只画流程线）。 */
+  show?: boolean
 }): React.JSX.Element {
   const { t } = props
   const flow = useReactFlow()
@@ -96,12 +114,12 @@ export function ZoomDock(props: {
         }
       >
         <p className={css.keysTitle}>{t('keys.title')}</p>
-        {SHORTCUTS.map((row) => (
+        {(props.show === true ? SHOW_SHORTCUTS : SHORTCUTS).map((row) => (
           <div key={row.key} className={css.keysRow}>
             <span>{t(row.key)}</span>
             <span>
               {row.combos.length === 0 ? (
-                <span className={ui.kbd}>{t('keys.addCombo')}</span>
+                <span className={ui.kbd}>{t(row.text ?? 'keys.addCombo')}</span>
               ) : (
                 row.combos.map((combo) => (
                   <kbd key={combo} className={ui.kbd}>
@@ -113,8 +131,13 @@ export function ZoomDock(props: {
           </div>
         ))}
       </Popover>
-      <span className={ui.divider} />
-      <span className={css.legendSlot}>
+      <span
+        className={css.legendSlot}
+        data-gone={props.show === true}
+        aria-hidden={props.show === true}
+        {...(props.show === true ? { inert: '' } : {})}
+      >
+        <span className={ui.divider} />
         <LineLegend t={t} />
         {/* 放不下整排图例时（左右两边的面板都开着、窗口又窄）收成一个按钮，点开看同一份图例。 */}
         <span className={css.legendCompact}>

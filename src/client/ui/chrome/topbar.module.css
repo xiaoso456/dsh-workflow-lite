@@ -42,6 +42,7 @@
 
 /* 右边两组：切换工作流时先留着上一张的样子，压暗、点不了，加载完再亮回来。 */
 .right {
+  position: relative;
   display: flex;
   flex: none;
   gap: 8px;
@@ -300,8 +301,30 @@
 
 /* ── 右侧工具 ─────────────────────────────────────────────── */
 
+/*
+ * 展示模式里改图的那组按钮（data-gone）：它是右边一组里最左那颗，挪出排版后贴在这一组左边、原处缩一点淡出、点不到；
+ * 右边一组靠右排，它让出来的位置不挤动别的。
+ */
 .tools {
   gap: 0;
+  transform-origin: 100% 50%;
+  transition:
+    opacity 180ms linear 90ms,
+    transform 240ms var(--wl-ease-out) 90ms;
+}
+
+.tools[data-gone="true"] {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 8px);
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(0.94);
+  transition:
+    opacity 140ms linear,
+    transform 160ms var(--wl-ease-out),
+    visibility 0s 160ms;
+  pointer-events: none;
 }
 
 @container (max-width: 760px) {
@@ -311,6 +334,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tools,
+  .tools[data-gone="true"],
   .right,
   .rowMeta,
   .rowActions,

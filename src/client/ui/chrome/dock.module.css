@@ -215,6 +215,11 @@
   .legendCompact {
     animation: none;
   }
+
+  .legendSlot,
+  .legendSlot[data-gone="true"] {
+    transition: none;
+  }
 }
 
 /*
@@ -271,7 +276,26 @@
 .legendSlot {
   position: relative;
   display: inline-flex;
+  gap: 2px;
   align-items: center;
+  transition: opacity 180ms linear 90ms;
+}
+
+/*
+ * 展示模式不放图例（只画流程线）：整个座位（连同前面的分隔线）不摘掉，挪出排版、贴着收短后的右边原处淡出，
+ * 底面同时收过去（useGlide）。座位里第一件是分隔线，原先的左边就是收短后右边的内边距处再加一个间距。
+ */
+.legendSlot[data-gone="true"] {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(100% - 2px);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 140ms linear,
+    visibility 0s 140ms;
+  pointer-events: none;
 }
 
 .legendItem {

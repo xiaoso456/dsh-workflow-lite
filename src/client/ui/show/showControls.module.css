@@ -1,0 +1,151 @@
+/*
+ * 顶栏上的「编辑 / 展示」切换与「显示」弹层（ShowControls.tsx）。
+ */
+
+.mode {
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--wl-text-2);
+}
+
+.mode[data-on="true"] {
+  color: var(--wl-text);
+}
+
+/* 窄窗口：只留图标，悬停看提示。 */
+@container (max-width: 760px) {
+  .modeText {
+    display: none;
+  }
+}
+
+/*
+ * 「显示」的座位（连同前面的分隔线）：编辑模式里挪出排版，贴着收窄后的右边原处淡出、点不到；
+ * 切到展示时回到排版里，药丸底面横向展开，它稍晚一点淡入。座位原先的左边 = 收窄后右边的内边距处再加一个间距。
+ */
+.pickSeat {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  align-items: center;
+  transition: opacity 180ms linear 90ms;
+}
+
+.pickSeat[data-on="false"] {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: calc(100% - 3px);
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 140ms linear,
+    visibility 0s 140ms;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pickSeat,
+  .pickSeat[data-on="false"] {
+    transition: none;
+  }
+}
+
+.pickButton {
+  gap: 6px;
+  padding: 0 10px;
+  color: var(--wl-text-2);
+}
+
+.pop {
+  width: 300px;
+  padding: 10px;
+}
+
+.head {
+  margin: 2px 2px 8px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.preset {
+  display: grid;
+  gap: 1px;
+  padding: 8px 10px;
+  border: 1px solid var(--wl-line);
+  border-radius: calc(9px * var(--wl-round, 1));
+  background: transparent;
+  color: var(--wl-text);
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background-color 160ms var(--wl-ease-out),
+    border-color 160ms var(--wl-ease-out);
+}
+
+.preset:hover {
+  background: var(--wl-hover);
+}
+
+.preset[aria-pressed="true"] {
+  border-color: var(--wl-accent);
+  background: var(--wl-accent-soft);
+}
+
+.presetName {
+  font-weight: 600;
+  font-size: var(--wl-fs-body);
+}
+
+.presetSub {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 2px;
+}
+
+.foot {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--wl-line);
+}
+
+.typeIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--wl-text-2);
+}
+
+.typeName {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--wl-text);
+  font-size: var(--wl-fs-body);
+}
+
+:global([data-look="swiss"]) .preset {
+  border-width: 0 0 1px;
+}
+
+:global([data-look="swiss"]) .preset[aria-pressed="true"] {
+  background: var(--wl-text);
+  color: var(--wl-panel);
+}
+
+:global([data-look="swiss"]) .preset[aria-pressed="true"] .presetSub {
+  color: inherit;
+  opacity: 0.75;
+}

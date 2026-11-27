@@ -24,10 +24,11 @@ import { useGlide } from '../motion/exits.tsx'
 import { FadeMark } from '../motion/marks.tsx'
 import { SwapText } from '../motion/swapText.tsx'
 import run from '../run/run.module.css'
+import { ModePill, type ShowControlsProps } from '../show/ShowControls.tsx'
 import { Launch, type LaunchProps } from './Launch.tsx'
 import { WorkflowSwitcher } from './WorkflowSwitcher.tsx'
 
-export const NO_SLOTS: TopSlots = { trigger: null, left: null, right: null }
+export const NO_SLOTS: TopSlots = { trigger: null, left: null, mode: null, right: null }
 
 export interface TopBarProps {
   /** 现在的内容还没存成版本（磁盘上的和任何一版都不一样，或还有没写下去的改动）：版本图标挂黄点。 */
@@ -63,6 +64,8 @@ export interface TopBarProps {
   onNewWorkflow(): void
   /** 实例视图里「从磁盘重新加载」。 */
   onReloadRun(): void
+  /** 模板的「编辑 / 展示」与「显示」（左边药丸后面单独一颗）；展示模式里右边改图的那组按钮收起来。 */
+  canvas: ShowControlsProps
 }
 
 type SaveTone = 'loading' | 'saving' | 'error' | 'dirty' | 'saved'
@@ -87,6 +90,8 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
   const inRun = props.runId !== null
   const view = loading ? last.current : state
   const glide = useGlide()
+  const showing = props.canvas.mode === 'show'
+  const libraryOn = props.libraryOpen && !inRun && !showing
 
   const tone: SaveTone =
     state.phase === 'loading'
@@ -121,14 +126,14 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
               className={cx(ui.btn, ui.icon, ui.fillOn)}
               data-tip={t('tool.library')}
               aria-label={t('tool.library')}
-              aria-pressed={props.libraryOpen && !inRun}
+              aria-pressed={libraryOn}
               data-testid="wl-toggle-library"
-              data-on={props.libraryOpen && !inRun}
-              // 实例视图里没有步骤库：按钮留在原位、点不了，名字下拉的位置才不会跟着挪。
-              disabled={inRun}
+              data-on={libraryOn}
+              // 实例视图、展示模式里没有步骤库：按钮留在原位、点不了，名字下拉的位置才不会跟着挪。
+              disabled={inRun || showing}
               onClick={props.onToggleLibrary}
             >
-              <FadeMark on={props.libraryOpen && !inRun}>
+              <FadeMark on={libraryOn}>
                 <Icon name="library" size={17} />
               </FadeMark>
             </button>
@@ -175,6 +180,9 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
         )}
       </div>
 
+      {inRun && <span ref={props.slotRefs.mode} style={{ display: 'contents' }} />}
+      {ready && !inRun && <ModePill t={t} {...props.canvas} />}
+
       <span className={ui.grow} />
 
       {inRun && <span ref={props.slotRefs.right} style={{ display: 'contents' }} />}
@@ -185,7 +193,12 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           data-busy={loading || undefined}
           {...(loading ? { inert: '' } : {})}
         >
-          <div className={cx(ui.panel, css.pill, css.tools)}>
+          <div
+            className={cx(ui.panel, css.pill, css.tools)}
+            data-gone={showing}
+            aria-hidden={showing}
+            {...(showing ? { inert: '' } : {})}
+          >
             <button
               type="button"
               className={cx(ui.btn, ui.icon)}

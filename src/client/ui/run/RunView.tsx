@@ -28,6 +28,7 @@ import type {
   ResourceNode,
   StepNode,
   TemplateEntry,
+  Viewport,
   WorkflowDocument,
   WorkflowEdge,
   WorkflowEntry,
@@ -36,6 +37,7 @@ import { addOrigin } from '../../app/addStep.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../app/host.ts'
 import { afterPaint } from '../../app/reveal.ts'
+import { type CanvasMode, useShowPrefs } from '../../app/showPrefs.ts'
 import type { FileTarget } from '../../app/useRunFile.ts'
 import { useRunGraph } from '../../app/useRunGraph.ts'
 import { useRunHistory } from '../../app/useRunHistory.ts'
@@ -65,6 +67,9 @@ import { SWITCH_HOLD_MS, useSwap, useSwapHold } from '../motion/swap.tsx'
 import { EdgeHead, InputHead, StepHead } from '../panel/NodeHeads.tsx'
 import css from '../panel/panel.module.css'
 import { ResourceHead } from '../resources/ResourceHead.tsx'
+import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
+import { ShowCanvas } from '../show/ShowCanvas.tsx'
+import { keepCanvasFocus } from '../show/showFocus.ts'
 import { OverviewHead } from './OverviewHead.tsx'
 import { DraftBar } from './RunDraftBar.tsx'
 import { RunEdgeDetail } from './RunEdge.tsx'
@@ -204,6 +209,32 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     [current.shown],
   )
   const flow = useReactFlow()
+  /** 画布的编辑 / 展示模式（实例缺省展示，按工作流记在浏览器里）。 */
+  const show = useShowPrefs(summary?.workflow ?? null, 'run')
+  const showing = show.mode === 'show'
+  /** 切到展示之前编辑画布的视口（卡片从这里滑过去）。 */
+  const showFrom = useRef<Viewport | null>(null)
+  /** 展示画布的「看全图」（缩放条、F 键）。 */
+  const showFit = useRef<(() => void) | null>(null)
+  /** 切回编辑时展示画布上各块的位置（编辑画布摆好后卡片从这里飞回去）。 */
+  const flyFrom = useRef<ShowRects | null>(null)
+  const setShowMode = show.setMode
+  const setCanvasMode = useCallback(
+    (next: CanvasMode): void => {
+      if (next === 'show') {
+        cancelLanding(canvasRef.current)
+        flyFrom.current = null
+        showFrom.current = flow.getViewport()
+        setQuick(null)
+      } else {
+        flyFrom.current = captureShow(canvasRef.current)
+      }
+      setMenu(null)
+      setShowMode(next)
+      keepCanvasFocus(canvasRef.current)
+    },
+    [flow, setShowMode],
+  )
   const [mode, setMode] = useState<PanelMode>('run')
   const [focusPrompt, setFocusPrompt] = useState(false)
   const [menu, setMenu] = useState<{
@@ -395,6 +426,19 @@ export function RunView(props: RunViewProps): React.JSX.Element {
       else closePanel()
       return
     }
+    if (!mod && !event.altKey && key === 'e') {
+      event.preventDefault()
+      setCanvasMode(showing ? 'edit' : 'show')
+      return
+    }
+    // 展示模式不改图：只留看全图（左右键归展示画布）。
+    if (showing) {
+      if (!mod && !event.altKey && key === 'f') {
+        event.preventDefault()
+        showFit.current?.()
+      }
+      return
+    }
     if (mod && (key === 'z' || key === 'y')) {
       event.preventDefault()
       if (key === 'y' || event.shiftKey) history.redo()
@@ -469,7 +513,33 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         data-dim={swap.dim || undefined}
         {...(swap.dim ? { inert: '' } : {})}
       >
-        {held !== null && (
+        {held !== null && showing && (
+          <ShowCanvas
+            t={t}
+            doc={held.doc}
+            analysis={held.analysis}
+            pick={show.pick}
+            loadKey={held.key}
+            insets={insets}
+            run={decor === undefined || swap.dim ? undefined : decor}
+            answers={current.view?.answers}
+            memories={props.memories}
+            workflows={props.workflows}
+            display={display}
+            from={showFrom.current}
+            peekAction={t('show.peek.detail')}
+            onPeekAction={(nodeId) => {
+              setFocusPrompt(false)
+              setMode('run')
+              select({ kind: 'node', id: nodeId })
+              onPanel(true)
+            }}
+            onExit={() => setCanvasMode('edit')}
+            fitRef={showFit}
+            {...(props.onSettled === undefined ? {} : { onSettled: props.onSettled })}
+          />
+        )}
+        {held !== null && !showing && (
           <Canvas
             t={t}
             doc={held.doc}
@@ -491,7 +561,12 @@ export function RunView(props: RunViewProps): React.JSX.Element {
             onRequestAdd={requestAdd}
             onDropSource={(from, at) => void addStep(from, at)}
             onStarter={() => {}}
-            {...(props.onSettled === undefined ? {} : { onSettled: props.onSettled })}
+            onSettled={() => {
+              props.onSettled?.()
+              const rects = flyFrom.current
+              flyFrom.current = null
+              if (rects !== null) landEdit(canvasRef.current, rects)
+            }}
             focusFile={focusFile}
             onFocusFile={setFocusFile}
             {...(props.memories === undefined ? {} : { memories: props.memories })}
@@ -516,6 +591,12 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         onTidy={relayout}
         onLocate={locate}
         slots={props.slots}
+        canvas={{
+          mode: show.mode,
+          onMode: setCanvasMode,
+          pick: show.pick,
+          onPick: show.setPick,
+        }}
       />
 
       {showPanel &&
@@ -589,7 +670,13 @@ export function RunView(props: RunViewProps): React.JSX.Element {
           </div>
         ))}
 
-      <ZoomDock t={t} keysOpen={keysOpen} setKeysOpen={setKeysOpen} onFit={fitAll} />
+      <ZoomDock
+        t={t}
+        keysOpen={keysOpen}
+        setKeysOpen={setKeysOpen}
+        onFit={() => (showing ? showFit.current?.() : fitAll())}
+        show={showing}
+      />
 
       {menu !== null && menuNode !== undefined && (
         <StatusMenu

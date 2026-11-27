@@ -32,6 +32,7 @@ import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { FadeMark } from '../motion/marks.tsx'
 import { SwapIcon, SwapText } from '../motion/swapText.tsx'
+import { ModePill, type ShowControlsProps } from '../show/ShowControls.tsx'
 import type { RunViewProps } from './RunView.tsx'
 import shared from './run.module.css'
 import css from './runTopBar.module.css'
@@ -61,11 +62,14 @@ export function RunTopBar(
     onTidy(): void
     onLocate(nodeId: string): void
     slots: TopSlots
+    /** 「编辑 / 展示」与「显示」（左边药丸后面单独一颗）；展示模式里右边改图的那组按钮收起来。 */
+    canvas: ShowControlsProps
   },
 ): React.JSX.Element {
   const { t, summary, state, slots } = props
   const [copied, setCopied] = useState(false)
   const progress = state === null ? null : progressOf(state)
+  const showing = props.canvas.mode === 'show'
   return (
     <>
       {slots.trigger !== null &&
@@ -107,54 +111,65 @@ export function RunTopBar(
           </>,
           slots.left,
         )}
+      {slots.mode !== null &&
+        summary !== undefined &&
+        createPortal(<ModePill t={t} {...props.canvas} />, slots.mode)}
       {slots.right !== null &&
         summary !== undefined &&
         createPortal(
-          <>
-            {props.problems !== null && (
-              <div className={cx(ui.panel, top.pill, top.tools)} data-testid="wl-run-tools">
-                <button
-                  type="button"
-                  className={cx(ui.btn, ui.icon)}
-                  data-tip={`${t('tool.undo')}  Ctrl+Z`}
-                  aria-label={t('tool.undo')}
-                  data-testid="wl-undo"
-                  disabled={!props.history.canUndo}
-                  onClick={props.history.undo}
-                >
-                  <Icon name="undo" size={16} />
-                </button>
-                <button
-                  type="button"
-                  className={cx(ui.btn, ui.icon)}
-                  data-tip={`${t('tool.redo')}  Ctrl+Shift+Z`}
-                  aria-label={t('tool.redo')}
-                  data-testid="wl-redo"
-                  disabled={!props.history.canRedo}
-                  onClick={props.history.redo}
-                >
-                  <Icon name="redo" size={16} />
-                </button>
-                <span className={ui.divider} />
-                <button
-                  type="button"
-                  className={cx(ui.btn, ui.icon)}
-                  data-tip={`${t('tool.tidy')}  L`}
-                  aria-label={t('tool.tidy')}
-                  data-testid="wl-tidy"
-                  onClick={props.onTidy}
-                >
-                  <Icon name="tidy" size={16} />
-                </button>
-                <span className={ui.divider} />
-                <Issues
-                  t={t}
-                  problems={props.problems}
-                  noneBody="issues.noneBodyRun"
-                  onLocate={props.onLocate}
-                />
-              </div>
-            )}
+          <div className={top.right}>
+            <div
+              className={cx(ui.panel, top.pill, top.tools)}
+              data-testid="wl-run-tools"
+              data-gone={showing}
+              aria-hidden={showing}
+              {...(showing ? { inert: '' } : {})}
+            >
+              <button
+                type="button"
+                className={cx(ui.btn, ui.icon)}
+                data-tip={`${t('tool.undo')}  Ctrl+Z`}
+                aria-label={t('tool.undo')}
+                data-testid="wl-undo"
+                disabled={!props.history.canUndo}
+                onClick={props.history.undo}
+              >
+                <Icon name="undo" size={16} />
+              </button>
+              <button
+                type="button"
+                className={cx(ui.btn, ui.icon)}
+                data-tip={`${t('tool.redo')}  Ctrl+Shift+Z`}
+                aria-label={t('tool.redo')}
+                data-testid="wl-redo"
+                disabled={!props.history.canRedo}
+                onClick={props.history.redo}
+              >
+                <Icon name="redo" size={16} />
+              </button>
+              <span className={ui.divider} />
+              <button
+                type="button"
+                className={cx(ui.btn, ui.icon)}
+                data-tip={`${t('tool.tidy')}  L`}
+                aria-label={t('tool.tidy')}
+                data-testid="wl-tidy"
+                onClick={props.onTidy}
+              >
+                <Icon name="tidy" size={16} />
+              </button>
+              {props.problems !== null && (
+                <>
+                  <span className={ui.divider} />
+                  <Issues
+                    t={t}
+                    problems={props.problems}
+                    noneBody="issues.noneBodyRun"
+                    onLocate={props.onLocate}
+                  />
+                </>
+              )}
+            </div>
             <div className={cx(ui.panel, top.pill, top.tools)}>
               <button
                 type="button"
@@ -211,7 +226,7 @@ export function RunTopBar(
                 </>
               )}
             </div>
-          </>,
+          </div>,
           slots.right,
         )}
     </>

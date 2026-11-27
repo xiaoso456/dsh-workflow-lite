@@ -1,0 +1,705 @@
+/*
+ * 展示画布（ShowCanvas / ShowScene / ShowBoard / ShowPeek）。
+ *
+ * 块都按画布坐标用 transform 摆（视口层跟着平移缩放）；换类型、换说明时 transform 过渡到新位置，
+ * 进场时从编辑画布上的位置滑过来。悬停、交互只改属性（data-lit、data-on），不插拔元素。
+ */
+
+.wrap {
+  position: absolute;
+  inset: 0;
+  outline: none;
+}
+
+.wrap :global(.react-flow) {
+  --xy-background-color: transparent;
+  background: transparent;
+}
+
+.wrap :global(.react-flow__pane) {
+  cursor: default;
+}
+
+.wrap :global(.react-flow__pane.dragging) {
+  cursor: grabbing;
+}
+
+.scene {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+/* 视口摆好之前不露出来（React Flow 挂上那一帧还是缺省视口）。 */
+.wrap:not([data-ready]) .scene {
+  visibility: hidden;
+}
+
+/* ── 线 ─────────────────────────────────────────────────── */
+
+.lines {
+  position: absolute;
+  overflow: visible;
+  pointer-events: none;
+  transition: opacity 320ms var(--wl-ease-out) 160ms;
+}
+
+.line {
+  fill: none;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition:
+    d 420ms var(--wl-ease-out),
+    opacity 200ms linear,
+    stroke-width 160ms linear;
+}
+
+/* 实例里没走到的线：变淡、变虚。 */
+.line[data-walked="false"] {
+  opacity: 0.4;
+  stroke-dasharray: 5 5;
+}
+
+.line[data-lit="true"] {
+  stroke-width: 2.4;
+}
+
+/* 悬停步骤 / 看板时才显出来的虚线（平时透明）。 */
+.link {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-dasharray: 4 4;
+  opacity: 0;
+  transition: opacity 160ms linear;
+}
+
+.link[data-on="true"] {
+  opacity: 0.9;
+}
+
+.entry line {
+  stroke: var(--wl-line-strong);
+  stroke-width: 1.8;
+}
+
+.entry circle {
+  fill: var(--wl-panel);
+  stroke: var(--wl-line-strong);
+  stroke-width: 1.8;
+}
+
+.chip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  max-width: 120px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid currentcolor;
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-panel);
+  font-size: var(--wl-fs-micro);
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: auto;
+  transition:
+    transform 420ms var(--wl-ease-out),
+    opacity 320ms var(--wl-ease-out) 160ms;
+}
+
+.chip[data-walked="false"] {
+  opacity: 0.55;
+}
+
+.chipText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chipRound {
+  color: var(--wl-text-2);
+}
+
+/* ── 块：步骤、停靠条、触发 ───────────────────────────────── */
+
+.box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  pointer-events: auto;
+  transition:
+    transform 420ms var(--wl-ease-out),
+    height 300ms var(--wl-ease-out),
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+  animation: boxIn 260ms var(--wl-ease-out) backwards;
+}
+
+@keyframes boxIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.step {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 0 10px 0 12px;
+  border: 1px solid var(--wl-card-line, var(--wl-line));
+  border-radius: var(--wl-r-card);
+  background: var(--wl-panel);
+  box-shadow: var(--wl-shadow-1);
+  cursor: pointer;
+  outline: none;
+}
+
+.step:hover,
+.step[data-lit="true"] {
+  border-color: var(--wl-accent);
+}
+
+.step[data-peek="true"] {
+  border-color: var(--wl-accent);
+  box-shadow:
+    var(--wl-shadow-1),
+    0 0 0 1px var(--wl-accent);
+}
+
+.step[data-run="running"] {
+  border-color: var(--wl-accent);
+  box-shadow:
+    var(--wl-shadow-1),
+    0 0 0 1px var(--wl-accent);
+}
+
+.step[data-run="failed"] {
+  border-color: var(--wl-danger);
+}
+
+.step[data-run="waiting"] {
+  border-color: var(--wl-warn);
+}
+
+.stepMark {
+  flex: none;
+}
+
+.stepText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.stepTitle,
+.stepDesc {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepTitle {
+  color: var(--wl-text);
+  font-weight: 600;
+  font-size: var(--wl-fs-body);
+}
+
+.stepDesc {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+.marks {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+}
+
+.mark {
+  display: inline-flex;
+  gap: 2px;
+  align-items: center;
+  font-size: var(--wl-fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  --wl-run: var(--wl-text-3);
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--wl-run) 40%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--wl-run) 12%, var(--wl-panel));
+  color: var(--wl-run);
+  cursor: pointer;
+  transition:
+    background-color 160ms linear,
+    border-color 160ms linear,
+    color 160ms linear,
+    scale 160ms var(--wl-ease-sheet);
+}
+
+.status:hover {
+  scale: 1.08;
+}
+
+.status:active {
+  scale: 0.94;
+}
+
+.status[data-status="running"] {
+  --wl-run: var(--wl-accent);
+}
+
+.status[data-status="done"] {
+  --wl-run: var(--wl-ok);
+}
+
+.status[data-status="failed"] {
+  --wl-run: var(--wl-danger);
+}
+
+.status[data-status="waiting"] {
+  --wl-run: var(--wl-warn);
+}
+
+.round {
+  position: absolute;
+  top: -10px;
+  right: 10px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: calc(9px * var(--wl-round, 1));
+  background: var(--wl-accent);
+  color: var(--wl-accent-on);
+  font-size: var(--wl-fs-micro);
+  line-height: 18px;
+}
+
+.dock {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  padding: 0 9px;
+  border: 1px solid color-mix(in srgb, var(--k) 30%, var(--wl-line));
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: color-mix(in srgb, var(--k) 7%, var(--wl-panel));
+  font-size: var(--wl-fs-meta);
+}
+
+.dock[data-lit="true"] {
+  border-color: var(--k);
+}
+
+.dock[data-pending] {
+  opacity: 0.55;
+}
+
+.dockIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--k);
+}
+
+.dockText {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--wl-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dockAnswer {
+  overflow: hidden;
+  flex: 0 1 auto;
+  max-width: 45%;
+  color: var(--wl-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wide {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: calc(5px * var(--wl-round, 1));
+  background: color-mix(in srgb, var(--k) 14%, transparent);
+  color: var(--k);
+  font-size: var(--wl-fs-micro);
+}
+
+.trigger {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  padding: 0 10px;
+  border: 1px solid color-mix(in srgb, var(--wl-trigger) 35%, var(--wl-line));
+  border-radius: calc(15px * var(--wl-round, 1));
+  background: var(--wl-panel);
+  color: var(--wl-trigger);
+  font-size: var(--wl-fs-meta);
+}
+
+.triggerDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wl-text-3);
+}
+
+.trigger[data-on="true"] .triggerDot {
+  background: var(--wl-ok-dot);
+}
+
+.triggerName {
+  flex: none;
+  max-width: 50%;
+  overflow: hidden;
+  color: var(--wl-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerBrief {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--wl-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 看板 ───────────────────────────────────────────────── */
+
+.board {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  pointer-events: auto;
+  transition: transform 420ms var(--wl-ease-out);
+  animation: boxIn 320ms var(--wl-ease-out) backwards;
+}
+
+.caption {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 30px;
+  padding: 0 2px;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  white-space: nowrap;
+  transition: color 120ms linear;
+}
+
+.board[data-lit="true"] .caption {
+  color: var(--wl-accent-text);
+}
+
+.captionMark {
+  flex: none;
+}
+
+.captionStep {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  color: var(--wl-text);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.board[data-lit="true"] .captionStep {
+  color: inherit;
+}
+
+.captionSep {
+  color: var(--wl-text-3);
+}
+
+.captionFile {
+  display: inline-flex;
+  flex: 0 1 auto;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  font-family: var(--wl-mono);
+}
+
+.captionName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.captionStatus,
+.captionSlot {
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+}
+
+.writing {
+  flex: none;
+  color: var(--wl-accent-text);
+}
+
+.frame {
+  position: relative;
+  overflow: hidden;
+  flex: none;
+  border: 1px solid var(--wl-line);
+  border-radius: var(--wl-r-card);
+  background: var(--wl-panel);
+  box-shadow: var(--wl-shadow-1);
+  cursor: pointer;
+  transition:
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+}
+
+.board[data-lit="true"] .frame {
+  border-color: var(--wl-accent);
+}
+
+.board[data-live] .frame {
+  border-color: var(--wl-accent);
+  box-shadow:
+    var(--wl-shadow-1),
+    0 0 0 1px var(--wl-accent);
+  cursor: default;
+}
+
+/* 内容按编辑时的尺寸排版，整体等比放大（左上角对齐）。 */
+.frameInner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+/* ── 速看卡 ─────────────────────────────────────────────── */
+
+.peek {
+  position: absolute;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60%;
+  overflow: auto;
+  padding: 12px;
+  animation: peekIn 220ms var(--wl-ease-out) both;
+}
+
+@keyframes peekIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+
+.peekHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.peekTitle {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--wl-fs-title);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peekStatus {
+  --wl-run: var(--wl-text-3);
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  color: var(--wl-run);
+  font-size: var(--wl-fs-meta);
+}
+
+.peekStatus[data-status="running"] {
+  --wl-run: var(--wl-accent-text);
+}
+
+.peekStatus[data-status="done"] {
+  --wl-run: var(--wl-ok);
+}
+
+.peekStatus[data-status="failed"] {
+  --wl-run: var(--wl-danger);
+}
+
+.peekStatus[data-status="waiting"] {
+  --wl-run: var(--wl-warn);
+}
+
+.peekDesc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-body);
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.peekRow {
+  display: grid;
+  grid-template-columns: 72px minmax(0, 1fr);
+  gap: 8px;
+  font-size: var(--wl-fs-meta);
+}
+
+.peekLabel {
+  color: var(--wl-text-3);
+}
+
+.peekList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.peekItem {
+  overflow: hidden;
+  color: var(--wl-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.peekAnswer {
+  color: var(--wl-text-2);
+}
+
+.peekFoot {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 4px;
+  border-top: 1px solid var(--wl-line);
+}
+
+/* ── 空 ─────────────────────────────────────────────────── */
+
+.empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+
+.emptyCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  max-width: 340px;
+  padding: 24px 28px;
+  text-align: center;
+  pointer-events: auto;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: var(--wl-fs-title);
+  font-weight: 600;
+}
+
+.emptyBody {
+  margin: 0;
+  color: var(--wl-text-3);
+}
+
+/* ── 进场 ───────────────────────────────────────────────── */
+
+/* 进场时的那一帧直接摆在编辑位置（不过渡）、线先藏着；下一帧位移去掉，过渡把块带过来，线淡入。 */
+.scene[data-entering] .box,
+.scene[data-entering] .board {
+  transition: none;
+}
+
+.scene[data-entering] .lines,
+.scene[data-entering] .chip {
+  opacity: 0;
+  transition: none;
+}
+
+/*
+ * 展示切回编辑（flyBack.ts，类挂在视图的容器上，只管编辑画布）：编辑画布先藏着等它摆好视口（landWait）；
+ * 卡片飞回来时只露卡片，连线、线上的小牌子、画布上的浮层先藏着（landFly）；落定后淡入（landEnd）。
+ */
+.landWait :global([data-testid="wl-canvas"] .react-flow__viewport) {
+  opacity: 0;
+}
+
+.landFly :global([data-testid="wl-canvas"] .react-flow__viewport > :not(.react-flow__nodes)) {
+  opacity: 0;
+}
+
+.landEnd :global([data-testid="wl-canvas"] .react-flow__viewport > :not(.react-flow__nodes)) {
+  transition: opacity 220ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .box,
+  .board,
+  .chip,
+  .line,
+  .lines,
+  .peek {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ── 瑞士 ───────────────────────────────────────────────── */
+
+:global([data-look="swiss"]) .step,
+:global([data-look="swiss"]) .frame {
+  box-shadow: none;
+}
+
+:global([data-look="swiss"]) .dock {
+  border-width: 0 0 1px;
+  background: transparent;
+}
+
+:global([data-look="swiss"]) .chip,
+:global([data-look="swiss"]) .trigger {
+  border-radius: 0;
+}
+
+:global([data-look="swiss"]) .step[data-peek="true"],
+:global([data-look="swiss"]) .step[data-run="running"],
+:global([data-look="swiss"]) .board[data-live] .frame {
+  box-shadow: 0 0 0 1px var(--wl-accent);
+}

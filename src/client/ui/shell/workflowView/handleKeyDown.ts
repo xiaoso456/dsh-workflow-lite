@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 视图根上的快捷键：撤销重做、复制、删除、看全图、整理；输入框里一律让开。
+ * dsh-workflow-lite — 视图根上的快捷键：撤销重做、复制、删除、看全图、整理、切换编辑 / 展示；输入框里一律让开。
+ * 展示模式里只留切换和看全图（Esc、左右键归展示画布自己）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/workflowView/handleKeyDown
  */
@@ -10,7 +11,7 @@ import type { Selection } from '../../../model/editor.ts'
 const TYPING = new Set(['INPUT', 'TEXTAREA', 'SELECT'])
 
 /** 键盘事件是不是打在输入控件里（那里的 Ctrl+Z / Delete 属于文本）。 */
-function isTyping(target: EventTarget | null): boolean {
+export function isTyping(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   return TYPING.has(target.tagName) || target.isContentEditable
 }
@@ -18,6 +19,12 @@ function isTyping(target: EventTarget | null): boolean {
 export interface KeyDownContext {
   state: Workflow['state']
   runId: string | null
+  /** 画布在展示模式。 */
+  showing: boolean
+  /** E：切换编辑 / 展示。 */
+  toggleMode(): void
+  /** 展示模式的看全图。 */
+  fitShow(): void
   /** 就地添加的菜单开着没有（Esc 先关它）。 */
   quick: unknown
   setQuick(value: null): void
@@ -34,6 +41,9 @@ export function handleKeyDown(
   {
     state,
     runId,
+    showing,
+    toggleMode,
+    fitShow,
     quick,
     setQuick,
     select,
@@ -48,6 +58,18 @@ export function handleKeyDown(
   const typing = isTyping(event.target)
   const mod = event.ctrlKey || event.metaKey
   const key = event.key.toLowerCase()
+  if (!typing && !mod && !event.altKey && key === 'e') {
+    event.preventDefault()
+    toggleMode()
+    return
+  }
+  if (showing) {
+    if (!typing && !mod && !event.altKey && key === 'f') {
+      event.preventDefault()
+      fitShow()
+    }
+    return
+  }
   if (key === 'escape') {
     if (typing) return
     if (quick !== null) setQuick(null)

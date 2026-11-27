@@ -39,7 +39,7 @@ import {
   sleep,
   wheel,
 } from '../lib/big-canvas.mjs'
-import { bootToCanvas, revealHubRow, selectGraph } from '../lib/canvas-harness.mjs'
+import { bootToCanvas, selectGraph, viewHubRun } from '../lib/canvas-harness.mjs'
 import { openPage, waitFor } from '../lib/cdp-session.mjs'
 import { rpc } from '../lib/web-session.mjs'
 import { installShotsCookie, SHOTS_SESSION_TITLE, startShotsEnv } from '../support/shots-env.mjs'
@@ -377,6 +377,42 @@ try {
   await session.evaluate(`document.querySelector('[data-testid="wl-fit"]')?.click()`)
   await sleep(1200)
 
+  // 展示模式：切过去（按步骤骨架现排）、平移（应不插拔）、换显示类型、切回编辑。
+  const SHOW_READY = `document.querySelector('[data-testid="wl-show"][data-ready]') !== null`
+  await measure(session, '切到展示模式', async () => {
+    const t0 = await session.evaluate('performance.now()')
+    await session.evaluate(`document.querySelector('[data-testid="wl-canvas-mode-show"]').click()`)
+    await waitFor(session, SHOW_READY, { timeoutMs: 30_000 })
+    const done = await session.evaluate('window.__perf.settled()')
+    const boxes = await session.evaluate(
+      `document.querySelectorAll('[data-testid="wl-show-step"]').length`,
+    )
+    return { 停稳ms: Math.round(done - t0), 步骤: boxes }
+  })
+  await sleep(800)
+  const showBlank = await session.evaluate(blankExpr)
+  await measure(session, '展示里平移', async () => drag(session, showBlank, 220, 120), churn)
+  await measure(session, '展示里换成「全部」类型', async () => {
+    await session.evaluate(`document.querySelector('[data-testid="wl-show-pick"]').click()`)
+    await waitFor(session, `document.querySelector('[data-testid="wl-show-preset-all"]') !== null`)
+    const t0 = await session.evaluate('performance.now()')
+    await session.evaluate(`document.querySelector('[data-testid="wl-show-preset-all"]').click()`)
+    const done = await session.evaluate('window.__perf.settled()')
+    await session.evaluate(`document.querySelector('[data-testid="wl-show-preset-out"]').click()`)
+    await session.evaluate(`document.querySelector('[data-testid="wl-show-pick"]').click()`)
+    return { 停稳ms: Math.round(done - t0) }
+  })
+  await sleep(800)
+  await measure(session, '切回编辑模式', async () => {
+    const t0 = await session.evaluate('performance.now()')
+    await session.evaluate(`document.querySelector('[data-testid="wl-canvas-mode-edit"]').click()`)
+    await waitFor(session, BIG_SHOWN, { timeoutMs: 30_000 })
+    const done = await session.evaluate('window.__perf.settled()')
+    return { 停稳ms: Math.round(done - t0) }
+  })
+  await session.evaluate(`document.querySelector('[data-testid="wl-fit"]')?.click()`)
+  await sleep(1200)
+
   // 模板里改提示词：放大到那一步、点中它、打开提示词编辑、连打 30 个字。
   await focusNode(session, busy)
   await click(session, await session.evaluate(centerOfNode(busy, 0.2)))
@@ -409,10 +445,9 @@ try {
   })
   const instance = started.instance.id
   await session.evaluate(`document.querySelector('[data-testid="wl-hub-open"]').click()`)
-  await revealHubRow(session, instance, env.workspaceDir)
-  await session.evaluate(
-    `document.querySelector('[data-testid="wl-hub-row"][data-id="${instance}"] [data-testid="wl-hub-view"]').click()`,
-  )
+  await waitFor(session, `document.querySelector('[data-testid="wl-hub-runs"]') !== null`)
+  await session.evaluate(`document.querySelector('[data-testid="wl-hub-runs"]').click()`)
+  await viewHubRun(session, instance)
   await waitFor(session, BIG_SHOWN, { timeoutMs: 30_000 })
   await sleep(2000)
   await measure(session, '实例静置 16 秒（后台问 3 次）', () => sleep(16_000))

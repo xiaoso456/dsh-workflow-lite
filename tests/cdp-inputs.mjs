@@ -19,6 +19,7 @@ import {
   bootToCanvas,
   centerOf,
   dragItemTo,
+  editCanvas,
   mouseClick,
   screenshot,
   setReactInput,
@@ -428,6 +429,7 @@ try {
   await waitFor(session, exists('wl-fresh-run'), { timeoutMs: 20_000 })
   await session.evaluate(click('[data-testid="wl-fresh-run"] button'))
   await waitFor(session, `document.querySelector('[data-testid="wl-root"]').dataset.mode === 'run'`)
+  await editCanvas(session)
   await waitFor(session, `document.querySelector('.react-flow__node[data-id="${askId}"]') !== null`)
   await sleep(600)
   await mouseClick(session, await centerOf(session, `.react-flow__node[data-id="${askId}"]`))

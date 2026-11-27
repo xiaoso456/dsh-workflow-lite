@@ -1,0 +1,334 @@
+/**
+ * 画布展示模式的真浏览器验收：真指针、真按键，选择记在浏览器里（`workflow-lite.show`），以那里为准。
+ *
+ * 走一遍：模板缺省编辑 → 点「展示」按步骤骨架排开（资源停靠、看板同一比例、回头线、编辑工具藏起）→
+ * 「显示」里换常用组合、单开类型、带说明（提问、触发、说明出现；只看流程时步骤上带产出个数）→
+ * 悬停步骤亮出读写线 → 点步骤出速看卡、← → 换步骤、Esc 关 → 速看卡「在编辑模式打开」回到编辑并选中 →
+ * E 来回切 → 看板单击进入交互、Esc 退出，双击放大 → 双击空白回编辑 →
+ * 实例缺省展示、步骤上有状态标，点状态标出状态菜单。
+ *
+ * 不触发模型：实例走 `run/start`（前端发消息那一步不做），工作区是临时目录。
+ *
+ * usage: DSH_WEB_TOKEN=<token> node --experimental-strip-types tests/cdp-show.mjs [dark|light]
+ */
+import { mkdir, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  bootToCanvas,
+  centerOf,
+  mouseClick,
+  mouseMove,
+  pressKey,
+  screenshot,
+} from './lib/canvas-harness.mjs'
+import { openPage, waitFor } from './lib/cdp-session.mjs'
+import { rpc } from './lib/web-session.mjs'
+
+const NAME = `show-${Date.now().toString(36)}`
+const WORKSPACE = join(tmpdir(), `wl-show-${Date.now().toString(36)}`)
+const theme = process.argv[2] ?? 'light'
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+
+let step = 0
+function check(condition, message) {
+  if (!condition) throw new Error(`FAIL: ${message}`)
+}
+function pass(message) {
+  step += 1
+  console.log(`  ${String(step).padStart(2)} ${message}`)
+}
+
+const q = (selector) => `document.querySelector(${JSON.stringify(selector)})`
+const exists = (testId) => `${q(`[data-testid="${testId}"]`)} !== null`
+const click = (selector) => `${q(selector)}.click()`
+const ids = (testId) =>
+  `[...document.querySelectorAll('[data-testid="${testId}"]')].map((el) => el.dataset.id).sort().join(',')`
+const SHOW_READY = `${q('[data-testid="wl-show"][data-ready]')} !== null`
+const prefs = () =>
+  `JSON.parse(localStorage.getItem('workflow-lite.show') ?? '{}')[${JSON.stringify(NAME)}] ?? {}`
+/** 「显示」弹层开着就点一下关上，关着就打开。 */
+const togglePick = click('[data-testid="wl-show-pick"]')
+
+const edge = (source, target, when) => ({
+  id: `${source}->${target}${when ? `#${when}` : ''}`,
+  source,
+  target,
+  sourceHandle: null,
+  targetHandle: null,
+  ...(when ? { data: { when } } : {}),
+})
+const stepNode = (id, label, x, y, icon, color, description) => ({
+  id,
+  type: 'wfNode',
+  position: { x, y },
+  data: { label, prompt: `${label}：按要求完成。`, icon, color, description },
+})
+const resource = (id, x, y, data) => ({ id, type: 'wfResource', position: { x, y }, data })
+/** 两块看板：「汇总」是读的文字，「覆盖率」是写的文件（文字只能读，写了建不出实例）。 */
+const DOC = {
+  nodes: [
+    stepNode('impl', '实现改动', 300, 200, 'implement', 'blue', '按需求改代码并补测试'),
+    stepNode('review', '代码审查', 620, 200, 'review', 'green', '逐条检查正确性与风格'),
+    stepNode('fix', '修复问题', 940, 60, 'fix', 'amber', '按审查意见修改'),
+    stepNode('sum', '汇总结论', 940, 340, 'scan', 'teal', '写一份给人看的总结'),
+    {
+      id: 'ask',
+      type: 'wfInput',
+      position: { x: 0, y: 100 },
+      data: { question: '这次改动的范围？' },
+    },
+    resource('spec', 0, 300, {
+      label: '需求说明',
+      items: [{ kind: 'file', value: 'docs/spec.md' }],
+    }),
+    resource('reviewmd', 620, 420, { items: [{ kind: 'file', value: 'review.md' }] }),
+    resource('notes', 300, 600, {
+      label: '汇总',
+      items: [{ kind: 'text', value: '# 本次结论\n\n- 验签补上时间窗\n- 新增 12 个测试' }],
+      view: { width: 448, height: 256 },
+    }),
+    resource('cov', 300, 900, {
+      label: '覆盖率',
+      items: [{ kind: 'file', value: 'out/coverage.md' }],
+      view: { width: 208, height: 160 },
+    }),
+    {
+      id: 'nightly',
+      type: 'wfTrigger',
+      position: { x: -300, y: 200 },
+      data: {
+        label: '每晚',
+        source: { kind: 'schedule', schedule: { kind: 'daily', time: '02:00' } },
+      },
+    },
+  ],
+  edges: [
+    edge('impl', 'review'),
+    edge('review', 'fix', 'fail'),
+    edge('review', 'sum', 'pass'),
+    edge('fix', 'review'),
+    edge('ask', 'impl'),
+    edge('spec', 'impl'),
+    edge('spec', 'review'),
+    edge('review', 'reviewmd'),
+    edge('reviewmd', 'fix'),
+    edge('notes', 'sum'),
+    edge('impl', 'cov'),
+  ],
+  settings: { runState: true },
+  viewport: { x: 0, y: 0, zoom: 1 },
+}
+
+console.log(`# 展示模式验收：${NAME}`)
+await rpc('graph/create', { name: NAME })
+const disk = await rpc('graph/load', { name: NAME })
+await rpc('graph/save', { name: NAME, document: DOC, baseHash: disk.hash })
+await mkdir(WORKSPACE, { recursive: true })
+
+const session = await openPage()
+let instance = null
+try {
+  if (theme === 'dark')
+    await session.send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-color-scheme', value: 'dark' }],
+    })
+  await bootToCanvas(session, NAME)
+  check(await session.evaluate(exists('wl-canvas')), '模板缺省应是编辑模式')
+  check(
+    await session.evaluate(`${q('[data-testid="wl-show-pick"]')}.closest('[inert]') !== null`),
+    '编辑模式下不该看到「显示」',
+  )
+  pass('模板打开是编辑模式，「显示」藏着')
+
+  // 1) 切到展示：按步骤骨架排开。
+  await session.evaluate(click('[data-testid="wl-canvas-mode-show"]'))
+  await waitFor(session, SHOW_READY)
+  await sleep(700)
+  check(
+    (await session.evaluate(
+      `[...document.querySelectorAll('[data-testid="wl-show-step"]')].map((el) => el.dataset.step).sort().join(',')`,
+    )) === 'fix,impl,review,sum',
+    '四个步骤都在',
+  )
+  check((await session.evaluate(ids('wl-show-dock'))) === 'reviewmd,spec', '缺省停靠读写的文件')
+  check((await session.evaluate(ids('wl-show-board'))) === 'cov,notes', '两块看板在展台上')
+  const scales = await session.evaluate(
+    `[...document.querySelectorAll('[data-testid="wl-show-board"] [style*="scale"]')].map((el) => el.style.transform)`,
+  )
+  check(scales.length === 2 && scales[0] === scales[1], `看板同一比例：${scales}`)
+  check(
+    await session.evaluate(`${q('[data-testid="wl-show"] [data-back]')} !== null`),
+    '「修复问题 → 代码审查」是回头线',
+  )
+  check(
+    await session.evaluate(`${q('[data-testid="wl-tidy"]')}?.closest('[inert]') != null`),
+    '展示模式下编辑工具藏起',
+  )
+  check((await session.evaluate(prefs())).template === 'show', '模式记在浏览器里')
+  await screenshot(session, `show-01-enter-${theme}.png`)
+  pass('点「展示」：步骤骨架、文件停靠、看板同一比例、回头线；编辑工具藏起，选择记住')
+
+  // 2) 「显示」：常用组合、单开类型、步骤说明。
+  await session.evaluate(togglePick)
+  await waitFor(session, exists('wl-show-preset-all'))
+  await session.evaluate(click('[data-testid="wl-show-preset-all"]'))
+  await waitFor(session, `${q('[data-testid="wl-show-dock"][data-id="ask"]')} !== null`)
+  check(await session.evaluate(exists('wl-show-trigger')), '「全部」带触发')
+  await session.evaluate(click('[data-testid="wl-show-desc"]'))
+  await waitFor(session, `${q('[data-step="impl"]')}.textContent.includes('按需求改代码并补测试')`)
+  const saved = await session.evaluate(prefs())
+  check(
+    saved.types?.length === 5 && saved.desc === true,
+    `类型与说明记住：${JSON.stringify(saved)}`,
+  )
+  await screenshot(session, `show-02-all-${theme}.png`)
+  await session.evaluate(click('[data-testid="wl-show-preset-flow"]'))
+  await waitFor(session, `document.querySelectorAll('[data-testid="wl-show-dock"]').length === 0`)
+  check(
+    (await session.evaluate(
+      `document.querySelectorAll('[data-testid="wl-show-board"]').length`,
+    )) === 0,
+    '只看流程：没有看板',
+  )
+  check(
+    (await session.evaluate(`${q('[data-step="impl"] [data-tip]')}?.textContent.trim()`)) === '1',
+    '只看流程：「实现改动」上标着写了 1 个文件',
+  )
+  await session.evaluate(click('[data-testid="wl-show-type-input"]'))
+  await waitFor(session, `${q('[data-testid="wl-show-dock"][data-id="ask"]')} !== null`)
+  check(
+    await session.evaluate(`${q('[data-testid="wl-show-pick"]')}.textContent.includes('自定义')`),
+    '单开一种类型后是「自定义」',
+  )
+  await session.evaluate(click('[data-testid="wl-show-preset-out"]'))
+  await session.evaluate(click('[data-testid="wl-show-desc"]'))
+  await session.evaluate(togglePick)
+  await waitFor(session, `${q('[data-testid="wl-show-preset-out"]')} === null`)
+  await sleep(700)
+  pass('「显示」：全部带提问、触发与说明；只看流程时步骤上标文件数；单开类型是「自定义」')
+
+  // 3) 悬停与速看卡。
+  const fix = await centerOf(session, '[data-step="fix"]')
+  await mouseMove(session, fix)
+  await waitFor(session, `${q('[data-testid="wl-show"] svg [data-on="true"]')} !== null`)
+  await mouseClick(session, fix)
+  await waitFor(session, exists('wl-show-peek'))
+  check(
+    await session.evaluate(
+      `${q('[data-testid="wl-show-peek"]')}.textContent.includes('review.md')`,
+    ),
+    '速看卡列出读的文件',
+  )
+  await screenshot(session, `show-03-peek-${theme}.png`)
+  const before = await session.evaluate(`${q('[data-peek="true"]')}.dataset.step`)
+  await pressKey(session, 'ArrowRight')
+  await waitFor(session, `${q('[data-peek="true"]')}?.dataset.step !== ${JSON.stringify(before)}`)
+  await pressKey(session, 'Escape')
+  await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
+  pass('悬停亮出读写线；点步骤出速看卡，← → 换步骤，Esc 关')
+
+  await mouseClick(session, await centerOf(session, '[data-step="review"]'))
+  await waitFor(session, exists('wl-show-peek-action'))
+  await session.evaluate(click('[data-testid="wl-show-peek-action"]'))
+  await waitFor(session, exists('wl-canvas'))
+  await waitFor(
+    session,
+    `${q('.react-flow__node[data-id="review"]')}?.classList.contains('selected')`,
+  )
+  pass('速看卡「在编辑模式打开」：回到编辑、选中这一步')
+
+  // 4) E 来回切（切过之后焦点留在画布上）。
+  await session.evaluate(`${q('[data-testid="wl-canvas"]')}.focus()`)
+  await pressKey(session, 'e', { text: 'e' })
+  await waitFor(session, SHOW_READY)
+  await pressKey(session, 'e', { text: 'e' })
+  await waitFor(session, exists('wl-canvas'))
+  await pressKey(session, 'e', { text: 'e' })
+  await waitFor(session, SHOW_READY)
+  await sleep(700)
+  pass('E 连按三次：编辑、展示来回切')
+
+  // 5) 看板：单击交互、Esc 退出；双击放大。
+  const board = '[data-testid="wl-show-board"][data-id="notes"]'
+  await mouseClick(session, await centerOf(session, `${board} > :nth-child(2)`))
+  await waitFor(session, `${q(board)}.dataset.live === 'true'`)
+  await pressKey(session, 'Escape')
+  await waitFor(session, `${q(board)}.dataset.live === undefined`)
+  await session.evaluate(
+    `${q(`${board} > :nth-child(2)`)}.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`,
+  )
+  await waitFor(session, exists('wl-viewer-body'))
+  await pressKey(session, 'Escape')
+  await waitFor(session, `${q('[data-testid="wl-viewer-body"]')} === null`)
+  pass('看板单击进入交互、Esc 退出；双击放大查看')
+
+  // 6) 双击空白回编辑。
+  const blank = await session.evaluate(`(() => {
+    const pane = document.querySelector('.react-flow__pane').getBoundingClientRect();
+    for (let y = pane.top + 40; y < pane.bottom - 40; y += 17) for (let x = pane.left + 40; x < pane.right - 40; x += 23) {
+      const el = document.elementFromPoint(x, y);
+      if (el && el.classList.contains('react-flow__pane')) return { x: Math.round(x), y: Math.round(y) };
+    }
+    return null;
+  })()`)
+  check(blank !== null, '展示画布上找得到空白')
+  await session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...blank })
+  for (const clickCount of [1, 2]) {
+    await session.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      ...blank,
+      button: 'left',
+      buttons: 1,
+      clickCount,
+    })
+    await session.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      ...blank,
+      button: 'left',
+      buttons: 0,
+      clickCount,
+    })
+  }
+  await waitFor(session, exists('wl-canvas'))
+  check((await session.evaluate(prefs())).template === 'edit', '回编辑也记住')
+  pass('双击空白回编辑')
+
+  // 7) 实例：缺省展示，状态标点开状态菜单。
+  const origin = await session.evaluate(`${q('[data-testid="wl-root"]')}.dataset.session`)
+  const started = await rpc('run/start', { workflow: NAME, session: origin, cwd: WORKSPACE })
+  instance = started.instance.id
+  await waitFor(session, exists('wl-fresh-run'), { timeoutMs: 20_000 })
+  await session.evaluate(click('[data-testid="wl-fresh-run"] button'))
+  await waitFor(session, `${q('[data-testid="wl-root"]')}.dataset.mode === 'run'`)
+  await waitFor(session, SHOW_READY, { timeoutMs: 20_000 })
+  check(
+    (await session.evaluate(
+      `document.querySelectorAll('[data-testid="wl-show-status"]').length`,
+    )) === 4,
+    '实例里每个步骤带状态标',
+  )
+  await sleep(700)
+  await mouseClick(
+    session,
+    await centerOf(session, '[data-step="impl"] [data-testid="wl-show-status"]'),
+  )
+  await waitFor(session, exists('wl-run-menu'))
+  await screenshot(session, `show-04-run-${theme}.png`)
+  await pressKey(session, 'Escape')
+  await waitFor(session, `${q('[data-testid="wl-run-menu"]')} === null`)
+  pass('实例缺省展示，步骤带状态标，点状态标出状态菜单')
+
+  console.log('\n✅ 展示模式验收全部通过')
+} catch (error) {
+  await screenshot(session, `show-fail-${theme}.png`).catch(() => {})
+  console.error(
+    `\n❌ 第 ${step + 1} 步失败：${error instanceof Error ? error.message : String(error)}`,
+  )
+  process.exitCode = 1
+} finally {
+  if (instance !== null) await rpc('run/delete', { id: instance, withState: true }).catch(() => {})
+  await rpc('graph/delete', { name: NAME }).catch(() => {})
+  await rm(WORKSPACE, { recursive: true, force: true }).catch(() => {})
+  session.close()
+}

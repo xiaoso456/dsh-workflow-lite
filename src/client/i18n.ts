@@ -32,6 +32,7 @@ import * as runState from './i18n/runState.ts'
 import * as session from './i18n/session.ts'
 import * as settings from './i18n/settings.ts'
 import * as shell from './i18n/shell.ts'
+import * as show from './i18n/show.ts'
 import * as trigger from './i18n/trigger.ts'
 
 export const NS = 'workflow-lite' as const
@@ -58,6 +59,7 @@ export const zh = {
   ...inputs.zh,
   ...trigger.zh,
   ...output.zh,
+  ...show.zh,
 } as const
 
 export type LocaleKey = keyof typeof zh
@@ -96,4 +98,5 @@ export const en: Record<LocaleKey, string> = {
   ...inputs.en,
   ...trigger.en,
   ...output.en,
+  ...show.en,
 }

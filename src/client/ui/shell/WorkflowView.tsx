@@ -12,11 +12,12 @@ import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
-import type { Point } from '../../../shared/types.ts'
+import type { Point, Viewport } from '../../../shared/types.ts'
 import { agentCatalog } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { readSessionPick, writeSessionPick } from '../../app/sessionPick.ts'
 import type { SessionBridge } from '../../app/sessions.ts'
+import { type CanvasMode, useShowPrefs } from '../../app/showPrefs.ts'
 import { useRuns } from '../../app/useRuns.ts'
 import { useWorkflow, type Workflow } from '../../app/useWorkflow.ts'
 import { useWorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
@@ -41,6 +42,9 @@ import { CoverHost, useCoverCount, ViewCovered } from '../kit/viewCover.ts'
 import { ExitSeat, useViewGhost } from '../motion/exits.tsx'
 import { SWITCH_HOLD_MS, useSwapHold } from '../motion/swap.tsx'
 import { type RunStepFocus, RunView } from '../run/RunView.tsx'
+import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
+import { ShowCanvas } from '../show/ShowCanvas.tsx'
+import { keepCanvasFocus } from '../show/showFocus.ts'
 import { TriggerContext } from '../trigger/triggerEnv.ts'
 import { useModalLayer } from './modalLayer.ts'
 import css from './shell.module.css'
@@ -144,6 +148,9 @@ function Shell(props: {
   const triggerMarks = useWorkflowTriggerMarks(props.rpc)
   /** 正在看的工作流实例；`null` = 模板编辑。 */
   const [runId, setRunId] = useState<string | null>(null)
+  /** 模板画布的编辑 / 展示模式与展示选择（按工作流记在浏览器里）。 */
+  const show = useShowPrefs(state.name, 'template')
+  const showing = runId === null && show.mode === 'show'
   /** 打开实例时要选中的那一步（工作流中心「在画布上看这一步」）；每次请求一个新对象。 */
   const [runStep, setRunStep] = useState<RunStepFocus | null>(null)
   const [hubOpen, setHubOpen] = useState(false)
@@ -194,6 +201,7 @@ function Shell(props: {
       trigger: (el: HTMLElement | null) =>
         setSlots((s) => (s.trigger === el ? s : { ...s, trigger: el })),
       left: (el: HTMLElement | null) => setSlots((s) => (s.left === el ? s : { ...s, left: el })),
+      mode: (el: HTMLElement | null) => setSlots((s) => (s.mode === el ? s : { ...s, mode: el })),
       right: (el: HTMLElement | null) =>
         setSlots((s) => (s.right === el ? s : { ...s, right: el })),
     }),
@@ -241,7 +249,8 @@ function Shell(props: {
    * 否则宽屏时"常开"的偏好会让窄屏一进来就被整块盖住。
    */
   const [libraryDrawer, setLibraryDrawer] = useState(false)
-  const libraryOpen = narrow ? libraryDrawer : libraryPref
+  // 展示模式里没有步骤库。
+  const libraryOpen = (narrow ? libraryDrawer : libraryPref) && !showing
   const [planOpen, setPlanOpen] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [quick, setQuick] = useState<(AddRequest & { at: Point }) | null>(null)
@@ -341,6 +350,33 @@ function Shell(props: {
 
   const openCard = useOpenCard({ state, openTemplate, locate })
 
+  /** 切到展示之前编辑画布的视口（卡片从这里滑过去）。 */
+  const showFrom = useRef<Viewport | null>(null)
+  /** 展示画布的「看全图」（缩放条、F 键）。 */
+  const showFit = useRef<(() => void) | null>(null)
+  /** 速看卡「在编辑模式打开」：回到编辑画布、摆好视角之后定位到那一步。 */
+  const locateAfterEdit = useRef<string | null>(null)
+  /** 切回编辑时展示画布上各块的位置（编辑画布摆好后卡片从这里飞回去）。 */
+  const flyFrom = useRef<ShowRects | null>(null)
+  const setShowMode = show.setMode
+  const setCanvasMode = useCallback(
+    (mode: CanvasMode): void => {
+      if (mode === 'show') {
+        cancelLanding(rootRef.current)
+        flyFrom.current = null
+        showFrom.current = flow.getViewport()
+        select(null)
+        setFocus(null)
+        setQuick(null)
+      } else {
+        flyFrom.current = captureShow(rootRef.current)
+      }
+      setShowMode(mode)
+      keepCanvasFocus(rootRef.current)
+    },
+    [flow, select, setFocus, setShowMode],
+  )
+
   const { focusFile, onFocusFile, focusLibrary, freeStepName, freshTemplateLook, addToCanvas } =
     usePanelLink({ wf, state, flow, rootRef, insetsRef, setFocus, addStep })
 
@@ -348,6 +384,9 @@ function Shell(props: {
     handleKeyDown(event, {
       state,
       runId,
+      showing,
+      toggleMode: () => setCanvasMode(showing ? 'edit' : 'show'),
+      fitShow: () => showFit.current?.(),
       quick,
       setQuick,
       select,
@@ -461,7 +500,29 @@ function Shell(props: {
                     hidden={state.phase === 'loading' && shown === null}
                     dim={canvasHold.dim}
                   >
-                    {shown !== null && (
+                    {shown !== null && showing && (
+                      <ShowCanvas
+                        t={t}
+                        doc={shown.doc}
+                        analysis={shown.analysis}
+                        pick={show.pick}
+                        loadKey={shown.key}
+                        insets={insets}
+                        memories={memories.entries}
+                        workflows={wf.catalog?.workflows}
+                        display={canvasDisplay}
+                        from={showFrom.current}
+                        peekAction={t('show.peek.edit')}
+                        onPeekAction={(id) => {
+                          locateAfterEdit.current = id
+                          setCanvasMode('edit')
+                        }}
+                        onExit={() => setCanvasMode('edit')}
+                        fitRef={showFit}
+                        onSettled={() => setTemplateSettled(true)}
+                      />
+                    )}
+                    {shown !== null && !showing && (
                       <Canvas
                         t={t}
                         doc={shown.doc}
@@ -477,7 +538,15 @@ function Shell(props: {
                         onSelect={select}
                         onRequestAdd={requestAdd}
                         onDropSource={(source, at) => void addStep(source, at)}
-                        onSettled={() => setTemplateSettled(true)}
+                        onSettled={() => {
+                          setTemplateSettled(true)
+                          const rects = flyFrom.current
+                          flyFrom.current = null
+                          if (rects !== null) landEdit(rootRef.current, rects)
+                          const id = locateAfterEdit.current
+                          locateAfterEdit.current = null
+                          if (id !== null) locate(id)
+                        }}
                         onStarter={() => {
                           wf.edit({ type: 'addGraph', ...starterGraph(t) })
                           fitSoon()
@@ -519,7 +588,8 @@ function Shell(props: {
                       t={t}
                       keysOpen={keysOpen}
                       setKeysOpen={setKeysOpen}
-                      onFit={() => fitAll()}
+                      onFit={() => (showing ? showFit.current?.() : fitAll())}
+                      show={showing}
                     />
                   )}
 
@@ -634,6 +704,12 @@ function Shell(props: {
                   onOpenWorkflow={openTemplate}
                   onNewWorkflow={newWorkflow}
                   onReloadRun={() => reloadRun.current?.()}
+                  canvas={{
+                    mode: show.mode,
+                    onMode: setCanvasMode,
+                    pick: show.pick,
+                    onPick: show.setPick,
+                  }}
                 />
               </div>
             </ModalHostProvider>
