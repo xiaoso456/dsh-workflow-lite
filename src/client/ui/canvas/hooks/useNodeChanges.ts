@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — React Flow 报上来的节点变化：记下量出的尺寸，拖动中只改临时坐标，松手一次写进文档。
+ * dsh-workflow-lite — React Flow 报上来的节点变化：记下量出的尺寸（卡片歪着时变了大小的，摆正后再量连接点），
+ * 拖动中只改临时坐标，松手一次写进文档。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useNodeChanges
  */
@@ -17,6 +18,8 @@ export interface NodeChangesInput {
   draggingRef: React.MutableRefObject<Record<string, Point>>
   setSized: React.Dispatch<React.SetStateAction<number>>
   setDragging: React.Dispatch<React.SetStateAction<Record<string, Point>>>
+  /** 量过的卡又变了大小：卡片这时歪着的话，摆正后再量一次连接点（见 `useSteadyHandles`）。 */
+  steady(id: string): void
   onEdit(edit: Edit): void
 }
 
@@ -25,6 +28,7 @@ export function useNodeChanges({
   draggingRef,
   setSized,
   setDragging,
+  steady,
   onEdit,
 }: NodeChangesInput) {
   const onNodesChange = useCallback(
@@ -36,12 +40,14 @@ export function useNodeChanges({
       for (const change of changes) {
         if (change.type === 'dimensions' && change.dimensions !== undefined) {
           const before = sizes.get(change.id)
-          if (
-            before === undefined ||
+          if (before === undefined) {
+            resized = true
+          } else if (
             Math.abs(before.width - change.dimensions.width) > 0.5 ||
             Math.abs(before.height - change.dimensions.height) > 0.5
           ) {
             resized = true
+            steady(change.id)
           }
           sizes.set(change.id, change.dimensions)
           continue
@@ -63,7 +69,7 @@ export function useNodeChanges({
       }
       if (moved !== null) setDragging(moved)
     },
-    [onEdit],
+    [onEdit, steady],
   )
   return onNodesChange
 }

@@ -56,6 +56,7 @@ import { useCardSizes } from './hooks/useCanvasGeometry.ts'
 import { useConnectionDrag } from './hooks/useConnectionDrag.ts'
 import { useCulledFlow } from './hooks/useCulling.ts'
 import { useNodeChanges } from './hooks/useNodeChanges.ts'
+import { useSteadyHandles } from './hooks/useSteadyHandles.ts'
 import { useStepDrop } from './hooks/useStepDrop.ts'
 import { useViewportRestore } from './hooks/useViewportRestore.ts'
 import { MAX_ZOOM, MIN_ZOOM, useWheelZoom } from './hooks/useWheelZoom.ts'
@@ -417,11 +418,13 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   )
   useCanvasExits(wrapRef, props.loadKey, flowIds)
 
+  const steady = useSteadyHandles()
   const onNodesChange = useNodeChanges({
     sizes,
     draggingRef,
     setSized,
     setDragging,
+    steady,
     onEdit,
   })
 
