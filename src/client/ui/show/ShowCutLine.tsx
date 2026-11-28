@@ -10,10 +10,9 @@
  */
 
 import type { Box, ShowCut, ShowLine } from '../../model/showLayout.ts'
-import { flowArrow } from '../faces/FlowArrows.tsx'
 import lineFace from '../faces/line.module.css'
 import { cx } from '../kit/cx.ts'
-import { WHEN_COLOR } from '../kit/lineColors.ts'
+import type { LinePaint } from './linePaint.ts'
 import css from './show.module.css'
 
 export interface ShowCutLineProps {
@@ -23,6 +22,8 @@ export interface ShowCutLineProps {
   maskId: string
   /** 遮罩管的范围（整张图）。 */
   area: Box
+  /** 线色和箭头。 */
+  paint: LinePaint
   walked: boolean
   lit: boolean
   /** 活起来：垫光晕。 */
@@ -51,7 +52,7 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
     line.orderOnly && lineFace.orderOnly,
     css.line,
   )
-  const color = WHEN_COLOR[line.when]
+  const { color, arrow } = props.paint
   const hover = {
     onPointerEnter: () => props.onHover(true),
     onPointerLeave: () => props.onHover(false),
@@ -85,7 +86,7 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
           d={line.path}
           data-lit={props.lit}
           style={{ stroke: color }}
-          markerEnd={flowArrow(line.when)}
+          markerEnd={arrow}
         />
       </g>
       {[cut.from, cut.to].map(([x, y]) => (

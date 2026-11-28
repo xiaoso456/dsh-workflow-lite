@@ -10,6 +10,7 @@
  */
 
 import { memo, useId, useState } from 'react'
+import type { StepColor } from '../../../shared/appearance.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import type { NodeStatus } from '../../../shared/runState.ts'
@@ -19,7 +20,7 @@ import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import face from '../faces/card.module.css'
-import { FlowArrowDefs, flowArrow } from '../faces/FlowArrows.tsx'
+import { FlowArrowDefs } from '../faces/FlowArrows.tsx'
 import { FlowStreaks } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
 import { LineChip } from '../faces/LineChip.tsx'
@@ -35,6 +36,7 @@ import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { FadeRing } from '../motion/marks.tsx'
 import tone from '../trigger/stateTone.module.css'
 import { TriggerMark } from '../trigger/TriggerMark.tsx'
+import { type LinePaint, linePaint, tintedBy } from './linePaint.ts'
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
 import { DockBox } from './ShowDockBox.tsx'
@@ -87,6 +89,19 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
   // 遮罩 id 放进 url(#…) 里：只留字母数字。
   const maskBase = `wl-show${useId().replace(/[^a-zA-Z0-9]/g, '')}`
   const byId = new Map(doc.nodes.map((node) => [node.id, node]))
+  /** 步骤的颜色（线跟着出发那一步的颜色）。 */
+  const colorOf = (id: string): StepColor | undefined => {
+    const node = byId.get(id)
+    return node !== undefined && isStep(node) ? lookOf(node.id, node.data).color : undefined
+  }
+  const paintOf = (line: ShowLine): LinePaint => linePaint(line, colorOf(line.source))
+  /** 接出去的线跟着自己颜色的步骤：序号角片顺着描边接到线头上；实例里线都没走到时跟着一起淡。 */
+  const tails = new Map<string, boolean>()
+  for (const line of layout.lines) {
+    if (!tintedBy(line, colorOf(line.source))) continue
+    const walked = run === undefined || run.taken.has(line.id)
+    tails.set(line.source, (tails.get(line.source) ?? false) || walked)
+  }
   const lit = new Set<string>()
   // 悬停断开画的线：两头的步骤一起亮。
   const hoverLine = layout.lines.find((line) => line.id === hover.line)
@@ -158,6 +173,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 line={line}
                 cut={line.cut}
                 maskId={`${maskBase}-cut-${index}`}
+                paint={paintOf(line)}
                 area={{ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }}
                 walked={walked}
                 lit={lineLit(line)}
@@ -167,7 +183,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
               />
             )
           }
-          const color = WHEN_COLOR[line.when]
+          const { color, arrow } = paintOf(line)
           return (
             <g key={line.id} className={css.line} data-walked={walked}>
               <path
@@ -187,7 +203,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 data-back={line.back || undefined}
                 data-lit={lineLit(line)}
                 style={{ stroke: color }}
-                markerEnd={flowArrow(line.when)}
+                markerEnd={arrow}
               />
             </g>
           )
@@ -212,7 +228,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
           <FlowStreaks
             key={`streak-${line.id}`}
             path={line.path}
-            color={WHEN_COLOR[line.when]}
+            color={paintOf(line).color}
             active={!line.orderOnly && lineActive(line) && (line.cut === null || lineLit(line))}
           />
         ))}
@@ -229,7 +245,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             style={
               {
                 transform: `translate(${line.chip.x}px, ${line.chip.y}px) translate(-50%, -50%)`,
-                '--wl-chip': WHEN_COLOR[line.when],
+                '--wl-chip': paintOf(line).color,
               } as React.CSSProperties
             }
             text={text}
@@ -346,6 +362,9 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             <span className={css.num} data-testid="wl-show-step-num">
               {step.num}
             </span>
+            {tails.has(step.id) && (
+              <span className={css.numTail} data-walked={tails.get(step.id)} aria-hidden="true" />
+            )}
             <div className={cx(face.head, css.stepHead)}>
               <StepMark look={look} />
               {/* 名字被省略时不另弹提示：悬停弹出的短卡里写全。 */}

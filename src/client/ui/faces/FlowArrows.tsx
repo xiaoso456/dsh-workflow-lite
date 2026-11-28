@@ -7,6 +7,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/faces/FlowArrows
  */
 
+import { STEP_COLORS, type StepColor } from '../../../shared/appearance.ts'
 import type { WhenKind } from '../../model/whenKind.ts'
 import { WHEN_COLOR } from '../kit/lineColors.ts'
 
@@ -15,14 +16,25 @@ const KINDS: readonly WhenKind[] = ['always', 'pass', 'fail', 'custom']
 /** 某种条件的线的箭头，放进 `marker-end`。 */
 export const flowArrow = (kind: WhenKind): string => `url(#wl-flow-arrow-${kind})`
 
-/** 四种条件各一个箭头（放在画线的那个 `<svg>` 里）。 */
+/** 染成步骤色的线的箭头（展示画布里无条件的线跟着出发那一步的颜色）。 */
+export const stepArrow = (color: StepColor): string => `url(#wl-flow-arrow-step-${color})`
+
+const ARROWS: readonly { id: string; color: string }[] = [
+  ...KINDS.map((kind) => ({ id: `wl-flow-arrow-${kind}`, color: WHEN_COLOR[kind] })),
+  ...STEP_COLORS.map((color) => ({
+    id: `wl-flow-arrow-step-${color}`,
+    color: `var(--wl-c-${color})`,
+  })),
+]
+
+/** 四种条件、九种步骤色各一个箭头（放在画线的那个 `<svg>` 里）。 */
 export function FlowArrowDefs(): React.JSX.Element {
   return (
     <defs>
-      {KINDS.map((kind) => (
+      {ARROWS.map(({ id, color }) => (
         <marker
-          key={kind}
-          id={`wl-flow-arrow-${kind}`}
+          key={id}
+          id={id}
           viewBox="-10 -10 20 20"
           refX="0"
           refY="0"
@@ -34,7 +46,7 @@ export function FlowArrowDefs(): React.JSX.Element {
             points="-5,-4 0,0 -5,4 -5,-4"
             strokeLinecap="round"
             strokeLinejoin="round"
-            style={{ stroke: WHEN_COLOR[kind], fill: WHEN_COLOR[kind], strokeWidth: 1 }}
+            style={{ stroke: color, fill: color, strokeWidth: 1 }}
           />
         </marker>
       ))}

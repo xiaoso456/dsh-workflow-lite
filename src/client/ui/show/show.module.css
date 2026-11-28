@@ -194,7 +194,8 @@ path.line[data-lit="true"] {
 
 /*
  * 步骤卡：长相、悬停、选中环（短卡开着）、运行态都是 faces/card.module.css，和编辑画布的步骤卡同一套；
- * 这里只管排法（一行标题，开着「步骤说明」时下面一行）和动效时长（位置用的是 transform，悬停浮起走 translate）。
+ * 这里只管排法（一行标题，开着「步骤说明」时下面一行）和动效时长（位置用的是 transform）。
+ * 悬停不浮起（编辑画布的步骤卡会）：序号角片和接出去的线连成一笔，卡片一动就和线头错开。
  */
 .step {
   display: flex;
@@ -207,9 +208,20 @@ path.line[data-lit="true"] {
   transition:
     transform 420ms var(--wl-ease-out),
     height 300ms var(--wl-ease-out),
-    translate 340ms var(--wl-spring),
     border-color 120ms linear,
     opacity 160ms linear;
+}
+
+.step:hover {
+  translate: none;
+}
+
+/*
+ * 不带投影：线画在卡片底下一层，柔和的大投影（往下 6px、糊开 20px）会把每条线挨着卡片的那一小段压暗，
+ * 角片亮、线头暗、再往外又亮，看着像拼上去的；箭头尖那头也一样。展示画布靠描边分卡片就够了。
+ */
+.step {
+  box-shadow: none;
 }
 
 /* 卡片、停靠条点了不像按钮那样按下去：压过外壳给所有 role="button" 的按下回弹。 */
@@ -254,6 +266,26 @@ path.line[data-lit="true"] {
   line-height: 20px;
   text-align: center;
   pointer-events: none;
+}
+
+/*
+ * 接出去的线跟着这一步的颜色时：角片顺着右边那段描边往下延到线头（卡片半高），角片和线连成一笔。
+ * 盖在描边上（往外挪 1px），从角片底边（第 21px）起；实例里线没走到时跟着线一起淡。
+ */
+.numTail {
+  position: absolute;
+  top: 20px;
+  right: -1px;
+  z-index: 1;
+  width: 1px;
+  height: calc(50% - 20px);
+  background: var(--wl-tint);
+  pointer-events: none;
+  transition: opacity 200ms linear;
+}
+
+.numTail[data-walked="false"] {
+  opacity: 0.22;
 }
 
 /* 标题行右边给角片让出位置（角片伸进内容区 18px，再空 4px）。 */
