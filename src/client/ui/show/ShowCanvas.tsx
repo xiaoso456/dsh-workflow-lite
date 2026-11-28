@@ -61,6 +61,7 @@ import { dockWidthOf } from './ShowDockBox.tsx'
 import { NO_HOVER, type ShowHover, type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
+import { useLeaving } from './useLeaving.ts'
 import { useLineStages } from './useLineStages.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
@@ -75,6 +76,9 @@ function crisp(view: Viewport): Viewport {
 }
 const NO_NODES: FlowNode[] = []
 const NO_EDGES: FlowEdge[] = []
+
+/** 短卡收起后多挂多久放退场（和样式里 `cardOut` 一致）。 */
+const CARD_EXIT_MS = 140
 
 /** 短卡开着的是哪一张、摆在哪（相对展示画布）、旁边的预览摆在哪、底下还有多少地方。 */
 interface CardAt {
@@ -145,6 +149,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const cardRef = useRef<HTMLDivElement>(null)
   /** 点开的短卡（点步骤、停靠条或键盘走到）；点空白、按 Esc、挪画布才收，指针离开不收。 */
   const [peek, setCard] = useState<CardAt | null>(null)
+  const peekRef = useRef(peek)
+  peekRef.current = peek
+  /** 画着的短卡：收起后多挂一会儿放退场（高亮、键盘走位仍按 `peek`）。 */
+  const { shown: card, leaving: cardLeaving } = useLeaving(peek, CARD_EXIT_MS)
   const [skill, setSkill] = useState<string | null>(null)
   const [live, setLive] = useState<string | null>(null)
   const [enter, setEnter] = useState<Offsets | null>(null)
@@ -403,8 +411,11 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     },
     [closeCard],
   )
-  /** 点步骤、停靠条：直接弹它的短卡。 */
-  const onPick = useCallback((id: string): void => showCard(id), [showCard])
+  /** 点步骤、停靠条：直接弹它的短卡；点的就是开着的那一张，收起。 */
+  const onPick = useCallback(
+    (id: string): void => (peekRef.current?.id === id ? closeCard() : showCard(id)),
+    [showCard, closeCard],
+  )
   /** 短卡里打开一项：Skill 看 SKILL.md，其余交给查看框（网址是链接，不走这里）。 */
   const onOpenItem = useCallback(
     (node: string, item: number): void => {
@@ -418,8 +429,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
 
   const peekId = peek === null ? null : peek.id
   /** 短卡讲的是哪张卡：停靠条讲它所在的资源；只讲一项时（拆开的一条、只有一项的资源组）带上第几项。 */
-  const peekDock = peek === null ? undefined : layout.docks.find((dock) => dock.id === peek.id)
-  const peekItem = peek === null ? null : cardItem(doc, layout, peek.id)
+  const peekDock = card === null ? undefined : layout.docks.find((dock) => dock.id === card.id)
+  const peekItem = card === null ? null : cardItem(doc, layout, card.id)
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 在这一层收展示画布里的按键（左右键、Esc）
     <div
@@ -458,8 +469,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             setLive(null)
             wrapRef.current?.focus({ preventScroll: true })
           }}
-          onMoveStart={() => {
-            setCanvasMoving(true)
+          onMoveStart={() => setCanvasMoving(true)}
+          // 真的动了才收短卡：只按下（点步骤、点空白时画布也会报「开始」）不动，不收——
+          // 否则点开着的那一张会先淡出、再弹出来。
+          onMove={() => {
             if (!steering.current) closeCard()
           }}
           onMoveEnd={(event, view) => {
@@ -500,22 +513,23 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
           </ViewportPortal>
         </ReactFlow>
 
-        {peek !== null && (
+        {card !== null && (
           <ShowCard
             t={t}
             doc={doc}
-            id={peekDock?.node ?? peek.id}
+            id={peekDock?.node ?? card.id}
             item={peekItem}
-            run={run?.nodes[peek.id]}
-            state={props.steps?.[peek.id]}
+            run={run?.nodes[card.id]}
+            state={props.steps?.[card.id]}
             files={run?.files}
             memories={props.memories}
             answers={props.answers}
             host={props.host}
             desktop={props.desktop}
-            at={peek}
-            side={peek.side}
-            room={peek.room}
+            at={card}
+            side={card.side}
+            room={card.room}
+            leaving={cardLeaving}
             aim={aim}
             cardRef={cardRef}
             onOpen={onOpenItem}

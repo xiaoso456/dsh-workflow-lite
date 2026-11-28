@@ -3,25 +3,54 @@
  * 一张卡一个底色，区与区只靠分隔线和留白分开：标题行 → 内容区 → 底部「连着谁」→ 内容预览。
  */
 
+/*
+ * 弹出、收起和别处的浮层一套：入场走 `--wl-spring`，从被点的那一张的方向（`--wl-from`）长出来，
+ * 变换原点也在那一侧；收起时略缩、往回缩，淡出（ShowCanvas 收起后多挂 `useLeaving` 那么久）。
+ */
 @keyframes cardIn {
   from {
     opacity: 0;
-    transform: translateY(4px) scale(0.98);
+    transform: translateX(var(--wl-from, 0px)) scale(0.9);
   }
 }
 
-/* 卡片连同旁边预览卡的外框：判断指针还在不在上面。 */
-/* 位置走 translate：换一张时滑过去（transform 留给弹出来那一下）。 */
+@keyframes cardOut {
+  to {
+    opacity: 0;
+    transform: translateX(calc(var(--wl-from, 0px) * 0.5)) scale(0.96);
+  }
+}
+
+/* 卡片连同旁边预览卡的外框。 */
+/* 位置走 translate：换一张时滑过去（transform 留给弹出来、收起那一下）。 */
 .seat {
+  --wl-from: 0px;
   position: absolute;
   top: 0;
   left: 0;
   z-index: 6;
-  animation: cardIn 160ms var(--wl-ease-out) both;
+  transform-origin: 50% 24px;
+  animation: cardIn 380ms var(--wl-spring) both;
+}
+
+/* 卡片在步骤的右边：从左边（步骤那侧）长出来；在左边反过来。 */
+.seat:is([data-side="right"], [data-side="stack-right"]) {
+  --wl-from: -12px;
+  transform-origin: 0 24px;
+}
+
+.seat:is([data-side="left"], [data-side="stack-left"]) {
+  --wl-from: 12px;
+  transform-origin: 100% 24px;
 }
 
 .seat[data-glide] {
-  transition: translate 160ms var(--wl-ease-out);
+  transition: translate 340ms var(--wl-spring);
+}
+
+.seat[data-leaving] {
+  animation: cardOut 140ms ease-in both;
+  pointer-events: none;
 }
 
 /* 卡片：上面那截（标题到「连着谁」）太长时自己滚，接在底部的预览不跟着滚。 */
@@ -360,23 +389,57 @@ a.where:hover {
 
 /* ── 内容预览 ───────────────────────────────────────────── */
 
-/* 旁边的预览卡。 */
+/*
+ * 旁边的预览卡：从卡片那一侧长出来（同短卡）；指着另一行时纵向滑过去（位置走 translate，不动 top）。
+ * `data-side` 是它摆在卡片的哪一侧（right：在卡片右边，从左边长出来）。
+ */
 .previewSide {
+  --wl-from: 0px;
   position: absolute;
+  top: 0;
   overflow: hidden;
   padding: 0;
-  animation: cardIn 140ms var(--wl-ease-out) both;
+  transform-origin: 50% 24px;
+  transition: translate 280ms var(--wl-spring);
+  animation: cardIn 340ms var(--wl-spring) both;
 }
 
-/* 接在卡片底部的预览（拆开的一条）：上面一条线，展开时淡入。 */
+.previewSide[data-side="right"] {
+  --wl-from: -10px;
+  transform-origin: 0 24px;
+}
+
+.previewSide[data-side="left"] {
+  --wl-from: 10px;
+  transform-origin: 100% 24px;
+}
+
+.previewSide[data-leaving] {
+  animation: cardOut 120ms ease-in both;
+  pointer-events: none;
+}
+
+/* 接在卡片底部的预览（拆开的一条）：上面一条线，展开时淡入、略往下落，收起时淡出。 */
 .previewSeat {
   flex: none;
   border-top: 1px solid var(--wl-line);
-  animation: previewIn 140ms linear both;
+  animation: previewIn 320ms var(--wl-spring) both;
+}
+
+.previewSeat[data-leaving] {
+  animation: previewOut 120ms ease-in both;
+  pointer-events: none;
 }
 
 @keyframes previewIn {
   from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@keyframes previewOut {
+  to {
     opacity: 0;
   }
 }
@@ -452,7 +515,8 @@ a.where:hover {
     animation: none;
   }
 
-  .seat[data-glide] {
+  .seat[data-glide],
+  .previewSide {
     transition: none;
   }
 

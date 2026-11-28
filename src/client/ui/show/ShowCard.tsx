@@ -52,6 +52,8 @@ import css from './showCard.module.css'
 import { answerText, labelOf, nodeTitle } from './showText.ts'
 import type { Aim } from './useAim.ts'
 import { useHoverIntent } from './useHoverIntent.ts'
+import { useLeaving } from './useLeaving.ts'
+import { useSwapIn } from './useSwapIn.ts'
 
 /** 短卡的宽度（摆位时要用）。 */
 export const CARD_W = 272
@@ -69,6 +71,8 @@ const INLINE_MIN = 120
 
 /** 内容预览的时机：比短卡快些（已经在卡里了）。 */
 const PREVIEW_TIMING = { open: 200, close: 200, warm: 400 }
+/** 预览收起后多挂多久放退场（和样式里 `cardOut` 一致）。 */
+const PREVIEW_EXIT_MS = 120
 
 /**
  * 旁边的预览卡摆在短卡哪儿：`right` / `left` 是挨着卡片的那一侧；两边都放不下时叠在卡片下面（下面不够就上面），
@@ -78,6 +82,8 @@ export type PreviewSide = 'left' | 'right' | 'stack-right' | 'stack-left'
 
 /** 卡里预览的是哪个资源的第几项，指着的那一行多高（相对卡片顶边，旁边的预览和它对齐）。 */
 interface PreviewAt {
+  /** 这份预览是哪一张卡的（卡换了，上一张的预览不算）。 */
+  owner: string
   node: string
   item: number
   top: number
@@ -109,6 +115,8 @@ export interface ShowCardProps {
   aim: Aim
   /** 卡片本身（量高度，卡片太高时往上挪）。 */
   cardRef: React.RefObject<HTMLDivElement>
+  /** 正在收起（退场动画放着）：不接指针。 */
+  leaving: boolean
   /** 打开某个资源的某一项（查看框）。 */
   onOpen(node: string, item: number): void
   /** 卡片里指着（或键盘停在）哪个资源变了：画布上把它亮出来；卡片收起时报 `null`。 */
@@ -122,6 +130,17 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   const previewRef = useRef<HTMLDivElement>(null)
   const preview = useHoverIntent<PreviewAt>(PREVIEW_TIMING, () =>
     props.aim.toward(previewRef.current?.getBoundingClientRect()),
+  )
+  // 预览只算本卡的：卡换了（同一个组件接着画下一张），上一张的预览不带过来，也不放退场。
+  const owner = `${props.id}#${props.item}`
+  const live = preview.value?.owner === owner ? preview.value : null
+  // 预览收起后多挂一会儿放退场（`shown` 是画的那一份，`live` 是此刻指着的）。
+  const { shown, leaving: previewLeaving } = useLeaving(live, PREVIEW_EXIT_MS, owner)
+  // 换一张卡、换一项预览：新内容淡入。
+  useSwapIn(() => mainRef.current, node === undefined ? null : owner)
+  useSwapIn(
+    () => previewRef.current?.firstElementChild,
+    shown === null ? null : `${shown.node}#${shown.item}`,
   )
   // 预览接在卡片底部（拆开的一条）、它又能预览：摆位时先把预览的地方留出来。
   const inline = props.item !== null
@@ -156,16 +175,16 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   useLayoutEffect(() => {
     setPreview(
       own !== undefined && hasPreview(own, ownItem)
-        ? { node: own.id, item: ownItem, top: 0 }
+        ? { owner, node: own.id, item: ownItem, top: 0 }
         : null,
     )
-  }, [own, ownItem, setPreview])
+  }, [own, ownItem, owner, setPreview])
   // 指着（或键盘停在）的资源报给画布去亮；离开以后它的预览还开着（正在看）就还算它。
   const [touch, setTouch] = useState<{ now: ShowPoint | null; last: ShowPoint | null }>({
     now: null,
     last: null,
   })
-  const viewing = preview.value
+  const viewing = live
   const point =
     touch.now ?? (viewing !== null && touch.last?.node === viewing.node ? touch.last : null)
   const pointNode = point?.node ?? null
@@ -183,7 +202,6 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   }, [])
   if (node === undefined) return null
 
-  const shown = preview.value
   const target = shown === null ? undefined : resourceOf(props.doc, shown.node)
   const inlineHeight = Math.max(INLINE_MIN, Math.min(INLINE_BODY, room + fit.lift - fit.main))
   // 卡片往上挪过：旁边的预览按挪过的位置摆。
@@ -201,10 +219,10 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
         return
       }
       const top = row.getBoundingClientRect().top - (seat.current?.getBoundingClientRect().top ?? 0)
-      preview.enter({ node: resource, item, top })
+      preview.enter({ owner, node: resource, item, top })
     },
     unpoint: preview.cancel,
-    pointed: shown,
+    pointed: live,
     touch: (target) => setTouch((was) => ({ now: target, last: target ?? was.last })),
   }
 
@@ -223,6 +241,12 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
       className={css.seat}
       style={{ translate: `${placed.at.left}px ${placed.at.top}px` }}
       data-glide={glide || undefined}
+      data-side={props.side}
+      data-leaving={props.leaving || undefined}
+      aria-hidden={props.leaving || undefined}
+      // 指针离开卡片连同预览：旁边的预览收起（卡片本身点空白才收）；拆开的一条的预览是它自己的一部分，不收。
+      onPointerEnter={inline ? undefined : preview.hold}
+      onPointerLeave={inline ? undefined : preview.leave}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <div
@@ -238,7 +262,11 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
           {body}
         </div>
         {inline && shown !== null && target !== undefined && (
-          <div ref={previewRef} className={css.previewSeat}>
+          <div
+            ref={previewRef}
+            className={css.previewSeat}
+            data-leaving={previewLeaving || undefined}
+          >
             <ShowItemPreview
               key={`${shown.node}#${shown.item}`}
               t={props.t}
@@ -258,6 +286,8 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
           ref={previewRef}
           className={cx(ui.panel, css.previewSide)}
           style={{ ...previewPlace(placed, shown.top), width: PREVIEW_W }}
+          data-side={props.side}
+          data-leaving={previewLeaving || undefined}
         >
           <ShowItemPreview
             key={`${shown.node}#${shown.item}`}
@@ -281,13 +311,17 @@ function previewPlace(props: ShowCardProps, rowTop: number): React.CSSProperties
   const ceiling = -props.at.top + 8
   if (props.side === 'right' || props.side === 'left') {
     const top = Math.max(ceiling, Math.min(rowTop - 6, props.room - SIDE_H))
-    return props.side === 'right' ? { top, left: CARD_W + GAP } : { top, right: CARD_W + GAP }
+    return props.side === 'right'
+      ? { translate: `0 ${top}px`, left: CARD_W + GAP }
+      : { translate: `0 ${top}px`, right: CARD_W + GAP }
   }
   // 预览只在卡片挂上之后才弹：这时卡片已经量得出高。
   const height = props.cardRef.current?.offsetHeight ?? 0
   const below = height + GAP + SIDE_H <= props.room
   const top = below ? height + GAP : Math.max(ceiling, -GAP - SIDE_H)
-  return props.side === 'stack-right' ? { top, left: 0 } : { top, right: 0 }
+  return props.side === 'stack-right'
+    ? { translate: `0 ${top}px`, left: 0 }
+    : { translate: `0 ${top}px`, right: 0 }
 }
 
 /** 各类卡片共用的东西：属性，加上「指着一项」。 */
