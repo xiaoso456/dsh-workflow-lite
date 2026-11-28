@@ -47,7 +47,7 @@
   padding: 0 4px;
   border-radius: calc(5px * var(--wl-round, 1));
   background: var(--wl-file-tab);
-  color: var(--wl-file);
+  color: var(--wl-kind-file);
   font-family: var(--wl-mono);
   font-size: 9px;
   font-weight: 700;
@@ -55,7 +55,7 @@
 }
 
 .tab[data-kind="text"] {
-  color: var(--wl-c-slate);
+  color: var(--wl-kind-text);
 }
 
 .tab[data-tinted="true"] {

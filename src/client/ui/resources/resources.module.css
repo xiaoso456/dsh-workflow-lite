@@ -2,13 +2,13 @@
  * dsh-workflow-lite — 资源的小图标（Resources.tsx）：属性面板里一行资源、关联菜单用的种类图标。
  *
  * 每种内容一个颜色（只用在小图标上，不和线色抢）：文件 = 文件色、文件夹 = 橄榄、网址 = 青、
- * Skill = 粉、自定义 = 石板灰。画布上的资源卡用同一套（见 canvas.module.css）。
+ * Skill = 粉、文字 = 紫（文件、文字取 `--wl-kind-*`）。画布上的资源卡用同一套（见 canvas.module.css）。
  *
  * 后半是这一屏里只有它用的块：关联已有资源的菜单、新建 / 关联按钮、整份写出 / 更新的小开关。
  */
 
 .resIcon[data-kind="file"] {
-  --wl-kind: var(--wl-file);
+  --wl-kind: var(--wl-kind-file);
 }
 
 .resIcon[data-kind="folder"] {
@@ -24,11 +24,11 @@
 }
 
 .resIcon[data-kind="text"] {
-  --wl-kind: var(--wl-c-slate);
+  --wl-kind: var(--wl-kind-text);
 }
 
 .resIcon[data-kind="many"] {
-  --wl-kind: var(--wl-file);
+  --wl-kind: var(--wl-kind-file);
 }
 
 /* 资源的小图标（清单里的一行、关联菜单）。 */

@@ -427,7 +427,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                       className={css.mark}
                       role="img"
                       aria-label={t('show.mark.files').replace('{n}', String(marks.files))}
-                      style={{ color: 'var(--wl-file)' }}
+                      style={{ color: 'var(--wl-kind-file)' }}
                     >
                       <Icon name="file" size={12} />
                       {marks.files}

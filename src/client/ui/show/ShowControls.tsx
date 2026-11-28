@@ -37,9 +37,9 @@ const PRESET_TEXT: Record<ShowPreset, { name: LocaleKey; sub: LocaleKey }> = {
 
 /** 每种类型的名字、图标与颜色（和编辑画布上的卡片同色）。 */
 export const TYPE_LOOK: Record<ShowType, { name: LocaleKey; icon: IconName; tint: string }> = {
-  resource: { name: 'show.type.resource', icon: 'file', tint: 'var(--wl-file)' },
+  resource: { name: 'show.type.resource', icon: 'file', tint: 'var(--wl-kind-file)' },
   board: { name: 'show.type.board', icon: 'eye', tint: 'var(--wl-accent)' },
-  input: { name: 'show.type.input', icon: 'ask', tint: 'var(--wl-io-ask)' },
+  input: { name: 'show.type.input', icon: 'ask', tint: 'var(--wl-kind-ask)' },
   memory: { name: 'show.type.memory', icon: 'memory', tint: 'var(--wl-memory)' },
   trigger: { name: 'show.type.trigger', icon: 'bolt', tint: 'var(--wl-trigger)' },
 }

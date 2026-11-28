@@ -290,12 +290,12 @@
 /* 输入的图标块：墨色（和交回答的线、画布上的输入卡同色）。 */
 .inputKind {
   background: var(--wl-ask-soft);
-  color: var(--wl-io-ask);
+  color: var(--wl-kind-ask);
 }
 
 .fileKind {
   background: var(--wl-file-soft);
-  color: var(--wl-file);
+  color: var(--wl-kind-file);
 }
 
 /* 瑞士：分组小标题改成加粗、加宽字距的大写小字（见 shell.module.css 的 data-look）。 */

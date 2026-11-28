@@ -140,6 +140,14 @@
     color-mix(in srgb, var(--wl-d-c-amber) 16%, transparent)
   );
 
+  /*
+   * 资源里文件、文字、提问三种内容的图标色（取自步骤色板）：只给小图标、标签用，线、虚线框、卡片描边不跟着。
+   * 文件夹、网址、Skill 另有各自的色（faces/kindTint.module.css）。
+   */
+  --wl-kind-file: var(--wl-c-blue);
+  --wl-kind-text: var(--wl-c-violet);
+  --wl-kind-ask: var(--wl-c-coral);
+
   /* 输入节点：用户的话，用一档中性的墨色（和七种线色都不撞，见 lines.ts）。 */
   --wl-io-ask: light-dark(var(--wl-l-ask), var(--wl-d-ask));
   --wl-ask-soft: light-dark(

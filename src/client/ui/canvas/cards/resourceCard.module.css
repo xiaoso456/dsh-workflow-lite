@@ -12,7 +12,7 @@
 
 .fileTabMark {
   display: grid;
-  color: var(--wl-file);
+  color: var(--wl-kind-file);
   opacity: 0.85;
 }
 
@@ -95,7 +95,7 @@
   height: 22px;
   border-radius: calc(6px * var(--wl-round, 1));
   background: var(--wl-file-tab);
-  color: var(--wl-file);
+  color: var(--wl-kind-file);
 }
 
 .resName {

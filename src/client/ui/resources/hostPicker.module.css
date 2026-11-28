@@ -4,7 +4,7 @@
 
 .headIcon {
   background: var(--wl-file-tab);
-  color: var(--wl-file);
+  color: var(--wl-kind-file);
 }
 
 /* ── 地址输入与常用位置 ─────────────────── */

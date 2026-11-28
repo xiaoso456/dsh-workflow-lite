@@ -354,7 +354,7 @@
   height: 26px;
   border-radius: calc(7px * var(--wl-round, 1));
   background: var(--wl-ask-soft);
-  color: var(--wl-io-ask);
+  color: var(--wl-kind-ask);
 }
 
 /* 触发卡片的小图标：触发色的闪电。 */
