@@ -1,0 +1,140 @@
+/*
+ * 单选卡片组（ChoiceCards.tsx）。
+ * 选中的强调色底和描边是一块在卡片之间滑动的选中框（`.thumb`，motion/thumb.tsx 的 PickThumb）；
+ * 卡自己只画平时的描边（伪元素，选中时淡掉），图标块的强调色也是淡入的一层。右上角出一个勾。
+ */
+
+.grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(var(--wl-choice-cols, 2), minmax(0, 1fr));
+  gap: 8px;
+}
+
+.card {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1px 10px;
+  align-items: center;
+  padding: 9px 28px 9px 9px;
+  border: 1px solid transparent;
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: transparent;
+  color: var(--wl-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    transform 120ms var(--wl-ease),
+    background-color 120ms linear;
+}
+
+.card[data-icon="true"] {
+  grid-template-columns: 28px minmax(0, 1fr);
+}
+
+.card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border: 1px solid var(--wl-line);
+  border-radius: inherit;
+  pointer-events: none;
+  transition: opacity 160ms linear;
+}
+
+.card:hover {
+  background: var(--wl-hover);
+}
+
+.card:hover::before {
+  border-color: var(--wl-line-strong);
+}
+
+.card:active {
+  transform: scale(0.985);
+}
+
+.card:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: 1px;
+}
+
+.card[aria-checked="true"]::before {
+  opacity: 0;
+}
+
+/* 选中的卡上不再叠悬停底色：选中框的浅蓝底就是它的底。 */
+.card[aria-checked="true"] {
+  transition: background-color 120ms linear;
+}
+
+.card[aria-checked="true"]:hover {
+  background: transparent;
+}
+
+.thumb {
+  border: 1px solid var(--wl-accent);
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+}
+
+/* 图标块：灰底上叠一层强调色（选中时淡入），图标也是灰、白两枚叠着交叉淡。 */
+.icon {
+  position: relative;
+  display: grid;
+  grid-row: span 2;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text-2);
+  --wl-on: var(--wl-accent-on);
+}
+
+.icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--wl-accent);
+  opacity: 0;
+  transition: opacity 200ms linear;
+}
+
+.icon > * {
+  position: relative;
+}
+
+.card[aria-checked="true"] .icon::before {
+  opacity: 1;
+}
+
+.title {
+  font-size: var(--wl-fs-body);
+  font-weight: 600;
+}
+
+.desc {
+  grid-column: -2;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  line-height: 1.5;
+}
+
+/* 选中标记：全局统一的圆形勾选（ui.module.css 的 .check），这里只摆在卡片右上角。 */
+.check {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .card::before,
+  .icon::before {
+    transition: none;
+  }
+}

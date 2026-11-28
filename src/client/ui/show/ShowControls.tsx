@@ -18,6 +18,7 @@ import {
 import type { LocaleKey, T } from '../../i18n.ts'
 import { SHOW_TYPES, type ShowPick, type ShowType } from '../../model/showLayout.ts'
 import top from '../chrome/topbar.module.css'
+import { ChoiceCards } from '../kit/ChoiceCards.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
@@ -178,21 +179,18 @@ export function ShowPicker(props: {
       }
     >
       <p className={css.head}>{t('show.pick.common')}</p>
-      <div className={css.presets}>
-        {SHOW_PRESETS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            className={css.preset}
-            aria-pressed={preset === item}
-            data-testid={`wl-show-preset-${item}`}
-            onClick={() => props.onPick({ ...pick, types: PRESET_TYPES[item] })}
-          >
-            <span className={css.presetName}>{t(PRESET_TEXT[item].name)}</span>
-            <span className={css.presetSub}>{t(PRESET_TEXT[item].sub)}</span>
-          </button>
-        ))}
-      </div>
+      <ChoiceCards
+        className={css.presets}
+        label={t('show.pick.common')}
+        value={preset}
+        options={SHOW_PRESETS.map((item) => ({
+          value: item,
+          title: t(PRESET_TEXT[item].name),
+          desc: t(PRESET_TEXT[item].sub),
+          testId: `wl-show-preset-${item}`,
+        }))}
+        onChange={(item) => props.onPick({ ...pick, types: PRESET_TYPES[item] })}
+      />
       <p className={css.head}>{t('show.pick.byType')}</p>
       <div className={css.row} data-wl-tip={t('show.type.stepLocked')}>
         <span className={css.typeIcon} style={{ color: 'var(--wl-accent)' }}>

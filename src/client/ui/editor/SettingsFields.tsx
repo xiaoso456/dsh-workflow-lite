@@ -20,13 +20,12 @@ import {
   type ReusePolicy,
 } from '../../../shared/types.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
+import { ChoiceCards } from '../kit/ChoiceCards.tsx'
 import { cx } from '../kit/cx.ts'
 import { HelpList, HelpTip } from '../kit/HelpTip.tsx'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import { Segmented } from '../kit/Segmented.tsx'
 import ui from '../kit/ui.module.css'
-import { CheckBox, FadeMark } from '../motion/marks.tsx'
-import { PickThumb } from '../motion/thumb.tsx'
 import { FieldHead } from '../panel/FieldHead.tsx'
 import css from '../panel/panel.module.css'
 import s from './settings.module.css'
@@ -74,32 +73,19 @@ export function ModeGroup(props: {
           />
         }
       />
-      <div className={s.modes} role="radiogroup" aria-label={t('settings.mode')}>
-        <PickThumb layout={props.mode} className={s.modeThumb} />
-        {EXECUTION_MODES.map((value) => {
-          const text = MODE_TEXT[value]
-          return (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={props.mode === value}
-              className={s.mode}
-              data-testid={`wl-settings-mode-${value}`}
-              onClick={() => props.onMode(value)}
-            >
-              <span className={s.modeIcon}>
-                <FadeMark on={props.mode === value}>
-                  <Icon name={text.icon} size={16} />
-                </FadeMark>
-              </span>
-              <span className={s.modeTitle}>{t(text.title)}</span>
-              <span className={s.modeDesc}>{t(text.desc)}</span>
-              <CheckBox className={s.modeCheck} on={props.mode === value} />
-            </button>
-          )
-        })}
-      </div>
+      <ChoiceCards
+        className={s.modes}
+        label={t('settings.mode')}
+        value={props.mode}
+        options={EXECUTION_MODES.map((value) => ({
+          value,
+          icon: MODE_TEXT[value].icon,
+          title: t(MODE_TEXT[value].title),
+          desc: t(MODE_TEXT[value].desc),
+          testId: `wl-settings-mode-${value}`,
+        }))}
+        onChange={props.onMode}
+      />
       <div className={s.rows}>
         <div className={s.row} data-off={off} data-testid="wl-settings-reuse-row">
           <span className={s.rowIcon}>

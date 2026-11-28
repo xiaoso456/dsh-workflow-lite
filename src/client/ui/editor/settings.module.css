@@ -42,140 +42,12 @@
   gap: 8px;
 }
 
-/* ── 执行方式：四张卡，两两一行 ───────────────────────────── */
-
-.modes {
-  position: relative;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
+/* ── 执行方式：四张卡，两两一行（卡片本身见 kit/ChoiceCards） ── */
 
 @container (max-width: 520px) {
   .modes {
-    grid-template-columns: minmax(0, 1fr);
+    --wl-choice-cols: 1;
   }
-}
-
-/*
- * 一种执行方式 = 一张可选的卡：图标、名字、一句话。
- * 选中的强调色底和描边是一块在四张卡之间滑动的选中框（`.modeThumb`，motion/thumb.tsx 的 PickThumb）；
- * 卡自己只画平时的描边（伪元素，选中时淡掉），图标块的强调色也是淡入的一层。右上角出一个勾。
- */
-.mode {
-  position: relative;
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr);
-  gap: 1px 10px;
-  align-items: center;
-  padding: 9px 28px 9px 9px;
-  border: 1px solid transparent;
-  border-radius: calc(10px * var(--wl-round, 1));
-  background: transparent;
-  color: var(--wl-text);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition:
-    transform 120ms var(--wl-ease),
-    background-color 120ms linear;
-}
-
-.mode::before {
-  content: "";
-  position: absolute;
-  inset: -1px;
-  border: 1px solid var(--wl-line);
-  border-radius: inherit;
-  pointer-events: none;
-  transition: opacity 160ms linear;
-}
-
-.mode:hover {
-  background: var(--wl-hover);
-}
-
-.mode:hover::before {
-  border-color: var(--wl-line-strong);
-}
-
-.mode:active {
-  transform: scale(0.985);
-}
-
-.mode:focus-visible {
-  outline: 2px solid var(--wl-accent);
-  outline-offset: 1px;
-}
-
-.mode[aria-checked="true"]::before {
-  opacity: 0;
-}
-
-/* 选中的卡上不再叠悬停底色：选中框的浅蓝底就是它的底。 */
-.mode[aria-checked="true"] {
-  transition: background-color 120ms linear;
-}
-
-.mode[aria-checked="true"]:hover {
-  background: transparent;
-}
-
-.modeThumb {
-  border: 1px solid var(--wl-accent);
-  border-radius: calc(10px * var(--wl-round, 1));
-  background: var(--wl-accent-soft);
-}
-
-/* 图标块：灰底上叠一层强调色（选中时淡入），图标也是灰、白两枚叠着交叉淡。 */
-.modeIcon {
-  position: relative;
-  display: grid;
-  grid-row: span 2;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: calc(8px * var(--wl-round, 1));
-  background: var(--wl-fill);
-  color: var(--wl-text-2);
-  --wl-on: var(--wl-accent-on);
-}
-
-.modeIcon::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--wl-accent);
-  opacity: 0;
-  transition: opacity 200ms linear;
-}
-
-.modeIcon > * {
-  position: relative;
-}
-
-.mode[aria-checked="true"] .modeIcon::before {
-  opacity: 1;
-}
-
-.modeTitle {
-  font-size: var(--wl-fs-body);
-  font-weight: 600;
-}
-
-.modeDesc {
-  grid-column: 2;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
-  line-height: 1.5;
-}
-
-/* 选中标记：全局统一的圆形勾选（ui.module.css 的 .check），这里只摆在卡片右上角。 */
-.modeCheck {
-  position: absolute;
-  top: 8px;
-  right: 8px;
 }
 
 /* ── 一行一项：图标、名字 +「?」、一句话、右边的控件 ─────── */
@@ -316,10 +188,7 @@ label.row:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .page,
-  .page[data-hidden],
-  .mode,
-  .mode::before,
-  .modeIcon::before {
+  .page[data-hidden] {
     transition: none;
   }
 }

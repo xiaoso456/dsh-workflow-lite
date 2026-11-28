@@ -93,7 +93,7 @@
 }
 
 .pop {
-  width: 300px;
+  width: 320px;
   padding: 10px;
 }
 
@@ -104,44 +104,7 @@
 }
 
 .presets {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
   margin-bottom: 12px;
-}
-
-.preset {
-  display: grid;
-  gap: 1px;
-  padding: 8px 10px;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(9px * var(--wl-round, 1));
-  background: transparent;
-  color: var(--wl-text);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background-color 160ms var(--wl-ease-out),
-    border-color 160ms var(--wl-ease-out);
-}
-
-.preset:hover {
-  background: var(--wl-hover);
-}
-
-.preset[aria-pressed="true"] {
-  border-color: var(--wl-accent);
-  background: var(--wl-accent-soft);
-}
-
-.presetName {
-  font-weight: 600;
-  font-size: var(--wl-fs-body);
-}
-
-.presetSub {
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-meta);
 }
 
 .row {
@@ -177,18 +140,4 @@
   min-width: 0;
   color: var(--wl-text);
   font-size: var(--wl-fs-body);
-}
-
-:global([data-look="swiss"]) .preset {
-  border-width: 0 0 1px;
-}
-
-:global([data-look="swiss"]) .preset[aria-pressed="true"] {
-  background: var(--wl-text);
-  color: var(--wl-panel);
-}
-
-:global([data-look="swiss"]) .preset[aria-pressed="true"] .presetSub {
-  color: inherit;
-  opacity: 0.75;
 }
