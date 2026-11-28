@@ -4,13 +4,14 @@
  * 一张卡分几区，区与区之间一条线：标题行 → 内容区 → 底部「连着谁」。
  * - 步骤：实例里的结果（失败原因或摘要，下面一行用时、轮次）、提示词；底部读、写、问、记忆。
  * - 资源：一项一行（图标、名字、一个最要紧的信息，实例里写没写出来）；底部谁读、谁写。
- * - 资源组拆开的一条：只讲这一项（名字、位置），标出属于哪个资源组和组的说明，旁边直接弹它的预览。
+ * - 资源组拆开的一条：只讲这一项（名字、位置），标出属于哪个资源组和组的说明，卡片底部直接摆出它的预览。
  * - 执行前提问：选项（回答了的标出来）；底部谁问。记忆：说明；底部谁读、谁写。
  *
  * 长文字（提示词、摘要、失败原因）和右栏同一块：只露两行，点它或小眼睛弹窗看全文。
- * 指着卡里的一项或一个小签，旁边弹它的内容预览（{@link ShowItemPreview}）；点它打开完整的查看框，网址直接在浏览器开。
- * 预览弹着时，离开那一项不收（往预览挪的路上会经过空白和别的项）：往预览去的路上扫过别的项不换，停在哪一项才换成哪一项；
- * 离开整张卡（连同预览）才收。
+ * 指着卡里的一项或一个小签，旁边另开一张预览卡（{@link ShowItemPreview}）：卡里项多，接在下面太占高度。
+ * 拆开的一条卡片本来就短，预览直接接在卡片底部（摆位时先留出地方，展开时卡片不跳；放不下就矮一些）。
+ * 预览开着时离开那一项不收（往预览挪的路上会经过空白和别的项），往预览去的路上扫过别的项不换，
+ * 停在哪一项才换成哪一项；离开整张卡（连同预览）才收。点预览的小眼睛打开完整的查看框，网址直接在浏览器开。
  * 卡片只给看，不放编辑入口。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowCard
@@ -44,7 +45,7 @@ import { itemLocation, itemName, KIND_ICON, KIND_LABEL } from '../kit/resourceUi
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import ui from '../kit/ui.module.css'
 import { dockFace } from './ShowDockBox.tsx'
-import { hasPreview, PREVIEW_W, ShowItemPreview } from './ShowItemPreview.tsx'
+import { hasPreview, OpenButton, ShowItemPreview } from './ShowItemPreview.tsx'
 import css from './showCard.module.css'
 import { answerText, labelOf, nodeTitle } from './showText.ts'
 import type { Aim } from './useAim.ts'
@@ -54,21 +55,26 @@ import { useHoverIntent } from './useHoverIntent.ts'
 export const CARD_W = 272
 /** 卡片上沿最高到哪（让开顶栏）。 */
 export const CARD_TOP = 64
-/** 卡片和预览之间的缝。 */
+/** 旁边那张预览卡的宽、内容区高，整张大约多高（摆位时不让它出视图）。 */
+export const PREVIEW_W = 336
+const SIDE_BODY = 216
+const SIDE_H = 254
+/** 卡片和旁边的预览之间的缝。 */
 const GAP = 8
-/** 预览框大约多高（标题行 + 内容区），摆位时不让它出视图。 */
-const PREVIEW_H = 254
+/** 接在卡片底部的预览：内容区缺省多高、最矮多高。 */
+const INLINE_BODY = 200
+const INLINE_MIN = 120
 
 /** 内容预览的时机：比短卡快些（已经在卡里了）。 */
 const PREVIEW_TIMING = { open: 200, close: 200, warm: 400 }
 
 /**
- * 内容预览摆在短卡哪儿：`right` / `left` 是挨着卡片的那一侧；两边都放不下时叠在卡片下面（下面不够就上面），
+ * 旁边的预览卡摆在短卡哪儿：`right` / `left` 是挨着卡片的那一侧；两边都放不下时叠在卡片下面（下面不够就上面），
  * `stack-right` 往右伸（卡片在指着的那张右边）、`stack-left` 往左伸。都不压住指着的那张。
  */
 export type PreviewSide = 'left' | 'right' | 'stack-right' | 'stack-left'
 
-/** 卡里的一项预览：哪个资源的第几项，摆在多高（相对卡片顶边）。 */
+/** 卡里预览的是哪个资源的第几项，指着的那一行多高（相对卡片顶边，旁边的预览和它对齐）。 */
 interface PreviewAt {
   node: string
   item: number
@@ -80,7 +86,7 @@ export interface ShowCardProps {
   doc: WorkflowDocument
   /** 讲的是哪一张（步骤、资源、提问的节点 id）。 */
   id: string
-  /** 指着的是资源组拆开的一条：第几项（卡片只讲这一项）；其余是 `null`。 */
+  /** 卡片只讲资源组里的一项（拆开的一条、只有一项的组）：第几项；其余是 `null`。 */
   item: number | null
   run: RunNodeDecor | undefined
   /** 实例里这一步的运行记录（摘要、失败原因、起止时间）。 */
@@ -93,9 +99,9 @@ export interface ShowCardProps {
   desktop: Desktop | undefined
   /** 卡片左上角（相对展示画布）；卡片太高、底下放不下时自己往上挪。 */
   at: { left: number; top: number }
-  /** 预览弹在哪儿。 */
+  /** 旁边的预览卡摆在哪儿。 */
   side: PreviewSide
-  /** 卡片顶边往下还有多少地方（预览不出视图）。 */
+  /** 卡片顶边往下还有多少地方（卡片、预览不出视图）。 */
   room: number
   /** 指针往哪去（展示画布记着）：往预览去的路上不换预览。 */
   aim: Aim
@@ -112,28 +118,38 @@ export interface ShowCardProps {
 export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   const node = props.doc.nodes.find((one) => one.id === props.id)
   const seat = useRef<HTMLDivElement>(null)
+  const mainRef = useRef<HTMLDivElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const preview = useHoverIntent<PreviewAt>(PREVIEW_TIMING, () =>
     props.aim.toward(previewRef.current?.getBoundingClientRect()),
   )
-  // 底下放不下整张卡：往上挪到正好放下（最多挪到顶栏下面）；卡片内容变了（实例里刷新）再量。
-  const [lift, setLift] = useState(0)
-  const { cardRef, room } = props
+  // 预览接在卡片底部（拆开的一条）、它又能预览：摆位时先把预览的地方留出来。
+  const inline = props.item !== null
+  const reserve =
+    node !== undefined && isResource(node) && inline && hasPreview(node, props.item ?? 0)
+      ? INLINE_BODY
+      : 0
+  // 底下放不下（卡片连同预览）：往上挪到正好放下（最多挪到顶栏下面）；卡片内容变了（实例里刷新）再量。
+  // 记下挪了多少、预览上面那截多高（预览矮一些时要用）。
+  const [fit, setFit] = useState({ lift: 0, main: 0 })
+  const { room } = props
   const top = props.at.top
   useLayoutEffect(() => {
-    const card = cardRef.current
-    if (card === null) return
+    const main = mainRef.current
+    if (main === null) return
     const measure = (): void => {
-      const over = card.offsetHeight - room
-      setLift(over > 0 ? Math.max(0, Math.min(over, top - CARD_TOP)) : 0)
+      const height = main.offsetHeight
+      const over = height + reserve - room
+      const lift = over > 0 ? Math.max(0, Math.min(over, top - CARD_TOP)) : 0
+      setFit((was) => (was.lift === lift && was.main === height ? was : { lift, main: height }))
     }
     measure()
     const watch = new ResizeObserver(measure)
-    watch.observe(card)
+    watch.observe(main)
     return () => watch.disconnect()
-  }, [cardRef, room, top])
+  }, [reserve, room, top])
 
-  // 拆开的一条：卡片一弹出来就把这一项的预览摆在旁边。
+  // 拆开的一条：卡片一弹出来就把这一项的预览摆在底部。
   const own = node !== undefined && isResource(node) && props.item !== null ? node : undefined
   const ownItem = props.item ?? 0
   const setPreview = preview.set
@@ -144,26 +160,25 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   }, [own, ownItem, setPreview])
   if (node === undefined) return null
 
-  /** 指着卡里的一项：旁边弹它的预览，和它这一行对齐。 */
-  const point = (resource: string, item: number, row: HTMLElement): void => {
-    const top = row.getBoundingClientRect().top - (seat.current?.getBoundingClientRect().top ?? 0)
-    preview.enter({ node: resource, item, top })
-  }
   const shown = preview.value
   const target = shown === null ? undefined : resourceOf(props.doc, shown.node)
-  // 卡片往上挪过：预览按挪过的位置摆。
+  const inlineHeight = Math.max(INLINE_MIN, Math.min(INLINE_BODY, room + fit.lift - fit.main))
+  // 卡片往上挪过：旁边的预览按挪过的位置摆。
   const placed = {
     ...props,
-    at: { ...props.at, top: props.at.top - lift },
-    room: props.room + lift,
+    at: { ...props.at, top: props.at.top - fit.lift },
+    room: room + fit.lift,
   }
-  const place = shown === null ? null : previewPlace(placed, shown.top)
   const env: CardEnv = {
     ...props,
     point: (resource, item, row) => {
       const found = resourceOf(props.doc, resource)
-      if (found !== undefined && hasPreview(found, item)) point(resource, item, row)
-      else preview.leave()
+      if (found === undefined || !hasPreview(found, item)) {
+        preview.leave()
+        return
+      }
+      const top = row.getBoundingClientRect().top - (seat.current?.getBoundingClientRect().top ?? 0)
+      preview.enter({ node: resource, item, top })
     },
     unpoint: preview.cancel,
     pointed: shown,
@@ -177,6 +192,7 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   } else if (isInput(node)) [head, body] = inputCard(env, node)
   else return null
 
+  const open = shown === null ? () => {} : () => props.onOpen(shown.node, shown.item)
   return (
     <div
       ref={seat}
@@ -194,19 +210,42 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
         aria-label={nodeTitle(node, props.memories)}
         data-testid="wl-show-card"
       >
-        <div className={css.head}>{head}</div>
-        {body}
+        <div ref={mainRef} className={css.main}>
+          <div className={css.head}>{head}</div>
+          {body}
+        </div>
+        {inline && shown !== null && target !== undefined && (
+          <div ref={previewRef} className={css.previewSeat}>
+            <ShowItemPreview
+              key={`${shown.node}#${shown.item}`}
+              t={props.t}
+              node={target}
+              item={shown.item}
+              host={props.host}
+              width={CARD_W}
+              height={inlineHeight}
+              titled={false}
+              onOpen={open}
+            />
+          </div>
+        )}
       </div>
-      {shown !== null && target !== undefined && (
-        <div ref={previewRef} className={css.previewSeat} style={place ?? undefined}>
+      {!inline && shown !== null && target !== undefined && (
+        <div
+          ref={previewRef}
+          className={cx(ui.panel, css.previewSide)}
+          style={{ ...previewPlace(placed, shown.top), width: PREVIEW_W }}
+        >
           <ShowItemPreview
             key={`${shown.node}#${shown.item}`}
             t={props.t}
             node={target}
             item={shown.item}
             host={props.host}
-            style={{ width: PREVIEW_W }}
-            onOpen={() => props.onOpen(shown.node, shown.item)}
+            width={PREVIEW_W}
+            height={SIDE_BODY}
+            titled
+            onOpen={open}
           />
         </div>
       )}
@@ -214,17 +253,17 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   )
 }
 
-/** 预览相对卡片（座位）摆哪：挨着时和指着的那一行对齐，叠放时贴卡片下沿或上沿；都不出视图。 */
+/** 旁边的预览卡相对卡片摆哪：挨着时和指着的那一行对齐，叠放时贴卡片下沿或上沿；都不出视图。 */
 function previewPlace(props: ShowCardProps, rowTop: number): React.CSSProperties {
   const ceiling = -props.at.top + 8
   if (props.side === 'right' || props.side === 'left') {
-    const top = Math.max(ceiling, Math.min(rowTop - 6, props.room - PREVIEW_H))
+    const top = Math.max(ceiling, Math.min(rowTop - 6, props.room - SIDE_H))
     return props.side === 'right' ? { top, left: CARD_W + GAP } : { top, right: CARD_W + GAP }
   }
   // 预览只在卡片挂上之后才弹：这时卡片已经量得出高。
   const height = props.cardRef.current?.offsetHeight ?? 0
-  const below = height + GAP + PREVIEW_H <= props.room
-  const top = below ? height + GAP : Math.max(ceiling, -GAP - PREVIEW_H)
+  const below = height + GAP + SIDE_H <= props.room
+  const top = below ? height + GAP : Math.max(ceiling, -GAP - SIDE_H)
   return props.side === 'stack-right' ? { top, left: 0 } : { top, right: 0 }
 }
 
@@ -545,7 +584,8 @@ function ReaderBand(props: { env: CardEnv; node: ResourceNode }) {
 }
 
 /**
- * 资源组拆开的一条：标题是这一项，下面写它在哪（文件、文件夹、网址），再写属于哪个资源组、组的说明；底部谁读、谁写。
+ * 资源组拆开的一条：标题是这一项，下面写它在哪（文件、文件夹、网址），再写属于哪个资源组、组的说明。
+ * 不写谁读谁写：它就停在用它的那一步旁边，画布上已经看得出来。
  * 内容不在卡里列：预览一弹出来就摆在旁边。
  */
 function itemCard(
@@ -578,6 +618,7 @@ function itemCard(
           data-wl-tip={t(made ? 'show.card.made' : 'show.card.notMade')}
         />
       )}
+      {hasPreview(node, index) && <OpenButton t={t} onOpen={() => env.onOpen(node.id, index)} />}
     </>
   )
   const body = (
@@ -607,13 +648,14 @@ function itemCard(
             <Icon name={group.icon} size={12} />
           </span>
           <span className={css.groupName}>{group.title}</span>
-          <span className={css.count}>
-            {t('show.card.items').replace('{n}', String(node.data.items.length))}
-          </span>
+          {node.data.items.length > 1 && (
+            <span className={css.count}>
+              {t('show.card.items').replace('{n}', String(node.data.items.length))}
+            </span>
+          )}
         </p>
         {desc !== '' && <p className={css.desc}>{desc}</p>}
       </div>
-      <ReaderBand env={env} node={node} />
     </>
   )
   return [head, body]

@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 展示模式的内容预览（第二层）：在短卡里指着一项，旁边弹出它的内容。
+ * dsh-workflow-lite — 展示模式的内容预览（第二层）：在短卡里指着一项，卡片底部展开它的内容。
  *
  * 内容就是画布展示卡的展示区（Markdown、文本 / 代码、表格、文件夹、图片、网页），按这一项的种类取默认样式；
  * 实例里读实例的，模板里读「上次执行」的（没开展示的项现问一次）。Skill 排版它的 SKILL.md。
@@ -26,10 +26,6 @@ import { itemName, KIND_ICON, KIND_LABEL } from '../kit/resourceUi.ts'
 import ui from '../kit/ui.module.css'
 import css from './showCard.module.css'
 
-/** 预览框的宽、内容区的高（画布展示卡「中」号上下）。 */
-export const PREVIEW_W = 336
-const PREVIEW_H = 216
-
 /** 这一项有没有内容预览（网址没有：点了直接在浏览器开）。 */
 export function hasPreview(node: ResourceNode, item: number): boolean {
   const entry = node.data.items[item]
@@ -41,10 +37,14 @@ export function ShowItemPreview(props: {
   node: ResourceNode
   item: number
   host: HostAccess | undefined
-  style: React.CSSProperties
+  /** 内容区的宽、高（跟着卡片宽；高按卡片底下还剩多少）。 */
+  width: number
+  height: number
+  /** 带不带标题行（名字 + 小眼睛）；卡片只讲这一项时卡片标题就是它，不再重复。 */
+  titled: boolean
   onOpen(): void
 }): React.JSX.Element | null {
-  const { t, node, item } = props
+  const { t, node, item, width, height } = props
   const env = useContext(DisplayContext)
   const entry = node.data.items[item]
   const want = env?.run === null ? env.latest?.want : env?.run.want
@@ -58,11 +58,11 @@ export function ShowItemPreview(props: {
           ...node.data.view,
           gallery: { time: true, ...node.data.view?.gallery },
           item,
-          width: PREVIEW_W,
-          height: PREVIEW_H,
+          width,
+          height,
         },
       }),
-    [node.data.items, node.data.view, item],
+    [node.data.items, node.data.view, item, width, height],
   )
   if (entry === undefined) return null
   const name = itemName(entry) || t(KIND_LABEL[entry.kind])
@@ -73,31 +73,36 @@ export function ShowItemPreview(props: {
     body = <DisplayBody node={node.id} item={entry} display={display} interactive writing={false} />
   }
   return (
-    <div
-      className={cx(ui.panel, css.preview)}
-      style={{ ...props.style, width: PREVIEW_W }}
-      data-testid="wl-show-preview"
-    >
-      <div className={css.previewHead}>
-        <span className={cx(css.kind, tints.tint)} data-kind={entry.kind}>
-          <Icon name={KIND_ICON[entry.kind]} size={13} />
-        </span>
-        <span className={css.previewTitle}>{name}</span>
-        <button
-          type="button"
-          className={cx(ui.btn, ui.icon, ui.small)}
-          aria-label={t('run.viewAll')}
-          data-wl-tip={t('run.viewAll')}
-          data-testid="wl-show-preview-open"
-          onClick={props.onOpen}
-        >
-          <Icon name="eye" size={15} />
-        </button>
-      </div>
-      <div className={css.previewBody} style={{ height: PREVIEW_H }}>
+    <div className={css.preview} data-testid="wl-show-preview">
+      {props.titled && (
+        <div className={css.previewHead}>
+          <span className={cx(css.kind, tints.tint)} data-kind={entry.kind}>
+            <Icon name={KIND_ICON[entry.kind]} size={13} />
+          </span>
+          <span className={css.previewTitle}>{name}</span>
+          <OpenButton t={t} onOpen={props.onOpen} />
+        </div>
+      )}
+      <div className={css.previewBody} style={{ height }}>
         {body}
       </div>
     </div>
+  )
+}
+
+/** 小眼睛：在查看框里打开这一项（预览标题行里，或卡片只讲这一项时在卡片标题行里）。 */
+export function OpenButton(props: { t: T; onOpen(): void }): React.JSX.Element {
+  return (
+    <button
+      type="button"
+      className={cx(ui.btn, ui.icon, ui.small)}
+      aria-label={props.t('run.viewAll')}
+      data-wl-tip={props.t('run.viewAll')}
+      data-testid="wl-show-preview-open"
+      onClick={props.onOpen}
+    >
+      <Icon name="eye" size={15} />
+    </button>
   )
 }
 

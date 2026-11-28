@@ -56,9 +56,8 @@ import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
-import { CARD_TOP, CARD_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
+import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
-import { PREVIEW_W } from './ShowItemPreview.tsx'
 import { NO_HOVER, type ShowHover, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
@@ -72,7 +71,7 @@ const NO_EDGES: FlowEdge[] = []
 /** 短卡的时机：指着停多久弹、离开多久收、收起后多久之内指别的直接弹。 */
 const CARD_TIMING = { open: 350, close: 200, warm: 600 }
 
-/** 短卡开着的是哪一张、摆在哪（相对展示画布）、内容预览弹在哪边、底下还有多少地方。 */
+/** 短卡开着的是哪一张、摆在哪（相对展示画布）、旁边的预览摆在哪、底下还有多少地方。 */
 interface CardAt {
   id: string
   left: number
@@ -129,6 +128,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     [doc, analysis, pick, dockWidth, view],
   )
   const layoutRef = useRef(layout)
+  const docRef = useRef(doc)
+  docRef.current = doc
   layoutRef.current = layout
 
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
@@ -249,9 +250,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   }, [layout, peek, live, closeCard])
 
   /**
-   * 短卡摆在指着的那张旁边，内容预览弹在短卡外侧：两个都不压住指着的那张。
+   * 短卡摆在指着的那张旁边，预览卡摆在短卡外侧：两个都不压住指着的那张。
    * 先看右边放不放得下卡片连预览，再看左边；都不够时卡片挑放得下的一边，预览叠在卡片上下（往远离它的一侧伸）。
-   * 上沿和它对齐，夹在视图里。
+   * 拆开的一条预览接在卡片底部，只要放得下卡片。上沿和它对齐，夹在视图里。
    */
   const cardAt = useCallback(
     (id: string, viewport: Viewport): CardAt | null => {
@@ -263,9 +264,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const leftEdge = step.x * z + viewport.x - 12
       const min = insets.left + 12
       const limit = wrap.clientWidth - insets.right - 12
-      const both = CARD_W + 8 + PREVIEW_W
+      const one = cardItem(docRef.current, layoutRef.current, id) !== null
+      const both = one ? CARD_W : CARD_W + 8 + PREVIEW_W
       let raw: number
-      let side: CardAt['side']
+      let side: PreviewSide
       if (right + both <= limit) [raw, side] = [right, 'right']
       else if (leftEdge - both >= min) [raw, side] = [leftEdge - CARD_W, 'left']
       else if (right + CARD_W <= limit) [raw, side] = [right, 'stack-right']
@@ -381,8 +383,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   )
 
   const peekId = peek === null ? null : peek.id
-  /** 短卡讲的是哪张卡：指着的是拆开的一条时是它所在的资源，并标出是第几项。 */
+  /** 短卡讲的是哪张卡：停靠条讲它所在的资源；只讲一项时（拆开的一条、只有一项的资源组）带上第几项。 */
   const peekDock = peek === null ? undefined : layout.docks.find((dock) => dock.id === peek.id)
+  const peekItem = peek === null ? null : cardItem(doc, layout, peek.id)
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 在这一层收展示画布里的按键（左右键、Esc）
     <div
@@ -461,7 +464,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             t={t}
             doc={doc}
             id={peekDock?.node ?? peek.id}
-            item={peekDock?.item ?? null}
+            item={peekItem}
             run={run?.nodes[peek.id]}
             state={props.steps?.[peek.id]}
             files={run?.files}
@@ -527,6 +530,19 @@ function useViewSize(
     return () => observer.disconnect()
   }, [wrapRef, left, right])
   return view
+}
+
+/**
+ * 停靠条的短卡只讲一项时是第几项：拆开的一条是它那一项；没拆开、资源组里本来只有一项的也只讲这一项。
+ * 其余（步骤、提问、记忆、多项的组）是 `null`。
+ */
+function cardItem(doc: WorkflowDocument, shown: ShowLayout, id: string): number | null {
+  const dock = shown.docks.find((one) => one.id === id)
+  if (dock === undefined) return null
+  if (dock.item !== null) return dock.item
+  const node = doc.nodes.find((one) => one.id === dock.node)
+  if (node === undefined || !isResource(node) || node.data.preset?.kind === 'memory') return null
+  return node.data.items.length === 1 ? 0 : null
 }
 
 /** 一张步骤或停靠条在展示布局里的框。 */

@@ -1,14 +1,7 @@
 /*
  * 展示模式的悬停卡片（ShowCard.tsx）与内容预览（ShowItemPreview.tsx）。
- * 一张卡一个底色，区与区只靠分隔线和留白分开：标题行 → 内容区 → 底部「连着谁」。
+ * 一张卡一个底色，区与区只靠分隔线和留白分开：标题行 → 内容区 → 底部「连着谁」→ 内容预览。
  */
-
-/* 卡片连同预览的外框：判断指针还在不在上面；预览挂在它旁边。 */
-.seat {
-  position: absolute;
-  z-index: 6;
-  animation: cardIn 160ms var(--wl-ease-out) both;
-}
 
 @keyframes cardIn {
   from {
@@ -17,12 +10,28 @@
   }
 }
 
+/* 卡片连同旁边预览卡的外框：判断指针还在不在上面。 */
+.seat {
+  position: absolute;
+  z-index: 6;
+  animation: cardIn 160ms var(--wl-ease-out) both;
+}
+
+/* 卡片：上面那截（标题到「连着谁」）太长时自己滚，接在底部的预览不跟着滚。 */
 .card {
   display: flex;
   flex-direction: column;
-  max-height: min(70vh, 560px);
-  overflow: auto;
+  max-height: min(80vh, 640px);
+  overflow: hidden;
   padding: 0;
+}
+
+.main {
+  display: flex;
+  flex: 0 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
 }
 
 .head {
@@ -344,9 +353,25 @@ a.where:hover {
 
 /* ── 内容预览 ───────────────────────────────────────────── */
 
-.previewSeat {
+/* 旁边的预览卡。 */
+.previewSide {
   position: absolute;
+  overflow: hidden;
+  padding: 0;
   animation: cardIn 140ms var(--wl-ease-out) both;
+}
+
+/* 接在卡片底部的预览（拆开的一条）：上面一条线，展开时淡入。 */
+.previewSeat {
+  flex: none;
+  border-top: 1px solid var(--wl-line);
+  animation: previewIn 140ms linear both;
+}
+
+@keyframes previewIn {
+  from {
+    opacity: 0;
+  }
 }
 
 .preview {
@@ -395,6 +420,7 @@ a.where:hover {
 
 @media (prefers-reduced-motion: reduce) {
   .seat,
+  .previewSide,
   .previewSeat {
     animation: none;
   }
