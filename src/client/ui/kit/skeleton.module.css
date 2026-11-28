@@ -1,24 +1,39 @@
 /*
- * 读取中的占位（Skeleton.tsx）：几行灰条，晚一点淡入、一明一暗地呼吸。
+ * 读取中的占位（Skeleton.tsx）：晚一点淡入，整块慢慢明暗地呼吸（1.8 秒一次）。只动透明度。
  */
 
 .skeleton {
   display: flex;
   flex-direction: column;
-  gap: 14px;
   width: 100%;
   padding: 16px;
-  animation: skelIn 220ms ease-out 150ms backwards;
+  animation: skelIn 220ms var(--wl-ease-out) 200ms backwards;
 }
 
-.skelRow {
+/* 铺满外面那一层（展示区、内容预览）。 */
+.fill {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: 12px 14px;
+}
+
+.breathe {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  animation: skelBreathe 1.8s ease-in-out 200ms infinite;
+}
+
+.row {
   display: flex;
   gap: 12px;
   align-items: center;
-  animation: skelPulse 1.1s ease-in-out infinite alternate;
 }
 
-.skelDot {
+.dot {
   flex: none;
   width: 28px;
   height: 28px;
@@ -26,7 +41,7 @@
   background: var(--wl-fill-strong);
 }
 
-.skelLines {
+.lines {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -34,20 +49,70 @@
   min-width: 0;
 }
 
-.skelBar {
+.bar {
   display: block;
+  flex: none;
   height: 10px;
   border-radius: calc(5px * var(--wl-round, 1));
   background: var(--wl-fill-strong);
 }
 
-.skeleton[data-shape="form"] .skelBar:first-child {
+.skeleton[data-shape="form"] .bar:first-child {
   height: 12px;
 }
 
-.skeleton[data-shape="form"] .skelBar:last-child {
+.skeleton[data-shape="form"] .bar:last-child {
   height: 30px;
   border-radius: var(--wl-r-control);
+}
+
+/* 文档：标题一行粗些，字行挨得近些，段落之间空一行。 */
+.skeleton[data-shape="doc"] .breathe {
+  gap: 9px;
+}
+
+.skeleton[data-shape="doc"] .bar {
+  height: 9px;
+}
+
+.title {
+  display: block;
+  flex: none;
+  width: 42%;
+  height: 15px;
+  margin-bottom: 6px;
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+}
+
+.gap {
+  display: block;
+  flex: none;
+  height: 4px;
+}
+
+/* 图片墙：三列，铺满高度。 */
+.skeleton[data-shape="grid"] .breathe {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-auto-rows: minmax(40px, 1fr);
+  gap: 6px;
+}
+
+.skeleton[data-shape="grid"].fill {
+  padding: 8px;
+}
+
+.tile {
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+}
+
+.block {
+  flex: 1 1 auto;
+  min-height: 40px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
 }
 
 @keyframes skelIn {
@@ -56,15 +121,20 @@
   }
 }
 
-@keyframes skelPulse {
-  from {
-    opacity: 0.45;
+@keyframes skelBreathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+
+  50% {
+    opacity: 0.5;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .skeleton,
-  .skelRow {
+  .breathe {
     animation: none;
   }
 }

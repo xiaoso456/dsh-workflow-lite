@@ -18,6 +18,7 @@ import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import css from '../display.module.css'
 import type { DisplayEnv } from '../displayEnv.ts'
+import { DisplayLoading } from './DisplayLoading.tsx'
 import { DisplayState } from './DisplayState.tsx'
 import { FolderList } from './FolderList.tsx'
 import { useMarks } from './follow.ts'
@@ -167,7 +168,7 @@ export function GalleryView(props: {
 
   if (dir === null) {
     return listing.error === null ? (
-      <div className={css.loading} aria-busy="true" />
+      <DisplayLoading kind="gallery" />
     ) : (
       <DisplayState icon="alert" title={t('display.failed')} sub={listing.error} tone="error" />
     )

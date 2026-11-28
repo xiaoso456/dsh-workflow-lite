@@ -123,30 +123,6 @@
   scrollbar-width: thin;
 }
 
-.loading {
-  display: flex;
-  flex: 1 1 auto;
-  gap: 10px;
-  align-items: center;
-  justify-content: center;
-  color: var(--wl-text-3);
-}
-
-.spinner {
-  width: 16px;
-  height: 16px;
-  border: 2px solid var(--wl-line-strong);
-  border-top-color: var(--wl-accent);
-  border-radius: 50%;
-  animation: spin 700ms linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .failure {
   margin: 16px;
   color: var(--wl-danger);

@@ -386,37 +386,6 @@
   }
 }
 
-/* 读取中：一块浅底，上面一道光慢慢扫过。 */
-.loading {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  background: var(--wl-fill);
-}
-
-.loading::after {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    100deg,
-    transparent 30%,
-    light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 6%)) 50%,
-    transparent 70%
-  );
-  content: "";
-  animation: sweep 1.4s var(--wl-ease) infinite;
-}
-
-@keyframes sweep {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(100%);
-  }
-}
-
 /* ── 图片：透明处垫棋盘格 ── */
 
 .imageStage {
@@ -740,7 +709,6 @@ button.tile:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   .fresh,
-  .loading::after,
   .tileImage,
   .jumpButton {
     animation: none;

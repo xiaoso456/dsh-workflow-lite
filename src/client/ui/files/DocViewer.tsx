@@ -28,6 +28,7 @@ import { Icon, type IconName } from '../kit/Icon.tsx'
 import { Modal } from '../kit/Modal.tsx'
 import overlay from '../kit/overlay.module.css'
 import { Segmented } from '../kit/Segmented.tsx'
+import { Skeleton } from '../kit/Skeleton.tsx'
 import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import { SwapIcon } from '../motion/swapText.tsx'
@@ -37,9 +38,6 @@ import shared from './files.module.css'
 import { type ImageSource, Markdown } from './Markdown.tsx'
 import { NoteDrawer, NoteToggle } from './NoteDrawer.tsx'
 import { OpenWith } from './OpenWith.tsx'
-
-/** 读取中的骨架：标题一行、正文几行，宽窄错开像一段字。 */
-const SKELETON = ['42%', '92%', '86%', '95%', '64%', '0', '88%', '78%', '52%']
 
 /** 弹窗里能改的那段文字怎么交出去。 */
 export interface DocEdit {
@@ -196,14 +194,7 @@ export function DocContent(props: {
   )
   if (body.kind === 'loading') {
     // 骨架：几行灰条轻轻呼吸，读得快的（多半是本地文件）稍等才出来，不闪一下。
-    return (
-      <div className={css.skeleton} role="status" aria-label={t('file.loading')}>
-        {SKELETON.map((width, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: 固定的几行占位，不增不减
-          <span key={index} style={{ width }} />
-        ))}
-      </div>
-    )
+    return <Skeleton label={t('file.loading')} shape="doc" rows={9} className={css.skeleton} />
   }
   if (body.kind === 'state') return state(body.icon, body.text)
   if (body.kind === 'node') return <>{body.node}</>

@@ -24,6 +24,7 @@ import { useCanvasMoving } from '../motion/canvasMoving.ts'
 import { DisplaySketch } from './DisplaySketch.tsx'
 import css from './display.module.css'
 import { DisplayContext } from './displayEnv.ts'
+import { DisplayLoading } from './views/DisplayLoading.tsx'
 import { DisplayState } from './views/DisplayState.tsx'
 import { Flow } from './views/Flow.tsx'
 import { LatestView } from './views/LatestView.tsx'
@@ -108,7 +109,7 @@ export function DisplayBody(props: {
     )
   }
   let body: React.ReactNode
-  if (!seen) body = <div className={css.loading} />
+  if (!seen) body = <DisplayLoading kind={display.kind} />
   else if (item.kind === 'text') {
     body =
       item.value.trim() === '' ? (

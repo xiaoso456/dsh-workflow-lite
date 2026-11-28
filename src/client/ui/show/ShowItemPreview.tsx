@@ -4,11 +4,13 @@
  * 内容就是画布展示卡的展示区（Markdown、文本 / 代码、表格、文件夹、图片、网页），按这一项的种类取默认样式；
  * 实例里读实例的，模板里读「上次执行」的（没开展示的项现问一次）。Skill 排版它的 SKILL.md。
  * 标题行右边的小眼睛打开完整的查看框（和展示卡双击、右栏的小眼睛一样）。
+ * 读得慢时盖一层加载中（「上次执行」还没问完、展示区里还有没读到的占位、Skill 还没读到），读到了淡出露出内容。
+ * 这层一直挂着、只改透明度。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowItemPreview
  */
 
-import { useContext, useEffect, useMemo, useState } from 'react'
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ResourceNode } from '../../../shared/types.ts'
 import type { HostSkillResponse } from '../../../shared/wire/host.ts'
 import type { HostAccess } from '../../app/host.ts'
@@ -17,6 +19,7 @@ import { displayKindOf, displayOf } from '../../model/display.ts'
 import { errorMessage } from '../../rpc.ts'
 import { DisplayContext } from '../display/displayEnv.ts'
 import { DisplayBody } from '../display/ResourceDisplay.tsx'
+import { DisplayLoading } from '../display/views/DisplayLoading.tsx'
 import { DisplayState } from '../display/views/DisplayState.tsx'
 import tints from '../faces/kindTint.module.css'
 import { Markdown } from '../files/Markdown.tsx'
@@ -64,10 +67,18 @@ export function ShowItemPreview(props: {
       }),
     [node.data.items, node.data.view, item, width, height],
   )
+  const content = useRef<HTMLDivElement>(null)
+  const busy = useBusy(content)
   if (entry === undefined) return null
   const name = itemName(entry) || t(KIND_LABEL[entry.kind])
+  // 模板里的文件、文件夹：「上次执行」还没问完，先不摆展示区（免得先闪一下「执行后显示」）。
+  const asking =
+    env?.run === null &&
+    (entry.kind === 'file' || entry.kind === 'folder') &&
+    env.latest?.answered?.(node.id, item) === false
   let body: React.ReactNode = null
-  if (entry.kind === 'skill') {
+  if (asking) body = null
+  else if (entry.kind === 'skill') {
     body = <SkillBody t={t} host={props.host} name={entry.value.trim()} />
   } else if (display !== null && display.item === item) {
     body = <DisplayBody node={node.id} item={entry} display={display} interactive writing={false} />
@@ -84,7 +95,17 @@ export function ShowItemPreview(props: {
         </div>
       )}
       <div className={css.previewBody} style={{ height }}>
-        {body}
+        <div ref={content} className={css.previewContent}>
+          {body}
+        </div>
+        <div
+          className={css.previewVeil}
+          data-on={asking || busy}
+          aria-hidden="true"
+          data-testid="wl-show-preview-loading"
+        >
+          <DisplayLoading kind={display?.kind ?? 'markdown'} />
+        </div>
       </div>
     </div>
   )
@@ -104,6 +125,26 @@ export function OpenButton(props: { t: T; onOpen(): void }): React.JSX.Element {
       <Icon name="eye" size={15} />
     </button>
   )
+}
+
+/** `ref` 里面还有没有读到的占位（`aria-busy`）：读法各异（文件、文件夹、表格、Skill），只认这一个记号。 */
+function useBusy(ref: React.RefObject<HTMLElement>): boolean {
+  const [busy, setBusy] = useState(false)
+  useLayoutEffect(() => {
+    const root = ref.current
+    if (root === null) return
+    const check = (): void => setBusy(root.querySelector('[aria-busy="true"]') !== null)
+    check()
+    const watch = new MutationObserver(check)
+    watch.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['aria-busy'],
+    })
+    return () => watch.disconnect()
+  }, [ref])
+  return busy
 }
 
 /** Skill：排版它的 SKILL.md（读不到写原因）。 */
@@ -129,6 +170,6 @@ function SkillBody(props: { t: T; host: HostAccess | undefined; name: string }):
     }
   }, [host, name])
   if (error !== null) return <DisplayState icon="alert" title={error} />
-  if (skill === null) return <div className={css.previewLoading} />
+  if (skill === null) return <div className={css.previewLoading} aria-busy="true" />
   return <Markdown t={t} text={skill.content} className={css.previewDoc} />
 }

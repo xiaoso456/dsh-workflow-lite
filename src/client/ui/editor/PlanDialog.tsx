@@ -20,6 +20,7 @@ import { Icon } from '../kit/Icon.tsx'
 import { ModalHost, useSheetMotion } from '../kit/Modal.tsx'
 import css from '../kit/overlay.module.css'
 import { Segmented } from '../kit/Segmented.tsx'
+import { Skeleton } from '../kit/Skeleton.tsx'
 import ui from '../kit/ui.module.css'
 import { useCoverView } from '../kit/viewCover.ts'
 import { SwapIcon, SwapText } from '../motion/swapText.tsx'
@@ -180,10 +181,7 @@ export function PlanDialog(props: {
           {failure !== null ? (
             <p className={css.failure}>{failure}</p>
           ) : result === null ? (
-            <div className={css.loading}>
-              <span className={css.spinner} />
-              {t('plan.loading')}
-            </div>
+            <Skeleton label={t('plan.loading')} shape="doc" rows={12} />
           ) : blocked ? (
             <div className={css.blocked}>
               <p className={css.blockedTitle}>

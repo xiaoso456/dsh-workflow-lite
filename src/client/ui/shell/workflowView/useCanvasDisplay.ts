@@ -100,9 +100,17 @@ export function useCanvasDisplay({ rpc, state, runId, openRun, quiet }: CanvasDi
     }
   }, [])
 
+  /** 这一项的「上次执行」问完了没有（问到没有也算）。 */
+  const answered = useCallback(
+    (node: string, item: number): boolean => {
+      const key = displayKey(node, item)
+      return key in outputs || key in extra
+    },
+    [outputs, extra],
+  )
   const canvasDisplay = useMemo(
-    () => ({ run: null, latest: { rpc, outputs, openRun, want }, open }),
-    [rpc, outputs, openRun, want, open],
+    () => ({ run: null, latest: { rpc, outputs, openRun, want, answered }, open }),
+    [rpc, outputs, openRun, want, answered, open],
   )
   return { docRef, textView, setTextView, latestOpen, setLatestOpen, canvasDisplay }
 }

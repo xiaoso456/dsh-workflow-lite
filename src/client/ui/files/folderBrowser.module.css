@@ -214,31 +214,14 @@
   line-height: 1.55;
 }
 
+/* 读取中：和文件行同样的留白。 */
 .skeleton {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
   padding: 14px 10px;
-  animation: fbFade 200ms ease-out 150ms backwards;
-}
-
-.skeleton > span {
-  display: block;
-  height: 12px;
-  border-radius: calc(6px * var(--wl-round, 1));
-  background: var(--wl-fill-strong);
-  animation: fbPulse 1s ease-in-out infinite alternate;
 }
 
 @keyframes fbFade {
   from {
     opacity: 0;
-  }
-}
-
-@keyframes fbPulse {
-  to {
-    opacity: 0.5;
   }
 }
 
@@ -421,11 +404,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .skeleton,
-  .skeleton > span {
-    animation: none;
-  }
-
   .count {
     animation: none;
   }

@@ -18,9 +18,9 @@ import { dotIndex, historyLine } from '../../../model/outputHistory.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { SlideSwap } from '../../motion/stage.tsx'
 import { useTrend } from '../../motion/swapText.tsx'
-import shared from '../display.module.css'
 import { type DisplayEnv, HistorySlotContext } from '../displayEnv.ts'
 import { HistoryBar } from '../HistoryBar.tsx'
+import { DisplayLoading } from './DisplayLoading.tsx'
 import { RunFileView } from './RunFileView.tsx'
 import css from './runFileBody.module.css'
 
@@ -127,7 +127,7 @@ export function RunFileBody(props: {
             )}
           </SlideSwap>
         ) : (
-          <div className={shared.loading} />
+          <DisplayLoading kind={props.display.kind} />
         )}
       </div>
       {chips(

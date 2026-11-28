@@ -41,6 +41,7 @@ import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Segmented } from '../kit/Segmented.tsx'
+import { Skeleton } from '../kit/Skeleton.tsx'
 import ui from '../kit/ui.module.css'
 import { useTrail } from '../motion/flip.ts'
 import { type StageDir, useStage } from '../motion/stage.tsx'
@@ -66,9 +67,6 @@ import { headFields, SkillMetaList } from './SkillMetaList.tsx'
 
 /** 列表每行的高度（px）。CSS 里读的是同一个值（`--fb-row`）：选中块按「第几行 × 行高」摆。 */
 const ROW = 28
-
-/** 骨架行宽窄错开，像一串文件名。 */
-const SKELETON_ROWS = ['58%', '72%', '44%', '66%', '52%', '78%']
 
 type View = 'rendered' | 'source'
 
@@ -291,13 +289,7 @@ export function FolderBrowser(props: {
       </p>
     )
   } else if (dir === null) {
-    rows = (
-      <div className={css.skeleton} role="status" aria-label={t('file.loading')}>
-        {SKELETON_ROWS.map((width) => (
-          <span key={width} style={{ width }} />
-        ))}
-      </div>
-    )
+    rows = <Skeleton label={t('file.loading')} shape="rows" className={css.skeleton} />
   } else if (!dir.exists) rows = <p className={css.note}>{t('res.folderMissing')}</p>
   else {
     rows = (

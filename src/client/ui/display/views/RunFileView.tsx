@@ -19,6 +19,7 @@ import { tableFormat } from '../../../model/textShape.ts'
 import { DisplaySketch } from '../DisplaySketch.tsx'
 import css from '../display.module.css'
 import type { DisplayEnv } from '../displayEnv.ts'
+import { DisplayLoading } from './DisplayLoading.tsx'
 import { DisplayState } from './DisplayState.tsx'
 import { GalleryView } from './GalleryView.tsx'
 import { ImageView } from './ImageView.tsx'
@@ -155,7 +156,7 @@ export function RunFileView(props: {
   }, [matchText])
   useEffect(() => () => onMatch.current?.(null), [])
 
-  if (kept === null && stat === undefined) return <div className={css.loading} aria-busy="true" />
+  if (kept === null && stat === undefined) return <DisplayLoading kind={display.kind} />
   if (kept === null && stat?.exists !== true) {
     return (
       <DisplaySketch
@@ -194,7 +195,7 @@ export function RunFileView(props: {
         <DisplayState icon="alert" title={t('display.failed')} sub={image.error} tone="error" />
       )
     }
-    return <div className={css.loading} aria-busy="true" />
+    return <DisplayLoading kind={display.kind} />
   }
   if (byLines) {
     if (lines.error !== null) {
@@ -205,11 +206,11 @@ export function RunFileView(props: {
     if (lines.kind === 'binary')
       return <DisplayState icon="file" title={t('file.binary')} tone="error" />
     const win = lines.win
-    if (win === null) return <div className={css.loading} aria-busy="true" />
+    if (win === null) return <DisplayLoading kind={display.kind} />
     if (table !== null) {
       const head = from === 'end' ? (headLine.win?.lines[0] ?? null) : null
       if (from === 'end' && headLine.win === null) {
-        return <div className={css.loading} aria-busy="true" />
+        return <DisplayLoading kind={display.kind} />
       }
       if (win.lines.length === 0) return <DisplayState icon="file" title={t('file.empty')} />
       return (
@@ -276,5 +277,5 @@ export function RunFileView(props: {
   if (loaded.error !== null) {
     return <DisplayState icon="alert" title={t('display.failed')} sub={loaded.error} tone="error" />
   }
-  return <div className={css.loading} aria-busy="true" />
+  return <DisplayLoading kind={display.kind} />
 }

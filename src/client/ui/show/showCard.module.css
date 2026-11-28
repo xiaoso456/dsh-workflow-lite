@@ -407,6 +407,26 @@ a.where:hover {
   overflow: hidden;
 }
 
+.previewContent {
+  height: 100%;
+}
+
+/* 加载中那一层：盖在内容上面（垫一层卡面底色挡住下面），读到了淡出（一直挂着，只改透明度）。 */
+.previewVeil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--wl-panel);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms var(--wl-ease-out);
+}
+
+.previewVeil[data-on="true"] {
+  opacity: 1;
+  transition: none;
+}
+
 .previewLoading {
   height: 100%;
 }
@@ -423,6 +443,10 @@ a.where:hover {
   .previewSide,
   .previewSeat {
     animation: none;
+  }
+
+  .previewVeil {
+    transition: none;
   }
 }
 

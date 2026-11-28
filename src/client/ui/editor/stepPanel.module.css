@@ -8,13 +8,6 @@
   font-size: var(--wl-fs-meta);
 }
 
-.loading {
-  display: grid;
-  flex: 1 1 auto;
-  place-items: center;
-  color: var(--wl-text-3);
-}
-
 .saveState {
   color: var(--wl-warn);
   font-size: var(--wl-fs-micro);

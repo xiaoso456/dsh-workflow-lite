@@ -34,6 +34,8 @@ export interface DisplayEnv {
          * 问过的不再问。
          */
         want?(node: string, item: number): void
+        /** 这一项的「上次执行」问完了没有（问到没有也算）：没问完时内容预览显示加载中。 */
+        answered?(node: string, item: number): boolean
       }
     | undefined
   /** 双击展示区、点「打开」：在查看框里看这一项（文件夹可以带 `sub`：直接看里面的那一份）。不给就不能打开。 */

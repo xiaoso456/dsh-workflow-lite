@@ -31,6 +31,7 @@ import {
 import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { Skeleton } from '../kit/Skeleton.tsx'
 import ui from '../kit/ui.module.css'
 import { FilterField } from './FilterField.tsx'
 import files from './files.module.css'
@@ -424,7 +425,9 @@ export function LogViewer(props: {
           </p>
         </div>
       )}
-      {win === null && error === null && <div className={css.logSkeleton} aria-busy="true" />}
+      {win === null && error === null && (
+        <Skeleton label={t('file.loading')} shape="doc" className={css.logSkeleton} />
+      )}
     </div>
   )
 }

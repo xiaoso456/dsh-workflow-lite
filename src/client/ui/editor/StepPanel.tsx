@@ -22,6 +22,7 @@ import { PreviewCard } from '../files/PreviewCard.tsx'
 import { useConfirm } from '../kit/Confirm.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { Skeleton } from '../kit/Skeleton.tsx'
 import { StepMark } from '../kit/StepMark.tsx'
 import ui from '../kit/ui.module.css'
 import { AppearancePicker } from '../panel/AppearancePicker.tsx'
@@ -241,7 +242,7 @@ function MineEditor(
   if (draft === null) {
     return (
       <aside className={cx(ui.panel, ins.panel)} data-testid="wl-step-panel">
-        <div className={css.loading}>{t('step.loading')}</div>
+        <Skeleton label={t('step.loading')} shape="form" />
       </aside>
     )
   }
