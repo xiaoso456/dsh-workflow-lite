@@ -11,10 +11,17 @@
 }
 
 /* 卡片连同旁边预览卡的外框：判断指针还在不在上面。 */
+/* 位置走 translate：换一张时滑过去（transform 留给弹出来那一下）。 */
 .seat {
   position: absolute;
+  top: 0;
+  left: 0;
   z-index: 6;
   animation: cardIn 160ms var(--wl-ease-out) both;
+}
+
+.seat[data-glide] {
+  transition: translate 160ms var(--wl-ease-out);
 }
 
 /* 卡片：上面那截（标题到「连着谁」）太长时自己滚，接在底部的预览不跟着滚。 */
@@ -443,6 +450,10 @@ a.where:hover {
   .previewSide,
   .previewSeat {
     animation: none;
+  }
+
+  .seat[data-glide] {
+    transition: none;
   }
 
   .previewVeil {

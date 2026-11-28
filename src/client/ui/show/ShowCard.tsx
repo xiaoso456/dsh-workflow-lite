@@ -12,6 +12,7 @@
  * 拆开的一条卡片本来就短，预览直接接在卡片底部（摆位时先留出地方，展开时卡片不跳；放不下就矮一些）。
  * 预览开着时离开那一项不收（往预览挪的路上会经过空白和别的项），往预览去的路上扫过别的项不换，
  * 停在哪一项才换成哪一项；离开整张卡（连同预览）才收。点预览的小眼睛打开完整的查看框，网址直接在浏览器开。
+ * 指着别的换一张时还是这一张卡：内容就地换、位置滑过去，不先收再弹（收起再弹会露一下底下的画布）。
  * 卡片只给看，不放编辑入口。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowCard
@@ -149,15 +150,23 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
     return () => watch.disconnect()
   }, [reserve, room, top])
 
-  // 拆开的一条：卡片一弹出来就把这一项的预览摆在底部。
+  // 换了讲的那一张：上一张的预览不带过来（画之前就换掉）；拆开的一条把这一项的预览直接摆在底部。
   const own = node !== undefined && isResource(node) && props.item !== null ? node : undefined
   const ownItem = props.item ?? 0
   const setPreview = preview.set
-  useEffect(() => {
-    if (own !== undefined && hasPreview(own, ownItem)) {
-      setPreview({ node: own.id, item: ownItem, top: 0 })
-    }
+  useLayoutEffect(() => {
+    setPreview(
+      own !== undefined && hasPreview(own, ownItem)
+        ? { node: own.id, item: ownItem, top: 0 }
+        : null,
+    )
   }, [own, ownItem, setPreview])
+  // 刚弹出来时的摆位（量高、往上挪）不滑；摆好以后换一张、高度变了才滑过去。
+  const [glide, setGlide] = useState(false)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setGlide(true))
+    return () => cancelAnimationFrame(frame)
+  }, [])
   if (node === undefined) return null
 
   const shown = preview.value
@@ -197,7 +206,8 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
     <div
       ref={seat}
       className={css.seat}
-      style={{ left: placed.at.left, top: placed.at.top }}
+      style={{ translate: `${placed.at.left}px ${placed.at.top}px` }}
+      data-glide={glide || undefined}
       onPointerEnter={props.onHold}
       onPointerLeave={props.onLeave}
       onPointerDown={(event) => event.stopPropagation()}

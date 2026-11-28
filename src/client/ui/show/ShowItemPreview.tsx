@@ -14,6 +14,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } fro
 import type { ResourceNode } from '../../../shared/types.ts'
 import type { HostSkillResponse } from '../../../shared/wire/host.ts'
 import type { HostAccess } from '../../app/host.ts'
+import { readCache } from '../../app/readCache.ts'
 import type { T } from '../../i18n.ts'
 import { displayKindOf, displayOf } from '../../model/display.ts'
 import { errorMessage } from '../../rpc.ts'
@@ -147,18 +148,22 @@ function useBusy(ref: React.RefObject<HTMLElement>): boolean {
   return busy
 }
 
+/** 读过的 SKILL.md：指回看过的直接出来，不再盖一层加载中（照样后台再读一遍，改过就换上）。 */
+const SKILLS = readCache<HostSkillResponse>({ entries: 24 })
+
 /** Skill：排版它的 SKILL.md（读不到写原因）。 */
 function SkillBody(props: { t: T; host: HostAccess | undefined; name: string }): React.JSX.Element {
   const { t, host, name } = props
-  const [skill, setSkill] = useState<HostSkillResponse | null>(null)
+  const [skill, setSkill] = useState<HostSkillResponse | null>(() => SKILLS.get(name, 0) ?? null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     if (host === undefined) return
     let alive = true
-    setSkill(null)
+    setSkill(SKILLS.get(name, 0) ?? null)
     setError(null)
     host.skill(name).then(
       (next) => {
+        SKILLS.put(name, 0, next)
         if (alive) setSkill(next)
       },
       (reason: unknown) => {

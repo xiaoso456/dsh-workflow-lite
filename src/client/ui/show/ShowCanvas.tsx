@@ -460,7 +460,6 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
 
         {peek !== null && (
           <ShowCard
-            key={peek.id}
             t={t}
             doc={doc}
             id={peekDock?.node ?? peek.id}
