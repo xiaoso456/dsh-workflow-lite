@@ -58,6 +58,12 @@ export interface ShowHover {
 
 export const NO_HOVER: ShowHover = { step: null, board: null, dock: null, line: null }
 
+/** 短卡里指着的资源：节点 id，指着的是其中一项时带上第几项（整个资源是 `null`）。 */
+export interface ShowPoint {
+  node: string
+  item: number | null
+}
+
 export interface ShowSceneProps {
   t: T
   doc: WorkflowDocument
@@ -71,6 +77,8 @@ export interface ShowSceneProps {
   hover: ShowHover
   /** 短卡开着的那一张（步骤或停靠条）。 */
   peek: string | null
+  /** 短卡里指着的资源：画布上把它亮出来。 */
+  point: ShowPoint | null
   /** 正在交互的看板。 */
   live: string | null
   /** 进场：每个块从哪儿滑过来（画布坐标的位移）；`null` = 已经到位。 */
@@ -147,9 +155,24 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
       for (const id of [dock.id, dock.step, ...dock.others]) lit.add(id)
     }
   }
-  /** 悬停虚线亮不亮：悬停的步骤连出去的、连到悬停的停靠条（同一组）或看板的。 */
+  // 短卡里指着一个资源：它的停靠条（拆开的只亮指着的那一项）或看板亮起来，从短卡那一步连过去的虚线也亮。
+  const pointed = new Set<string>()
+  const point = props.point
+  if (point !== null) {
+    for (const dock of layout.docks) {
+      if (dock.node !== point.node) continue
+      if (point.item === null || dock.item === null || dock.item === point.item)
+        pointed.add(dock.id)
+    }
+    for (const board of layout.boards) if (board.id === point.node) pointed.add(board.id)
+    for (const id of pointed) lit.add(id)
+  }
+  /** 悬停虚线亮不亮：悬停的步骤连出去的、连到悬停的停靠条（同一组）或看板的、短卡那一步连到它里面指着的资源的。 */
   const linkOn = (link: ShowLayout['links'][number]): boolean =>
-    hover.step === link.step || hover.board === link.to || group.has(link.to)
+    hover.step === link.step ||
+    hover.board === link.to ||
+    group.has(link.to) ||
+    (pointed.has(link.to) && link.step === props.peek)
   /**
    * 摆到 (x, y)；进场时先加上从编辑位置过来的位移。
    * 位置、尺寸取整：排版里按一半居中的会落在半像素上，1px 的描边就跨两个像素、糊成两道浅线。

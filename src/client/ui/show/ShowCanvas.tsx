@@ -58,7 +58,7 @@ import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
-import { NO_HOVER, type ShowHover, ShowScene } from './ShowScene.tsx'
+import { NO_HOVER, type ShowHover, type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
 import { useHoverIntent } from './useHoverIntent.ts'
@@ -140,6 +140,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   layoutRef.current = layout
 
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
+  /** 短卡里指着的资源（短卡收起时它自己报 `null`）。 */
+  const [point, setPoint] = useState<ShowPoint | null>(null)
   /** 指针往哪去：从步骤往短卡挪的路上扫过别的块，不换卡、不收。 */
   const aim = useAim()
   const cardRef = useRef<HTMLDivElement>(null)
@@ -457,6 +459,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               workflows={props.workflows}
               hover={hover}
               peek={peekId}
+              point={point}
               live={live}
               enter={enter}
               onHover={onHover}
@@ -490,6 +493,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             onHold={card.hold}
             onLeave={leaveCard}
             onOpen={onOpenItem}
+            onPoint={setPoint}
           />
         )}
       </DisplayContext.Provider>

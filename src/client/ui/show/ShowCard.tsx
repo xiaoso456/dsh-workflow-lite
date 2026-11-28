@@ -47,6 +47,7 @@ import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import ui from '../kit/ui.module.css'
 import { dockFace } from './ShowDockBox.tsx'
 import { hasPreview, OpenButton, ShowItemPreview } from './ShowItemPreview.tsx'
+import type { ShowPoint } from './ShowScene.tsx'
 import css from './showCard.module.css'
 import { answerText, labelOf, nodeTitle } from './showText.ts'
 import type { Aim } from './useAim.ts'
@@ -114,6 +115,8 @@ export interface ShowCardProps {
   onLeave(): void
   /** 打开某个资源的某一项（查看框）。 */
   onOpen(node: string, item: number): void
+  /** 卡片里指着（或键盘停在）哪个资源变了：画布上把它亮出来；卡片收起时报 `null`。 */
+  onPoint(point: ShowPoint | null): void
 }
 
 export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
@@ -161,6 +164,21 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
         : null,
     )
   }, [own, ownItem, setPreview])
+  // 指着（或键盘停在）的资源报给画布去亮；离开以后它的预览还开着（正在看）就还算它。
+  const [touch, setTouch] = useState<{ now: ShowPoint | null; last: ShowPoint | null }>({
+    now: null,
+    last: null,
+  })
+  const viewing = preview.value
+  const point =
+    touch.now ?? (viewing !== null && touch.last?.node === viewing.node ? touch.last : null)
+  const pointNode = point?.node ?? null
+  const pointItem = point?.item ?? null
+  const { onPoint } = props
+  useEffect(() => {
+    onPoint(pointNode === null ? null : { node: pointNode, item: pointItem })
+  }, [pointNode, pointItem, onPoint])
+  useEffect(() => () => onPoint(null), [onPoint])
   // 刚弹出来时的摆位（量高、往上挪）不滑；摆好以后换一张、高度变了才滑过去。
   const [glide, setGlide] = useState(false)
   useEffect(() => {
@@ -191,6 +209,7 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
     },
     unpoint: preview.cancel,
     pointed: shown,
+    touch: (target) => setTouch((was) => ({ now: target, last: target ?? was.last })),
   }
 
   let head: React.ReactNode
@@ -282,6 +301,8 @@ interface CardEnv extends ShowCardProps {
   point(resource: string, item: number, row: HTMLElement): void
   unpoint(): void
   pointed: PreviewAt | null
+  /** 指着（或键盘停在）一个资源、离开它：画布上跟着亮。 */
+  touch(target: ShowPoint | null): void
 }
 
 function resourceOf(doc: WorkflowDocument, id: string): ResourceNode | undefined {
@@ -348,10 +369,18 @@ function ResourceTag(props: { env: CardEnv; resource: ResourceNode; title: strin
       <span className={css.tagText}>{props.title}</span>
     </>
   )
+  const target: ShowPoint = { node: resource.id, item: null }
   const hover = {
-    onPointerEnter: (event: React.PointerEvent<HTMLElement>) =>
-      env.point(resource.id, item, event.currentTarget),
-    onPointerLeave: env.unpoint,
+    onPointerEnter: (event: React.PointerEvent<HTMLElement>) => {
+      env.touch(target)
+      env.point(resource.id, item, event.currentTarget)
+    },
+    onPointerLeave: () => {
+      env.touch(null)
+      env.unpoint()
+    },
+    onFocus: () => env.touch(target),
+    onBlur: () => env.touch(null),
   }
   if (entry?.kind === 'url') {
     return (
@@ -711,10 +740,18 @@ function ItemRow(props: {
       )}
     </>
   )
+  const target: ShowPoint = { node: node.id, item: index }
   const hover = {
-    onPointerEnter: (event: React.PointerEvent<HTMLElement>) =>
-      env.point(node.id, index, event.currentTarget),
-    onPointerLeave: env.unpoint,
+    onPointerEnter: (event: React.PointerEvent<HTMLElement>) => {
+      env.touch(target)
+      env.point(node.id, index, event.currentTarget)
+    },
+    onPointerLeave: () => {
+      env.touch(null)
+      env.unpoint()
+    },
+    onFocus: () => env.touch(target),
+    onBlur: () => env.touch(null),
   }
   return (
     <li>
