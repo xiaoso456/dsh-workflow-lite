@@ -238,12 +238,29 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   }, [enter])
 
   // 换了显示的类型、开关了说明：整张图的范围变了，重新看全图（新出来的触发、看板不会落在视图外面）。
+  // 布局重排和视口移动不能叠在一起（卡片在画布里挪、画布又在屏幕上挪，看着晃）：视口当场换成新的，
+  // 两份布局里都有的卡片从旧的屏幕位置直接滑到新的屏幕位置（同「编辑 → 展示」的进场）。
+  // 要在绘制前做完：先画一帧新布局配旧视口的话，卡片会先朝错的地方滑一下。
   const pickRef = useRef(pick)
-  useEffect(() => {
+  /** 上一次渲染的布局（下面 `useLayoutEffect` 的顺序保证：换类型那次拿到的还是换之前的）。 */
+  const shownBefore = useRef(layout)
+  useLayoutEffect(() => {
+    const before = shownBefore.current
+    shownBefore.current = layout
     if (pickRef.current === pick) return
     pickRef.current = pick
-    if (ready) fitAll()
-  }, [pick, ready, fitAll])
+    if (!ready) return
+    const next = fitViewport(layout)
+    if (next === null) return
+    closeCard()
+    const was = flow.getViewport()
+    void flow.setViewport(next)
+    if (REDUCED) return
+    const glide = glideOffsets(before, layout, was, next)
+    if ([...glide.values()].some((one) => Math.abs(one.dx) >= 0.5 || Math.abs(one.dy) >= 0.5)) {
+      setEnter(glide)
+    }
+  }, [pick, ready, layout, fitViewport, flow, closeCard])
 
   // 视图变了大小（窗口、两边的面板）：折行跟着重挑，重新看全图。第一次量出来时还没摆，不用看。
   const viewRef = useRef(view)
@@ -565,6 +582,35 @@ function cardItem(doc: WorkflowDocument, shown: ShowLayout, id: string): number 
 /** 一张步骤或停靠条在展示布局里的框。 */
 function boxOf(shown: ShowLayout, id: string): Box | undefined {
   return shown.steps.find((one) => one.id === id) ?? shown.docks.find((one) => one.id === id)
+}
+
+/**
+ * 换显示类型时的位移：两份布局里都有的块，旧布局在旧视口下的屏幕位置换算到新布局的坐标，减去新位置。
+ * 新布局里才有的不在表里，直接淡入。
+ */
+function glideOffsets(
+  before: ShowLayout,
+  after: ShowLayout,
+  was: Viewport,
+  now: Viewport,
+): Offsets {
+  const boxes = (shown: ShowLayout): (Box & { id: string })[] => [
+    ...shown.steps,
+    ...shown.boards,
+    ...shown.triggers,
+    ...shown.docks,
+  ]
+  const old = new Map(boxes(before).map((box) => [box.id, box]))
+  const out = new Map<string, { dx: number; dy: number }>()
+  for (const box of boxes(after)) {
+    const from = old.get(box.id)
+    if (from === undefined) continue
+    out.set(box.id, {
+      dx: (from.x * was.zoom + was.x - now.x) / now.zoom - box.x,
+      dy: (from.y * was.zoom + was.y - now.y) / now.zoom - box.y,
+    })
+  }
+  return out
 }
 
 /**
