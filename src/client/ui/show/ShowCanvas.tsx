@@ -124,7 +124,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const { t, doc, analysis, pick, run, insets } = props
   const flow = useReactFlow<FlowNode, FlowEdge>()
   const wrapRef = useRef<HTMLDivElement>(null)
-  useWheelZoom({ wrapRef, flow })
+  useWheelZoom({ wrapRef, flow, settle: crisp })
   const dockWidth = useMemo(
     () => dockWidthOf(doc, props.memories, props.answers),
     [t, doc, props.memories, props.answers],
@@ -438,10 +438,13 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             setCanvasMoving(true)
             if (!steering.current) closeCard()
           }}
-          onMoveEnd={(_event, view) => {
+          onMoveEnd={(event, view) => {
             setCanvasMoving(false)
             steering.current = false
-            // 拖、滚停下来时落在了半像素上（触控板、高分屏常见）：挪到最近的整像素（短卡在拖的时候已经收了）。
+            // 拖、触控板停下来时落在了半像素上（高分屏常见）：挪到最近的整像素（短卡在拖的时候已经收了）。
+            // 只管用户手上的（`event` 有值）：程序放的过渡（滚轮缩放、飞到某一步）自己带整像素的目标；
+            // 而且过渡被新的一下打断时也会报「停了」，这时再立刻 setViewport 会把正要起步的新过渡一起打断。
+            if (event === null) return
             const snapped = crisp(view)
             if (snapped.x !== view.x || snapped.y !== view.y) void flow.setViewport(snapped)
           }}

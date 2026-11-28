@@ -136,11 +136,13 @@
   font-weight: 500;
 }
 
-/* 展示画布：缩成一个圆点，轮数挂在右下角（右上角是步骤序号的角片）。 */
+/* 展示画布：缩成一个圆点（扁平：不描边、不投影，只留一块淡色底），轮数挂在右下角（右上角是步骤序号的角片）。 */
 .dot {
   justify-content: center;
   width: 20px;
   padding: 0;
+  border: 0;
+  box-shadow: none;
 }
 
 .count {
