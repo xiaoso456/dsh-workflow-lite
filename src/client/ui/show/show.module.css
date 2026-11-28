@@ -112,12 +112,19 @@ path.line[data-lit="true"] {
   opacity: 0;
 }
 
-/* 两头很细：鼠标判定放宽（线那一层整体不接鼠标，只有这里接）。 */
-.cutHit {
+/* 两头很细：鼠标判定放宽（线那一层整体不接鼠标，只有这里接）。点它弹这条线的短卡。 */
+.cutHit,
+.lineHit {
   fill: none;
   stroke: transparent;
   stroke-width: 14;
   pointer-events: stroke;
+  cursor: pointer;
+}
+
+/* 换布局时线都不在原位：不接点击。 */
+.scene[data-lines] :is(.cutHit, .lineHit) {
+  pointer-events: none;
 }
 
 /* 悬停步骤 / 看板时才显出来的虚线（平时透明）。 */
@@ -190,11 +197,45 @@ path.line[data-lit="true"] {
   top: 0;
   left: 0;
   transition:
-    transform 420ms var(--wl-ease-out),
+    translate 420ms var(--wl-ease-out),
     opacity 320ms var(--wl-ease-out) 160ms;
 }
 
 .chip[data-walked="false"] {
+  opacity: 0.55;
+}
+
+/*
+ * 只有交接气泡的牌子：平时收着（不占线、不接指针），悬停这条线才在原地长出来——缩放走弹簧、透明度淡入（位置走 `translate`，缩放绕牌子自己的中心，不把位置一起缩）；
+ * 收起时多等一会儿再淡出（指针从线挪到气泡上的一瞬间不闪）。位置的滑动照旧。
+ */
+.chip[data-fold] {
+  transition:
+    translate 420ms var(--wl-ease-out),
+    opacity 180ms linear,
+    scale 320ms var(--wl-spring),
+    visibility 0s linear 0s;
+}
+
+.chip[data-fold="hidden"] {
+  visibility: hidden;
+  opacity: 0;
+  scale: 0.6;
+  transition:
+    translate 420ms var(--wl-ease-out),
+    opacity 140ms linear 140ms,
+    scale 160ms ease-in 140ms,
+    visibility 0s linear 280ms;
+  pointer-events: none;
+}
+
+.chip[data-fold="shown"],
+.chip[data-fold="shown"]:active {
+  opacity: 1;
+  scale: 1;
+}
+
+.chip[data-fold="shown"][data-walked="false"] {
   opacity: 0.55;
 }
 

@@ -413,6 +413,48 @@ describe('展示布局：停靠', () => {
     ])
   })
 
+  it('在原文件上更新的写线，悬停虚线是更新（停靠条停在第一个用它的步骤，虚线连其余的）', () => {
+    const writeUpdate = { ...edge('b', 'out'), data: { update: true as const } }
+    const d = doc(
+      [step('a'), step('b'), step('c'), resource('out')],
+      [edge('a', 'b'), edge('b', 'c'), edge('a', 'out'), writeUpdate, edge('out', 'c')],
+    )
+    const links = layout(d).links.map((link) => `${link.step}|${link.access}`)
+    expect(links.sort()).toEqual(['b|update', 'c|read'])
+  })
+
+  it('线上记着交接：附了说明记下说明，只管先后标出来，缺省什么都没有', () => {
+    const noted = { ...edge('a', 'b'), data: { handoff: { note: '  只看结论  ' } } }
+    const quiet = { ...edge('b', 'c'), data: { handoff: false as const } }
+    const blank = { ...edge('c', 'd'), data: { handoff: { note: '   ' } } }
+    const out = layout(
+      doc([step('a'), step('b'), step('c'), step('d')], [noted, quiet, blank, edge('a', 'd')]),
+      FLOW,
+    )
+    const line = (id: string) =>
+      out.lines.find((one) => one.id === id) as ShowLayout['lines'][number]
+    expect(line('a->b').note).toBe('只看结论')
+    expect(line('a->b').orderOnly).toBe(false)
+    expect(line('b->c').orderOnly).toBe(true)
+    expect(line('b->c').note).toBeUndefined()
+    expect(line('c->d').note).toBeUndefined()
+    expect(line('a->d').note).toBeUndefined()
+    // 只有交接标记的线也挂牌子（缺省的线不挂）。
+    expect(line('a->b').chip).not.toBeNull()
+    expect(line('b->c').chip).not.toBeNull()
+    expect(line('a->d').chip).toBeNull()
+  })
+
+  it('牌子的宽度算上交接气泡和「只管先后」', () => {
+    const plain = chipWidth({ back: false, condition: 'pass' }) as number
+    expect(chipWidth({ back: false, condition: 'pass', note: '说明' })).toBeGreaterThan(plain)
+    expect(chipWidth({ back: false, note: '说明' })).not.toBeNull()
+    expect(chipWidth({ back: false, orderOnly: true })).not.toBeNull()
+    // 写了条件的只管先后线，牌子上还是条件的字，不另加。
+    expect(chipWidth({ back: false, condition: 'pass', orderOnly: true })).toBe(plain)
+    expect(chipWidth({ back: false })).toBeNull()
+  })
+
   it('悬停虚线顺着东西流动的方向画：读从资料到步骤，产出从步骤到资料', () => {
     const d = doc(
       [step('a'), step('b'), step('c'), resource('out')],

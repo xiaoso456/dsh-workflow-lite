@@ -28,22 +28,29 @@ const CHIP_SLOTS = [0.5, 0.32, 0.68, 0.18, 0.82] as const
 /**
  * 线上牌子大约多宽；不挂牌子是 `null`（没条件、没名字的前进线）。
  * 和 faces/lineChip.module.css 一套：左右内边距 8、边框 1、字号 11 半粗、文字最宽 120；
- * 回头线前面带循环图标（没字也挂），实例里后面还可能跟「第 N 轮」。
+ * 回头线前面带循环图标（没字也挂），实例里后面还可能跟「第 N 轮」；附了交接说明的线后面跟一个对话气泡（没字也挂），
+ * 只管先后又没有别的字的线，牌子上写「只管先后」。
  */
 export function chipWidth(line: {
   back: boolean
   condition?: string | undefined
   label?: string | undefined
+  orderOnly?: boolean | undefined
+  note?: string | undefined
 }): number | null {
   const label = line.label?.trim() ?? ''
   const text = label !== '' ? label : (line.condition ?? '')
-  if (text === '' && !line.back) return null
+  const flowOnly = text === '' && line.orderOnly === true
+  const noted = line.note !== undefined
+  if (text === '' && !line.back && !noted && !flowOnly) return null
   // 「通过 / 未通过」按界面上的字算（英文 Passed / Failed 也差不多宽）；半粗的字按宽 6% 算。
   const raw = label === '' && (text === 'pass' || text === 'fail') ? 3.6 * 11 : textWidth(text, 11)
-  const words = text === '' ? 0 : Math.min(120, raw * 1.06)
+  const words = flowOnly ? 4.4 * 11 : text === '' ? 0 : Math.min(120, raw * 1.06)
   // 回头线：图标 11 + 间距 3；「第 N 轮」连竖线和左边距约 52 + 间距 3。
   const back = line.back ? (text === '' ? 11 : 14) + 55 : 0
-  return Math.ceil(18 + words + back)
+  // 交接气泡：图标 11 + 间距 3（牌子上只有它时，左右边距已经算在 18 里）。
+  const bubble = noted ? (text === '' && !line.back ? 11 : 14) : 0
+  return Math.ceil(18 + words + back + bubble)
 }
 
 /** 一块小字：中心与宽（高都是 {@link CHIP_H}）。 */

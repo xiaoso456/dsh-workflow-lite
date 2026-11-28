@@ -27,6 +27,8 @@ export interface Placed {
   wide: boolean
   related: string[]
   writers: string[]
+  /** 写它的步骤里，是「在原文件上更新」（不是整份写出）的那几个。 */
+  updates: string[]
 }
 
 export interface Sorted {
@@ -63,6 +65,7 @@ export function sortNodes(
     kind: DockKind,
     writers: readonly string[],
     readers: readonly string[],
+    updates: readonly string[] = [],
   ): void => {
     const related = [...new Set([...writers, ...readers])].filter((id) => rank.has(id))
     const writer = earliest(writers.filter((id) => rank.has(id)))
@@ -75,7 +78,7 @@ export function sortNodes(
         : [{ id: node.id, item: null }]
     const push = (at: Pick<Placed, 'side' | 'step' | 'wide' | 'writers'>): void => {
       for (const piece of pieces)
-        sorted.docks.push({ ...piece, node: node.id, kind, related, ...at })
+        sorted.docks.push({ ...piece, node: node.id, kind, related, updates: [...updates], ...at })
     }
     if (writer !== undefined && kind === 'resource') {
       push({ side: 'below', step: writer, wide: false, writers: [...writers] })
@@ -124,8 +127,15 @@ export function sortNodes(
       })
       continue
     }
-    if (shown.has('resource')) dock(node, 'resource', writers, readers)
-    else for (const id of writers) mark(id, (m) => ({ ...m, files: m.files + 1 }))
+    if (shown.has('resource')) {
+      dock(
+        node,
+        'resource',
+        writers,
+        readers,
+        (info?.writers ?? []).filter((writer) => writer.update).map((writer) => writer.id),
+      )
+    } else for (const id of writers) mark(id, (m) => ({ ...m, files: m.files + 1 }))
   }
   return sorted
 }

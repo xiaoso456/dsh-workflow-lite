@@ -263,7 +263,6 @@ try {
   await mouseMove(session, { x: 4, y: 4 })
   await sleep(500)
   check(await session.evaluate(exists('wl-show-card')), '指针离开短卡不收')
-  await mouseClick(session, fix)
   const before = await session.evaluate(
     `${q('[data-testid="wl-show-step"][data-peek="true"]')}.dataset.step`,
   )
@@ -275,6 +274,26 @@ try {
   await pressKey(session, 'Escape')
   await waitFor(session, `${q(card)} === null`)
   pass('悬停亮出读写线不弹短卡；点一下弹，指小签弹内容预览，← → 换步骤，Esc 关')
+
+  // 线：点线上的牌子弹这条线的短卡（条件、交接），再点同一块收起，Esc 也收。
+  await pressKey(session, 'f')
+  await sleep(700)
+  const chip = '[data-testid="wl-show-chip"][data-line="review->fix#fail"]'
+  await mouseClick(session, await centerOf(session, chip))
+  const lineCard = '[data-testid="wl-show-line-card"]'
+  await waitFor(session, `${q(lineCard)} !== null`)
+  const lineText = await session.evaluate(`${q(lineCard)}.textContent`)
+  check(
+    lineText.includes('流转条件') && lineText.includes('交接'),
+    `线的短卡写条件和交接：${lineText}`,
+  )
+  await mouseClick(session, await centerOf(session, chip))
+  await waitFor(session, `${q(lineCard)} === null`)
+  await mouseClick(session, await centerOf(session, chip))
+  await waitFor(session, `${q(lineCard)} !== null`)
+  await pressKey(session, 'Escape')
+  await waitFor(session, `${q(lineCard)} === null`)
+  pass('点线上的牌子弹短卡写条件和交接，再点收起，Esc 收起')
 
   // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），短卡列出这一项和谁读。
   // 上一步的左右键把视口挪走了：F 看全图，等它停下再量位置。
@@ -296,7 +315,8 @@ try {
     cardText.includes('需求说明') && cardText.includes('spec.md'),
     `资料的短卡列出名字和那一项：${cardText}`,
   )
-  check(cardText.includes('实现改动') && cardText.includes('代码审查'), '列出读它的步骤')
+  // 拆开的一条只讲这一项（属于哪个资源组），不列谁读。
+  check(cardText.includes('属于'), `拆开的一条写明属于哪个资源组：${cardText}`)
   check((await session.evaluate(`${q(spec)}.dataset.peek`)) === 'true', '短卡开着的停靠条标成选中')
   await mouseMove(session, await inCard('spec.md'))
   await waitFor(session, exists('wl-show-preview'))

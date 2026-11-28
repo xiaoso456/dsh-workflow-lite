@@ -58,6 +58,7 @@ import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
+import { placeLineCard, ShowLineCard } from './ShowLineCard.tsx'
 import { NO_HOVER, type ShowHover, type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
@@ -80,9 +81,10 @@ const NO_EDGES: FlowEdge[] = []
 /** 短卡收起后多挂多久放退场（和样式里 `cardOut` 一致）。 */
 const CARD_EXIT_MS = 140
 
-/** 短卡开着的是哪一张、摆在哪（相对展示画布）、旁边的预览摆在哪、底下还有多少地方。 */
+/** 短卡开着的是哪一张（步骤、停靠条，或一条线）、摆在哪（相对展示画布）、旁边的预览摆在哪、底下还有多少地方。 */
 interface CardAt {
   id: string
+  kind: 'node' | 'line'
   left: number
   top: number
   side: PreviewSide
@@ -302,7 +304,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
 
   // 图变了、短卡指着的步骤或停靠条没了：收起来。
   useEffect(() => {
-    if (peek !== null && boxOf(layout, peek.id) === undefined) closeCard()
+    if (peek !== null && !shows(layout, peek)) closeCard()
     if (live !== null && !layout.boards.some((board) => board.id === live)) setLive(null)
   }, [layout, peek, live, closeCard])
 
@@ -331,7 +333,25 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       else [raw, side] = [leftEdge - CARD_W, 'stack-left']
       const left = Math.max(min, Math.min(raw, limit - CARD_W))
       const top = Math.max(CARD_TOP, Math.min(step.y * z + viewport.y, wrap.clientHeight - 240))
-      return { id, left, top, side, room: wrap.clientHeight - top - 12 }
+      return { id, kind: 'node', left, top, side, room: wrap.clientHeight - top - 12 }
+    },
+    [insets],
+  )
+
+  /** 点一条线：弹它的短卡，摆在点的位置旁边（`client` 是点的屏幕位置）。 */
+  const showLineCard = useCallback(
+    (id: string, client: { x: number; y: number; gap?: number }): void => {
+      const wrap = wrapRef.current
+      if (wrap === null) return
+      const box = wrap.getBoundingClientRect()
+      const place = placeLineCard(
+        { ...client, x: client.x - box.left, y: client.y - box.top },
+        { w: wrap.clientWidth, h: wrap.clientHeight },
+        insets,
+      )
+      setCard({ id, kind: 'line', ...place })
+      setLive(null)
+      wrap.focus({ preventScroll: true })
     },
     [insets],
   )
@@ -355,8 +375,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const shown = layoutRef.current
       if (wrap === null || shown.order.length === 0) return
       // 开着的是停靠条：从它停的那一步接着走。
-      const from =
-        peek === null ? null : (shown.docks.find((dock) => dock.id === peek.id)?.step ?? peek.id)
+      const from = peek === null ? null : stepOf(shown, peek)
       const index =
         from === null ? (dir === 1 ? -1 : shown.order.length) : shown.order.indexOf(from)
       const id = shown.order[Math.max(0, Math.min(shown.order.length - 1, index + dir))] as string
@@ -413,8 +432,17 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   )
   /** 点步骤、停靠条：直接弹它的短卡；点的就是开着的那一张，收起。 */
   const onPick = useCallback(
-    (id: string): void => (peekRef.current?.id === id ? closeCard() : showCard(id)),
+    (id: string): void =>
+      peekRef.current?.id === id && peekRef.current.kind === 'node' ? closeCard() : showCard(id),
     [showCard, closeCard],
+  )
+  /** 点线、线上的牌子：弹它的短卡；点的就是开着的那一条，收起。 */
+  const onLine = useCallback(
+    (id: string, client: { x: number; y: number; gap?: number }): void =>
+      peekRef.current?.id === id && peekRef.current.kind === 'line'
+        ? closeCard()
+        : showLineCard(id, client),
+    [showLineCard, closeCard],
   )
   /** 短卡里打开一项：Skill 看 SKILL.md，其余交给查看框（网址是链接，不走这里）。 */
   const onOpenItem = useCallback(
@@ -427,7 +455,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     [doc, props.display],
   )
 
-  const peekId = peek === null ? null : peek.id
+  const peekId = peek?.kind === 'node' ? peek.id : null
+  const peekLine = peek?.kind === 'line' ? peek.id : null
+  const cardLine =
+    card?.kind === 'line' ? layout.lines.find((line) => line.id === card.id) : undefined
   /** 短卡讲的是哪张卡：停靠条讲它所在的资源；只讲一项时（拆开的一条、只有一项的资源组）带上第几项。 */
   const peekDock = card === null ? undefined : layout.docks.find((dock) => dock.id === card.id)
   const peekItem = card === null ? null : cardItem(doc, layout, card.id)
@@ -499,6 +530,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               workflows={props.workflows}
               hover={hover}
               peek={peekId}
+              peekLine={peekLine}
               point={point}
               live={live}
               enter={enter}
@@ -507,13 +539,27 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               onStep={onPick}
               onDock={onPick}
               onStatus={onStatus}
+              onLine={onLine}
               onBoard={onBoard}
               onBoardOpen={onBoardOpen}
             />
           </ViewportPortal>
         </ReactFlow>
 
-        {card !== null && (
+        {card?.kind === 'line' && cardLine !== undefined && (
+          <ShowLineCard
+            t={t}
+            doc={doc}
+            line={cardLine}
+            memories={props.memories}
+            taken={run === undefined ? undefined : run.taken.has(cardLine.id)}
+            at={card}
+            side={card.side === 'left' ? 'left' : 'right'}
+            cardRef={cardRef}
+            leaving={cardLeaving}
+          />
+        )}
+        {card?.kind === 'node' && (
           <ShowCard
             t={t}
             doc={doc}
@@ -597,6 +643,19 @@ function cardItem(doc: WorkflowDocument, shown: ShowLayout, id: string): number 
   const node = doc.nodes.find((one) => one.id === dock.node)
   if (node === undefined || !isResource(node) || node.data.preset?.kind === 'memory') return null
   return node.data.items.length === 1 ? 0 : null
+}
+
+/** 短卡指着的东西还在不在（图变了、步骤或线没了就收起来）。 */
+function shows(shown: ShowLayout, at: CardAt): boolean {
+  return at.kind === 'line'
+    ? shown.lines.some((line) => line.id === at.id)
+    : boxOf(shown, at.id) !== undefined
+}
+
+/** 左右键从哪一步接着走：停靠条停在哪一步、一条线从哪一步出发。 */
+function stepOf(shown: ShowLayout, at: CardAt): string {
+  if (at.kind === 'line') return shown.lines.find((line) => line.id === at.id)?.source ?? at.id
+  return shown.docks.find((dock) => dock.id === at.id)?.step ?? at.id
 }
 
 /** 一张步骤或停靠条在展示布局里的框。 */

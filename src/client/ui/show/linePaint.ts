@@ -6,9 +6,9 @@
  */
 
 import type { StepColor } from '../../../shared/appearance.ts'
-import type { ShowLine } from '../../model/showLayout.ts'
+import type { ShowLine, ShowLink } from '../../model/showLayout.ts'
 import { flowArrow, stepArrow } from '../faces/FlowArrows.tsx'
-import { WHEN_COLOR } from '../kit/lineColors.ts'
+import { ACCESS_COLOR, WHEN_COLOR } from '../kit/lineColors.ts'
 
 export interface LinePaint {
   /** 线、光晕、光带、端点的颜色。 */
@@ -34,3 +34,13 @@ export function linePaint(line: Pick<ShowLine, 'when'>, source: StepColor | unde
 /** 这条线能不能用描边偏移画出来 / 收回去：实线可以，虚线（回头的线、只管先后的线）不行。 */
 export const growable = (line: Pick<ShowLine, 'back' | 'orderOnly'>): boolean =>
   !line.back && !line.orderOnly
+
+/**
+ * 悬停时亮出的那条虚线的颜色：读取、产出、更新照编辑画布；提问跟停靠条（提问）一个色，
+ * 看板连着的是强调色。
+ */
+export function linkColor(access: ShowLink['access']): string {
+  if (access === 'board') return 'var(--wl-accent)'
+  if (access === 'ask') return 'var(--wl-kind-ask)'
+  return ACCESS_COLOR[access]
+}

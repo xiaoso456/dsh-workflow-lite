@@ -51,7 +51,7 @@ export function ZoomDock(props: {
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
   onFit: () => void
-  /** 展示模式：快捷键换成展示的那几个，不放线条图例（展示画布只画流程线）。 */
+  /** 展示模式：快捷键换成展示的那几个，图例只放「图例」按钮、点开是展示画布上的几种线。 */
   show?: boolean
 }): React.JSX.Element {
   const { t } = props
@@ -131,14 +131,9 @@ export function ZoomDock(props: {
           </div>
         ))}
       </Popover>
-      <span
-        className={css.legendSlot}
-        data-gone={props.show === true}
-        aria-hidden={props.show === true}
-        {...(props.show === true ? { inert: '' } : {})}
-      >
+      <span className={css.legendSlot} data-show={props.show === true || undefined}>
         <span className={ui.divider} />
-        <LineLegend t={t} />
+        {props.show !== true && <LineLegend t={t} />}
         {/* 放不下整排图例时（左右两边的面板都开着、窗口又窄）收成一个按钮，点开看同一份图例。 */}
         <span className={css.legendCompact}>
           <Popover
@@ -164,7 +159,7 @@ export function ZoomDock(props: {
               </button>
             }
           >
-            <LegendSheet t={t} />
+            <LegendSheet t={t} show={props.show === true} />
           </Popover>
         </span>
       </span>
@@ -174,11 +169,20 @@ export function ZoomDock(props: {
 
 type LegendLine = 'always' | 'pass' | 'fail' | 'custom' | 'produce' | 'update' | 'read' | 'ask'
 
+/** 展示画布图例里多出来的：跟着步骤颜色的线、只管先后的线、线上的交接气泡。 */
+type ShowSample = LegendLine | 'tint' | 'order' | 'bubble'
+
+interface LegendItem<K extends string> {
+  key: K
+  label: LocaleKey
+  tip: LocaleKey
+}
+
 /**
  * 图例里的八种线，按两组排：流程线的四种条件；读写线的三种加上交回答（输入 → 步骤）。
  * 样本的线型、颜色、箭头与画布上一致。
  */
-const LEGEND: readonly (readonly { key: LegendLine; label: LocaleKey; tip: LocaleKey }[])[] = [
+const LEGEND: readonly (readonly LegendItem<LegendLine>[])[] = [
   [
     { key: 'always', label: 'edge.always', tip: 'legend.alwaysTip' },
     { key: 'pass', label: 'edge.pass', tip: 'legend.passTip' },
@@ -193,8 +197,50 @@ const LEGEND: readonly (readonly { key: LegendLine; label: LocaleKey; tip: Local
   ],
 ]
 
+/**
+ * 展示画布的图例：流程线（无条件的线颜色跟着出发的步骤，带条件的才是条件色；虚线是只管先后；气泡是交接说明）、
+ * 悬停步骤时亮出的几种虚线（读取、产出、更新照编辑画布的颜色，提问是提问卡的珊瑚色）。
+ */
+const SHOW_LEGEND: readonly {
+  head: LocaleKey
+  items: readonly LegendItem<ShowSample>[]
+}[] = [
+  {
+    head: 'legend.showFlow',
+    items: [
+      { key: 'tint', label: 'edge.always', tip: 'legend.showAlwaysTip' },
+      { key: 'pass', label: 'edge.pass', tip: 'legend.passTip' },
+      { key: 'fail', label: 'edge.fail', tip: 'legend.failTip' },
+      { key: 'custom', label: 'edge.custom', tip: 'legend.customTip' },
+      { key: 'order', label: 'hand.flowOnly', tip: 'hand.flowOnlyHint' },
+      { key: 'bubble', label: 'hand.title', tip: 'legend.bubbleTip' },
+    ],
+  },
+  {
+    head: 'legend.showLinks',
+    items: [
+      { key: 'read', label: 'file.read', tip: 'legend.readTip' },
+      { key: 'produce', label: 'file.produce', tip: 'legend.produceTip' },
+      { key: 'update', label: 'file.update', tip: 'legend.updateTip' },
+      { key: 'ask', label: 'file.ask', tip: 'legend.askTip' },
+    ],
+  },
+]
+
 /** 一种线的小样本：线型、颜色、箭头与画布上一致（颜色和虚线由外层的 `data-line` 给）。 */
-function LineSample(props: { line: LegendLine }): React.JSX.Element {
+function LineSample(props: { line: ShowSample }): React.JSX.Element {
+  if (props.line === 'bubble') return <Icon name="result" size={13} />
+  if (props.line === 'tint') {
+    // 跟着步骤颜色：三段三个颜色。
+    return (
+      <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
+        <line x1="1" y1="5" x2="6" y2="5" style={{ stroke: 'var(--wl-c-blue)' }} />
+        <line x1="6" y1="5" x2="11" y2="5" style={{ stroke: 'var(--wl-c-green)' }} />
+        <line x1="11" y1="5" x2="14" y2="5" style={{ stroke: 'var(--wl-c-amber)' }} />
+        <path d="M13 1.8 L19 5 L13 8.2 Z" style={{ fill: 'var(--wl-c-amber)' }} />
+      </svg>
+    )
+  }
   return (
     <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
       <line x1="1" y1="5" x2="14" y2="5" />
@@ -204,9 +250,28 @@ function LineSample(props: { line: LegendLine }): React.JSX.Element {
   )
 }
 
-/** 收起时点开的图例：两组线各一个小标题，每种线一行，解释直接写出来（不用再悬停）。 */
-function LegendSheet(props: { t: T }): React.JSX.Element {
+/** 点开的图例：两组线各一个小标题，每种线一行，解释直接写出来（不用再悬停）。展示模式放展示画布上的几种。 */
+function LegendSheet(props: { t: T; show: boolean }): React.JSX.Element {
   const { t } = props
+  if (props.show) {
+    return (
+      <div data-testid="wl-legend-sheet" data-mode="show">
+        {SHOW_LEGEND.map((group) => (
+          <section key={group.head} className={css.legendGroup}>
+            <p className={css.legendHead}>{t(group.head)}</p>
+            {group.items.map((item) => (
+              <div key={item.key} className={css.legendRow} data-line={item.key}>
+                <LineSample line={item.key} />
+                <span className={css.legendName}>{t(item.label)}</span>
+                <span className={css.legendTip}>{t(item.tip)}</span>
+              </div>
+            ))}
+          </section>
+        ))}
+        <p className={css.legendFoot}>{t('legend.showFoot')}</p>
+      </div>
+    )
+  }
   const heads: readonly LocaleKey[] = ['legend.groupFlow', 'legend.groupFile']
   return (
     <div data-testid="wl-legend-sheet">

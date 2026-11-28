@@ -29,6 +29,11 @@ button.chip {
   cursor: pointer;
 }
 
+/* 牌子不做按下去的缩放（通用的按钮按压效果在这里不要）。 */
+.chip:active {
+  scale: none;
+}
+
 .chip[data-selected="true"] {
   border-color: var(--wl-chip);
   background: var(--wl-chip);

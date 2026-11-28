@@ -15,6 +15,8 @@ export interface LineChipProps {
   text: string
   /** 回头的线：前面带循环图标。 */
   back: boolean
+  /** 线上附了交接说明：后面跟一个对话气泡。 */
+  note?: boolean | undefined
   /** 「第 N 轮」（只在实例里、走过不止一轮时给）。 */
   round?: string | undefined
   selected?: boolean
@@ -23,7 +25,7 @@ export interface LineChipProps {
   className?: string | undefined
   style?: React.CSSProperties | undefined
   /** 给了就是按钮（编辑画布点它选中线）；不给是不接点击的一块。 */
-  onClick?: (() => void) | undefined
+  onClick?: ((event: React.MouseEvent<HTMLButtonElement>) => void) | undefined
   /** 其余属性（data-*、testid）原样放到根元素上。 */
   attrs?: Record<`data-${string}`, string | boolean | undefined>
   /** 鼠标移进、移出（展示画布上断开画的线：悬停牌子补上整条线）。 */
@@ -36,6 +38,7 @@ export function LineChip(props: LineChipProps): React.JSX.Element {
       {props.back && <Icon name="loop" size={11} />}
       {props.text !== '' && <span className={css.text}>{props.text}</span>}
       {props.round !== undefined && <span className={css.round}>{props.round}</span>}
+      {props.note === true && <Icon name="result" size={11} />}
     </>
   )
   const shared = {
@@ -50,7 +53,7 @@ export function LineChip(props: LineChipProps): React.JSX.Element {
   if (props.onClick === undefined) return <span {...shared}>{body}</span>
   const onClick = props.onClick
   return (
-    <button type="button" {...shared} onClick={() => onClick()}>
+    <button type="button" {...shared} onClick={onClick}>
       {body}
     </button>
   )

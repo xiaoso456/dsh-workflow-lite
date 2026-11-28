@@ -24,7 +24,7 @@ import type { Display } from '../../shared/display.ts'
 import { edgeWhen, type GraphAnalysis } from '../../shared/graph.ts'
 import { idKey, isStep } from '../../shared/model.ts'
 import { edgeKind, nodeIndex } from '../../shared/resources.ts'
-import type { StepNode, WorkflowDocument, WorkflowEdge } from '../../shared/types.ts'
+import type { Handoff, StepNode, WorkflowDocument, WorkflowEdge } from '../../shared/types.ts'
 import { type CutEnds, cutEnds, cutPaths, type ShowCut } from './showCuts.ts'
 import {
   ABOVE_ORDER,
@@ -158,6 +158,8 @@ export interface ShowLine {
   back: boolean
   /** 只管先后、什么都不交（交接关掉了）：画成点划。 */
   orderOnly: boolean
+  /** 交接说明（线上附了一句话交代给下游）；没附是 `undefined`。 */
+  note: string | undefined
   /** 整条线，从出口到入口（断开画的线悬停时就是它；光带沿它走）。 */
   path: string
   /** 描出来的线：同 `path`，起头往出发的卡片里多画一截（藏在卡片底下，见 `leadPath`）。 */
@@ -174,7 +176,7 @@ export interface ShowLink {
   step: string
   /** 连到的停靠条或看板。 */
   to: string
-  access: 'read' | 'produce' | 'ask' | 'board'
+  access: 'read' | 'produce' | 'update' | 'ask' | 'board'
   /** 从流出的一头到流入的一头：读、提问从停靠条到步骤，产出、写看板从步骤到停靠条（看板）。 */
   path: string
   /** 两头大约隔多远（画布像素）：长出来、收回去的时长按它定，短线不会一闪而过。 */
@@ -454,6 +456,12 @@ class Extent {
   }
 }
 
+/** 交接说明（空白不算）；没附、或交接关掉了是 `undefined`。 */
+function handoffNote(handoff: Handoff | false | undefined): string | undefined {
+  const note = handoff === undefined || handoff === false ? '' : handoff.note.trim()
+  return note === '' ? undefined : note
+}
+
 function makeLine(line: FlowLine): ShowLine {
   const when = edgeWhen(line.edge)
   return {
@@ -465,6 +473,7 @@ function makeLine(line: FlowLine): ShowLine {
     label: line.edge.data?.label,
     back: line.back,
     orderOnly: line.edge.data?.handoff === false,
+    note: handoffNote(line.edge.data?.handoff),
     path: '',
     drawn: '',
     chip: null,
@@ -988,12 +997,15 @@ function hoverLinks(
       if (step === undefined) continue
       const sy = step.y + step.h / 2
       const dy = dock.y + dock.h / 2
-      const access =
+      const placed = placedOf.get(dock.id)
+      const access: ShowLink['access'] =
         dock.kind === 'input'
           ? 'ask'
-          : placedOf.get(dock.id)?.writers.includes(other) === true
-            ? 'produce'
-            : 'read'
+          : placed?.updates.includes(other) === true
+            ? 'update'
+            : placed?.writers.includes(other) === true
+              ? 'produce'
+              : 'read'
       // 线的方向就是东西流动的方向（长出来、收回去都顺着它）：读和提问是资料 → 步骤，产出是步骤 → 资料。
       const [from, into]: [Pt, Pt] =
         step.x > dock.x

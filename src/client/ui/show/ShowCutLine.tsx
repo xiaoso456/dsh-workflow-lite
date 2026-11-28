@@ -31,6 +31,7 @@ export interface ShowCutLineProps {
   /** 补上中段。 */
   open: boolean
   onHover(on: boolean): void
+  onClick(event: React.MouseEvent): void
 }
 
 /** 遮罩里的半段：描边偏移从整段长退到 0，就是从端点往中间画出来。 */
@@ -56,6 +57,7 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
   const hover = {
     onPointerEnter: () => props.onHover(true),
     onPointerLeave: () => props.onHover(false),
+    onClick: props.onClick,
   }
   return (
     <g className={css.cut} data-opened={props.open} data-walked={props.walked}>

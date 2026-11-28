@@ -145,6 +145,28 @@
   border-top: 0;
 }
 
+/* 线的短卡（ShowLineCard.tsx）：标题行前面一小段线色，两区的小标题 + 说明。 */
+.swatch {
+  flex: none;
+  width: 14px;
+  height: 3px;
+  border-radius: calc(2px * var(--wl-round, 1));
+  background: var(--wl-chip);
+}
+
+.key {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.lineText {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 /* 结果区：左边一道状态色，标题前的图标同色，用时跟在标题后面。 */
 .result {
   --wl-run: var(--wl-text-3);

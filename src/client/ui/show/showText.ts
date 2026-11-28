@@ -52,6 +52,12 @@ export function descOf(node: WorkflowNode): string {
   return (node.data.prompt ?? '').replace(/\s+/gu, ' ').trim().slice(0, 120)
 }
 
+/** 线上牌子上的字：标签优先，其次是条件；都没有、只管先后的线写「只管先后」。 */
+export function chipText(t: T, line: Pick<ShowLine, 'condition' | 'label' | 'orderOnly'>): string {
+  const text = lineText(t, line)
+  return text === '' && line.orderOnly ? t('hand.flowOnly') : text
+}
+
 /** 线上的小字：标签优先，其次是条件。 */
 export function lineText(t: T, line: Pick<ShowLine, 'condition' | 'label'>): string {
   const label = line.label?.trim() ?? ''

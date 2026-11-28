@@ -31,17 +31,16 @@ import { tintStyle } from '../faces/tint.ts'
 import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
-import { ACCESS_COLOR } from '../kit/lineColors.ts'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { FadeRing } from '../motion/marks.tsx'
 import tone from '../trigger/stateTone.module.css'
 import { TriggerMark } from '../trigger/TriggerMark.tsx'
-import { growable, type LinePaint, linePaint, tintedBy } from './linePaint.ts'
+import { growable, type LinePaint, linePaint, linkColor, tintedBy } from './linePaint.ts'
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
 import { DockBox } from './ShowDockBox.tsx'
 import css from './show.module.css'
-import { descOf, labelOf, lineText, nodeTitle } from './showText.ts'
+import { chipText, descOf, labelOf, nodeTitle } from './showText.ts'
 import type { LineFx } from './useLineStages.ts'
 
 /** 步骤卡的描边层：运行中 / 失败 / 等待用户各一色（和编辑画布的步骤卡一样）。 */
@@ -78,6 +77,8 @@ export interface ShowSceneProps {
   hover: ShowHover
   /** 短卡开着的那一张（步骤或停靠条）。 */
   peek: string | null
+  /** 短卡开着的那条线。 */
+  peekLine: string | null
   /** 短卡里指着的资源：画布上把它亮出来。 */
   point: ShowPoint | null
   /** 正在交互的看板。 */
@@ -91,6 +92,8 @@ export interface ShowSceneProps {
   /** 点停靠条：直接弹它的短卡。 */
   onDock(id: string): void
   onStatus(id: string, anchor: Element): void
+  /** 点一条线或线上的牌子：弹它的短卡，`at` 是点的位置（屏幕坐标）；点的是牌子时 `gap` 是牌子的半宽（卡片不压住它）。 */
+  onLine(id: string, at: { x: number; y: number; gap?: number }): void
   onBoard(id: string): void
   onBoardOpen(id: string, item: number): void
 }
@@ -115,14 +118,15 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
   }
   const lit = new Set<string>()
   // 悬停断开画的线：两头的步骤一起亮。
-  const hoverLine = layout.lines.find((line) => line.id === hover.line)
-  if (hoverLine !== undefined) {
-    lit.add(hoverLine.source)
-    lit.add(hoverLine.target)
+  for (const line of layout.lines) {
+    if (line.id !== hover.line && line.id !== props.peekLine) continue
+    lit.add(line.source)
+    lit.add(line.target)
   }
   /** 线描粗：悬停的步骤连着的、悬停的断线本身。 */
   const lineLit = (line: ShowLine): boolean =>
     line.id === hover.line ||
+    line.id === props.peekLine ||
     (hover.step !== null && (line.source === hover.step || line.target === hover.step))
   /** 线活起来（描粗、光晕、光带）：亮着的，或实例里通往正在执行的步骤（走过的）。 */
   const lineActive = (line: ShowLine): boolean =>
@@ -138,6 +142,18 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
   const [streakLayer, setStreakLayer] = useState<HTMLElement | null>(null)
   const lineHover = (id: string) => (on: boolean) =>
     props.onHover(on ? { ...NO_HOVER, line: id } : NO_HOVER)
+  /** 线上能点的地方（线身的宽判定区、牌子）：弹这条线的短卡。 */
+  const lineClick = (id: string) => (event: React.MouseEvent) => {
+    event.stopPropagation()
+    // 牌子（HTML 元素）：以它的中心为准，卡片摆在它旁边；线身（SVG）按点的位置，键盘按下没有位置时也用中心。
+    const box = event.currentTarget.getBoundingClientRect()
+    const center = { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+    if (event.currentTarget instanceof HTMLElement) {
+      props.onLine(id, { ...center, gap: box.width / 2 + 8 })
+    } else {
+      props.onLine(id, event.detail === 0 ? center : { x: event.clientX, y: event.clientY })
+    }
+  }
   if (hover.step !== null) {
     lit.add(hover.step)
     for (const link of layout.links) if (link.step === hover.step) lit.add(link.to)
@@ -239,6 +255,16 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
           }
           markerEnd={arrow}
         />
+        {!leaving && (
+          // biome-ignore lint/a11y/noStaticElementInteractions: 线身上的宽判定区，键盘走线上的牌子和步骤
+          <path
+            className={css.lineHit}
+            d={line.drawn}
+            onPointerEnter={() => lineHover(line.id)(true)}
+            onPointerLeave={() => lineHover(line.id)(false)}
+            onClick={lineClick(line.id)}
+          />
+        )}
       </g>
     )
   }
@@ -271,6 +297,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
               active={lineActive(line)}
               open={lineLit(line)}
               onHover={lineHover(line.id)}
+              onClick={lineClick(line.id)}
             />
           )
         })}
@@ -307,24 +334,38 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
 
       {layout.lines.map((line) => {
         if (line.chip === null) return null
-        const text = lineText(t, line)
+        const text = chipText(t, line)
         const round = line.back ? (run?.nodes[line.target]?.round ?? 0) : 0
+        // 牌子上只有交接气泡（没条件、没名字、不回头）：平时不画，悬停这条线（或它的短卡开着）才弹出来。
+        const bubbleOnly = line.note !== undefined && text === '' && !line.back
+        const fold = bubbleOnly
+          ? line.id === hover.line || line.id === props.peekLine
+            ? 'shown'
+            : 'hidden'
+          : undefined
         return (
           <LineChip
             key={`chip-${line.id}`}
             className={css.chip}
             style={
               {
-                transform: `translate(${line.chip.x}px, ${line.chip.y}px) translate(-50%, -50%)`,
+                translate: `calc(${line.chip.x}px - 50%) calc(${line.chip.y}px - 50%)`,
                 '--wl-chip': paintOf(line).color,
               } as React.CSSProperties
             }
             text={text}
             back={line.back}
+            note={line.note !== undefined}
             round={round > 1 ? t('run.round').replace('{n}', String(round)) : undefined}
             tip={text === '' ? undefined : text}
-            attrs={{ 'data-walked': run === undefined || run.taken.has(line.id) }}
-            onHover={line.cut === null ? undefined : lineHover(line.id)}
+            attrs={{
+              'data-walked': run === undefined || run.taken.has(line.id),
+              'data-fold': fold,
+              'data-testid': 'wl-show-chip',
+              'data-line': line.id,
+            }}
+            onHover={lineHover(line.id)}
+            onClick={lineClick(line.id)}
           />
         )
       })}
@@ -551,9 +592,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 d={link.path}
                 data-on={on}
                 mask={`url(#${mask})`}
-                style={{
-                  stroke: link.access === 'board' ? 'var(--wl-accent)' : ACCESS_COLOR[link.access],
-                }}
+                style={{ stroke: linkColor(link.access) }}
               />
             </g>
           )
