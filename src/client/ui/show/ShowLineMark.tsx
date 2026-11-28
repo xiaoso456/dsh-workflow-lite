@@ -7,20 +7,29 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowLineMark
  */
 
-import { useLayoutEffect, useRef } from 'react'
+import { memo, useLayoutEffect, useRef } from 'react'
 import type { ConditionFace } from '../../model/showLanes.ts'
+import type { ShowLine } from '../../model/showLayout.ts'
 import { LineChip } from '../faces/LineChip.tsx'
 import { cx } from '../kit/cx.ts'
 import { LineFace } from '../kit/LineFace.tsx'
+import place from './show.module.css'
+import { NO_HOVER, type ShowHover } from './showHover.ts'
 import css from './showLineMark.module.css'
 
 /**
  * 从左到右：条件的小脸、牌子、交接气泡，后一块压住前一块一点边。通过、未通过的字（`fold`）平时折在脸后面，
  * 悬停这条线或短卡开着（`open`）时从脸里横着展开，整排往左让一半（仍以线上这一点为中心，布局按展开后的宽留了位置），
  * 交接气泡跟着挪到字的后面——只动缩放、平移和透明度，
- * 展开的宽度挂载时量一次。颜色跟线走：调用方在它或它的外层给 `--wl-chip`。整块是一个按钮，点它、悬停它都算这条线。
+ * 展开的宽度挂载时量一次。位置（线上的哪一点）、颜色（`--wl-chip`，线色）都由这一块自己按 `line` 摆。整块是一个按钮，点它、悬停它都算这条线；
+ * 它是 memo 的，悬停别的东西时不跟着重渲染。
  */
-export function ShowLineMark(props: {
+export const ShowLineMark = memo(function ShowLineMark(props: {
+  line: ShowLine
+  /** 线色。 */
+  color: string
+  /** 实例里走没走过（模板里都算走过）。 */
+  walked: boolean
   face: ConditionFace | null
   text: string
   /** 字折在脸后面（通过、未通过，没起名字、不回头）。 */
@@ -35,12 +44,13 @@ export function ShowLineMark(props: {
   round?: string | undefined
   /** 悬停提示（长条件的全文），挂在牌子上。 */
   tip?: string | undefined
-  className?: string | undefined
-  style?: React.CSSProperties | undefined
-  attrs?: Record<`data-${string}`, string | boolean | undefined>
-  onHover: (on: boolean) => void
-  onClick: (event: React.MouseEvent<HTMLButtonElement>) => void
+  onHover: (hover: ShowHover) => void
+  onLine: (id: string) => void
 }): React.JSX.Element {
+  const { line } = props
+  // 只有交接气泡（没条件、没名字、不回头）：平时不画，悬停这条线（或它的短卡开着）才弹出来。
+  const bubbleOnly = props.note && props.text === '' && !props.back
+  const bubble = bubbleOnly ? (props.open ? 'shown' : 'hidden') : undefined
   const rootRef = useRef<HTMLButtonElement>(null)
   const foldRef = useRef<HTMLSpanElement>(null)
   const pill = props.back || props.text !== '' || props.round !== undefined
@@ -66,14 +76,25 @@ export function ShowLineMark(props: {
     <button
       ref={rootRef}
       type="button"
-      className={cx(css.mark, props.className)}
-      style={props.style}
+      className={cx(css.mark, place.chip)}
+      style={
+        {
+          translate: `calc(${line.chip?.x ?? 0}px - 50%) calc(${line.chip?.y ?? 0}px - 50%)`,
+          '--wl-chip': props.color,
+        } as React.CSSProperties
+      }
       data-opened={props.open || undefined}
       data-folded={(props.fold && pill) || undefined}
-      {...props.attrs}
-      onPointerEnter={() => props.onHover(true)}
-      onPointerLeave={() => props.onHover(false)}
-      onClick={props.onClick}
+      data-walked={props.walked}
+      data-fold={bubble}
+      data-testid="wl-show-chip"
+      data-line={line.id}
+      onPointerEnter={() => props.onHover({ ...NO_HOVER, line: line.id })}
+      onPointerLeave={() => props.onHover(NO_HOVER)}
+      onClick={(event) => {
+        event.stopPropagation()
+        props.onLine(line.id)
+      }}
     >
       <span className={css.row}>
         {props.face !== null && (
@@ -97,4 +118,4 @@ export function ShowLineMark(props: {
       </span>
     </button>
   )
-}
+})

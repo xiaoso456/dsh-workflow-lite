@@ -2,10 +2,16 @@
  * dsh-workflow-lite — 线上的牌子（LineChip.tsx）：编辑画布的流程线、展示画布的线共用。
  *
  * 和它那条线同色（`--wl-chip` 由线给），整块一个颜色；选中时填满。位置由用它的地方摆。
+ * 选中不是瞬切：填色是底下一层（`::after`）淡入，字和图标是灰、反色两层交叉淡（motion/marks 的 FadeText / FadeMark）。
  */
 
 .chip {
+  /* 字、图标的两层颜色：没选中跟线色，选中是填满之上的面板色。 */
+  --wl-off: var(--wl-chip);
+  --wl-on: var(--wl-panel);
+
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   gap: 3px;
   align-items: center;
@@ -34,22 +40,68 @@ button.chip {
   scale: none;
 }
 
-.chip[data-selected="true"] {
-  border-color: var(--wl-chip);
+/* 选中的填色：盖住框线（`inset: -1px`），只淡入淡出。 */
+.chip::after {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--wl-chip);
-  color: var(--wl-panel);
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms linear;
+}
+
+.chip[data-selected="true"]::after {
+  opacity: 1;
 }
 
 /* 长条件：截断（全文走悬停提示）。 */
-.text {
+.chip .text {
   max-width: 120px;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-/* 回头线走到第几轮：同色，竖线隔开。 */
+/* 回头线走到第几轮：同色，竖线隔开（竖线也是两层，跟着字一起交叉淡）。 */
 .round {
-  padding-left: 4px;
-  border-left: 1px solid color-mix(in srgb, currentcolor 35%, transparent);
+  position: relative;
+  display: inline-flex;
+  padding-left: 5px;
   font-weight: 500;
+}
+
+.round::before,
+.round::after {
+  position: absolute;
+  top: -1px;
+  bottom: -1px;
+  left: 0;
+  width: 1px;
+  content: "";
+  transition: opacity 180ms linear;
+}
+
+.round::before {
+  background: color-mix(in srgb, var(--wl-chip) 35%, transparent);
+}
+
+.round::after {
+  background: color-mix(in srgb, var(--wl-panel) 35%, transparent);
+  opacity: 0;
+}
+
+.chip[data-selected="true"] .round::before {
+  opacity: 0;
+}
+
+.chip[data-selected="true"] .round::after {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chip::after,
+  .round::before,
+  .round::after {
+    transition: none;
+  }
 }

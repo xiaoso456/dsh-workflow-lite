@@ -112,12 +112,15 @@ path.line[data-lit="true"] {
   opacity: 0;
 }
 
-/* 两头很细：鼠标判定放宽（线那一层整体不接鼠标，只有这里接）。点它弹这条线的短卡。 */
+/*
+ * 两头很细：鼠标判定放宽（线那一层整体不接鼠标，只有这里接）。点它弹这条线的短卡。
+ * 判定宽度在屏幕上不小于 24px：画布缩小时按缩放放大（`--wl-zoom` 由画布在视口停下时写），否则看全图时线细得点不中。
+ */
 .cutHit,
 .lineHit {
   fill: none;
   stroke: transparent;
-  stroke-width: 14;
+  stroke-width: clamp(14px, calc(24px / var(--wl-zoom, 1)), 60px);
   pointer-events: stroke;
   cursor: pointer;
 }

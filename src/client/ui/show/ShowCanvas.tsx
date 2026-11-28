@@ -40,16 +40,25 @@ import type {
 import type { Desktop } from '../../app/desktop.ts'
 import type { HostAccess } from '../../app/host.ts'
 import type { T } from '../../i18n.ts'
+import { measurePath } from '../../model/pathSample.ts'
+import { chipWidth } from '../../model/showLanes.ts'
 import {
   type Box,
   type ShowLayout,
+  type ShowLine,
   type ShowPick,
   type ShowView,
   showLayout,
 } from '../../model/showLayout.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
-import { MAX_ZOOM, MIN_ZOOM, useWheelZoom } from '../canvas/hooks/useWheelZoom.ts'
+import {
+  CLICK_SLOP,
+  MAX_ZOOM,
+  MIN_ZOOM,
+  publishZoom,
+  useWheelZoom,
+} from '../canvas/hooks/useWheelZoom.ts'
 import type { FlowEdge, FlowNode } from '../canvas/types.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
@@ -58,8 +67,14 @@ import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
-import { placeLineCard, ShowLineCard } from './ShowLineCard.tsx'
-import { NO_HOVER, type ShowHover, type ShowPoint, ShowScene } from './ShowScene.tsx'
+import {
+  type Around,
+  type LineCardSide,
+  lineAnchor,
+  placeLineCard,
+  ShowLineCard,
+} from './ShowLineCard.tsx'
+import { type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
 import { useLeaving } from './useLeaving.ts'
@@ -89,6 +104,10 @@ interface CardAt {
   top: number
   side: PreviewSide
   room: number
+  /** 线的短卡：摆在线下面时 `top` 是离画布顶的距离，摆在上面时改用离画布底的距离（贴着底边往上长）。 */
+  bottom?: number | undefined
+  /** 线的短卡摆在线的哪一边。 */
+  lineSide?: LineCardSide
 }
 
 export interface ShowCanvasProps {
@@ -143,7 +162,6 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   docRef.current = doc
   layoutRef.current = layout
 
-  const [hover, setHover] = useState<ShowHover>(NO_HOVER)
   /** 短卡里指着的资源（短卡收起时它自己报 `null`）。 */
   const [point, setPoint] = useState<ShowPoint | null>(null)
   /** 指针往哪去：从短卡里的一项往旁边的预览挪的路上扫过别的项，不换预览、不收。 */
@@ -163,6 +181,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const holdMs = useRef(0)
   /** 程序在挪视口（走到下一步、看全图）：这时的移动不收短卡。 */
   const steering = useRef(false)
+  /** 这一次拖、缩放开始时的视口：挪得很少（手抖）不算动。 */
+  const moveFrom = useRef<Viewport | null>(null)
   const closeCard = useCallback((): void => setCard(null), [])
 
   /** 把展示布局摆进画布里的视口。 */
@@ -338,22 +358,34 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     [insets],
   )
 
-  /** 点一条线：弹它的短卡，摆在点的位置旁边（`client` 是点的屏幕位置）。 */
+  /** 点一条线：弹它的短卡，摆在这条线的锚点旁边（点线上哪一处都一样）。 */
   const showLineCard = useCallback(
-    (id: string, client: { x: number; y: number; gap?: number }): void => {
+    (id: string): void => {
       const wrap = wrapRef.current
-      if (wrap === null) return
-      const box = wrap.getBoundingClientRect()
+      const line = layoutRef.current.lines.find((one) => one.id === id)
+      const anchor = line === undefined ? null : lineAnchor(line)
+      if (wrap === null || anchor === null) return
+      const view = flow.getViewport()
       const place = placeLineCard(
-        { ...client, x: client.x - box.left, y: client.y - box.top },
+        { ...anchor, x: anchor.x * view.zoom + view.x, y: anchor.y * view.zoom + view.y },
         { w: wrap.clientWidth, h: wrap.clientHeight },
         insets,
+        around(layoutRef.current, line, view),
       )
-      setCard({ id, kind: 'line', ...place })
+      setCard({
+        id,
+        kind: 'line',
+        left: place.left,
+        top: place.top ?? 0,
+        bottom: place.bottom,
+        side: 'right',
+        lineSide: place.side,
+        room: 0,
+      })
       setLive(null)
       wrap.focus({ preventScroll: true })
     },
-    [insets],
+    [flow, insets],
   )
 
   /** 点一张、键盘走到一张：直接弹。 */
@@ -438,10 +470,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   )
   /** 点线、线上的牌子：弹它的短卡；点的就是开着的那一条，收起。 */
   const onLine = useCallback(
-    (id: string, client: { x: number; y: number; gap?: number }): void =>
+    (id: string): void =>
       peekRef.current?.id === id && peekRef.current.kind === 'line'
         ? closeCard()
-        : showLineCard(id, client),
+        : showLineCard(id),
     [showLineCard, closeCard],
   )
   /** 短卡里打开一项：Skill 看 SKILL.md，其余交给查看框（网址是链接，不走这里）。 */
@@ -491,6 +523,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
           disableKeyboardA11y
           zoomOnDoubleClick={false}
           zoomOnScroll={false}
+          paneClickDistance={CLICK_SLOP}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
@@ -500,14 +533,23 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             setLive(null)
             wrapRef.current?.focus({ preventScroll: true })
           }}
-          onMoveStart={() => setCanvasMoving(true)}
-          // 真的动了才收短卡：只按下（点步骤、点空白时画布也会报「开始」）不动，不收——
+          onMoveStart={(_event, view) => {
+            moveFrom.current = view
+            setCanvasMoving(true)
+          }}
+          // 真的动了才收短卡：只按下（点步骤、点空白时画布也会报「开始」）、手抖一两像素不算——
           // 否则点开着的那一张会先淡出、再弹出来。
-          onMove={() => {
-            if (!steering.current) closeCard()
+          onMove={(_event, view) => {
+            const from = moveFrom.current
+            const still =
+              from !== null &&
+              from.zoom === view.zoom &&
+              Math.hypot(view.x - from.x, view.y - from.y) <= CLICK_SLOP
+            if (!steering.current && !still) closeCard()
           }}
           onMoveEnd={(event, view) => {
             setCanvasMoving(false)
+            publishZoom(wrapRef.current, view.zoom)
             steering.current = false
             // 拖、触控板停下来时落在了半像素上（高分屏常见）：挪到最近的整像素（短卡在拖的时候已经收了）。
             // 只管用户手上的（`event` 有值）：程序放的过渡（滚轮缩放、飞到某一步）自己带整像素的目标；
@@ -528,14 +570,12 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               answers={props.answers}
               memories={props.memories}
               workflows={props.workflows}
-              hover={hover}
               peek={peekId}
               peekLine={peekLine}
               point={point}
               live={live}
               enter={enter}
               fx={lineFx}
-              onHover={setHover}
               onStep={onPick}
               onDock={onPick}
               onStatus={onStatus}
@@ -553,8 +593,12 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             line={cardLine}
             memories={props.memories}
             taken={run === undefined ? undefined : run.taken.has(cardLine.id)}
-            at={card}
-            side={card.side === 'left' ? 'left' : 'right'}
+            at={{
+              left: card.left,
+              top: card.bottom === undefined ? card.top : undefined,
+              bottom: card.bottom,
+              side: card.lineSide ?? 'below',
+            }}
             cardRef={cardRef}
             leaving={cardLeaving}
           />
@@ -643,6 +687,28 @@ function cardItem(doc: WorkflowDocument, shown: ShowLayout, id: string): number 
   const node = doc.nodes.find((one) => one.id === dock.node)
   if (node === undefined || !isResource(node) || node.data.preset?.kind === 'memory') return null
   return node.data.items.length === 1 ? 0 : null
+}
+
+/** 线的短卡要躲开的东西，换算成展示画布里的屏幕坐标：这条线本身、各条线上的小字、步骤和资料的框。 */
+function around(shown: ShowLayout, line: ShowLine | undefined, view: Viewport): Around {
+  const screen = (x: number, y: number): { x: number; y: number } => ({
+    x: x * view.zoom + view.x,
+    y: y * view.zoom + view.y,
+  })
+  const boxes = [...shown.steps, ...shown.docks, ...shown.boards, ...shown.triggers].map((box) => ({
+    ...screen(box.x, box.y),
+    w: box.w * view.zoom,
+    h: box.h * view.zoom,
+  }))
+  const marks = shown.lines.flatMap((one) => {
+    if (one.chip === null) return []
+    const w = (chipWidth(one) ?? 24) * view.zoom
+    const h = 22 * view.zoom
+    const at = screen(one.chip.x, one.chip.y)
+    return [{ x: at.x - w / 2, y: at.y - h / 2, w, h }]
+  })
+  const points = line === undefined ? [] : (measurePath(line.path)?.sample(60) ?? [])
+  return { boxes, marks, line: points.map((point) => screen(point.x, point.y)) }
 }
 
 /** 短卡指着的东西还在不在（图变了、步骤或线没了就收起来）。 */

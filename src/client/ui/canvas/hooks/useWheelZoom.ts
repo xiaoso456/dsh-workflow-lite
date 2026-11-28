@@ -13,6 +13,17 @@ const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.mat
 export const MIN_ZOOM = 0.2
 export const MAX_ZOOM = 1.5
 
+/**
+ * 把当前缩放写到画布外层的 `--wl-zoom`：线的点击判定区按它放大，缩小看全图时线在屏幕上依然够粗、点得中。
+ * 只在视口停下时写（拖、缩放的每一帧都写会让整张画布重算样式）。
+ */
+export function publishZoom(wrap: HTMLElement | null, zoom: number): void {
+  wrap?.style.setProperty('--wl-zoom', String(Math.round(zoom * 100) / 100))
+}
+
+/** 按下到松开之间鼠标挪动不超过这么多像素，仍算一次点击（默认 0：手一抖点击就被画布当成拖动吞掉）。 */
+export const CLICK_SLOP = 4
+
 export interface WheelZoomInput {
   wrapRef: React.RefObject<HTMLDivElement>
   flow: ReactFlowInstance<FlowNode, FlowEdge>

@@ -29,6 +29,11 @@
   cursor: grabbing;
 }
 
+.wrap :global(.react-flow__edge-interaction) {
+  /* 线的点击判定宽度：屏幕上不小于 26px，缩小时按缩放放大（`--wl-zoom` 在视口停下时写，见 useWheelZoom）。 */
+  stroke-width: clamp(20px, calc(26px / var(--wl-zoom, 1)), 64px);
+}
+
 /*
  * 连线标签层压在节点层上面：长条件的悬停全文要能盖过旁边的卡片，而不是被它们挡住。
  * 标签本身只落在两张卡之间的空隙里，平时不会遮住卡片内容。

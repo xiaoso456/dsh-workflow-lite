@@ -1,0 +1,43 @@
+/**
+ * dsh-workflow-lite — 展示画布上指针悬停着什么，以及块摆放的样式。
+ *
+ * @module @xiaoso/dsh-workflow-lite/client/ui/show/showHover
+ */
+
+/** 悬停着什么：步骤、停靠条、看板、线（只改属性，不插拔）。 */
+export interface ShowHover {
+  step: string | null
+  board: string | null
+  dock: string | null
+  line: string | null
+}
+
+export const NO_HOVER: ShowHover = { step: null, board: null, dock: null, line: null }
+
+/** 一块的位置、大小（画布坐标）。 */
+export interface PlacedBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** 进场时从编辑位置带过来的位移。 */
+export interface EnterOffset {
+  dx: number
+  dy: number
+}
+
+/**
+ * 摆到 (x, y)；进场时先加上从编辑位置过来的位移。
+ * 位置、尺寸取整：排版里按一半居中的会落在半像素上，1px 的描边就跨两个像素、糊成两道浅线。
+ */
+export function placed(box: PlacedBox, from?: EnterOffset): React.CSSProperties {
+  const dx = Math.round(box.x + (from?.dx ?? 0))
+  const dy = Math.round(box.y + (from?.dy ?? 0))
+  return {
+    transform: `translate(${dx}px, ${dy}px)`,
+    width: Math.round(box.w),
+    height: Math.round(box.h),
+  }
+}

@@ -7,7 +7,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowBoard
  */
 
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { ResourceItem, ResourceNode, StepNode } from '../../../shared/types.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { T } from '../../i18n.ts'
@@ -22,9 +22,10 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { resourceTint } from '../resources/ResourcePresets.tsx'
 import css from './show.module.css'
+import { type EnterOffset, NO_HOVER, placed, type ShowHover } from './showHover.ts'
 import { labelOf, nodeTitle } from './showText.ts'
 
-export function ShowBoard(props: {
+export const ShowBoard = memo(function ShowBoard(props: {
   t: T
   board: Board
   node: ResourceNode
@@ -33,11 +34,11 @@ export function ShowBoard(props: {
   writing: boolean
   lit: boolean
   live: boolean
-  /** 位置与大小（进场时带着从编辑位置过来的位移）。 */
-  style: React.CSSProperties
-  onHover(on: boolean): void
-  onClick(): void
-  onOpen(): void
+  /** 进场时从编辑位置过来的位移。 */
+  from: EnterOffset | undefined
+  onHover(hover: ShowHover): void
+  onClick(id: string): void
+  onOpen(id: string, item: number): void
 }): React.JSX.Element {
   const { t, board, item } = props
   const [status, setStatus] = useState<HTMLElement | null>(null)
@@ -51,14 +52,14 @@ export function ShowBoard(props: {
   return (
     <div
       className={css.board}
-      style={props.style}
+      style={placed(board, props.from)}
       data-lit={props.lit}
       data-live={props.live || undefined}
       data-testid="wl-show-board"
       data-box={board.id}
       data-id={board.id}
-      onPointerEnter={() => props.onHover(true)}
-      onPointerLeave={() => props.onHover(false)}
+      onPointerEnter={() => props.onHover({ ...NO_HOVER, board: board.id })}
+      onPointerLeave={() => props.onHover(NO_HOVER)}
     >
       <div
         className={cx(paper.paper, dcss.card, css.boardCard)}
@@ -87,7 +88,7 @@ export function ShowBoard(props: {
               data-testid="wl-show-board-open"
               onClick={(event) => {
                 event.stopPropagation()
-                props.onOpen()
+                props.onOpen(board.id, board.display.item)
               }}
             >
               <Icon name="expand" size={13} />
@@ -102,14 +103,14 @@ export function ShowBoard(props: {
           data-wl-tip={props.live ? t('show.board.live') : t('show.board.tip')}
           onClick={(event) => {
             event.stopPropagation()
-            if (!props.live) props.onClick()
+            if (!props.live) props.onClick(board.id)
           }}
           onDoubleClick={(event) => {
             event.stopPropagation()
-            props.onOpen()
+            props.onOpen(board.id, board.display.item)
           }}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !props.live) props.onOpen()
+            if (event.key === 'Enter' && !props.live) props.onOpen(board.id, board.display.item)
           }}
         >
           <div className={css.frameInner} style={{ transform: `scale(${board.scale})` }}>
@@ -127,4 +128,4 @@ export function ShowBoard(props: {
       </div>
     </div>
   )
-}
+})

@@ -59,7 +59,7 @@ import { useNodeChanges } from './hooks/useNodeChanges.ts'
 import { useSteadyHandles } from './hooks/useSteadyHandles.ts'
 import { useStepDrop } from './hooks/useStepDrop.ts'
 import { useViewportRestore } from './hooks/useViewportRestore.ts'
-import { MAX_ZOOM, MIN_ZOOM, useWheelZoom } from './hooks/useWheelZoom.ts'
+import { CLICK_SLOP, MAX_ZOOM, MIN_ZOOM, publishZoom, useWheelZoom } from './hooks/useWheelZoom.ts'
 import { ConnectionLine, DragInfo } from './lines/ConnectionLine.tsx'
 import { FileLine } from './lines/FileLine.tsx'
 import { LinkLine } from './lines/LinkLine.tsx'
@@ -485,6 +485,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 zoomOnScroll={false}
                 elevateNodesOnSelect={false}
                 nodeDragThreshold={2}
+                paneClickDistance={CLICK_SLOP}
                 connectionRadius={28}
                 connectionLineComponent={ConnectionLine}
                 proOptions={{ hideAttribution: true }}
@@ -546,6 +547,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 onMoveStart={() => setCanvasMoving(true)}
                 onMoveEnd={(event, viewport) => {
                   setCanvasMoving(false)
+                  publishZoom(wrapRef.current, viewport.zoom)
                   // 只记人动的视口；程序触发的移动（看全图、定位）事件参数是 null。
                   // 视口只记在浏览器里：浏览不改图，不会变成「待保存」。
                   if (event !== null && viewKey !== undefined) rememberViewport(viewKey, viewport)

@@ -9,11 +9,13 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowCutLine
  */
 
+import { memo } from 'react'
 import type { Box, ShowCut, ShowLine } from '../../model/showLayout.ts'
 import lineFace from '../faces/line.module.css'
 import { cx } from '../kit/cx.ts'
 import type { LinePaint } from './linePaint.ts'
 import css from './show.module.css'
+import { NO_HOVER, type ShowHover } from './showHover.ts'
 
 export interface ShowCutLineProps {
   line: ShowLine
@@ -30,8 +32,8 @@ export interface ShowCutLineProps {
   active: boolean
   /** 补上中段。 */
   open: boolean
-  onHover(on: boolean): void
-  onClick(event: React.MouseEvent): void
+  onHover(hover: ShowHover): void
+  onLine(id: string): void
 }
 
 /** 遮罩里的半段：描边偏移从整段长退到 0，就是从端点往中间画出来。 */
@@ -45,7 +47,7 @@ function Grow(props: { d: string; len: number }): React.JSX.Element {
   )
 }
 
-export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
+export const ShowCutLine = memo(function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
   const { line, cut, area } = props
   const look = cx(
     lineFace.flow,
@@ -55,9 +57,12 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
   )
   const { color, arrow } = props.paint
   const hover = {
-    onPointerEnter: () => props.onHover(true),
-    onPointerLeave: () => props.onHover(false),
-    onClick: props.onClick,
+    onPointerEnter: () => props.onHover({ ...NO_HOVER, line: line.id }),
+    onPointerLeave: () => props.onHover(NO_HOVER),
+    onClick: (event: React.MouseEvent) => {
+      event.stopPropagation()
+      props.onLine(line.id)
+    },
   }
   return (
     <g className={css.cut} data-opened={props.open} data-walked={props.walked}>
@@ -105,4 +110,4 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
       <path className={css.cutHit} d={cut.tail} {...hover} />
     </g>
   )
-}
+})

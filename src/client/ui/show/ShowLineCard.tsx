@@ -13,6 +13,8 @@ import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isStep } from '../../../shared/model.ts'
 import type { WorkflowDocument } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
+import { measurePath } from '../../model/pathSample.ts'
+import { chipWidth } from '../../model/showLanes.ts'
 import type { ShowLine } from '../../model/showLayout.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -30,33 +32,155 @@ export interface ShowLineCardProps {
   memories: readonly MemoryEntry[] | null | undefined
   /** 实例里这条线走没走过；模板里是 `undefined`（不写状态）。 */
   taken: boolean | undefined
-  /** 卡片左上角（相对展示画布）。 */
-  at: { left: number; top: number }
-  /** 卡片在点的位置的哪一侧（决定从哪边长出来）。 */
-  side: 'left' | 'right'
+  /** 卡片的位置（相对展示画布）和它在线的哪一边。 */
+  at: LineCardPlace
   /** 卡片本身（和步骤的短卡共用同一个引用，点卡片内部不算点空白）。 */
   cardRef: React.RefObject<HTMLDivElement>
   /** 正在收起（退场动画放着）：不接指针。 */
   leaving: boolean
 }
 
+/** 线的短卡摆在线的哪一边。 */
+export type LineCardSide = 'below' | 'above' | 'right' | 'left'
+
+export interface LineCardPlace {
+  left: number
+  /** 摆在线下面、旁边时离画布顶的距离；摆在线上面时是 `undefined`。 */
+  top: number | undefined
+  /** 摆在线上面时离画布底的距离（贴着底边往上长，卡片高低随内容）。 */
+  bottom: number | undefined
+  side: LineCardSide
+}
+
+/** 卡片高度的估计（条件、交接各一两行）：只用来判断下面放不放得下。 */
+const CARD_H_GUESS = 240
+
 /**
- * 卡片摆在点的位置旁边：右边放得下放右边，否则放左边；都不出视图（让开顶栏和两侧的浮层）。
- * `point` 是点在展示画布里的位置（`gap` 是离它多远，缺省 14；点的是牌子时是牌子的半宽加一点），`wrap` 是画布的宽高。
+ * 线的锚点：线上那一块小字的中心，没有小字的线取线的正中；`horizontal` 是线在这一处主要是横着走的，
+ * `half` 是那一块小字的半宽（卡片摆在旁边时要让开它）。点线上哪一处都按同一个锚点摆，不跟着点的位置跑。
+ */
+export function lineAnchor(
+  line: Pick<ShowLine, 'path' | 'chip' | 'back' | 'condition' | 'label' | 'orderOnly' | 'note'>,
+): { x: number; y: number; horizontal: boolean; half: number } | null {
+  const sampled = measurePath(line.path)?.sample(5)
+  const mid = sampled?.[2]
+  if (sampled === undefined || mid === undefined) return null
+  const before = sampled[1] as { x: number; y: number }
+  const after = sampled[3] as { x: number; y: number }
+  const at = line.chip ?? mid
+  return {
+    x: at.x,
+    y: at.y,
+    horizontal: Math.abs(after.x - before.x) >= Math.abs(after.y - before.y),
+    half: line.chip === null ? 0 : (chipWidth(line) ?? 0) / 2,
+  }
+}
+
+/** 一块矩形（展示画布里的屏幕坐标）。 */
+export interface Rect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** 卡片摆放要躲开的东西（都是展示画布里的屏幕坐标）。 */
+export interface Around {
+  /** 步骤、资料、看板的框：压住一点没关系，越少越好。 */
+  boxes?: readonly Rect[]
+  /** 线上的小字：尽量不压。 */
+  marks?: readonly Rect[]
+  /** 这条线本身，沿线取的点：压住线最不好。 */
+  line?: readonly { x: number; y: number }[]
+}
+
+const overlap = (a: Rect, b: Rect): number =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) *
+  Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y))
+
+/**
+ * 卡片摆在线的锚点旁边、不压住线和线上的小字：线横着走先试下面、上面，竖着走先试右边、左边，
+ * 四个方向里挑压住的步骤、资料最少的（同样多按这个先后）；都不出视图（让开顶栏和两侧的浮层）。
+ * `anchor` 是锚点在展示画布里的位置，`wrap` 是画布的宽高，`around` 是要躲开的东西：这条线本身、线上的小字、步骤和资料的框（按这个先后越不能压）。
  */
 export function placeLineCard(
-  point: { x: number; y: number; gap?: number },
+  anchor: { x: number; y: number; horizontal: boolean; half: number },
   wrap: { w: number; h: number },
   insets: { left: number; right: number },
-): { left: number; top: number; side: 'left' | 'right'; room: number } {
+  around: Around = {},
+): LineCardPlace {
   const min = insets.left + 12
   const limit = wrap.w - insets.right - 12
-  const gap = point.gap ?? 14
-  const right = point.x + gap
-  const side = right + CARD_W <= limit ? 'right' : 'left'
-  const raw = side === 'right' ? right : point.x - gap - CARD_W
-  const top = Math.max(CARD_TOP, Math.min(point.y - 24, wrap.h - 240))
-  return { left: Math.max(min, Math.min(raw, limit - CARD_W)), top, side, room: wrap.h - top - 12 }
+  const clampX = (x: number): number => Math.max(min, Math.min(x, limit - CARD_W))
+  const clampY = (y: number): number => Math.max(CARD_TOP, Math.min(y, wrap.h - 12 - CARD_H_GUESS))
+  // 小字高 22：它的下沿再空 10。
+  const gapY = 21
+  const gapX = anchor.half + 12
+  const spots: Record<LineCardSide, LineCardPlace> = {
+    below: {
+      left: clampX(anchor.x - CARD_W / 2),
+      top: Math.min(anchor.y + gapY, wrap.h - 12 - 120),
+      bottom: undefined,
+      side: 'below',
+    },
+    above: {
+      left: clampX(anchor.x - CARD_W / 2),
+      top: undefined,
+      bottom: wrap.h - (anchor.y - gapY),
+      side: 'above',
+    },
+    right: {
+      left: clampX(anchor.x + gapX),
+      top: clampY(anchor.y - 24),
+      bottom: undefined,
+      side: 'right',
+    },
+    left: {
+      left: clampX(anchor.x - gapX - CARD_W),
+      top: clampY(anchor.y - 24),
+      bottom: undefined,
+      side: 'left',
+    },
+  }
+  const order: LineCardSide[] = anchor.horizontal
+    ? ['below', 'above', 'right', 'left']
+    : ['right', 'left', 'below', 'above']
+  // 锚点那一块（小字）和线本身不能被压住：压住它的算得很重。
+  const self: Rect = {
+    x: anchor.x - Math.max(anchor.half, 12),
+    y: anchor.y - 11,
+    w: Math.max(anchor.half, 12) * 2,
+    h: 22,
+  }
+  let best: LineCardPlace = spots.below
+  let bestScore = Number.POSITIVE_INFINITY
+  for (const side of order) {
+    const spot = spots[side]
+    const rect: Rect = {
+      x: spot.left,
+      y: spot.top ?? wrap.h - (spot.bottom ?? 0) - CARD_H_GUESS,
+      w: CARD_W,
+      h: CARD_H_GUESS,
+    }
+    // 摆不进视图（上下放不下）也算重：宁可压几张卡，不让卡片跑出画布。
+    const outside = rect.y < CARD_TOP || rect.y + rect.h > wrap.h - 12 ? 1e6 : 0
+    const inside = (point: { x: number; y: number }): boolean =>
+      point.x >= rect.x &&
+      point.x <= rect.x + rect.w &&
+      point.y >= rect.y &&
+      point.y <= rect.y + rect.h
+    const score =
+      (around.boxes ?? []).reduce((sum, box) => sum + overlap(rect, box), 0) +
+      (around.marks ?? []).reduce((sum, mark) => sum + overlap(rect, mark) * 20, 0) +
+      (around.line ?? []).filter(inside).length * 4000 +
+      overlap(rect, self) * 100 +
+      outside
+    if (score < bestScore) {
+      best = spot
+      bestScore = score
+    }
+  }
+  return best
 }
 
 /** 什么条件走：总是 / 通过 / 未通过 / 自定义（写的就是条件本身）各一句。 */
@@ -65,6 +189,14 @@ function whenLines(t: T, line: ShowLine): string[] {
   if (line.when === 'pass') return [t('legend.passTip')]
   if (line.when === 'fail') return [t('legend.failTip')]
   return [line.condition ?? '', t('edge.hintJudge')]
+}
+
+/** 卡片从线的那一侧长出来。 */
+const ORIGIN: Record<LineCardSide, string> = {
+  below: '50% 0',
+  above: '50% 100%',
+  right: '0 24px',
+  left: '100% 24px',
 }
 
 export function ShowLineCard(props: ShowLineCardProps): React.JSX.Element {
@@ -82,8 +214,14 @@ export function ShowLineCard(props: ShowLineCardProps): React.JSX.Element {
   return (
     <div
       className={css.seat}
-      style={{ translate: `${props.at.left}px ${props.at.top}px` }}
-      data-side={props.side}
+      // 摆在线上面的贴着画布底边往上长：卡片高低随内容，底边不动。
+      style={{
+        top: props.at.top ?? 'auto',
+        bottom: props.at.bottom,
+        translate: `${props.at.left}px 0`,
+        transformOrigin: ORIGIN[props.at.side],
+      }}
+      data-side={props.at.side}
       data-leaving={props.leaving || undefined}
       aria-hidden={props.leaving || undefined}
       onPointerDown={(event) => event.stopPropagation()}

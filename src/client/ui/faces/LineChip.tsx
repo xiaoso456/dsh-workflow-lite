@@ -9,6 +9,7 @@
 
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { FadeMark, FadeText } from '../motion/marks.tsx'
 import css from './lineChip.module.css'
 
 export interface LineChipProps {
@@ -31,17 +32,26 @@ export interface LineChipProps {
 }
 
 export function LineChip(props: LineChipProps): React.JSX.Element {
+  const selected = props.selected === true
   const body = (
     <>
-      {props.back && <Icon name="loop" size={11} />}
-      {props.text !== '' && <span className={css.text}>{props.text}</span>}
-      {props.round !== undefined && <span className={css.round}>{props.round}</span>}
+      {props.back && (
+        <FadeMark on={selected}>
+          <Icon name="loop" size={11} />
+        </FadeMark>
+      )}
+      {props.text !== '' && <FadeText className={css.text} text={props.text} on={selected} />}
+      {props.round !== undefined && (
+        <span className={css.round}>
+          <FadeText text={props.round} on={selected} />
+        </span>
+      )}
     </>
   )
   const shared = {
     className: cx(css.chip, props.className),
     style: props.style,
-    'data-selected': props.selected === true || undefined,
+    'data-selected': selected || undefined,
     'data-wl-tip': props.tip,
     ...props.attrs,
     onPointerEnter: props.onHover === undefined ? undefined : () => props.onHover?.(true),

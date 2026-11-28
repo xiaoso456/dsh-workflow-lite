@@ -22,6 +22,7 @@
 
 .mark {
   position: relative;
+  isolation: isolate;
   display: inline-flex;
   gap: 3px;
   align-items: center;
@@ -57,9 +58,30 @@
 }
 
 .mark[data-selected="true"] {
-  border-style: solid;
   border-color: var(--wl-chip);
+}
+
+/* 选中的底色：底下一层，淡入淡出（不是一帧切过去）。 */
+.mark::before {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
   background: color-mix(in srgb, var(--wl-chip) 14%, var(--wl-panel));
+  content: "";
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 180ms linear;
+}
+
+.mark[data-selected="true"]::before {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mark::before {
+    transition: none;
+  }
 }
 
 /* 附了交接说明：右上角一个小点。 */

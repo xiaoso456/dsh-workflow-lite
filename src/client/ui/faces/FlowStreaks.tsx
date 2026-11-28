@@ -18,6 +18,7 @@
 
 import {
   createContext,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -95,7 +96,7 @@ function sample(path: MeasuredPath): Keyframe[] {
   })
 }
 
-export function FlowStreaks(props: {
+export const FlowStreaks = memo(function FlowStreaks(props: {
   path: string
   /** 光带颜色：必须和这条线此刻的描边色一致（通常是一个 `var(--wl-…)`）。 */
   color: string
@@ -126,7 +127,7 @@ export function FlowStreaks(props: {
   }, [props.active, quiet, mounted])
   if (still || !mounted) return null
   return <Trail path={props.path} color={props.color} leaving={!props.active} />
-}
+})
 
 function Trail(props: { path: string; color: string; leaving: boolean }): React.JSX.Element {
   const mode = useStreakMode()

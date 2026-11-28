@@ -9,6 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowDockBox
  */
 
+import { memo } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource } from '../../../shared/model.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowNode } from '../../../shared/types.ts'
@@ -19,6 +20,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import { itemText, KIND_ICON } from '../kit/resourceUi.ts'
 import css from './show.module.css'
+import { type EnterOffset, NO_HOVER, placed, type ShowHover } from './showHover.ts'
 import { answerText, nodeTitle } from './showText.ts'
 
 /** 和 show.module.css 里 `.dock` 一套的尺寸。 */
@@ -77,7 +79,7 @@ export function dockWidthOf(
   }
 }
 
-export function DockBox(props: {
+export const DockBox = memo(function DockBox(props: {
   dock: ShowDock
   node: WorkflowNode | undefined
   memories: readonly MemoryEntry[] | null | undefined
@@ -86,9 +88,9 @@ export function DockBox(props: {
   lit: boolean
   /** 短卡开着的是它。 */
   peek: boolean
-  style: React.CSSProperties
-  onHover(on: boolean): void
-  onOpen(anchor: HTMLElement): void
+  from: EnterOffset | undefined
+  onHover(hover: ShowHover): void
+  onOpen(id: string): void
 }): React.JSX.Element | null {
   const { dock, node } = props
   if (node === undefined) return null
@@ -101,7 +103,7 @@ export function DockBox(props: {
       role="button"
       tabIndex={-1}
       className={cx(css.box, css.dock, tints.tint)}
-      style={props.style}
+      style={placed(dock, props.from)}
       data-side={dock.side}
       data-kind={face.item ?? dock.kind}
       data-lit={props.lit}
@@ -111,14 +113,14 @@ export function DockBox(props: {
       data-box={dock.node}
       data-id={dock.id}
       data-node={dock.node}
-      onPointerEnter={() => props.onHover(true)}
-      onPointerLeave={() => props.onHover(false)}
+      onPointerEnter={() => props.onHover({ ...NO_HOVER, dock: dock.id })}
+      onPointerLeave={() => props.onHover(NO_HOVER)}
       onClick={(event) => {
         event.stopPropagation()
-        props.onOpen(event.currentTarget)
+        props.onOpen(dock.id)
       }}
       onKeyDown={(event) => {
-        if (event.key === 'Enter') props.onOpen(event.currentTarget)
+        if (event.key === 'Enter') props.onOpen(dock.id)
       }}
     >
       <span className={css.dockIcon}>
@@ -128,4 +130,4 @@ export function DockBox(props: {
       {face.answer !== '' && <span className={css.dockAnswer}>{face.answer}</span>}
     </div>
   )
-}
+})
