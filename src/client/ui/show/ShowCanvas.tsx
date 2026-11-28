@@ -307,7 +307,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     if ([...glide.values()].some((one) => Math.abs(one.dx) >= 0.5 || Math.abs(one.dy) >= 0.5)) {
       // 旧布局的线在旧的屏幕位置上先收回去：画布坐标 = 旧坐标 × k + 位移。
       const k = was.zoom / next.zoom
-      const now = new Set(layout.lines.map((line) => line.id))
+      // 新布局里画成整条的线自己带着旧路径收回去；其余的（没了的、新布局里断开画的）留着旧线演完。
+      const kept = new Set(layout.lines.filter((line) => line.cut === null).map((line) => line.id))
       const ghost =
         before.lines.length === 0
           ? null
@@ -320,7 +321,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             }
       holdMs.current = beginLines(
         ghost,
-        before.lines.filter((line) => line.cut === null && !now.has(line.id)),
+        before.lines.filter((line) => !kept.has(line.id)),
       )
       setEnter(glide)
     }

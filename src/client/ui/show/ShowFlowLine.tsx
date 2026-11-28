@@ -22,6 +22,8 @@ export const ShowFlowLine = memo(function ShowFlowLine(props: {
   column: number
   /** 换布局之前这条线画在哪；没有的是这次才有的线。 */
   old: string | undefined
+  /** 旧路径只有断开画的两头：收回去时末尾不是线的终点，不能带箭头。 */
+  stub: boolean
   /** 新布局里已经没有、只为演完收回去才留着的。 */
   leaving: boolean
   /** 实例里走没走过（模板里都算走过）。 */
@@ -59,6 +61,7 @@ export const ShowFlowLine = memo(function ShowFlowLine(props: {
         data-lit={props.lit}
         data-fresh={old === undefined || undefined}
         data-leaving={leaving || undefined}
+        data-stub={props.stub || undefined}
         style={
           {
             stroke: props.color,

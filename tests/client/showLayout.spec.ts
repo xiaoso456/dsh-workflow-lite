@@ -595,6 +595,12 @@ describe('展示布局：折行', () => {
     near(endsOf(wrap?.drawn ?? '')[0], [last0.x + last0.w - SHOW_GEO.leadIn, last0.y + last0.h / 2])
     expect(wrap?.drawn.endsWith((wrap?.path ?? '').slice(1))).toBe(true)
     near(endsOf(wrap?.path ?? '')[1], endsOf(cut.tail)[1])
+    // 换布局收回去画的路径只有两头：到达一头反着画在前、出发一头在后，描边从末尾往前收，两头都从端点缩回卡片。
+    const [reversedTail = '', head = ''] = cut.retract.split(' M')
+    near(endsOf(reversedTail)[0], [first1.x, first1.y + first1.h / 2])
+    near(endsOf(reversedTail)[1], cut.to)
+    near(endsOf(`M${head}`)[0], [last0.x + last0.w, last0.y + last0.h / 2])
+    near(endsOf(`M${head}`)[1], cut.from)
     // 中段两半各从一个端点出发（往回多伸一点，和两头叠上），在中间碰头还叠过一点。
     const a = endsOf(cut.grow[0])
     const b = endsOf(cut.grow[1])

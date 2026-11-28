@@ -24,6 +24,11 @@ export interface ShowCut {
   head: string
   /** 到达一头：端点到入口（一直露着）。 */
   tail: string
+  /**
+   * 换布局时旧线收回去画的路径：两头拼在一起，到达一头反着画（箭头那头在前），描边偏移从末尾往前收——
+   * 出发一头先从端点缩回出口，到达一头再从端点缩回入口，都是从断开处消失。
+   */
+  retract: string
   /** 中段对半分，各从一个端点长到正中（悬停时露出来），两头各多出 {@link OVERLAP}。 */
   grow: [string, string]
   /** 两半各多长。 */
@@ -137,6 +142,7 @@ export function cutPaths(
     cut: {
       head: orthPath(head),
       tail: orthPath(tail),
+      retract: `${orthPath([...tail].reverse())} ${orthPath(head)}`,
       grow: [orthPath(a), orthPath(b)],
       growLen: [Math.ceil(polyLength(a)), Math.ceil(polyLength(b))],
       from,

@@ -648,6 +648,11 @@ path.line[data-lit="true"] {
     arrowOut 1ms linear forwards;
 }
 
+/* 旧路径只有断开画的两头：末尾不是线的终点，一开始就不带箭头（动画里撤箭头要等半帧，会闪一下）。 */
+.scene[data-lines="retract"] path[data-stub] {
+  marker-end: none;
+}
+
 .scene[data-lines="retract"] path[data-fresh],
 .scene:not([data-lines="retract"]) path[data-leaving] {
   visibility: hidden;

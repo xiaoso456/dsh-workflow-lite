@@ -191,15 +191,21 @@ const Scene = memo(function Scene(
   const plain = layout.lines.filter((line) => line.cut === null)
   /** 步骤在第几列：线从哪一列起，就按几列错开着长。 */
   const columnOf = new Map(layout.steps.map((step) => [step.id, step.column]))
-  /** 换布局之前每条线画在哪（同一条线的 id 不变）；没有的是这次才有的线。 */
+  /** 换布局之前每条线画在哪（同一条线的 id 不变；断开画的只剩两头，收回去从断开处起）；没有的是这次才有的线。 */
   const oldDrawn = useMemo(
-    () => new Map(props.fx.before?.lines.map((line) => [line.id, line.drawn])),
+    () => new Map(props.fx.before?.lines.map((line) => [line.id, line.cut?.retract ?? line.drawn])),
+    [props.fx.before],
+  )
+  /** 换布局之前断开画的线（旧路径只有两头）。 */
+  const oldStub = useMemo(
+    () => new Set(props.fx.before?.lines.filter((line) => line.cut !== null).map((l) => l.id)),
     [props.fx.before],
   )
   /** 一条不断开的线。`old` 是它换布局之前的路径；`leaving` 是新布局里已经没有、只为演完收回去才留着的。 */
   const drawLine = (
     line: ShowLine,
     old: string | undefined,
+    stub: boolean,
     leaving = false,
   ): React.JSX.Element => {
     const { color, arrow } = paintOf(line)
@@ -211,6 +217,7 @@ const Scene = memo(function Scene(
         arrow={arrow}
         column={columnOf.get(line.source) ?? 0}
         old={old}
+        stub={stub}
         leaving={leaving}
         walked={run === undefined || run.taken.has(line.id)}
         lit={lineLit(line)}
@@ -255,8 +262,10 @@ const Scene = memo(function Scene(
         })}
         {/* 换布局时线的先后（useLineStages.ts）：线上带着旧布局的路径，`retract` 阶段改画旧路径；新布局里没有的线留着演完。 */}
         <g className={css.lineGroup}>
-          {plain.map((line) => drawLine(line, oldDrawn.get(line.id)))}
-          {props.fx.leaving.map((line) => drawLine(line, line.drawn, true))}
+          {plain.map((line) => drawLine(line, oldDrawn.get(line.id), oldStub.has(line.id)))}
+          {props.fx.leaving.map((line) =>
+            drawLine(line, line.cut?.retract ?? line.drawn, line.cut !== null, true),
+          )}
         </g>
         {layout.triggers.map((trigger) =>
           trigger.feed === '' ? null : (
