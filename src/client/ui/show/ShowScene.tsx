@@ -26,6 +26,7 @@ import { LineChip } from '../faces/LineChip.tsx'
 import lineFace from '../faces/line.module.css'
 import { RunChip } from '../faces/RunChip.tsx'
 import { RUN_TEXT } from '../faces/runFace.ts'
+import { tintStyle } from '../faces/tint.ts'
 import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -128,12 +129,15 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
   /** 悬停虚线亮不亮：悬停的步骤连出去的、连到悬停的停靠条（同一组）或看板的。 */
   const linkOn = (link: ShowLayout['links'][number]): boolean =>
     hover.step === link.step || hover.board === link.to || group.has(link.to)
-  /** 摆到 (x, y)；进场时先加上从编辑位置过来的位移。 */
+  /**
+   * 摆到 (x, y)；进场时先加上从编辑位置过来的位移。
+   * 位置、尺寸取整：排版里按一半居中的会落在半像素上，1px 的描边就跨两个像素、糊成两道浅线。
+   */
   const at = (id: string, x: number, y: number, w: number, h: number): React.CSSProperties => {
     const from = props.enter?.get(id)
-    const dx = from?.dx ?? 0
-    const dy = from?.dy ?? 0
-    return { transform: `translate(${x + dx}px, ${y + dy}px)`, width: w, height: h }
+    const dx = Math.round(x + (from?.dx ?? 0))
+    const dy = Math.round(y + (from?.dy ?? 0))
+    return { transform: `translate(${dx}px, ${dy}px)`, width: Math.round(w), height: Math.round(h) }
   }
   const b = layout.bounds
   return (
@@ -311,13 +315,14 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         const state = run?.nodes[step.id]
         const marks = step.marks
         const title = labelOf(node.id, node.data.label)
+        const look = lookOf(node.id, node.data)
         return (
           <div
             key={step.id}
             role="button"
             tabIndex={-1}
             className={cx(css.box, face.card, css.step)}
-            style={at(step.id, step.x, step.y, step.w, step.h)}
+            style={{ ...at(step.id, step.x, step.y, step.w, step.h), ...tintStyle(look.color) }}
             data-step={step.id}
             data-lit={lit.has(step.id)}
             data-peek={props.peek === step.id}
@@ -338,9 +343,11 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             {/* 运行态的描边和执行位置的外圈：和编辑画布的步骤卡同一套。 */}
             <FadeRing ring={ringOf(state?.status)} className={face.ring} />
             <FadeRing ring={state?.mark} className={face.markRing} />
-            <div className={face.head}>
-              <span className={css.num}>{step.num}</span>
-              <StepMark look={lookOf(node.id, node.data)} />
+            <span className={css.num} data-testid="wl-show-step-num">
+              {step.num}
+            </span>
+            <div className={cx(face.head, css.stepHead)}>
+              <StepMark look={look} />
               {/* 名字被省略时不另弹提示：悬停弹出的短卡里写全。 */}
               <span className={face.title}>{title}</span>
               {(marks.memory || marks.files > 0) && (

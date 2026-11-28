@@ -21,7 +21,7 @@ export function RunChip(props: {
   /** 改了还没保存。 */
   edited?: boolean
   place: 'edge' | 'dot'
-  /** 走过几轮（`dot` 在右上角写「×N」，一轮不写）。 */
+  /** 走过几轮（`dot` 在右下角写「×N」，一轮不写）。 */
   rounds?: number
   testId: string
   className?: string

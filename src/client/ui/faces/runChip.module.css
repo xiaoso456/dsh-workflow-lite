@@ -136,7 +136,7 @@
   font-weight: 500;
 }
 
-/* 展示画布：缩成一个圆点，轮数挂在右上角。 */
+/* 展示画布：缩成一个圆点，轮数挂在右下角（右上角是步骤序号的角片）。 */
 .dot {
   justify-content: center;
   width: 20px;
@@ -145,8 +145,8 @@
 
 .count {
   position: absolute;
-  top: -7px;
   right: -9px;
+  bottom: -7px;
   padding: 0 3px;
   border-radius: calc(999px * var(--wl-round, 1));
   background: var(--wl-panel);

@@ -218,9 +218,12 @@ path.line[data-lit="true"] {
 }
 
 /* 悬停别的东西时连着的步骤亮起来。 */
-/* 亮着、短卡开着：只换描边颜色，不用编辑画布的选中环（加粗、外晕）。 */
-.step:is([data-lit="true"], [data-peek="true"]) {
-  border-color: var(--wl-accent);
+/*
+ * 指着、亮着、短卡开着：只换描边颜色（步骤自己的颜色，和右上角的序号角片连成一圈），不用编辑画布的选中环（加粗、外晕）。
+ * 指上去当下就换，不先走一档「描边加深」：短卡晚一拍才弹，两档会看成先浅亮、再亮一次。
+ */
+.step:is(:hover, [data-lit="true"], [data-peek="true"]) {
+  border-color: var(--wl-tint, var(--wl-accent));
 }
 
 /* 步骤说明、触发卡怎么触发：一行。 */
@@ -228,15 +231,34 @@ path.line[data-lit="true"] {
   --wl-body-lines: 1;
 }
 
-/* 第几步：标题行最前面的小号数字。 */
+/*
+ * 第几步：贴在右上角的角片，步骤色底、卡面色字（步骤色在卡面上过 4.5:1，反过来也一样）。
+ * - 盖住那一段描边（往外挪 1px），贴着的上边、右边就是角片的颜色；右上圆角就是卡片的外圆角；
+ * - 朝里的左下角取半高，收成半个胶囊；卡片里露出来的部分宽高约 4:3，两位数往左长、形状不变；
+ * - 左下被圆角吃掉一块，左边多留 1px，字看着才居中。
+ */
 .num {
-  flex: none;
-  min-width: 10px;
-  margin-right: -2px;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  z-index: 1;
+  min-width: 27px;
+  height: 21px;
+  padding: 1px 8px 0;
+  border-radius: 0 var(--wl-r-card) 0 calc(10px * var(--wl-round, 1));
+  background: var(--wl-tint);
+  color: var(--wl-panel);
+  font-size: var(--wl-fs-meta);
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  line-height: 20px;
+  text-align: center;
+  pointer-events: none;
+}
+
+/* 标题行右边给角片让出位置（角片伸进内容区 18px，再空 4px）。 */
+.stepHead {
+  padding-right: 22px;
 }
 
 .marks {
@@ -277,13 +299,15 @@ path.line[data-lit="true"] {
     box-shadow 160ms linear;
 }
 
-/* 和编辑画布的资源卡一样：悬停描边加深、浮起 1px；亮着、短卡开着只换描边颜色（它那一类的颜色），不加粗、不加外圈。 */
+/*
+ * 悬停浮起 1px；指着、亮着、短卡开着只换描边颜色（它那一类的颜色），不加粗、不加外圈。
+ * 指上去当下就换成那一类的颜色（和步骤卡一样，不先走一档「描边加深」再等短卡弹出来变第二次）。
+ */
 .dock:hover {
-  border-color: var(--wl-line-strong);
   translate: 0 -1px;
 }
 
-.dock:is([data-lit="true"], [data-peek="true"]) {
+.dock:is(:hover, [data-lit="true"], [data-peek="true"]) {
   border-color: var(--wl-kind);
 }
 

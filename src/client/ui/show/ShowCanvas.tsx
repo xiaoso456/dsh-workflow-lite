@@ -66,6 +66,13 @@ import { useHoverIntent } from './useHoverIntent.ts'
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 /** 看全图时最多放到多大（再大字发虚、看不全）。 */
 const FIT_MAX = 1
+
+/** 视口平移落在整像素（设备像素）上：落在半像素时，每张卡 1px 的描边都跨两个像素，糊成两道浅线。 */
+function crisp(view: Viewport): Viewport {
+  const ratio = globalThis.devicePixelRatio || 1
+  const snap = (value: number): number => Math.round(value * ratio) / ratio
+  return { x: snap(view.x), y: snap(view.y), zoom: view.zoom }
+}
 const NO_NODES: FlowNode[] = []
 const NO_EDGES: FlowEdge[] = []
 /** 短卡的时机：指着停多久弹、离开多久收、收起后多久之内指别的直接弹。 */
@@ -158,7 +165,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const b = shown.bounds
       if (width === 0 || height === 0 || b.w === 0) return null
       const pad = fitPadding(insets)
-      return getViewportForBounds(
+      const fit = getViewportForBounds(
         { x: b.x, y: b.y, width: b.w, height: b.h },
         width,
         height,
@@ -171,6 +178,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
           left: `${pad.left}px`,
         },
       )
+      return crisp(fit)
     },
     [insets],
   )
@@ -323,11 +331,11 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const zoom = Math.max(flow.getZoom(), 0.8)
       const usable = wrap.clientWidth - insets.left - insets.right
       const cx = insets.left + usable / 2 - (CARD_W + 12) / 2
-      const viewport = {
+      const viewport = crisp({
         x: cx - (step.x + step.w / 2) * zoom,
         y: wrap.clientHeight / 2 - (step.y + step.h / 2) * zoom,
         zoom,
-      }
+      })
       steering.current = true
       void flow.setViewport(viewport, { duration: REDUCED ? 0 : 320 })
       showCard(id, viewport)
@@ -428,9 +436,12 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             setCanvasMoving(true)
             if (!steering.current) closeCard()
           }}
-          onMoveEnd={() => {
+          onMoveEnd={(_event, view) => {
             setCanvasMoving(false)
             steering.current = false
+            // 拖、滚停下来时落在了半像素上（触控板、高分屏常见）：挪到最近的整像素（短卡在拖的时候已经收了）。
+            const snapped = crisp(view)
+            if (snapped.x !== view.x || snapped.y !== view.y) void flow.setViewport(snapped)
           }}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.6} color="var(--wl-dot)" />
