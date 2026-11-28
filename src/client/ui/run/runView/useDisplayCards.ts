@@ -37,6 +37,9 @@ export interface RunFolderView {
   initial?: string | undefined
 }
 
+/** 指着预览过的项最多跟着问几个。 */
+const WANTED_MAX = 8
+
 export interface DisplayCardsInput {
   rpc: WorkflowLiteRpc
   id: string
@@ -51,8 +54,17 @@ export function useDisplayCards({ rpc, id, doc, current, quiet }: DisplayCardsIn
   /** 展示卡上打开的自定义文字（文件走上面的查看框）。 */
   const [textView, setTextView] = useState<ResourceItem | null>(null)
   const [folderView, setFolderView] = useState<RunFolderView | null>(null)
-  /** 画布上展示着的文件：隔一会儿看一眼在不在、改没改。 */
-  const displayStats = useDisplayStats(rpc, id, doc, runPollMs(current.view), quiet)
+  /** 没开展示、展示模式里指着预览过的项（只留最近几个）。 */
+  const [wanted, setWanted] = useState<readonly { node: string; item: number }[]>([])
+  const want = useCallback((node: string, item: number): void => {
+    setWanted((was) =>
+      was.some((one) => one.node === node && one.item === item)
+        ? was
+        : [...was, { node, item }].slice(-WANTED_MAX),
+    )
+  }, [])
+  /** 画布上展示着的文件（和指着预览的）：隔一会儿看一眼在不在、改没改。 */
+  const displayStats = useDisplayStats(rpc, id, doc, runPollMs(current.view), quiet, wanted)
   /** 步骤 id → 名字：展示卡上各轮的点写「改稿 · 第 2 轮」。 */
   const stepNames = useMemo(
     () =>
@@ -62,8 +74,8 @@ export function useDisplayCards({ rpc, id, doc, current, quiet }: DisplayCardsIn
     [doc],
   )
   const displayRun = useMemo(
-    () => ({ rpc, instance: id, stats: displayStats, names: stepNames }),
-    [rpc, id, displayStats, stepNames],
+    () => ({ rpc, instance: id, stats: displayStats, names: stepNames, want }),
+    [rpc, id, displayStats, stepNames, want],
   )
   const docRef = useRef(doc)
   docRef.current = doc

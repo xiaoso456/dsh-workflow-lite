@@ -19,6 +19,8 @@ export interface DisplayEnv {
     stats: Readonly<Record<string, DisplayStat>>
     /** 步骤 id → 名字（各轮的点上写「改稿 · 第 2 轮」）。 */
     names?: Readonly<Record<string, string>>
+    /** 没开展示的一项也要看（展示模式的内容预览）：把它加进 `stats` 一起问。 */
+    want?(node: string, item: number): void
   } | null
   /** 模板视图的「上次执行」（按模板里的 `displayKey`）；实例视图不给。 */
   latest?:
@@ -27,6 +29,11 @@ export interface DisplayEnv {
         outputs: Readonly<Record<string, RunLatestOutput>>
         /** 点「上次执行」：打开那个实例。 */
         openRun(instance: string): void
+        /**
+         * 没开展示的一项也要看（展示模式的内容预览）：问一次它的「上次执行」，问到了就进 `outputs`。
+         * 问过的不再问。
+         */
+        want?(node: string, item: number): void
       }
     | undefined
   /** 双击展示区、点「打开」：在查看框里看这一项（文件夹可以带 `sub`：直接看里面的那一份）。不给就不能打开。 */

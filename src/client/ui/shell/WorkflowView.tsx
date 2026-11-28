@@ -226,13 +226,14 @@ function Shell(props: {
     launch,
   } = useLaunch({ props, t, wf, runs, openRun, seenCurrent })
 
-  const { docRef, textView, setTextView, canvasDisplay } = useCanvasDisplay({
-    rpc: props.rpc,
-    state,
-    runId,
-    openRun,
-    quiet: covered,
-  })
+  const { docRef, textView, setTextView, latestOpen, setLatestOpen, canvasDisplay } =
+    useCanvasDisplay({
+      rpc: props.rpc,
+      state,
+      runId,
+      openRun,
+      quiet: covered,
+    })
   const flow = useReactFlow()
   const rootRef = useRef<HTMLDivElement>(null)
   usePanThrough(rootRef)
@@ -356,8 +357,6 @@ function Shell(props: {
   const showFrom = useRef<Viewport | null>(null)
   /** 展示画布的「看全图」（缩放条、F 键）。 */
   const showFit = useRef<(() => void) | null>(null)
-  /** 速看卡「在编辑模式打开」：回到编辑画布、摆好视角之后定位到那一步。 */
-  const locateAfterEdit = useRef<string | null>(null)
   /** 切回编辑时展示画布上各块的位置（编辑画布摆好后卡片从这里飞回去）。 */
   const flyFrom = useRef<ShowRects | null>(null)
   const setShowMode = show.setMode
@@ -513,12 +512,9 @@ function Shell(props: {
                         memories={memories.entries}
                         workflows={wf.catalog?.workflows}
                         display={canvasDisplay}
+                        host={host}
+                        desktop={props.desktop}
                         from={showFrom.current}
-                        peekAction={t('show.peek.edit')}
-                        onPeekAction={(id) => {
-                          locateAfterEdit.current = id
-                          setCanvasMode('edit')
-                        }}
                         onExit={() => setCanvasMode('edit')}
                         fitRef={showFit}
                         onSettled={() => setTemplateSettled(true)}
@@ -545,9 +541,6 @@ function Shell(props: {
                           const rects = flyFrom.current
                           flyFrom.current = null
                           if (rects !== null) landEdit(rootRef.current, rects)
-                          const id = locateAfterEdit.current
-                          locateAfterEdit.current = null
-                          if (id !== null) locate(id)
                         }}
                         onStarter={() => {
                           wf.edit({ type: 'addGraph', ...starterGraph(t) })
@@ -613,6 +606,8 @@ function Shell(props: {
                     memoryPick={memoryPick}
                     textView={textView}
                     setTextView={setTextView}
+                    latestOpen={latestOpen}
+                    setLatestOpen={setLatestOpen}
                     quick={quick}
                     setQuick={setQuick}
                     size={size}

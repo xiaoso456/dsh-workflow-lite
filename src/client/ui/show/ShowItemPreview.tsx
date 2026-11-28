@@ -1,0 +1,129 @@
+/**
+ * dsh-workflow-lite — 展示模式的内容预览（第二层）：在短卡里指着一项，旁边弹出它的内容。
+ *
+ * 内容就是画布展示卡的展示区（Markdown、文本 / 代码、表格、文件夹、图片、网页），按这一项的种类取默认样式；
+ * 实例里读实例的，模板里读「上次执行」的（没开展示的项现问一次）。Skill 排版它的 SKILL.md。
+ * 标题行右边的小眼睛打开完整的查看框（和展示卡双击、右栏的小眼睛一样）。
+ *
+ * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowItemPreview
+ */
+
+import { useContext, useEffect, useMemo, useState } from 'react'
+import type { ResourceNode } from '../../../shared/types.ts'
+import type { HostSkillResponse } from '../../../shared/wire/host.ts'
+import type { HostAccess } from '../../app/host.ts'
+import type { T } from '../../i18n.ts'
+import { displayKindOf, displayOf } from '../../model/display.ts'
+import { errorMessage } from '../../rpc.ts'
+import { DisplayContext } from '../display/displayEnv.ts'
+import { DisplayBody } from '../display/ResourceDisplay.tsx'
+import { DisplayState } from '../display/views/DisplayState.tsx'
+import tints from '../faces/kindTint.module.css'
+import { Markdown } from '../files/Markdown.tsx'
+import { cx } from '../kit/cx.ts'
+import { Icon } from '../kit/Icon.tsx'
+import { itemName, KIND_ICON, KIND_LABEL } from '../kit/resourceUi.ts'
+import ui from '../kit/ui.module.css'
+import css from './showCard.module.css'
+
+/** 预览框的宽、内容区的高（画布展示卡「中」号上下）。 */
+export const PREVIEW_W = 336
+const PREVIEW_H = 216
+
+/** 这一项有没有内容预览（网址没有：点了直接在浏览器开）。 */
+export function hasPreview(node: ResourceNode, item: number): boolean {
+  const entry = node.data.items[item]
+  return entry !== undefined && (entry.kind === 'skill' || displayKindOf(entry) !== null)
+}
+
+export function ShowItemPreview(props: {
+  t: T
+  node: ResourceNode
+  item: number
+  host: HostAccess | undefined
+  style: React.CSSProperties
+  onOpen(): void
+}): React.JSX.Element | null {
+  const { t, node, item } = props
+  const env = useContext(DisplayContext)
+  const entry = node.data.items[item]
+  const want = env?.run === null ? env.latest?.want : env?.run.want
+  useEffect(() => want?.(node.id, item), [want, node.id, item])
+  const display = useMemo(
+    () =>
+      displayOf({
+        items: node.data.items,
+        // 文件夹列文件时缺省带修改时间（预览里看的就是「最近写了什么」）；卡片自己设过的照它。
+        view: {
+          ...node.data.view,
+          gallery: { time: true, ...node.data.view?.gallery },
+          item,
+          width: PREVIEW_W,
+          height: PREVIEW_H,
+        },
+      }),
+    [node.data.items, node.data.view, item],
+  )
+  if (entry === undefined) return null
+  const name = itemName(entry) || t(KIND_LABEL[entry.kind])
+  let body: React.ReactNode = null
+  if (entry.kind === 'skill') {
+    body = <SkillBody t={t} host={props.host} name={entry.value.trim()} />
+  } else if (display !== null && display.item === item) {
+    body = <DisplayBody node={node.id} item={entry} display={display} interactive writing={false} />
+  }
+  return (
+    <div
+      className={cx(ui.panel, css.preview)}
+      style={{ ...props.style, width: PREVIEW_W }}
+      data-testid="wl-show-preview"
+    >
+      <div className={css.previewHead}>
+        <span className={cx(css.kind, tints.tint)} data-kind={entry.kind}>
+          <Icon name={KIND_ICON[entry.kind]} size={13} />
+        </span>
+        <span className={css.previewTitle}>{name}</span>
+        <button
+          type="button"
+          className={cx(ui.btn, ui.icon, ui.small)}
+          aria-label={t('run.viewAll')}
+          data-wl-tip={t('run.viewAll')}
+          data-testid="wl-show-preview-open"
+          onClick={props.onOpen}
+        >
+          <Icon name="eye" size={15} />
+        </button>
+      </div>
+      <div className={css.previewBody} style={{ height: PREVIEW_H }}>
+        {body}
+      </div>
+    </div>
+  )
+}
+
+/** Skill：排版它的 SKILL.md（读不到写原因）。 */
+function SkillBody(props: { t: T; host: HostAccess | undefined; name: string }): React.JSX.Element {
+  const { t, host, name } = props
+  const [skill, setSkill] = useState<HostSkillResponse | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    if (host === undefined) return
+    let alive = true
+    setSkill(null)
+    setError(null)
+    host.skill(name).then(
+      (next) => {
+        if (alive) setSkill(next)
+      },
+      (reason: unknown) => {
+        if (alive) setError(errorMessage(reason))
+      },
+    )
+    return () => {
+      alive = false
+    }
+  }, [host, name])
+  if (error !== null) return <DisplayState icon="alert" title={error} />
+  if (skill === null) return <div className={css.previewLoading} />
+  return <Markdown t={t} text={skill.content} className={css.previewDoc} />
+}

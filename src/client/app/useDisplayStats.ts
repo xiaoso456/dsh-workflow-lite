@@ -66,6 +66,8 @@ function startPoll(ask: (alive: () => boolean) => void, interval: number): () =>
   }
 }
 
+const NO_TARGETS: readonly { node: string; item: number }[] = []
+
 /** 没变就留着原来那份：展示卡不跟着重渲染。 */
 function same<V>(previous: V, next: V): V {
   return JSON.stringify(next) === JSON.stringify(previous) ? previous : next
@@ -73,6 +75,7 @@ function same<V>(previous: V, next: V): V {
 
 /**
  * 实例视图：这个实例里每一项此刻的样子。`interval` 跟着实例的轮询走（结束了的实例问得慢些）。
+ * 问的是开着展示的项，加上 `extra`（没开展示、但这会儿要看的：展示模式里指着预览的）。
  * @returns 按 {@link displayKey}；还没问到的不在表里。
  */
 export function useDisplayStats(
@@ -82,8 +85,13 @@ export function useDisplayStats(
   interval: number = RUN_POLL_MS,
   /** 视图被弹窗盖着：先不问。 */
   quiet = false,
+  extra: readonly { node: string; item: number }[] = NO_TARGETS,
 ): Readonly<Record<string, DisplayStat>> {
-  const targets = displayTargets(doc).slice(0, RUN_STAT_MAX)
+  const shown = displayTargets(doc)
+  const more = extra.filter(
+    (one) => !shown.some((target) => target.node === one.node && target.item === one.item),
+  )
+  const targets = [...shown, ...more].slice(0, RUN_STAT_MAX)
   // `signature` 就是 targets 的身份：targets 每次渲染都是新数组，不拿它当依赖。
   const signature = JSON.stringify(targets.map(({ node, item }) => ({ node, item })))
   const [stats, setStats] = useState<Record<string, DisplayStat>>({})

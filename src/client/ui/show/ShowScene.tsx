@@ -66,7 +66,7 @@ export interface ShowSceneProps {
   /** 工作流目录（接续触发写上游的名字）。 */
   workflows: readonly WorkflowEntry[] | undefined
   hover: ShowHover
-  /** 速看卡开着的那一张（步骤或停靠条）。 */
+  /** 短卡开着的那一张（步骤或停靠条）。 */
   peek: string | null
   /** 正在交互的看板。 */
   live: string | null
@@ -74,7 +74,7 @@ export interface ShowSceneProps {
   enter: ReadonlyMap<string, { dx: number; dy: number }> | null
   onHover(hover: ShowHover): void
   onStep(id: string, anchor: HTMLElement): void
-  /** 点停靠条：开它的速看卡。 */
+  /** 点停靠条：直接弹它的短卡。 */
   onDock(id: string): void
   onStatus(id: string, anchor: Element): void
   onBoard(id: string): void
@@ -113,12 +113,14 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
     lit.add(hover.board)
     for (const link of layout.links) if (link.to === hover.board) lit.add(link.step)
   }
-  // 悬停一条停靠条：同一个资源拆出来的几条一起亮，连同停着的那一步和其他用它的步骤。
+  // 悬停一条停靠条：它亮，连同停着的那一步和其他用它的步骤；资源组拆开时只亮指着的那一项，不带同组的其他几条。
   const group = new Set<string>()
   if (hover.dock !== null) {
-    const node = layout.docks.find((one) => one.id === hover.dock)?.node
+    const hovered = layout.docks.find((one) => one.id === hover.dock)
     for (const dock of layout.docks) {
-      if (dock.node !== node) continue
+      if (dock.node !== hovered?.node || (hovered.item !== null && dock.item !== hovered.item)) {
+        continue
+      }
       group.add(dock.id)
       for (const id of [dock.id, dock.step, ...dock.others]) lit.add(id)
     }
@@ -318,7 +320,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             style={at(step.id, step.x, step.y, step.w, step.h)}
             data-step={step.id}
             data-lit={lit.has(step.id)}
-            data-selected={props.peek === step.id}
+            data-peek={props.peek === step.id}
             data-run={state?.status}
             data-testid="wl-show-step"
             data-box={step.id}
@@ -339,21 +341,15 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             <div className={face.head}>
               <span className={css.num}>{step.num}</span>
               <StepMark look={lookOf(node.id, node.data)} />
-              {/* 卡窄，名字常被省略：截断时悬停写全。 */}
-              <span
-                className={face.title}
-                onPointerOverCapture={(event) =>
-                  tipWhenCut(event.currentTarget, event.currentTarget, title)
-                }
-              >
-                {title}
-              </span>
+              {/* 名字被省略时不另弹提示：悬停弹出的短卡里写全。 */}
+              <span className={face.title}>{title}</span>
               {(marks.memory || marks.files > 0) && (
                 <span className={css.marks}>
                   {marks.memory && (
                     <span
                       className={css.mark}
-                      data-wl-tip={t('show.mark.memory')}
+                      role="img"
+                      aria-label={t('show.mark.memory')}
                       style={{ color: 'var(--wl-memory)' }}
                     >
                       <Icon name="memory" size={12} />
@@ -362,7 +358,8 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                   {marks.files > 0 && (
                     <span
                       className={css.mark}
-                      data-wl-tip={t('show.mark.files').replace('{n}', String(marks.files))}
+                      role="img"
+                      aria-label={t('show.mark.files').replace('{n}', String(marks.files))}
                       style={{ color: 'var(--wl-file)' }}
                     >
                       <Icon name="file" size={12} />

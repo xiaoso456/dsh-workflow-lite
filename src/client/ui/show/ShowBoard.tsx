@@ -94,7 +94,7 @@ export function ShowBoard(props: {
             </button>
           </span>
         </DisplayHead>
-        {/* biome-ignore lint/a11y/noStaticElementInteractions: 单击进入交互、双击放大，键盘走速看卡与查看框 */}
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: 单击进入交互、双击放大，键盘走短卡与查看框 */}
         <div
           className={cx(dcss.window, props.live && 'nowheel nodrag nopan')}
           data-testid="wl-show-board-window"

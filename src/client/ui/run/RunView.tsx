@@ -522,18 +522,14 @@ export function RunView(props: RunViewProps): React.JSX.Element {
             loadKey={held.key}
             insets={insets}
             run={decor === undefined || swap.dim ? undefined : decor}
+            steps={shown?.nodes}
             answers={current.view?.answers}
             memories={props.memories}
             workflows={props.workflows}
             display={display}
+            host={host}
+            desktop={props.desktop}
             from={showFrom.current}
-            peekAction={t('show.peek.detail')}
-            onPeekAction={(nodeId) => {
-              setFocusPrompt(false)
-              setMode('run')
-              select({ kind: 'node', id: nodeId })
-              onPanel(true)
-            }}
             onExit={() => setCanvasMode('edit')}
             fitRef={showFit}
             {...(props.onSettled === undefined ? {} : { onSettled: props.onSettled })}

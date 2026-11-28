@@ -36,7 +36,7 @@ const BOX = {
 
 /**
  * 一条显示什么：图标、种类（定颜色）、名字、回答。`piece` 是拆开时的第几项（`null` = 整个资源）。
- * 速看卡的标题行也用它。
+ * 悬停卡片的标题行也用它。
  */
 export function dockFace(
   kind: ShowDock['kind'],
@@ -84,7 +84,7 @@ export function DockBox(props: {
   answer: InputAnswer | undefined
   made: readonly (boolean | null)[] | undefined
   lit: boolean
-  /** 速看卡开着的是它。 */
+  /** 短卡开着的是它。 */
   peek: boolean
   style: React.CSSProperties
   onHover(on: boolean): void
@@ -105,9 +105,8 @@ export function DockBox(props: {
       data-side={dock.side}
       data-kind={face.item ?? dock.kind}
       data-lit={props.lit}
-      data-selected={props.peek}
+      data-peek={props.peek}
       data-pending={pending || undefined}
-      data-wl-tip={face.answer === '' ? face.title : `${face.title} · ${face.answer}`}
       data-testid="wl-show-dock"
       data-box={dock.node}
       data-id={dock.id}

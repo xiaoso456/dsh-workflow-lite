@@ -2,7 +2,8 @@
  * dsh-workflow-lite — 展示模式的画布：只读，步骤排成骨架、其余停靠在步骤上下、看板摆成展台（见 model/showLayout.ts）。
  *
  * - 平移、缩放沿用编辑画布的手势（同一个 React Flow，不交节点给它，画的东西挂在它的视口层里）。
- * - 点步骤、停靠条：旁边弹出速看卡（配置详情）；左右键按步骤先后走一遍；Esc 收起。双击空白回编辑模式（交给外面）。
+ * - 指着步骤、停靠条：停一会儿旁边弹出短卡（{@link ShowCard}），扫过去直接换，往短卡挪的路上扫过别的不换；
+ *   点一下不等直接弹，点空白、Esc、挪画布收起。左右键按步骤先后走一遍（短卡跟着）。双击空白回编辑模式（交给外面）。
  * - 看板：单击进入交互，Esc 或点别处退出；双击放大查看。
  * - 切过来时步骤、停靠条、看板从编辑画布上的位置滑到展示位置，线淡入；只动 transform 和 opacity。
  *
@@ -28,12 +29,16 @@ import {
 } from 'react'
 import type { GraphAnalysis } from '../../../shared/graph.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
+import { isResource } from '../../../shared/model.ts'
+import type { NodeRunState } from '../../../shared/runState.ts'
 import type {
   InputAnswer,
   Viewport,
   WorkflowDocument,
   WorkflowEntry,
 } from '../../../shared/types.ts'
+import type { Desktop } from '../../app/desktop.ts'
+import type { HostAccess } from '../../app/host.ts'
 import type { T } from '../../i18n.ts'
 import {
   type Box,
@@ -50,16 +55,31 @@ import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import { SkillPreview } from '../resources/SkillPreview.tsx'
+import { CARD_TOP, CARD_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
-import { PEEK_W, ShowPeek } from './ShowPeek.tsx'
+import { PREVIEW_W } from './ShowItemPreview.tsx'
 import { NO_HOVER, type ShowHover, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
+import { useAim } from './useAim.ts'
+import { useHoverIntent } from './useHoverIntent.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 /** 看全图时最多放到多大（再大字发虚、看不全）。 */
 const FIT_MAX = 1
 const NO_NODES: FlowNode[] = []
 const NO_EDGES: FlowEdge[] = []
+/** 短卡的时机：指着停多久弹、离开多久收、收起后多久之内指别的直接弹。 */
+const CARD_TIMING = { open: 350, close: 200, warm: 600 }
+
+/** 短卡开着的是哪一张、摆在哪（相对展示画布）、内容预览弹在哪边、底下还有多少地方。 */
+interface CardAt {
+  id: string
+  left: number
+  top: number
+  side: PreviewSide
+  room: number
+}
 
 export interface ShowCanvasProps {
   t: T
@@ -72,16 +92,18 @@ export interface ShowCanvasProps {
   insets: { left: number; right: number }
   /** 实例视图：步骤状态、走过的线、文件在不在、改状态的菜单。 */
   run?: RunDecor | undefined
+  /** 实例里每一步的运行记录（短卡上的摘要、失败原因、用时）。 */
+  steps?: Readonly<Record<string, NodeRunState>> | undefined
   /** 实例里执行前提问的回答。 */
   answers?: Readonly<Record<string, InputAnswer>> | undefined
   memories?: readonly MemoryEntry[] | null | undefined
   workflows?: readonly WorkflowEntry[] | undefined
   display: Omit<DisplayEnv, 't'>
+  /** Skill 的说明（短卡里的预览、查看框）。 */
+  host?: HostAccess | undefined
+  desktop?: Desktop | undefined
   /** 切过来之前编辑画布的视口：卡片从编辑时的位置滑过来；`null` = 直接摆好、淡入。 */
   from: Viewport | null
-  /** 速看卡上那个按钮的字与动作（模板：在编辑模式打开；实例：查看详情）。 */
-  peekAction: string
-  onPeekAction(step: string): void
   /** 双击空白：回编辑模式。 */
   onExit(): void
   /** 「看全图」交给外面（缩放条、F 键）。 */
@@ -110,11 +132,20 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   layoutRef.current = layout
 
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
-  const [peek, setPeek] = useState<{ id: string; at: { left: number; top: number } } | null>(null)
+  /** 指针往哪去：从步骤往短卡挪的路上扫过别的块，不换卡、不收。 */
+  const aim = useAim()
+  const cardRef = useRef<HTMLDivElement>(null)
+  const card = useHoverIntent<CardAt>(CARD_TIMING, () =>
+    aim.toward(cardRef.current?.getBoundingClientRect()),
+  )
+  const peek = card.value
+  const [skill, setSkill] = useState<string | null>(null)
   const [live, setLive] = useState<string | null>(null)
   const [enter, setEnter] = useState<Offsets | null>(null)
-  /** 程序在挪视口（走到下一步、看全图）：这时的移动不收速看卡。 */
+  /** 程序在挪视口（走到下一步、看全图）：这时的移动不收短卡。 */
   const steering = useRef(false)
+  const setCard = card.set
+  const closeCard = useCallback((): void => setCard(null), [setCard])
 
   /** 把展示布局摆进画布里的视口。 */
   const fitViewport = useCallback(
@@ -147,9 +178,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     const next = fitViewport(layoutRef.current)
     if (next === null) return
     steering.current = true
-    setPeek(null)
+    closeCard()
     void flow.setViewport(next, { duration: REDUCED ? 0 : 320 })
-  }, [fitViewport, flow])
+  }, [fitViewport, flow, closeCard])
   props.fitRef.current = fitAll
 
   // 换了一份图：摆进视口；刚从编辑模式切过来时，卡片从编辑位置滑过来。
@@ -211,42 +242,69 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     if (ready) fitAll()
   }, [view, ready, fitAll])
 
-  // 图变了、速看卡指着的步骤或停靠条没了：收起来。
+  // 图变了、短卡指着的步骤或停靠条没了：收起来。
   useEffect(() => {
-    if (peek !== null && boxOf(layout, peek.id) === undefined) setPeek(null)
+    if (peek !== null && boxOf(layout, peek.id) === undefined) closeCard()
     if (live !== null && !layout.boards.some((board) => board.id === live)) setLive(null)
-  }, [layout, peek, live])
+  }, [layout, peek, live, closeCard])
 
-  /** 速看卡摆在点开的那张旁边：右边放得下放右边，否则放左边；上沿和它对齐，夹在视图里。 */
-  const peekAt = useCallback(
-    (id: string, viewport: Viewport): { left: number; top: number } | null => {
+  /**
+   * 短卡摆在指着的那张旁边，内容预览弹在短卡外侧：两个都不压住指着的那张。
+   * 先看右边放不放得下卡片连预览，再看左边；都不够时卡片挑放得下的一边，预览叠在卡片上下（往远离它的一侧伸）。
+   * 上沿和它对齐，夹在视图里。
+   */
+  const cardAt = useCallback(
+    (id: string, viewport: Viewport): CardAt | null => {
       const wrap = wrapRef.current
       const step = boxOf(layoutRef.current, id)
       if (wrap === null || step === undefined) return null
       const z = viewport.zoom
       const right = (step.x + step.w) * z + viewport.x + 12
-      const room = wrap.clientWidth - insets.right - 12
-      const left = right + PEEK_W <= room ? right : step.x * z + viewport.x - 12 - PEEK_W
-      const top = step.y * z + viewport.y
-      return {
-        left: Math.max(insets.left + 12, Math.min(left, room - PEEK_W)),
-        top: Math.max(64, Math.min(top, wrap.clientHeight - 300)),
-      }
+      const leftEdge = step.x * z + viewport.x - 12
+      const min = insets.left + 12
+      const limit = wrap.clientWidth - insets.right - 12
+      const both = CARD_W + 8 + PREVIEW_W
+      let raw: number
+      let side: CardAt['side']
+      if (right + both <= limit) [raw, side] = [right, 'right']
+      else if (leftEdge - both >= min) [raw, side] = [leftEdge - CARD_W, 'left']
+      else if (right + CARD_W <= limit) [raw, side] = [right, 'stack-right']
+      else [raw, side] = [leftEdge - CARD_W, 'stack-left']
+      const left = Math.max(min, Math.min(raw, limit - CARD_W))
+      const top = Math.max(CARD_TOP, Math.min(step.y * z + viewport.y, wrap.clientHeight - 240))
+      return { id, left, top, side, room: wrap.clientHeight - top - 12 }
     },
     [insets],
   )
 
-  const openPeek = useCallback(
-    (id: string): void => {
-      const at = peekAt(id, flow.getViewport())
-      if (at !== null) setPeek({ id, at })
+  /** 点一张、键盘走到一张：直接弹，不等（离开照常收）。 */
+  const showCard = useCallback(
+    (id: string, viewport: Viewport = flow.getViewport()): void => {
+      const at = cardAt(id, viewport)
+      if (at === null) return
+      setCard(at)
       setLive(null)
       wrapRef.current?.focus({ preventScroll: true })
     },
-    [peekAt, flow],
+    [cardAt, flow, setCard],
   )
 
-  /** 左右键：走到前一步 / 后一步，把它挪到视图中间（给速看卡留出右边）。 */
+  /** 指针在画布上换了指着的东西：步骤、停靠条弹短卡，别的（看板、线、空白）收起。程序在挪视口时不动（块从指针底下滑过）。 */
+  const enterCard = card.enter
+  const leaveCard = card.leave
+  const onHover = useCallback(
+    (next: ShowHover): void => {
+      setHover(next)
+      if (steering.current) return
+      const id = next.step ?? next.dock
+      const at = id === null ? null : cardAt(id, flow.getViewport())
+      if (at === null) leaveCard()
+      else enterCard(at)
+    },
+    [cardAt, flow, enterCard, leaveCard],
+  )
+
+  /** 左右键：走到前一步 / 后一步，把它挪到视图中间（给短卡留出右边）。 */
   const walk = useCallback(
     (dir: 1 | -1): void => {
       const wrap = wrapRef.current
@@ -262,7 +320,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       if (step === undefined) return
       const zoom = Math.max(flow.getZoom(), 0.8)
       const usable = wrap.clientWidth - insets.left - insets.right
-      const cx = insets.left + usable / 2 - (PEEK_W + 12) / 2
+      const cx = insets.left + usable / 2 - (CARD_W + 12) / 2
       const viewport = {
         x: cx - (step.x + step.w / 2) * zoom,
         y: wrap.clientHeight / 2 - (step.y + step.h / 2) * zoom,
@@ -270,18 +328,16 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       }
       steering.current = true
       void flow.setViewport(viewport, { duration: REDUCED ? 0 : 320 })
-      const at = peekAt(id, viewport)
-      if (at !== null) setPeek({ id, at })
-      setLive(null)
+      showCard(id, viewport)
     },
-    [flow, insets, peek, peekAt],
+    [flow, insets, peek, showCard],
   )
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
     if (event.ctrlKey || event.metaKey || event.altKey) return
     if (event.key === 'Escape') {
       if (live !== null) setLive(null)
-      else if (peek !== null) setPeek(null)
+      else if (peek !== null) closeCard()
       else return
       event.stopPropagation()
       return
@@ -304,28 +360,28 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     (id: string, item: number): void => props.display.open?.(id, item),
     [props.display],
   )
-  const onBoard = useCallback((id: string): void => {
-    setPeek(null)
-    setLive(id)
-  }, [])
-  const onStep = useCallback(
+  const onBoard = useCallback(
     (id: string): void => {
-      if (peek?.id === id) setPeek(null)
-      else openPeek(id)
+      closeCard()
+      setLive(id)
     },
-    [peek, openPeek],
+    [closeCard],
   )
-
-  const onDock = useCallback(
-    (id: string): void => {
-      if (peek?.id === id) setPeek(null)
-      else openPeek(id)
+  /** 点步骤、停靠条：直接弹它的短卡。 */
+  const onPick = useCallback((id: string): void => showCard(id), [showCard])
+  /** 短卡里打开一项：Skill 看 SKILL.md，其余交给查看框（网址是链接，不走这里）。 */
+  const onOpenItem = useCallback(
+    (node: string, item: number): void => {
+      const found = doc.nodes.find((one) => one.id === node)
+      const entry = found !== undefined && isResource(found) ? found.data.items[item] : undefined
+      if (entry?.kind === 'skill') setSkill(entry.value.trim())
+      else props.display.open?.(node, item)
     },
-    [peek, openPeek],
+    [doc, props.display],
   )
 
   const peekId = peek === null ? null : peek.id
-  /** 速看卡讲的是哪张卡：点的是拆开的一条时是它所在的资源，并标出是第几项。 */
+  /** 短卡讲的是哪张卡：指着的是拆开的一条时是它所在的资源，并标出是第几项。 */
   const peekDock = peek === null ? undefined : layout.docks.find((dock) => dock.id === peek.id)
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 在这一层收展示画布里的按键（左右键、Esc）
@@ -336,6 +392,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       data-testid="wl-show"
       data-ready={ready || undefined}
       onKeyDown={onKeyDown}
+      onPointerMove={aim.track}
       onDoubleClick={(event) => {
         const target = event.target
         if (target instanceof Element && target.classList.contains('react-flow__pane')) {
@@ -360,13 +417,13 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
           elementsSelectable={false}
           proOptions={{ hideAttribution: true }}
           onPaneClick={() => {
-            setPeek(null)
+            closeCard()
             setLive(null)
             wrapRef.current?.focus({ preventScroll: true })
           }}
           onMoveStart={() => {
             setCanvasMoving(true)
-            if (!steering.current) setPeek(null)
+            if (!steering.current) closeCard()
           }}
           onMoveEnd={() => {
             setCanvasMoving(false)
@@ -388,33 +445,44 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               peek={peekId}
               live={live}
               enter={enter}
-              onHover={setHover}
-              onStep={onStep}
-              onDock={onDock}
+              onHover={onHover}
+              onStep={onPick}
+              onDock={onPick}
               onStatus={onStatus}
               onBoard={onBoard}
               onBoardOpen={onBoardOpen}
             />
           </ViewportPortal>
         </ReactFlow>
+
+        {peek !== null && (
+          <ShowCard
+            key={peek.id}
+            t={t}
+            doc={doc}
+            id={peekDock?.node ?? peek.id}
+            item={peekDock?.item ?? null}
+            run={run?.nodes[peek.id]}
+            state={props.steps?.[peek.id]}
+            files={run?.files}
+            memories={props.memories}
+            answers={props.answers}
+            host={props.host}
+            desktop={props.desktop}
+            at={peek}
+            side={peek.side}
+            room={peek.room}
+            aim={aim}
+            cardRef={cardRef}
+            onHold={card.hold}
+            onLeave={leaveCard}
+            onOpen={onOpenItem}
+          />
+        )}
       </DisplayContext.Provider>
 
-      {peek !== null && (
-        <ShowPeek
-          key={peek.id}
-          t={t}
-          doc={doc}
-          id={peekDock?.node ?? peek.id}
-          item={peekDock?.item ?? null}
-          run={run?.nodes[peek.id]}
-          files={run?.files}
-          memories={props.memories}
-          answers={props.answers}
-          at={peek.at}
-          action={props.peekAction}
-          onAction={() => props.onPeekAction(peek.id)}
-          onClose={() => setPeek(null)}
-        />
+      {skill !== null && props.host !== undefined && (
+        <SkillPreview t={t} host={props.host} name={skill} onClose={() => setSkill(null)} />
       )}
 
       {layout.steps.length === 0 && (

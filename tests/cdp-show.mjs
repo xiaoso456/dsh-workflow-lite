@@ -3,7 +3,7 @@
  *
  * 走一遍：模板缺省编辑 → 点「展示」按步骤骨架排开（资源停靠、看板同一比例、回头线、编辑工具藏起）→
  * 「显示」里换常用组合、单开类型、带说明（提问、触发、说明出现；只看流程时步骤上带产出个数）→
- * 悬停步骤亮出读写线 → 点步骤出速看卡、← → 换步骤、Esc 关 → 速看卡「在编辑模式打开」回到编辑并选中 →
+ * 悬停步骤亮出读写线、停一会儿弹短卡、指小签弹内容预览 → 点一下直接弹、← → 换步骤、Esc 关 →
  * E 来回切 → 看板单击进入交互、Esc 退出，双击放大 → 双击空白回编辑 →
  * 实例缺省展示、步骤上有状态标，点状态标出状态菜单。
  *
@@ -210,8 +210,9 @@ try {
     '只看流程：没有看板',
   )
   check(
-    (await session.evaluate(`${q('[data-step="impl"] [data-wl-tip]')}?.textContent.trim()`)) ===
-      '1',
+    (await session.evaluate(
+      `${q('[data-step="impl"] [aria-label="写了 1 个文件"]')}?.textContent.trim()`,
+    )) === '1',
     '只看流程：「实现改动」上标着写了 1 个文件',
   )
   await session.evaluate(click('[data-testid="wl-show-type-input"]'))
@@ -239,32 +240,38 @@ try {
     '「显示」：全部带提问、触发与说明；只看流程时步骤上标文件数；单开类型是「自定义」；资源组拆不拆开',
   )
 
-  // 3) 悬停与速看卡。
+  // 3) 悬停短卡：指着停一会儿才弹，指卡里的小签旁边弹内容预览；点一下直接弹，← → 换步骤，Esc 关。
+  const card = '[data-testid="wl-show-card"]'
+  /** 卡里文字是 `text` 的那个小签 / 那一行的中心。 */
+  const inCard = (text) =>
+    session.evaluate(`(() => {
+      const el = [...document.querySelectorAll('${card} button')].find((b) => b.textContent.includes(${JSON.stringify(text)}) && b.textContent.length < 40)
+      const r = el.getBoundingClientRect()
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 }
+    })()`)
   const fix = await centerOf(session, '[data-step="fix"]')
   await mouseMove(session, fix)
   await waitFor(session, `${q('[data-testid="wl-show"] svg [data-on="true"]')} !== null`)
+  check(!(await session.evaluate(exists('wl-show-card'))), '刚指上去不弹（路过不弹）')
+  await waitFor(session, exists('wl-show-card'))
+  check(await session.evaluate(`${q(card)}.textContent.includes('review.md')`), '短卡列出读的文件')
+  await mouseMove(session, await inCard('review.md'))
+  await waitFor(session, exists('wl-show-preview'))
+  await screenshot(session, `show-03-card-${theme}.png`)
   await mouseClick(session, fix)
-  await waitFor(session, exists('wl-show-peek'))
-  check(
-    await session.evaluate(
-      `${q('[data-testid="wl-show-peek"]')}.textContent.includes('review.md')`,
-    ),
-    '速看卡列出读的文件',
-  )
-  await screenshot(session, `show-03-peek-${theme}.png`)
   const before = await session.evaluate(
-    `${q('[data-testid="wl-show-step"][data-selected="true"]')}.dataset.step`,
+    `${q('[data-testid="wl-show-step"][data-peek="true"]')}.dataset.step`,
   )
   await pressKey(session, 'ArrowRight')
   await waitFor(
     session,
-    `${q('[data-testid="wl-show-step"][data-selected="true"]')}?.dataset.step !== ${JSON.stringify(before)}`,
+    `${q('[data-testid="wl-show-step"][data-peek="true"]')}?.dataset.step !== ${JSON.stringify(before)}`,
   )
   await pressKey(session, 'Escape')
-  await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
-  pass('悬停亮出读写线；点步骤出速看卡，← → 换步骤，Esc 关')
+  await waitFor(session, `${q(card)} === null`)
+  pass('悬停亮出读写线、停一会儿弹短卡，指小签弹内容预览；点一下直接弹，← → 换步骤，Esc 关')
 
-  // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），点开速看卡看配置。
+  // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），短卡列出这一项和谁读。
   // 上一步的左右键把视口挪走了：F 看全图，等它停下再量位置。
   await pressKey(session, 'f')
   await sleep(700)
@@ -277,29 +284,23 @@ try {
     ),
     '悬停虚线那一层在所有块后面挂（画在上面）',
   )
-  await mouseClick(session, await centerOf(session, spec))
-  await waitFor(session, exists('wl-show-peek'))
-  const peekText = await session.evaluate(`${q('[data-testid="wl-show-peek"]')}.textContent`)
+  await waitFor(session, exists('wl-show-card'))
+  const cardText = await session.evaluate(`${q(card)}.textContent`)
   check(
-    peekText.includes('需求说明') && peekText.includes('docs/spec.md'),
-    `资料的速看卡列出名字和路径：${peekText}`,
+    cardText.includes('需求说明') && cardText.includes('spec.md'),
+    `资料的短卡列出名字和那一项：${cardText}`,
   )
-  check(peekText.includes('实现改动') && peekText.includes('代码审查'), '列出读它的步骤')
-  check((await session.evaluate(`${q(spec)}.dataset.selected`)) === 'true', '点开的停靠条标成选中')
-  await screenshot(session, `show-03b-dock-peek-${theme}.png`)
-  await pressKey(session, 'Escape')
-  await waitFor(session, `${q('[data-testid="wl-show-peek"]')} === null`)
-  pass('停靠条：悬停亮出用它的步骤，点开速看卡看名字、路径和谁读')
+  check(cardText.includes('实现改动') && cardText.includes('代码审查'), '列出读它的步骤')
+  check((await session.evaluate(`${q(spec)}.dataset.peek`)) === 'true', '短卡开着的停靠条标成选中')
+  await mouseMove(session, await inCard('spec.md'))
+  await waitFor(session, exists('wl-show-preview'))
+  await screenshot(session, `show-03b-dock-card-${theme}.png`)
+  await mouseMove(session, { x: 4, y: 4 })
+  await waitFor(session, `${q(card)} === null`)
+  pass('停靠条：悬停亮出用它的步骤，短卡列出这一项和谁读，指那一项弹预览；移开收起')
 
-  await mouseClick(session, await centerOf(session, '[data-step="review"]'))
-  await waitFor(session, exists('wl-show-peek-action'))
-  await session.evaluate(click('[data-testid="wl-show-peek-action"]'))
+  await session.evaluate(click('[data-testid="wl-canvas-mode-edit"]'))
   await waitFor(session, exists('wl-canvas'))
-  await waitFor(
-    session,
-    `${q('.react-flow__node[data-id="review"]')}?.classList.contains('selected')`,
-  )
-  pass('速看卡「在编辑模式打开」：回到编辑、选中这一步')
 
   // 4) E 来回切（切过之后焦点留在画布上）。
   await session.evaluate(`${q('[data-testid="wl-canvas"]')}.focus()`)

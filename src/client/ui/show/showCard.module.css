@@ -1,0 +1,406 @@
+/*
+ * 展示模式的悬停卡片（ShowCard.tsx）与内容预览（ShowItemPreview.tsx）。
+ * 一张卡一个底色，区与区只靠分隔线和留白分开：标题行 → 内容区 → 底部「连着谁」。
+ */
+
+/* 卡片连同预览的外框：判断指针还在不在上面；预览挂在它旁边。 */
+.seat {
+  position: absolute;
+  z-index: 6;
+  animation: cardIn 160ms var(--wl-ease-out) both;
+}
+
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  padding: 0;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  min-height: 40px;
+  padding: 10px 12px 8px;
+}
+
+.title {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 600;
+  font-size: var(--wl-fs-body);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.count {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  white-space: nowrap;
+}
+
+.kind {
+  display: inline-flex;
+  flex: none;
+  color: var(--wl-kind);
+}
+
+.status {
+  --wl-run: var(--wl-text-3);
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  align-items: center;
+  color: var(--wl-run);
+  font-size: var(--wl-fs-micro);
+  white-space: nowrap;
+}
+
+/* 状态色：标题行的状态字、结果区共用。 */
+:is(.status, .result)[data-status="running"] {
+  --wl-run: var(--wl-accent-text);
+}
+
+:is(.status, .result)[data-status="done"] {
+  --wl-run: var(--wl-ok);
+}
+
+:is(.status, .result)[data-status="failed"] {
+  --wl-run: var(--wl-danger);
+}
+
+:is(.status, .result)[data-status="waiting"] {
+  --wl-run: var(--wl-warn);
+}
+
+/* 一个内容区：上面一条线（紧跟标题行的那一区不要）。 */
+.section {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--wl-line);
+}
+
+.head + .section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+/* 结果区：左边一道状态色，标题前的图标同色，用时跟在标题后面。 */
+.result {
+  --wl-run: var(--wl-text-3);
+  box-shadow: inset 2px 0 0 var(--wl-run);
+}
+
+.resultLabel {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+}
+
+.resultLabel > svg {
+  flex: none;
+  color: var(--wl-run);
+}
+
+.took {
+  margin-left: 4px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.desc {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.answer {
+  margin: 0;
+  color: var(--wl-text);
+  font-size: var(--wl-fs-meta);
+}
+
+/* 拆开的一条：它在哪（路径、网址），一行写不下截断。 */
+.where {
+  overflow: hidden;
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-micro);
+  text-decoration: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.where[data-mono],
+a.where {
+  font-family: var(--wl-mono);
+}
+
+a.where:hover {
+  color: var(--wl-accent-text);
+  text-decoration: underline;
+}
+
+/* 拆开的一条属于哪个资源组：「属于」小字 + 组的图标、名字、几项。 */
+.group {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--wl-fs-meta);
+}
+
+.groupLabel {
+  flex: none;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.groupName {
+  overflow: hidden;
+  min-width: 0;
+  color: var(--wl-text);
+  font-weight: 560;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 资源里的项：一项一行。 */
+.rows {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -6px;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  gap: 7px;
+  align-items: center;
+  width: 100%;
+  height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: calc(7px * var(--wl-round, 1));
+  background: transparent;
+  color: var(--wl-text);
+  font: inherit;
+  font-size: var(--wl-fs-meta);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 120ms linear;
+}
+
+.row:hover,
+.row[data-on] {
+  background: var(--wl-hover);
+}
+
+.rowName {
+  overflow: hidden;
+  flex: 0 1 auto;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSub {
+  overflow: hidden;
+  flex: 1 1 0;
+  min-width: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rowSub[data-mono] {
+  font-family: var(--wl-mono);
+}
+
+.made {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-left: auto;
+  border: 1px solid var(--wl-text-3);
+  border-radius: 50%;
+}
+
+.made[data-made="true"] {
+  border-color: var(--wl-ok-dot);
+  background: var(--wl-ok-dot);
+}
+
+/* 底部「连着谁」：左边一列小字，右边小签或名字。 */
+.band {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--wl-line);
+}
+
+.head + .band {
+  padding-top: 2px;
+  border-top: 0;
+}
+
+.bandRow {
+  display: contents;
+}
+
+.bandLabel {
+  align-self: start;
+  padding-top: 3px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  white-space: nowrap;
+}
+
+.bandBody {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  min-width: 0;
+  font-size: var(--wl-fs-meta);
+}
+
+.name {
+  padding-top: 2px;
+  color: var(--wl-text-2);
+  font-weight: 500;
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.tag {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  max-width: 100%;
+  height: 24px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: calc(7px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text);
+  font: inherit;
+  font-size: var(--wl-fs-meta);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms linear,
+    color 120ms linear;
+}
+
+.tag[data-static] {
+  cursor: default;
+}
+
+.tag:not([data-static]):hover,
+.tag[data-on] {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+}
+
+.tagText {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 内容预览 ───────────────────────────────────────────── */
+
+.previewSeat {
+  position: absolute;
+  animation: cardIn 140ms var(--wl-ease-out) both;
+}
+
+.preview {
+  display: flex;
+  overflow: hidden;
+  flex-direction: column;
+  padding: 0;
+}
+
+.previewHead {
+  display: flex;
+  flex: none;
+  gap: 7px;
+  align-items: center;
+  height: 36px;
+  padding: 0 6px 0 12px;
+  border-bottom: 1px solid var(--wl-line);
+}
+
+.previewTitle {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 500;
+  font-size: var(--wl-fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewBody {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+}
+
+.previewLoading {
+  height: 100%;
+}
+
+.previewDoc {
+  height: 100%;
+  overflow: auto;
+  padding: 10px 14px;
+  font-size: var(--wl-fs-meta);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .seat,
+  .previewSeat {
+    animation: none;
+  }
+}
+
+:global([data-look="swiss"]) .tag {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 var(--wl-line-strong);
+}
