@@ -111,8 +111,25 @@
   stroke-dasharray: 3 3;
 }
 
-.dock [data-line="bubble"] {
-  color: var(--wl-text-2);
+/* 展示画布图例里的小脸（行上挂 `data-face`，不挂 `data-line`）：颜色同线上；图例在面板上，不用断线的那圈底色。 */
+.dock [data-face] {
+  --wl-face-gap: transparent;
+}
+
+.dock [data-face="pass"] {
+  color: var(--wl-flow-pass);
+}
+
+.dock [data-face="fail"] {
+  color: var(--wl-flow-fail);
+}
+
+.dock [data-face="custom"] {
+  color: var(--wl-flow-custom);
+}
+
+.dock [data-face="note"] {
+  color: var(--wl-accent);
 }
 
 /* 展示画布悬停时亮出的虚线都是同一种虚线；提问用提问卡的珊瑚色，其余三种照读取、产出、更新。 */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chipWidth } from '../../src/client/model/showLanes.ts'
+import { chipWidth, markParts } from '../../src/client/model/showLanes.ts'
 import {
   type DockWidth,
   packColumn,
@@ -453,6 +453,21 @@ describe('展示布局：停靠', () => {
     // 写了条件的只管先后线，牌子上还是条件的字，不另加。
     expect(chipWidth({ back: false, condition: 'pass', orderOnly: true })).toBe(plain)
     expect(chipWidth({ back: false })).toBeNull()
+  })
+
+  it('线上的小脸：通过、未通过的字折在脸后面，起了名字或回头就一直写着', () => {
+    expect(markParts({ back: false, condition: 'pass' })).toEqual({ face: 'pass', fold: true })
+    expect(markParts({ back: false, condition: 'fail' })).toEqual({ face: 'fail', fold: true })
+    expect(markParts({ back: false, condition: '分数低于 80' })).toEqual({
+      face: 'custom',
+      fold: false,
+    })
+    expect(markParts({ back: false })).toEqual({ face: null, fold: false })
+    expect(markParts({ back: true, condition: 'fail' }).fold).toBe(false)
+    expect(markParts({ back: false, condition: 'pass', label: '复核' }).fold).toBe(false)
+    // 字折着也按展开后的宽留位置（脸 20 + 「通过」），悬停展开时不压到旁边。
+    const folded = chipWidth({ back: false, condition: 'pass' }) as number
+    expect(folded).toBeGreaterThan(20 + 3.6 * 11)
   })
 
   it('悬停虚线顺着东西流动的方向画：读从资料到步骤，产出从步骤到资料', () => {

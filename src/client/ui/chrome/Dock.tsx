@@ -10,6 +10,7 @@ import { useState } from 'react'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { LineFace, type LineFaceKind } from '../kit/LineFace.tsx'
 import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
 import { useGlide } from '../motion/exits.tsx'
@@ -169,8 +170,16 @@ export function ZoomDock(props: {
 
 type LegendLine = 'always' | 'pass' | 'fail' | 'custom' | 'produce' | 'update' | 'read' | 'ask'
 
-/** 展示画布图例里多出来的：跟着步骤颜色的线、只管先后的线、线上的交接气泡。 */
-type ShowSample = LegendLine | 'tint' | 'order' | 'bubble'
+/** 展示画布图例里多出来的：跟着步骤颜色的线、只管先后的线，线上的小脸（三种条件、交接气泡）。 */
+type ShowSample = LegendLine | 'tint' | 'order' | 'passFace' | 'failFace' | 'customFace' | 'bubble'
+
+/** 图例里画成小脸的几种。 */
+const FACE_SAMPLES: Partial<Record<ShowSample, LineFaceKind>> = {
+  passFace: 'pass',
+  failFace: 'fail',
+  customFace: 'custom',
+  bubble: 'note',
+}
 
 interface LegendItem<K extends string> {
   key: K
@@ -198,7 +207,7 @@ const LEGEND: readonly (readonly LegendItem<LegendLine>[])[] = [
 ]
 
 /**
- * 展示画布的图例：流程线（无条件的线颜色跟着出发的步骤，带条件的才是条件色；虚线是只管先后；气泡是交接说明）、
+ * 展示画布的图例：流程线（无条件的线颜色跟着出发的步骤；条件是线上的小脸，颜色就是条件色；虚线是只管先后；气泡是交接说明）、
  * 悬停步骤时亮出的几种虚线（读取、产出、更新照编辑画布的颜色，提问是提问卡的珊瑚色）。
  */
 const SHOW_LEGEND: readonly {
@@ -209,9 +218,9 @@ const SHOW_LEGEND: readonly {
     head: 'legend.showFlow',
     items: [
       { key: 'tint', label: 'edge.always', tip: 'legend.showAlwaysTip' },
-      { key: 'pass', label: 'edge.pass', tip: 'legend.passTip' },
-      { key: 'fail', label: 'edge.fail', tip: 'legend.failTip' },
-      { key: 'custom', label: 'edge.custom', tip: 'legend.customTip' },
+      { key: 'passFace', label: 'edge.pass', tip: 'legend.passTip' },
+      { key: 'failFace', label: 'edge.fail', tip: 'legend.failTip' },
+      { key: 'customFace', label: 'edge.custom', tip: 'legend.customTip' },
       { key: 'order', label: 'hand.flowOnly', tip: 'hand.flowOnlyHint' },
       { key: 'bubble', label: 'hand.title', tip: 'legend.bubbleTip' },
     ],
@@ -229,7 +238,8 @@ const SHOW_LEGEND: readonly {
 
 /** 一种线的小样本：线型、颜色、箭头与画布上一致（颜色和虚线由外层的 `data-line` 给）。 */
 function LineSample(props: { line: ShowSample }): React.JSX.Element {
-  if (props.line === 'bubble') return <Icon name="result" size={13} />
+  const face = FACE_SAMPLES[props.line]
+  if (face !== undefined) return <LineFace kind={face} size={16} />
   if (props.line === 'tint') {
     // 跟着步骤颜色：三段三个颜色。
     return (
@@ -260,7 +270,13 @@ function LegendSheet(props: { t: T; show: boolean }): React.JSX.Element {
           <section key={group.head} className={css.legendGroup}>
             <p className={css.legendHead}>{t(group.head)}</p>
             {group.items.map((item) => (
-              <div key={item.key} className={css.legendRow} data-line={item.key}>
+              // 小脸用 `data-face` 上色：`data-line` 下面的 path 会被线样本的规则涂成线色。
+              <div
+                key={item.key}
+                className={css.legendRow}
+                data-line={FACE_SAMPLES[item.key] === undefined ? item.key : undefined}
+                data-face={FACE_SAMPLES[item.key]}
+              >
                 <LineSample line={item.key} />
                 <span className={css.legendName}>{t(item.label)}</span>
                 <span className={css.legendTip}>{t(item.tip)}</span>

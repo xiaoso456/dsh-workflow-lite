@@ -15,8 +15,6 @@ export interface LineChipProps {
   text: string
   /** 回头的线：前面带循环图标。 */
   back: boolean
-  /** 线上附了交接说明：后面跟一个对话气泡。 */
-  note?: boolean | undefined
   /** 「第 N 轮」（只在实例里、走过不止一轮时给）。 */
   round?: string | undefined
   selected?: boolean
@@ -38,7 +36,6 @@ export function LineChip(props: LineChipProps): React.JSX.Element {
       {props.back && <Icon name="loop" size={11} />}
       {props.text !== '' && <span className={css.text}>{props.text}</span>}
       {props.round !== undefined && <span className={css.round}>{props.round}</span>}
-      {props.note === true && <Icon name="result" size={11} />}
     </>
   )
   const shared = {

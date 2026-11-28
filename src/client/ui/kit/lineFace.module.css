@@ -1,0 +1,141 @@
+/**
+ * dsh-workflow-lite — 展示画布线上的小脸（LineFace.tsx）。
+ *
+ * 身子取 `currentColor`（线上就是线色），眼睛用「强调色上的字」那一档：亮色主题是白，暗色主题线色偏亮、眼睛是深色。
+ * 只动 transform（缩放、平移）和 opacity。
+ */
+
+.face {
+  position: relative;
+  z-index: 1;
+  display: block;
+  flex: none;
+  overflow: visible;
+}
+
+/* 一圈底色：穿过它的线在这里断开，贴在牌子上时也和牌子分开。 */
+.gap {
+  fill: none;
+  stroke: var(--wl-face-gap, var(--wl-canvas));
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+}
+
+.body {
+  fill: currentColor;
+}
+
+.eyes {
+  fill: var(--wl-accent-on);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 120ms linear,
+    translate 260ms var(--wl-spring);
+}
+
+.stroke {
+  fill: none;
+  stroke: var(--wl-accent-on);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* 竖眼选中时换上的 ^^。 */
+.smile {
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+.figure {
+  transform-box: fill-box;
+  transform-origin: 30% 80%;
+  transition: scale 320ms var(--wl-spring);
+}
+
+:hover > .face .figure,
+.face[data-hot] .figure,
+.face[data-selected] .figure {
+  scale: 1.14;
+}
+
+/* 悬停时眼睛动一下：竖眼往前瞟、眨眼；^^ 跳一下；× × 晃一下。 */
+:hover > .face[data-eyes="dots"] .eyes,
+.face[data-eyes="dots"][data-hot] .eyes {
+  translate: 0.7px -0.3px;
+  animation: blink 520ms 1;
+}
+
+:hover > .face[data-eyes="happy"] .eyes,
+.face[data-eyes="happy"][data-hot] .eyes {
+  animation: hop 420ms 1;
+}
+
+:hover > .face[data-eyes="cross"] .eyes,
+.face[data-eyes="cross"][data-hot] .eyes {
+  animation: shake 420ms 1;
+}
+
+/* 选中：竖眼笑成 ^^（^^、× × 不换）。 */
+.face[data-selected] .eyes:not(.stroke) {
+  opacity: 0;
+}
+
+.face[data-selected] .smile {
+  opacity: 1;
+}
+
+@keyframes blink {
+  0%,
+  60%,
+  100% {
+    scale: 1 1;
+  }
+
+  80% {
+    scale: 1 0.12;
+  }
+}
+
+@keyframes hop {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  40% {
+    translate: 0 -1.2px;
+  }
+}
+
+@keyframes shake {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  25% {
+    translate: -0.8px 0;
+  }
+
+  50% {
+    translate: 0.8px 0;
+  }
+
+  75% {
+    translate: -0.5px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .figure,
+  .eyes {
+    transition: opacity 120ms linear;
+  }
+
+  .face .eyes,
+  :hover > .face .eyes {
+    animation: none;
+  }
+}

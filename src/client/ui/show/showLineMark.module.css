@@ -1,0 +1,101 @@
+/**
+ * dsh-workflow-lite — 展示画布线上的一块（ShowLineMark.tsx）：外层是一个不带样子的按钮，里面一排小脸、牌子、交接气泡。
+ * 按钮的定位（position、位置、换布局时的滑动）全由调用方（show.module.css 的 `.chip`）管，这里不写 position：
+ * 两份样式插进页面的先后不定，这里写了就可能把调用方的绝对定位顶掉。折着的字以里面那一排为准定位。
+ * 尺寸和 model/showLanes 的 `chipWidth` 一套：脸 20，牌子压住脸 7、左内边距多 3，气泡压住前一块 5。
+ */
+
+.mark {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wl-chip);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+/* 不做按下去的缩放（通用的按钮按压效果在这里不要）。 */
+.mark:active {
+  scale: none;
+}
+
+/* 里面那一排：折着的字以它为准定位。 */
+.row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+}
+
+/* 牌子贴在脸右边：压住脸一点，字往右让开（多一层类名，压过牌子自己的内边距）。 */
+.mark .afterFace {
+  margin-left: -7px;
+  padding-left: 11px;
+}
+
+/* 贴在前一块右边的交接气泡。 */
+.tail {
+  margin-left: -5px;
+}
+
+/* 折在脸后面的字：平时横着缩到脸里、透明；展开时从脸的位置往右长出来。 */
+.fold {
+  position: absolute;
+  top: 0;
+  left: 20px;
+  display: flex;
+  height: 100%;
+  transform-origin: left center;
+  scale: 0.3 1;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    scale 180ms var(--wl-ease-out),
+    opacity 120ms linear;
+}
+
+.mark .fold .afterFace {
+  height: 100%;
+}
+
+.mark[data-opened] .fold {
+  scale: 1 1;
+  opacity: 1;
+  pointer-events: auto;
+  transition:
+    scale 300ms var(--wl-spring),
+    opacity 160ms linear;
+}
+
+/* 字展开时整排往左让一半，仍以线上这一点为中心（布局按展开后的宽留了位置）。 */
+.mark[data-folded] .row {
+  transition: translate 180ms var(--wl-ease-out);
+}
+
+.mark[data-folded][data-opened] .row {
+  translate: calc(var(--fold-w, 0px) / -2) 0;
+  transition: translate 300ms var(--wl-spring);
+}
+
+/* 交接气泡挪到字的后面：挪的就是量好的 `--fold-w`（牌子压住脸的 7 已经不算在里面）。 */
+.mark[data-folded] .tail {
+  transition: translate 180ms var(--wl-ease-out);
+}
+
+.mark[data-folded][data-opened] .tail {
+  translate: var(--fold-w, 0px) 0;
+  transition: translate 300ms var(--wl-spring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fold,
+  .mark[data-opened] .fold,
+  .mark[data-folded] .tail,
+  .mark[data-folded][data-opened] .tail,
+  .mark[data-folded] .row,
+  .mark[data-folded][data-opened] .row {
+    transition: opacity 120ms linear;
+  }
+}

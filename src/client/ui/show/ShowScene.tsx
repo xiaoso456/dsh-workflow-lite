@@ -16,6 +16,7 @@ import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import type { NodeStatus } from '../../../shared/runState.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
+import { markParts } from '../../model/showLanes.ts'
 import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
 import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
@@ -23,7 +24,6 @@ import face from '../faces/card.module.css'
 import { FlowArrowDefs } from '../faces/FlowArrows.tsx'
 import { FlowStreaks } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
-import { LineChip } from '../faces/LineChip.tsx'
 import lineFace from '../faces/line.module.css'
 import { RunChip } from '../faces/RunChip.tsx'
 import { RUN_TEXT } from '../faces/runFace.ts'
@@ -39,6 +39,7 @@ import { growable, type LinePaint, linePaint, linkColor, tintedBy } from './line
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
 import { DockBox } from './ShowDockBox.tsx'
+import { ShowLineMark } from './ShowLineMark.tsx'
 import css from './show.module.css'
 import { chipText, descOf, labelOf, nodeTitle } from './showText.ts'
 import type { LineFx } from './useLineStages.ts'
@@ -336,15 +337,13 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         if (line.chip === null) return null
         const text = chipText(t, line)
         const round = line.back ? (run?.nodes[line.target]?.round ?? 0) : 0
-        // 牌子上只有交接气泡（没条件、没名字、不回头）：平时不画，悬停这条线（或它的短卡开着）才弹出来。
+        const parts = markParts(line)
+        const open = line.id === hover.line || line.id === props.peekLine
+        // 只有交接气泡（没条件、没名字、不回头）：平时不画，悬停这条线（或它的短卡开着）才弹出来。
         const bubbleOnly = line.note !== undefined && text === '' && !line.back
-        const fold = bubbleOnly
-          ? line.id === hover.line || line.id === props.peekLine
-            ? 'shown'
-            : 'hidden'
-          : undefined
+        const fold = bubbleOnly ? (open ? 'shown' : 'hidden') : undefined
         return (
-          <LineChip
+          <ShowLineMark
             key={`chip-${line.id}`}
             className={css.chip}
             style={
@@ -353,11 +352,16 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                 '--wl-chip': paintOf(line).color,
               } as React.CSSProperties
             }
+            face={parts.face}
             text={text}
+            fold={parts.fold}
             back={line.back}
             note={line.note !== undefined}
+            open={open}
+            selected={line.id === props.peekLine}
             round={round > 1 ? t('run.round').replace('{n}', String(round)) : undefined}
-            tip={text === '' ? undefined : text}
+            // 折着的字悬停就展开，不用再弹提示。
+            tip={text === '' || parts.fold ? undefined : text}
             attrs={{
               'data-walked': run === undefined || run.taken.has(line.id),
               'data-fold': fold,

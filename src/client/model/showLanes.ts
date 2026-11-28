@@ -13,7 +13,7 @@
 
 import { textWidth } from './textWidth.ts'
 
-/** 线上牌子的高（和 faces/lineChip.module.css 的 `.chip` 一套）。 */
+/** 线上牌子的高（和 faces/lineChip.module.css 的 `.chip` 一套；小脸 20 高，不超过它）。 */
 export const CHIP_H = 22
 
 /** 小字和小字、小字和线之间至少留的空。 */
@@ -25,11 +25,32 @@ const LINE_PAD = 6
 /** 小字在一段上依次试的位置（段长的几分之几）。 */
 const CHIP_SLOTS = [0.5, 0.32, 0.68, 0.18, 0.82] as const
 
+/** 线上的小脸：通过、未通过各一张，别的条件是「自定义」；没条件的线没有脸。 */
+export type ConditionFace = 'pass' | 'fail' | 'custom'
+
 /**
- * 线上牌子大约多宽；不挂牌子是 `null`（没条件、没名字的前进线）。
- * 和 faces/lineChip.module.css 一套：左右内边距 8、边框 1、字号 11 半粗、文字最宽 120；
- * 回头线前面带循环图标（没字也挂），实例里后面还可能跟「第 N 轮」；附了交接说明的线后面跟一个对话气泡（没字也挂），
- * 只管先后又没有别的字的线，牌子上写「只管先后」。
+ * 线上挂的东西由哪几块拼成：条件的小脸、牌子（字 / 回头 / 第几轮）、交接气泡。
+ * 通过、未通过的字平时折在脸后面（悬停这条线、短卡开着时才展开）；起了名字、或是回头线，字就一直写着。
+ */
+export function markParts(line: {
+  back: boolean
+  condition?: string | undefined
+  label?: string | undefined
+}): { face: ConditionFace | null; fold: boolean } {
+  const condition = line.condition ?? ''
+  const face: ConditionFace | null =
+    condition === '' ? null : condition === 'pass' || condition === 'fail' ? condition : 'custom'
+  const named = (line.label?.trim() ?? '') !== ''
+  return { face, fold: (face === 'pass' || face === 'fail') && !named && !line.back }
+}
+
+/**
+ * 线上挂的那一块大约多宽；什么都不挂是 `null`（没条件、没名字的前进线）。和 ui/show/ShowLineMark 一套：
+ * - 条件的小脸 20 宽；牌子贴在脸右边压住 7、左内边距多 3（字不压到脸上）。字折在脸后面时也按展开后的宽留位置：
+ *   悬停时它从脸里展开、整块仍以线上这一点为中心，留够了才不压到旁边的卡片和小字。
+ * - 牌子（faces/lineChip.module.css）：左右内边距 8、边框 1、字号 11 半粗、文字最宽 120；
+ *   回头线前面带循环图标（没字也挂），实例里后面还可能跟「第 N 轮」；只管先后又没有别的字的线，牌子上写「只管先后」。
+ * - 附了交接说明的线，最右边贴一颗 20 宽的小气泡（前面有东西时压住 5）。
  */
 export function chipWidth(line: {
   back: boolean
@@ -43,14 +64,17 @@ export function chipWidth(line: {
   const flowOnly = text === '' && line.orderOnly === true
   const noted = line.note !== undefined
   if (text === '' && !line.back && !noted && !flowOnly) return null
+  const { face } = markParts(line)
   // 「通过 / 未通过」按界面上的字算（英文 Passed / Failed 也差不多宽）；半粗的字按宽 6% 算。
   const raw = label === '' && (text === 'pass' || text === 'fail') ? 3.6 * 11 : textWidth(text, 11)
   const words = flowOnly ? 4.4 * 11 : text === '' ? 0 : Math.min(120, raw * 1.06)
   // 回头线：图标 11 + 间距 3；「第 N 轮」连竖线和左边距约 52 + 间距 3。
   const back = line.back ? (text === '' ? 11 : 14) + 55 : 0
-  // 交接气泡：图标 11 + 间距 3（牌子上只有它时，左右边距已经算在 18 里）。
-  const bubble = noted ? (text === '' && !line.back ? 11 : 14) : 0
-  return Math.ceil(18 + words + back + bubble)
+  const pill = text !== '' || line.back || flowOnly
+  const head = face === null ? 0 : 20
+  const body = pill ? 18 + words + back - (face === null ? 0 : 4) : 0
+  const bubble = noted ? (head + body > 0 ? 15 : 20) : 0
+  return Math.ceil(head + body + bubble)
 }
 
 /** 一块小字：中心与宽（高都是 {@link CHIP_H}）。 */
