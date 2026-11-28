@@ -132,6 +132,11 @@
   color: var(--wl-accent);
 }
 
+/* 整排图例里小脸那一项：字保持中性色，只有小脸跟着条件上色。 */
+.legendItem[data-face] > span {
+  color: var(--wl-text-2);
+}
+
 /* 展示画布悬停时亮出的虚线都是同一种虚线；提问用提问卡的珊瑚色，其余三种照读取、产出、更新。 */
 .dock [data-mode="show"] [data-line="ask"] {
   --wl-line-color: var(--wl-kind-ask);
@@ -323,9 +328,9 @@
   transition: opacity 180ms linear 90ms;
 }
 
-/* 展示模式：不摊开整排图例（流程线之外还有悬停的虚线、气泡，一排放不下），只放「图例」按钮。 */
-.legendSlot[data-show] .legendCompact {
-  display: inline-flex;
+/* 展示模式下这张图没有线可写，图例整块收起。 */
+.legendSlot[hidden] {
+  display: none;
 }
 
 .legendItem {

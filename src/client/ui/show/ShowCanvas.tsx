@@ -50,6 +50,7 @@ import {
   type ShowView,
   showLayout,
 } from '../../model/showLayout.ts'
+import { type ShowLegendKey, showLegendKeys } from '../../model/showLegend.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
 import {
@@ -137,6 +138,8 @@ export interface ShowCanvasProps {
   onExit(): void
   /** 「看全图」交给外面（缩放条、F 键）。 */
   fitRef: MutableRefObject<(() => void) | null>
+  /** 这张图上有哪几种线、小脸（左下角图例只写这些）；图变了才报。 */
+  onLegend?: ((keys: readonly ShowLegendKey[]) => void) | undefined
   /** 这一份图摆进视口之后（和编辑画布的同名回调一样，外面据此结束「正在打开」）。 */
   onSettled?: (() => void) | undefined
 }
@@ -157,6 +160,12 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     () => showLayout(doc, analysis, pick, dockWidth, view ?? undefined),
     [doc, analysis, pick, dockWidth, view],
   )
+  const legendKeys = useMemo(() => showLegendKeys(layout), [layout])
+  const reportLegend = useRef(props.onLegend)
+  reportLegend.current = props.onLegend
+  // 键一样就不重报：布局重排（换显示类型）不一定换了图例。
+  const legendSig = legendKeys.join()
+  useEffect(() => reportLegend.current?.(legendKeys), [legendSig])
   const layoutRef = useRef(layout)
   const docRef = useRef(doc)
   docRef.current = doc

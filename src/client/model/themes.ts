@@ -103,7 +103,7 @@ const LIGHT_LINES = {
 } as const
 
 /** 石板的线色与步骤色（别的暗色主题按自己的底另调）。 */
-const SLATE_LINES = {
+export const SLATE_LINES = {
   always: '#4f99f9',
   pass: '#5cdc78',
   fail: '#ff7865',

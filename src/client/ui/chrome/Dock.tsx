@@ -6,8 +6,11 @@
  */
 
 import { useReactFlow, useStore } from '@xyflow/react'
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { LocaleKey, T } from '../../i18n.ts'
+import { oklchRamp } from '../../model/colorRamp.ts'
+import type { ShowLegendKey } from '../../model/showLegend.ts'
+import { SLATE_LINES } from '../../model/themes.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { LineFace, type LineFaceKind } from '../kit/LineFace.tsx'
@@ -52,8 +55,10 @@ export function ZoomDock(props: {
   keysOpen: boolean
   setKeysOpen: (open: boolean) => void
   onFit: () => void
-  /** 展示模式：快捷键换成展示的那几个，图例只放「图例」按钮、点开是展示画布上的几种线。 */
+  /** 展示模式：快捷键换成展示的那几个，图例换成展示画布的。 */
   show?: boolean
+  /** 展示模式：这张图上有的几种线、小脸（图例只写这些）；还没量出来是 `undefined`。 */
+  legend?: readonly ShowLegendKey[] | undefined
 }): React.JSX.Element {
   const { t } = props
   const flow = useReactFlow()
@@ -132,9 +137,17 @@ export function ZoomDock(props: {
           </div>
         ))}
       </Popover>
-      <span className={css.legendSlot} data-show={props.show === true || undefined}>
+      {/* 展示模式下这张图一种都没有（没有线）就不画图例。 */}
+      <span
+        className={css.legendSlot}
+        hidden={props.show === true && (props.legend?.length ?? 0) === 0}
+      >
         <span className={ui.divider} />
-        {props.show !== true && <LineLegend t={t} />}
+        {props.show === true ? (
+          <ShowLegend t={t} legend={props.legend ?? []} />
+        ) : (
+          <LineLegend t={t} />
+        )}
         {/* 放不下整排图例时（左右两边的面板都开着、窗口又窄）收成一个按钮，点开看同一份图例。 */}
         <span className={css.legendCompact}>
           <Popover
@@ -160,7 +173,7 @@ export function ZoomDock(props: {
               </button>
             }
           >
-            <LegendSheet t={t} show={props.show === true} />
+            <LegendSheet t={t} show={props.show === true} legend={props.legend ?? []} />
           </Popover>
         </span>
       </span>
@@ -236,21 +249,43 @@ const SHOW_LEGEND: readonly {
   },
 ]
 
+/**
+ * 步骤色的彩虹：蓝 → 青 → 绿 → 琥珀 → 珊瑚 → 粉，在 OKLCH 里沿色相环走弧线（见 model/colorRamp）。
+ * 亮色、暗色主题都用石板上这一组亮的颜色：样本是示意，不必随主题换，换暗了反而发闷。
+ */
+const RAINBOW = oklchRamp([
+  SLATE_LINES.cBlue,
+  SLATE_LINES.cTeal,
+  SLATE_LINES.cGreen,
+  SLATE_LINES.cAmber,
+  SLATE_LINES.cCoral,
+  SLATE_LINES.cPink,
+])
+
+/** 「总是」：线和箭头头是同一道渐变——颜色跟着出发的那一步，哪一步都可能。 */
+function RainbowSample(): React.JSX.Element {
+  const id = useId()
+  const paint = `url(#${id})`
+  return (
+    <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
+      <defs>
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="1" y1="0" x2="19" y2="0">
+          {RAINBOW.map((stop) => (
+            <stop key={stop.at} offset={stop.at} stopColor={stop.color} />
+          ))}
+        </linearGradient>
+      </defs>
+      <line x1="1" y1="5" x2="14" y2="5" style={{ stroke: paint }} />
+      <path d="M13 1.8 L19 5 L13 8.2 Z" style={{ fill: paint }} />
+    </svg>
+  )
+}
+
 /** 一种线的小样本：线型、颜色、箭头与画布上一致（颜色和虚线由外层的 `data-line` 给）。 */
 function LineSample(props: { line: ShowSample }): React.JSX.Element {
   const face = FACE_SAMPLES[props.line]
   if (face !== undefined) return <LineFace kind={face} size={16} />
-  if (props.line === 'tint') {
-    // 跟着步骤颜色：三段三个颜色。
-    return (
-      <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
-        <line x1="1" y1="5" x2="6" y2="5" style={{ stroke: 'var(--wl-c-blue)' }} />
-        <line x1="6" y1="5" x2="11" y2="5" style={{ stroke: 'var(--wl-c-green)' }} />
-        <line x1="11" y1="5" x2="14" y2="5" style={{ stroke: 'var(--wl-c-amber)' }} />
-        <path d="M13 1.8 L19 5 L13 8.2 Z" style={{ fill: 'var(--wl-c-amber)' }} />
-      </svg>
-    )
-  }
+  if (props.line === 'tint') return <RainbowSample />
   return (
     <svg width="20" height="10" viewBox="0 0 20 10" aria-hidden="true">
       <line x1="1" y1="5" x2="14" y2="5" />
@@ -261,12 +296,16 @@ function LineSample(props: { line: ShowSample }): React.JSX.Element {
 }
 
 /** 点开的图例：两组线各一个小标题，每种线一行，解释直接写出来（不用再悬停）。展示模式放展示画布上的几种。 */
-function LegendSheet(props: { t: T; show: boolean }): React.JSX.Element {
+function LegendSheet(props: {
+  t: T
+  show: boolean
+  legend: readonly ShowLegendKey[]
+}): React.JSX.Element {
   const { t } = props
   if (props.show) {
     return (
       <div data-testid="wl-legend-sheet" data-mode="show">
-        {SHOW_LEGEND.map((group) => (
+        {presentGroups(props.legend).map((group) => (
           <section key={group.head} className={css.legendGroup}>
             <p className={css.legendHead}>{t(group.head)}</p>
             {group.items.map((item) => (
@@ -305,6 +344,45 @@ function LegendSheet(props: { t: T; show: boolean }): React.JSX.Element {
       ))}
       <p className={css.legendFoot}>{t('legend.portsTip')}</p>
     </div>
+  )
+}
+
+/** 展示画布的图例里这张图上有的那几组（一种都没有的组不写）。 */
+function presentGroups(legend: readonly ShowLegendKey[]): typeof SHOW_LEGEND {
+  return SHOW_LEGEND.map((group) => ({
+    ...group,
+    items: group.items.filter((item) => legend.includes(item.key as ShowLegendKey)),
+  })).filter((group) => group.items.length > 0)
+}
+
+/** 展示画布左下角的图例：这张图上有的几种线、小脸各一个样本加名字，悬停看一句解释（放不下时收成「图例」按钮，点开写全）。 */
+function ShowLegend(props: { t: T; legend: readonly ShowLegendKey[] }): React.JSX.Element {
+  const { t } = props
+  return (
+    <ul
+      className={css.legend}
+      aria-label={t('legend.title')}
+      data-testid="wl-legend"
+      data-mode="show"
+    >
+      {presentGroups(props.legend).flatMap((group, index) => [
+        ...(index === 0
+          ? []
+          : [<li key={`${group.head}-sep`} className={css.legendSep} aria-hidden="true" />]),
+        ...group.items.map((item) => (
+          <li
+            key={item.key}
+            className={css.legendItem}
+            data-line={FACE_SAMPLES[item.key] === undefined ? item.key : undefined}
+            data-face={FACE_SAMPLES[item.key]}
+            data-wl-tip={t(item.tip)}
+          >
+            <LineSample line={item.key} />
+            <span>{t(item.label)}</span>
+          </li>
+        )),
+      ])}
+    </ul>
   )
 }
 

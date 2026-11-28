@@ -24,6 +24,7 @@ import { useWorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
 import type { NS, T } from '../../i18n.ts'
 import { isDirty } from '../../model/editor.ts'
 import { starterGraph } from '../../model/library.ts'
+import type { ShowLegendKey } from '../../model/showLegend.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { type AddRequest, Canvas } from '../canvas/Canvas.tsx'
 import { ZoomDock } from '../chrome/Dock.tsx'
@@ -258,6 +259,8 @@ function Shell(props: {
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [quick, setQuick] = useState<(AddRequest & { at: Point }) | null>(null)
   const [keysOpen, setKeysOpen] = useState(false)
+  /** 展示画布上有的几种线、小脸（左下角的图例只写这些）。 */
+  const [showLegend, setShowLegend] = useState<readonly ShowLegendKey[]>([])
   /** 实例视图的右栏开着没有：一进实例先摊开概览，点画布空白处收起。 */
   const [runPanel, setRunPanel] = useState(true)
   // 换了实例就重新摊开概览。
@@ -517,6 +520,7 @@ function Shell(props: {
                         from={showFrom.current}
                         onExit={() => setCanvasMode('edit')}
                         fitRef={showFit}
+                        onLegend={setShowLegend}
                         onSettled={() => setTemplateSettled(true)}
                       />
                     )}
@@ -585,6 +589,7 @@ function Shell(props: {
                       setKeysOpen={setKeysOpen}
                       onFit={() => (showing ? showFit.current?.() : fitAll())}
                       show={showing}
+                      legend={showLegend}
                     />
                   )}
 
