@@ -646,10 +646,24 @@ path.line[data-lit="true"] {
     stroke-width 160ms linear;
 }
 
-.scene[data-lines] path.lineHalo,
-.scene[data-lines="retract"] path.line:not([data-grow]),
+/*
+ * 虚线（回头的线、只管先后的线）画不出生长，收回去阶段原地淡掉：淡掉要赶在换路径（retract → hold）之前完成
+ * （时长比 RETRACT_MS 短），否则它会带着半透明换到新布局的路径上，看起来像整条线跳了位置、变了高度。
+ * 光晕同理，当场藏起。
+ */
+.scene:is([data-lines="retract"], [data-lines="hold"]) path.lineHalo {
+  opacity: 0;
+  transition: none;
+}
+
+.scene[data-lines="retract"] path.line:not([data-grow]) {
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
 .scene[data-lines="hold"] path.line:not([data-grow]) {
   opacity: 0;
+  transition: none;
 }
 
 /* 回来时淡入（藏着时的淡出见下面 hold）。 */
