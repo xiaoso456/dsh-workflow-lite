@@ -47,7 +47,7 @@ import {
   laneUp,
   placeChip,
 } from './showLanes.ts'
-import { curve, leadPath, orthPath, type Pt } from './showPaths.ts'
+import { curve, leadPath, orthPath, type Pt, polyLength } from './showPaths.ts'
 import { placeStage } from './showStage.ts'
 import { type WhenKind, whenKind } from './whenKind.ts'
 
@@ -177,6 +177,8 @@ export interface ShowLink {
   access: 'read' | 'produce' | 'ask' | 'board'
   /** 从流出的一头到流入的一头：读、提问从停靠条到步骤，产出、写看板从步骤到停靠条（看板）。 */
   path: string
+  /** 两头大约隔多远（画布像素）：长出来、收回去的时长按它定，短线不会一闪而过。 */
+  reach: number
 }
 
 export interface ShowLayout {
@@ -1010,7 +1012,14 @@ function hoverLinks(
               ]
       const bulge = step.x === dock.x ? 44 : undefined
       const path = access === 'produce' ? curve(into, from, bulge) : curve(from, into, bulge)
-      links.push({ id: `${dock.id}|${other}`, step: other, to: dock.id, access, path })
+      links.push({
+        id: `${dock.id}|${other}`,
+        step: other,
+        to: dock.id,
+        access,
+        path,
+        reach: Math.round(polyLength([from, into])),
+      })
     }
   }
   for (const board of boards) {
@@ -1023,17 +1032,19 @@ function hoverLinks(
       const from = step.y + step.h + (sk.below.get(step.id) ?? NO_STACK).height
       const midY = board.y - 18
       const bx = board.x + 14
+      const route: Pt[] = [
+        [cx, from + 4],
+        [cx, midY],
+        [bx, midY],
+        [bx, board.y + 4],
+      ]
       links.push({
         id: `${board.id}|${writer}`,
         step: writer,
         to: board.id,
         access: 'board',
-        path: orthPath([
-          [cx, from + 4],
-          [cx, midY],
-          [bx, midY],
-          [bx, board.y + 4],
-        ]),
+        path: orthPath(route),
+        reach: Math.round(polyLength(route)),
       })
     }
   }

@@ -205,7 +205,12 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
     const walked = run === undefined || run.taken.has(line.id)
     const { color, arrow } = paintOf(line)
     return (
-      <g key={leaving ? `gone-${line.id}` : line.id} className={css.line} data-walked={walked}>
+      <g
+        key={leaving ? `gone-${line.id}` : line.id}
+        className={css.line}
+        data-walked={walked}
+        style={{ '--wl-i': Math.min(columnOf.get(line.source) ?? 0, 6) } as React.CSSProperties}
+      >
         <path
           className={cx(lineFace.halo, css.lineHalo)}
           d={line.drawn}
@@ -229,7 +234,6 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
           style={
             {
               stroke: color,
-              '--wl-i': Math.min(columnOf.get(line.source) ?? 0, 6),
               '--wl-d-old': old === undefined ? undefined : `path("${old}")`,
             } as React.CSSProperties
           }
@@ -531,7 +535,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
           const on = linkOn(link)
           const mask = `${maskBase}-link-${index}`
           return (
-            <g key={link.id}>
+            <g key={link.id} style={{ '--wl-reach': link.reach } as React.CSSProperties}>
               <mask
                 id={mask}
                 maskUnits="userSpaceOnUse"

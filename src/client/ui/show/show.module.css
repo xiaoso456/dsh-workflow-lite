@@ -131,13 +131,20 @@ path.line[data-lit="true"] {
  * 描边偏移从整条长退到 0 就是从起点往终点画出来（路径长度记成 1；路径本身从流出的一头画到流入的一头）。
  * 没亮的线 `visibility: hidden`（收回去那一阵多留一会儿）：不画就不用算遮罩，上百条线也不拖累。
  */
+/* 长出来、收回去的时长跟着线的长短（--wl-reach 是两头隔多远）：短线也要看得清在长，长线不拖。 */
+.link,
+.linkReveal {
+  --wl-link-in: clamp(360ms, calc(var(--wl-reach, 300) * 1.2ms), 720ms);
+  --wl-link-out: clamp(200ms, calc(var(--wl-reach, 300) * 0.6ms), 360ms);
+}
+
 .link {
   fill: none;
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
   opacity: 0.9;
   visibility: hidden;
-  transition: visibility 0s linear 160ms;
+  transition: visibility 0s linear var(--wl-link-out);
 }
 
 .link[data-on="true"] {
@@ -152,12 +159,12 @@ path.line[data-lit="true"] {
   stroke-width: 6;
   stroke-dasharray: 1 1;
   stroke-dashoffset: 1;
-  transition: stroke-dashoffset 150ms ease-in;
+  transition: stroke-dashoffset var(--wl-link-out) cubic-bezier(0.4, 0, 0.6, 1);
 }
 
 .linkReveal[data-on="true"] {
   stroke-dashoffset: 0;
-  transition: stroke-dashoffset 280ms var(--wl-ease-out);
+  transition: stroke-dashoffset var(--wl-link-in) cubic-bezier(0.3, 0.1, 0.4, 1);
 }
 
 .entry line {
@@ -593,7 +600,7 @@ path.line[data-lit="true"] {
 .scene[data-lines="retract"] path[data-grow] {
   stroke-dasharray: 1 1;
   animation:
-    lineRetract 140ms ease-in forwards,
+    lineRetract 200ms cubic-bezier(0.4, 0, 0.6, 1) forwards,
     arrowOut 1ms linear forwards;
 }
 
@@ -611,8 +618,8 @@ path.line[data-lit="true"] {
 .scene[data-lines="grow"] path[data-grow] {
   stroke-dasharray: 1 1;
   animation:
-    lineGrow 340ms var(--wl-ease-out) calc(var(--wl-i, 0) * 30ms) backwards,
-    arrowIn 1ms linear calc(var(--wl-i, 0) * 30ms + 340ms) backwards;
+    lineGrow 420ms cubic-bezier(0.45, 0.05, 0.35, 1) calc(var(--wl-i, 0) * 30ms) backwards,
+    arrowIn 1ms linear calc(var(--wl-i, 0) * 30ms + 420ms) backwards;
 }
 
 @keyframes lineGrow {
@@ -672,6 +679,18 @@ path.line[data-lit="true"] {
 .entry,
 .streakLayer {
   transition: opacity 240ms linear;
+}
+
+/*
+ * 光晕、光带是整条线一起亮的东西：线还在长的时候它们淡入的话，整条线看着就像淡入而不是长出来。
+ * 所以它们等线长到头（和线一样按列错开）才淡入。
+ */
+.scene[data-lines="grow"] path.lineHalo {
+  transition: opacity 280ms ease calc(var(--wl-i, 0) * 30ms + 420ms);
+}
+
+.scene[data-lines="grow"] .streakLayer {
+  transition: opacity 240ms linear 600ms;
 }
 
 /*

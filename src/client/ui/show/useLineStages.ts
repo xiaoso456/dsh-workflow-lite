@@ -37,11 +37,11 @@ export interface LineFx {
 const NONE: readonly ShowLine[] = []
 
 /** 旧线收回去用多久（样式表里 `lineRetract` 的时长）。 */
-export const RETRACT_MS = 140
+export const RETRACT_MS = 200
 /** 从开始到新线开始长：卡片（420ms 缓出）此时已到位九成。 */
-const GROW_AT_MS = 300
+const GROW_AT_MS = 360
 /** 长出来的时长加上最多错开的几列，都长完。 */
-const GROW_DONE_MS = 340 + 6 * 30 + 40
+const GROW_DONE_MS = 420 + 6 * 30 + 40
 
 export function useLineStages(): {
   fx: LineFx
