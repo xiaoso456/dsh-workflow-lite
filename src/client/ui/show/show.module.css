@@ -41,7 +41,6 @@
   position: absolute;
   overflow: visible;
   pointer-events: none;
-  transition: opacity 320ms var(--wl-ease-out) 160ms;
 }
 
 /* 粗细线型是 faces/line.module.css（和编辑画布同一套）；这里只管换布局时的过渡、亮起、没走到。 */
@@ -127,16 +126,38 @@ path.line[data-lit="true"] {
   z-index: 1;
 }
 
+/*
+ * 悬停的虚线：沿着线长出来、沿着线收回去。虚线本体套着自己的遮罩，遮罩里一道描边（`.linkReveal`），
+ * 描边偏移从整条长退到 0 就是从起点往终点画出来（路径长度记成 1）。
+ * 没亮的线 `visibility: hidden`（收回去那一阵多留一会儿）：不画就不用算遮罩，上百条线也不拖累。
+ */
 .link {
   fill: none;
   stroke-width: 1.5;
   stroke-dasharray: 4 4;
-  opacity: 0;
-  transition: opacity 160ms linear;
+  opacity: 0.9;
+  visibility: hidden;
+  transition: visibility 0s linear 160ms;
 }
 
 .link[data-on="true"] {
-  opacity: 0.9;
+  visibility: visible;
+  transition-delay: 0s;
+}
+
+.linkReveal {
+  fill: none;
+  stroke: #fff;
+  /* 盖得住虚线和线头。 */
+  stroke-width: 6;
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 150ms ease-in;
+}
+
+.linkReveal[data-on="true"] {
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 280ms var(--wl-ease-out);
 }
 
 .entry line {
@@ -544,15 +565,108 @@ path.line[data-lit="true"] {
 
 /* ── 进场 ───────────────────────────────────────────────── */
 
-/* 进场时的那一帧直接摆在编辑位置（不过渡）、线先藏着；下一帧位移去掉，过渡把块带过来，线淡入。 */
+/* 进场、换布局时的那一帧直接摆在旧位置（不过渡）；下一帧位移去掉，过渡把块带过来。 */
 .scene[data-entering] .box,
 .scene[data-entering] .board {
   transition: none;
 }
 
-.scene[data-entering] .lines,
-.scene[data-entering] .chip,
-.scene[data-entering] .wideBox {
+/*
+ * 换布局时线的先后（useLineStages.ts 在场景根上改 `data-lines`；平时这些规则都不生效）：
+ * - retract：线改画旧布局的路径（`--wl-d-old`）、整组按旧的屏幕位置换算过来，实线从终点往起点收回去（箭头先撤），
+ *   虚线淡掉；这次才有的线藏着；
+ * - hold：新的实线全收着（描边偏移是整条长，路径长度记成 1；箭头也撤掉），虚线、小牌子、光带、断开画的线、
+ *   入口、触发的线、「全流程」框一起淡掉；
+ * - grow：新的实线从起点往终点长出来，按起点所在的列错开（--wl-i 是第几列），长到头箭头出现；其余的淡入。
+ * 全是描边偏移和透明度，不用遮罩（遮罩要整层离屏重画，线多了每帧都贵），也不插拔元素。
+ */
+.scene[data-lines="retract"] .lineGroup {
+  /* 线的原点在画布 (0, 0)，transform 以视图框左上角为原点：位移里已经补了这一差。 */
+  transform: translate(var(--wl-gx), var(--wl-gy)) scale(var(--wl-gk));
+  transform-origin: 0 0;
+}
+
+.scene[data-lines="retract"] path.line {
+  d: var(--wl-d-old);
+}
+
+.scene[data-lines="retract"] path[data-grow] {
+  stroke-dasharray: 1 1;
+  animation:
+    lineRetract 140ms ease-in forwards,
+    arrowOut 1ms linear forwards;
+}
+
+.scene[data-lines="retract"] path[data-fresh],
+.scene:not([data-lines="retract"]) path[data-leaving] {
+  visibility: hidden;
+}
+
+.scene[data-lines="hold"] path[data-grow] {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+  marker-end: none;
+}
+
+.scene[data-lines="grow"] path[data-grow] {
+  stroke-dasharray: 1 1;
+  animation:
+    lineGrow 340ms var(--wl-ease-out) calc(var(--wl-i, 0) * 30ms) backwards,
+    arrowIn 1ms linear calc(var(--wl-i, 0) * 30ms + 340ms) backwards;
+}
+
+@keyframes lineGrow {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes lineRetract {
+  to {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes arrowIn {
+  from {
+    marker-end: none;
+  }
+}
+
+@keyframes arrowOut {
+  to {
+    marker-end: none;
+  }
+}
+
+/* 线本身的过渡里去掉 d：换路径在看不见的时候发生，不要让它慢慢变形。 */
+.scene[data-lines] path.line {
+  transition:
+    opacity 200ms linear,
+    stroke-width 160ms linear;
+}
+
+.scene[data-lines] path.lineHalo,
+.scene[data-lines="retract"] path.line:not([data-grow]),
+.scene[data-lines="hold"] path.line:not([data-grow]) {
+  opacity: 0;
+}
+
+/* 回来时淡入（藏着时的淡出见下面 hold）。 */
+.cut,
+.feed,
+.entry,
+.streakLayer {
+  transition: opacity 240ms linear;
+}
+
+/*
+ * 小牌子、断开画的线、入口、光带、「全流程」框在这两个阶段里当场藏起来（不淡出）：
+ * 它们画在新布局的位置上，视口又是当场换的，淡出的那一阵会和还在旧位置上的卡片、旧线对不上；
+ * 它们自己的位置过渡（transform）同理要关掉，否则会从旧的画布坐标慢慢滑到新坐标，一路相对线和卡片漂移。
+ */
+.scene:is([data-lines="retract"], [data-lines="hold"])
+:is(.cut, .feed, .entry, .chip, .wideBox, .streakLayer) {
   opacity: 0;
   transition: none;
 }
@@ -594,6 +708,8 @@ path.line[data-lit="true"] {
   .line,
   .lineHalo,
   .lines,
+  .link,
+  .linkReveal,
   .numEdge,
   .peek,
   .step,

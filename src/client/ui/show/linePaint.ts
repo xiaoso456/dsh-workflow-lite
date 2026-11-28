@@ -30,3 +30,7 @@ export function linePaint(line: Pick<ShowLine, 'when'>, source: StepColor | unde
     ? { color: `var(--wl-c-${source})`, arrow: stepArrow(source) }
     : { color: WHEN_COLOR[line.when], arrow: flowArrow(line.when) }
 }
+
+/** 这条线能不能用描边偏移画出来 / 收回去：实线可以，虚线（回头的线、只管先后的线）不行。 */
+export const growable = (line: Pick<ShowLine, 'back' | 'orderOnly'>): boolean =>
+  !line.back && !line.orderOnly

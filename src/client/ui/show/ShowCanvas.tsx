@@ -62,6 +62,7 @@ import { NO_HOVER, type ShowHover, type ShowPoint, ShowScene } from './ShowScene
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
 import { useHoverIntent } from './useHoverIntent.ts'
+import { useLineStages } from './useLineStages.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 /** 看全图时最多放到多大（再大字发虚、看不全）。 */
@@ -152,6 +153,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const [skill, setSkill] = useState<string | null>(null)
   const [live, setLive] = useState<string | null>(null)
   const [enter, setEnter] = useState<Offsets | null>(null)
+  /** 换布局时线的先后（先收、卡片滑、再长出来）；`holdMs` 是卡片要在旧位置等多久（等旧线收完）。 */
+  const { fx: lineFx, begin: beginLines } = useLineStages()
+  const holdMs = useRef(0)
   /** 程序在挪视口（走到下一步、看全图）：这时的移动不收短卡。 */
   const steering = useRef(false)
   const setCard = card.set
@@ -215,7 +219,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       if (next !== null) {
         void flow.setViewport(next)
         const was = from.current
-        if (was !== null && !REDUCED) setEnter(enterOffsets(doc, layoutRef.current, was, next))
+        if (was !== null && !REDUCED) {
+          holdMs.current = beginLines(null, [])
+          setEnter(enterOffsets(doc, layoutRef.current, was, next))
+        }
       }
       from.current = null
       setReady(true)
@@ -226,12 +233,16 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   }, [props.loadKey])
   useEffect(() => {
     if (enter === null) return
-    // 先按编辑位置画一帧，下一帧去掉位移，过渡把它们带到展示位置。
+    // 先按旧位置画一帧（要等旧线收完的话，多等一阵），再去掉位移，过渡把它们带到展示位置。
+    let first = 0
     let second = 0
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => setEnter(null))
-    })
+    const wait = window.setTimeout(() => {
+      first = requestAnimationFrame(() => {
+        second = requestAnimationFrame(() => setEnter(null))
+      })
+    }, holdMs.current)
     return () => {
+      window.clearTimeout(wait)
       cancelAnimationFrame(first)
       cancelAnimationFrame(second)
     }
@@ -258,9 +269,26 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     if (REDUCED) return
     const glide = glideOffsets(before, layout, was, next)
     if ([...glide.values()].some((one) => Math.abs(one.dx) >= 0.5 || Math.abs(one.dy) >= 0.5)) {
+      // 旧布局的线在旧的屏幕位置上先收回去：画布坐标 = 旧坐标 × k + 位移。
+      const k = was.zoom / next.zoom
+      const now = new Set(layout.lines.map((line) => line.id))
+      const ghost =
+        before.lines.length === 0
+          ? null
+          : {
+              before,
+              k,
+              x: (was.x - next.x) / next.zoom,
+              y: (was.y - next.y) / next.zoom,
+              origin: { x: layout.bounds.x - 40, y: layout.bounds.y - 40 },
+            }
+      holdMs.current = beginLines(
+        ghost,
+        before.lines.filter((line) => line.cut === null && !now.has(line.id)),
+      )
       setEnter(glide)
     }
-  }, [pick, ready, layout, fitViewport, flow, closeCard])
+  }, [pick, ready, layout, fitViewport, flow, closeCard, beginLines])
 
   // 视图变了大小（窗口、两边的面板）：折行跟着重挑，重新看全图。第一次量出来时还没摆，不用看。
   const viewRef = useRef(view)
@@ -482,6 +510,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               point={point}
               live={live}
               enter={enter}
+              fx={lineFx}
               onHover={onHover}
               onStep={onPick}
               onDock={onPick}

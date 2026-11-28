@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo, useId, useState } from 'react'
+import { memo, useId, useMemo, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
@@ -36,12 +36,13 @@ import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { FadeRing } from '../motion/marks.tsx'
 import tone from '../trigger/stateTone.module.css'
 import { TriggerMark } from '../trigger/TriggerMark.tsx'
-import { type LinePaint, linePaint, tintedBy } from './linePaint.ts'
+import { growable, type LinePaint, linePaint, tintedBy } from './linePaint.ts'
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
 import { DockBox } from './ShowDockBox.tsx'
 import css from './show.module.css'
 import { descOf, labelOf, lineText, nodeTitle } from './showText.ts'
+import type { LineFx } from './useLineStages.ts'
 
 /** 步骤卡的描边层：运行中 / 失败 / 等待用户各一色（和编辑画布的步骤卡一样）。 */
 function ringOf(status: NodeStatus | undefined): string | undefined {
@@ -83,6 +84,8 @@ export interface ShowSceneProps {
   live: string | null
   /** 进场：每个块从哪儿滑过来（画布坐标的位移）；`null` = 已经到位。 */
   enter: ReadonlyMap<string, { dx: number; dy: number }> | null
+  /** 换布局时线的先后（先收、再长）。 */
+  fx: LineFx
   onHover(hover: ShowHover): void
   onStep(id: string, anchor: HTMLElement): void
   /** 点停靠条：直接弹它的短卡。 */
@@ -184,8 +187,63 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
     return { transform: `translate(${dx}px, ${dy}px)`, width: Math.round(w), height: Math.round(h) }
   }
   const b = layout.bounds
+  /** 不断开画的线（断开画的自己带遮罩）。 */
+  const plain = layout.lines.filter((line) => line.cut === null)
+  /** 步骤在第几列：线从哪一列起，就按几列错开着长。 */
+  const columnOf = new Map(layout.steps.map((step) => [step.id, step.column]))
+  /** 换布局之前每条线画在哪（同一条线的 id 不变）；没有的是这次才有的线。 */
+  const oldDrawn = useMemo(
+    () => new Map(props.fx.before?.lines.map((line) => [line.id, line.drawn])),
+    [props.fx.before],
+  )
+  /** 一条不断开的线：光晕 + 本体。`old` 是它换布局之前的路径；`leaving` 是新布局里已经没有、只为演完收回去才留着的。 */
+  const drawLine = (
+    line: ShowLine,
+    old: string | undefined,
+    leaving = false,
+  ): React.JSX.Element => {
+    const walked = run === undefined || run.taken.has(line.id)
+    const { color, arrow } = paintOf(line)
+    return (
+      <g key={leaving ? `gone-${line.id}` : line.id} className={css.line} data-walked={walked}>
+        <path
+          className={cx(lineFace.halo, css.lineHalo)}
+          d={line.drawn}
+          data-active={lineActive(line)}
+          style={{ stroke: color }}
+        />
+        <path
+          className={cx(
+            lineFace.flow,
+            line.back && lineFace.back,
+            line.orderOnly && lineFace.orderOnly,
+            css.line,
+          )}
+          d={line.drawn}
+          pathLength={growable(line) ? 1 : undefined}
+          data-grow={growable(line) || undefined}
+          data-back={line.back || undefined}
+          data-lit={lineLit(line)}
+          data-fresh={old === undefined || undefined}
+          data-leaving={leaving || undefined}
+          style={
+            {
+              stroke: color,
+              '--wl-i': Math.min(columnOf.get(line.source) ?? 0, 6),
+              '--wl-d-old': old === undefined ? undefined : `path("${old}")`,
+            } as React.CSSProperties
+          }
+          markerEnd={arrow}
+        />
+      </g>
+    )
+  }
   return (
-    <div className={css.scene} data-entering={props.enter !== null || undefined}>
+    <div
+      ref={props.fx.attach}
+      className={css.scene}
+      data-entering={props.enter !== null || undefined}
+    >
       <svg
         className={css.lines}
         style={{ left: b.x - 40, top: b.y - 40, width: b.w + 80, height: b.h + 80 }}
@@ -194,49 +252,29 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
       >
         <FlowArrowDefs />
         {layout.lines.map((line, index) => {
+          if (line.cut === null) return null
           const walked = run === undefined || run.taken.has(line.id)
-          if (line.cut !== null) {
-            return (
-              <ShowCutLine
-                key={line.id}
-                line={line}
-                cut={line.cut}
-                maskId={`${maskBase}-cut-${index}`}
-                paint={paintOf(line)}
-                area={{ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }}
-                walked={walked}
-                lit={lineLit(line)}
-                active={lineActive(line)}
-                open={lineLit(line)}
-                onHover={lineHover(line.id)}
-              />
-            )
-          }
-          const { color, arrow } = paintOf(line)
           return (
-            <g key={line.id} className={css.line} data-walked={walked}>
-              <path
-                className={cx(lineFace.halo, css.lineHalo)}
-                d={line.drawn}
-                data-active={lineActive(line)}
-                style={{ stroke: color }}
-              />
-              <path
-                className={cx(
-                  lineFace.flow,
-                  line.back && lineFace.back,
-                  line.orderOnly && lineFace.orderOnly,
-                  css.line,
-                )}
-                d={line.drawn}
-                data-back={line.back || undefined}
-                data-lit={lineLit(line)}
-                style={{ stroke: color }}
-                markerEnd={arrow}
-              />
-            </g>
+            <ShowCutLine
+              key={line.id}
+              line={line}
+              cut={line.cut}
+              maskId={`${maskBase}-cut-${index}`}
+              paint={paintOf(line)}
+              area={{ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }}
+              walked={walked}
+              lit={lineLit(line)}
+              active={lineActive(line)}
+              open={lineLit(line)}
+              onHover={lineHover(line.id)}
+            />
           )
         })}
+        {/* 换布局时线的先后（useLineStages.ts）：线上带着旧布局的路径，`retract` 阶段改画旧路径；新布局里没有的线留着演完。 */}
+        <g className={css.lineGroup}>
+          {plain.map((line) => drawLine(line, oldDrawn.get(line.id)))}
+          {props.fx.leaving.map((line) => drawLine(line, line.drawn, true))}
+        </g>
         {layout.triggers.map((trigger) =>
           trigger.feed === '' ? null : (
             <path key={`feed-${trigger.id}`} className={css.feed} d={trigger.feed} />
@@ -487,17 +525,35 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         viewBox={`${b.x - 40} ${b.y - 40} ${b.w + 80} ${b.h + 80}`}
         aria-hidden="true"
       >
-        {layout.links.map((link) => (
-          <path
-            key={link.id}
-            className={css.link}
-            d={link.path}
-            data-on={linkOn(link)}
-            style={{
-              stroke: link.access === 'board' ? 'var(--wl-accent)' : ACCESS_COLOR[link.access],
-            }}
-          />
-        ))}
+        {/* 悬停的虚线：沿着线从步骤那头长出来，移开时沿着线收回去。每条线自己一块遮罩（共用一块的话，长到一条时旁边
+            挤在一起的几条也会露出一截）；只改属性，不插拔元素。 */}
+        {layout.links.map((link, index) => {
+          const on = linkOn(link)
+          const mask = `${maskBase}-link-${index}`
+          return (
+            <g key={link.id}>
+              <mask
+                id={mask}
+                maskUnits="userSpaceOnUse"
+                x={b.x - 40}
+                y={b.y - 40}
+                width={b.w + 80}
+                height={b.h + 80}
+              >
+                <path className={css.linkReveal} d={link.path} pathLength={1} data-on={on} />
+              </mask>
+              <path
+                className={css.link}
+                d={link.path}
+                data-on={on}
+                mask={`url(#${mask})`}
+                style={{
+                  stroke: link.access === 'board' ? 'var(--wl-accent)' : ACCESS_COLOR[link.access],
+                }}
+              />
+            </g>
+          )
+        })}
       </svg>
     </div>
   )
