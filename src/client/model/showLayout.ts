@@ -47,7 +47,7 @@ import {
   laneUp,
   placeChip,
 } from './showLanes.ts'
-import { curve, orthPath, type Pt } from './showPaths.ts'
+import { curve, leadPath, orthPath, type Pt } from './showPaths.ts'
 import { placeStage } from './showStage.ts'
 import { type WhenKind, whenKind } from './whenKind.ts'
 
@@ -158,8 +158,10 @@ export interface ShowLine {
   back: boolean
   /** 只管先后、什么都不交（交接关掉了）：画成点划。 */
   orderOnly: boolean
-  /** 整条线（断开画的线悬停时就是它）。 */
+  /** 整条线，从出口到入口（断开画的线悬停时就是它；光带沿它走）。 */
   path: string
+  /** 描出来的线：同 `path`，起头往出发的卡片里多画一截（藏在卡片底下，见 `leadPath`）。 */
+  drawn: string
   /** 条件小字的中心；无条件又没标签的线不挂小字。 */
   chip: { x: number; y: number } | null
   /** 断开画（换排时要从右往左横穿的线）：平时只画两头；照常画是 `null`。 */
@@ -461,6 +463,7 @@ function makeLine(line: FlowLine): ShowLine {
     back: line.back,
     orderOnly: line.edge.data?.handoff === false,
     path: '',
+    drawn: '',
     chip: null,
     cut: null,
   }
@@ -878,6 +881,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       )
       for (const [x, y] of full) extent.add(x, y)
       line.path = orthPath(full)
+      line.drawn = leadPath(full, G.leadIn)
       line.cut = cut
       if (ends.chip !== null) {
         line.chip = { x: ends.chip[0], y: ends.chip[1] + shiftS }
@@ -892,6 +896,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       const points = route.points(ly, s, t)
       for (const [x, y] of points) extent.add(x, y)
       line.path = orthPath(points)
+      line.drawn = leadPath(points, G.leadIn)
       const chipW = asks[route.row]?.[route.ask]?.chipW ?? null
       if (chipW !== null) {
         line.chip = { x: lane.chipX, y: ly }
@@ -907,12 +912,14 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const tx = t.x
     const ty = t.y + t.h / 2
     const mx = route.mx
-    line.path = orthPath([
+    const bend: Pt[] = [
       [sx, sy],
       [mx, sy],
       [mx, ty],
       [tx, ty],
-    ])
+    ]
+    line.path = orthPath(bend)
+    line.drawn = leadPath(bend, G.leadIn)
     const chipW = chipWidth(line)
     if (chipW === null) continue
     const tail = { x: (mx + tx) / 2, y: ty }

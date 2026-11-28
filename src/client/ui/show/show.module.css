@@ -248,6 +248,12 @@ path.line[data-lit="true"] {
  * - 盖住那一段描边（往外挪 1px），贴着的上边、右边就是角片的颜色；右上圆角就是卡片的外圆角；
  * - 朝里的左下角取半高，收成半个胶囊；卡片里露出来的部分宽高约 4:3，两位数往左长、形状不变；
  * - 左下被圆角吃掉一块，左边多留 1px，字看着才居中。
+ *
+ * 底边要和接出去那条线（卡片半高处，卡片顶下 20px）的下沿接成一条，所以左边、底边不是盒子的边，是一笔和线同粗的 SVG 描边
+ * （中线也在顶下 20px，`.numEdge`），底下垫同色的面（`.numFill`）。两条边同一种画法、同一个位置，抗锯齿算出来一样深浅，
+ * 什么缩放下都对得上；换成盒子背景、clip-path 的边，各家（GPU / 软件）算抗锯齿的办法和 SVG 不同，总有缩放对不上。
+ * 线描粗时这一笔跟着描粗，底边跟着线的下沿往下走。
+ * 那一笔从卡片顶上面起笔、一直画到盒子右边外面：起笔那一小截 GPU 画得不抗锯齿，两头都裁掉（见 `.numShape`）。
  */
 .num {
   position: absolute;
@@ -255,10 +261,8 @@ path.line[data-lit="true"] {
   right: -1px;
   z-index: 1;
   min-width: 27px;
-  height: 21px;
+  height: 22px;
   padding: 1px 8px 0;
-  border-radius: 0 var(--wl-r-card) 0 calc(10px * var(--wl-round, 1));
-  background: var(--wl-tint);
   color: var(--wl-panel);
   font-size: var(--wl-fs-meta);
   font-weight: 700;
@@ -266,6 +270,44 @@ path.line[data-lit="true"] {
   line-height: 20px;
   text-align: center;
   pointer-events: none;
+}
+
+/*
+ * 画角片形状的那层，压在序号的字底下；CSS 像素坐标，原点在盒子左边外 4px。
+ * 上边、右边和右上圆角靠这层自己的盒子裁（overflow + 圆角）：和卡片的边一样按整像素对齐，
+ * 换成 clip-path 照小数位置裁，会比卡片的边多出零点几个像素。左边、底边往外放 4px，不碰那一笔的边。
+ */
+.numShape {
+  position: absolute;
+  top: 0;
+  left: -4px;
+  z-index: -1;
+  width: calc(100% + 4px);
+  height: calc(100% + 4px);
+  overflow: hidden;
+  border-top-right-radius: var(--wl-r-card);
+}
+
+/*
+ * 左边、左下圆角（半径 10，取半高）、底边这一路的中线：描 1.8 时外沿正好在盒子左边、顶下 20.9、圆角半径 10。
+ * 面沿同一路往右上合拢，边落在描边正中，被描边盖住。
+ */
+.numFill {
+  d: path("M4.9,-20 V10.9 A9.1,9.1 0 0 0 14,20 H1000 V-20 Z");
+  fill: var(--wl-tint);
+}
+
+.numEdge {
+  d: path("M4.9,-20 V10.9 A9.1,9.1 0 0 0 14,20 H1000");
+  fill: none;
+  stroke: var(--wl-tint);
+  stroke-width: 1.8;
+  transition: stroke-width 160ms linear;
+}
+
+/* 接出去的线描粗了（悬停这一步、下一步或这条线）：跟着描粗，底边跟着线的下沿往下挪。 */
+.step[data-out-lit] .numEdge {
+  stroke-width: 2.4;
 }
 
 /*
@@ -285,6 +327,35 @@ path.line[data-lit="true"] {
 }
 
 .numTail[data-walked="false"] {
+  opacity: 0.22;
+}
+
+/*
+ * 线头接缝：卡片右缘乘上画布缩放、屏幕缩放后大多落在半个像素上，角片（左半）和线（右半）各在那一列只盖一部分，
+ * 两份覆盖叠不满，露出一道暗缝。这里从描边里 1px 到卡片外 1px 垫一小截线色，把那一列补满。
+ * 只往外伸 1px，和线叠着画的只有那一列；比线细（只占线中间实心的那一段，clip-path 小数位置照原样画）：
+ * 和线一样粗时，线上下沿那两行叠两遍，线头一截比后面的线实。
+ */
+.numJoint {
+  position: absolute;
+  top: calc(50% - 2px);
+  right: -2px;
+  z-index: 1;
+  width: 2px;
+  height: 4px;
+  clip-path: inset(1.5px 0);
+  background: var(--wl-tint);
+  pointer-events: none;
+  transition:
+    clip-path 160ms linear,
+    opacity 200ms linear;
+}
+
+.step[data-out-lit] .numJoint {
+  clip-path: inset(1.2px 0);
+}
+
+.numJoint[data-walked="false"] {
   opacity: 0.22;
 }
 
@@ -511,6 +582,7 @@ path.line[data-lit="true"] {
   .line,
   .lineHalo,
   .lines,
+  .numEdge,
   .peek,
   .step,
   .wideBox {
@@ -525,4 +597,14 @@ path.line[data-lit="true"] {
   border-width: 0 0 1px;
   background: transparent;
   box-shadow: none;
+}
+
+/* 瑞士不带圆角：角片左下收成直角（描边尖角接上）。 */
+:global([data-look="swiss"]) .numFill {
+  d: path("M4.9,-20 V20 H1000 V-20 Z");
+}
+
+:global([data-look="swiss"]) .numEdge {
+  d: path("M4.9,-20 V20 H1000");
+  stroke-linejoin: miter;
 }

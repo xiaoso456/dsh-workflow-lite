@@ -48,6 +48,8 @@ export const SHOW_GEO = {
   stageMinW: 560,
   /** 线拐弯的圆角。 */
   radius: 8,
+  /** 流程线起头往出发的卡片里多画多长（藏在卡片底下，见 `leadPath`）：画布缩到一半时也盖得住起头那一截。 */
+  leadIn: 16,
 } as const
 
 export interface Box {

@@ -36,6 +36,17 @@ export function orthPath(points: readonly Pt[], radius: number = SHOW_GEO.radius
   return d
 }
 
+/**
+ * 同 {@link orthPath}，起头顺着第一段往回多画 `lead`（藏在出发的卡片底下），拐角照原折线算。
+ * 用 GPU 画的时候，描边起头那一小截（约 7 个设备像素）上下沿不做抗锯齿，比后面的线实、粗；起头藏进卡片里就看不到了。
+ */
+export function leadPath(points: readonly Pt[], lead: number): string {
+  const d = orthPath(points)
+  if (lead === 0 || points.length < 2) return d
+  const [x, y] = stretch(points, lead, 0)[0] as Pt
+  return `M${r1(x)},${r1(y)} L${d.slice(1)}`
+}
+
 /** 折线多长（不算圆角）。 */
 export function polyLength(points: readonly Pt[]): number {
   let sum = 0

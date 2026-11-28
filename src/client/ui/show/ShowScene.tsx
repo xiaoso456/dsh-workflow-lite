@@ -31,7 +31,7 @@ import { tintStyle } from '../faces/tint.ts'
 import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
-import { ACCESS_COLOR, WHEN_COLOR } from '../kit/lineColors.ts'
+import { ACCESS_COLOR } from '../kit/lineColors.ts'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { FadeRing } from '../motion/marks.tsx'
 import tone from '../trigger/stateTone.module.css'
@@ -117,6 +117,12 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
   const lineActive = (line: ShowLine): boolean =>
     lineLit(line) ||
     (run?.taken.has(line.id) === true && run.nodes[line.target]?.status === 'running')
+  /** 接出去的、跟着自己颜色的线描粗了的步骤：序号角片的底边跟着线的下沿往下挪。 */
+  const outLit = new Set(
+    layout.lines
+      .filter((line) => tintedBy(line, colorOf(line.source)) && lineLit(line))
+      .map((line) => line.source),
+  )
   /** 光带挂的那一层（和编辑画布的标签层一样，画布坐标）。 */
   const [streakLayer, setStreakLayer] = useState<HTMLElement | null>(null)
   const lineHover = (id: string) => (on: boolean) =>
@@ -188,7 +194,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             <g key={line.id} className={css.line} data-walked={walked}>
               <path
                 className={cx(lineFace.halo, css.lineHalo)}
-                d={line.path}
+                d={line.drawn}
                 data-active={lineActive(line)}
                 style={{ stroke: color }}
               />
@@ -199,7 +205,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
                   line.orderOnly && lineFace.orderOnly,
                   css.line,
                 )}
-                d={line.path}
+                d={line.drawn}
                 data-back={line.back || undefined}
                 data-lit={lineLit(line)}
                 style={{ stroke: color }}
@@ -342,6 +348,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             data-step={step.id}
             data-lit={lit.has(step.id)}
             data-peek={props.peek === step.id}
+            data-out-lit={outLit.has(step.id) || undefined}
             data-run={state?.status}
             data-testid="wl-show-step"
             data-box={step.id}
@@ -360,10 +367,21 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
             <FadeRing ring={ringOf(state?.status)} className={face.ring} />
             <FadeRing ring={state?.mark} className={face.markRing} />
             <span className={css.num} data-testid="wl-show-step-num">
+              <svg className={css.numShape} aria-hidden="true">
+                <path className={css.numFill} />
+                <path className={css.numEdge} />
+              </svg>
               {step.num}
             </span>
             {tails.has(step.id) && (
-              <span className={css.numTail} data-walked={tails.get(step.id)} aria-hidden="true" />
+              <>
+                <span className={css.numTail} data-walked={tails.get(step.id)} aria-hidden="true" />
+                <span
+                  className={css.numJoint}
+                  data-walked={tails.get(step.id)}
+                  aria-hidden="true"
+                />
+              </>
             )}
             <div className={cx(face.head, css.stepHead)}>
               <StepMark look={look} />

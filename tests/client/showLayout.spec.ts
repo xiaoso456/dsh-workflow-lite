@@ -490,12 +490,14 @@ describe('展示布局：折行', () => {
     const cut = wrap?.cut
     if (cut == null) throw new Error('上一排末尾接下一排开头的线应当断开')
     expect(ysOf(wrap?.path ?? '').some((y) => y > bottom0 && y < top1)).toBe(true)
-    // 出发一头从出口起、到达一头进入口，端点就是两个空心点；整条线也从出口到入口。
+    // 出发一头从出口起、到达一头进入口，端点就是两个空心点；整条线也从出口到入口，描出来的起头往卡片里多画一截。
     near(endsOf(cut.head)[0], [last0.x + last0.w, last0.y + last0.h / 2])
     near(endsOf(cut.tail)[1], [first1.x, first1.y + first1.h / 2])
     near(endsOf(cut.head)[1], cut.from)
     near(endsOf(cut.tail)[0], cut.to)
     near(endsOf(wrap?.path ?? '')[0], endsOf(cut.head)[0])
+    near(endsOf(wrap?.drawn ?? '')[0], [last0.x + last0.w - SHOW_GEO.leadIn, last0.y + last0.h / 2])
+    expect(wrap?.drawn.endsWith((wrap?.path ?? '').slice(1))).toBe(true)
     near(endsOf(wrap?.path ?? '')[1], endsOf(cut.tail)[1])
     // 中段两半各从一个端点出发（往回多伸一点，和两头叠上），在中间碰头还叠过一点。
     const a = endsOf(cut.grow[0])

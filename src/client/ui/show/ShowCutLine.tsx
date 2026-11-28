@@ -77,13 +77,13 @@ export function ShowCutLine(props: ShowCutLineProps): React.JSX.Element {
       <g mask={`url(#${props.maskId})`}>
         <path
           className={lineFace.halo}
-          d={line.path}
+          d={line.drawn}
           data-active={props.active}
           style={{ stroke: color }}
         />
         <path
           className={look}
-          d={line.path}
+          d={line.drawn}
           data-lit={props.lit}
           style={{ stroke: color }}
           markerEnd={arrow}
