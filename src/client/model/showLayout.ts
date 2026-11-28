@@ -168,13 +168,14 @@ export interface ShowLine {
   cut: ShowCut | null
 }
 
-/** 悬停时才显出来的虚线：步骤 ↔ 没停在它上面的资料，步骤 → 它写的看板。 */
+/** 悬停时才显出来的虚线：东西从哪流向哪，线就从哪画向哪。 */
 export interface ShowLink {
   id: string
   step: string
   /** 连到的停靠条或看板。 */
   to: string
   access: 'read' | 'produce' | 'ask' | 'board'
+  /** 从流出的一头到流入的一头：读、提问从停靠条到步骤，产出、写看板从步骤到停靠条（看板）。 */
   path: string
 }
 
@@ -970,7 +971,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   }
 }
 
-/** 悬停虚线：步骤 ↔ 没停在它上面的停靠条，写看板的步骤 → 看板。 */
+/** 悬停虚线：没停在这一步上的停靠条 → 读它的步骤，写它的步骤 → 停靠条，写看板的步骤 → 看板。 */
 function hoverLinks(
   sk: Skeleton,
   docks: readonly ShowDock[],
@@ -985,16 +986,30 @@ function hoverLinks(
       if (step === undefined) continue
       const sy = step.y + step.h / 2
       const dy = dock.y + dock.h / 2
-      let path: string
-      if (step.x > dock.x) path = curve([dock.x + dock.w, dy], [step.x, sy])
-      else if (step.x < dock.x) path = curve([dock.x, dy], [step.x + step.w, sy])
-      else path = curve([dock.x + dock.w, dy], [step.x + step.w, sy], 44)
       const access =
         dock.kind === 'input'
           ? 'ask'
           : placedOf.get(dock.id)?.writers.includes(other) === true
             ? 'produce'
             : 'read'
+      // 线的方向就是东西流动的方向（长出来、收回去都顺着它）：读和提问是资料 → 步骤，产出是步骤 → 资料。
+      const [from, into]: [Pt, Pt] =
+        step.x > dock.x
+          ? [
+              [dock.x + dock.w, dy],
+              [step.x, sy],
+            ]
+          : step.x < dock.x
+            ? [
+                [dock.x, dy],
+                [step.x + step.w, sy],
+              ]
+            : [
+                [dock.x + dock.w, dy],
+                [step.x + step.w, sy],
+              ]
+      const bulge = step.x === dock.x ? 44 : undefined
+      const path = access === 'produce' ? curve(into, from, bulge) : curve(from, into, bulge)
       links.push({ id: `${dock.id}|${other}`, step: other, to: dock.id, access, path })
     }
   }

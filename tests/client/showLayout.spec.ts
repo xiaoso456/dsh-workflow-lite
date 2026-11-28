@@ -5,6 +5,7 @@ import {
   packColumn,
   SHOW_GEO,
   SHOW_TYPES,
+  type ShowLayout,
   type ShowPick,
   type ShowView,
   showLayout,
@@ -410,6 +411,44 @@ describe('展示布局：停靠', () => {
       'out|c|read',
       'spec|c|read',
     ])
+  })
+
+  it('悬停虚线顺着东西流动的方向画：读从资料到步骤，产出从步骤到资料', () => {
+    const d = doc(
+      [step('a'), step('b'), step('c'), resource('out')],
+      [edge('a', 'b'), edge('b', 'c'), edge('a', 'out'), edge('b', 'out'), edge('out', 'c')],
+    )
+    const out = layout(d)
+    const ends = (path: string): { from: [number, number]; to: [number, number] } => {
+      const nums = [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [
+        Number(m[1]),
+        Number(m[2]),
+      ])
+      return { from: nums[0] as [number, number], to: nums[nums.length - 1] as [number, number] }
+    }
+    const dockOf = (id: string) =>
+      out.docks.find((dock) => dock.id === id) as ShowLayout['docks'][number]
+    const stepOf = (id: string) =>
+      out.steps.find((one) => one.id === id) as ShowLayout['steps'][number]
+    const near = (
+      p: [number, number],
+      box: { x: number; y: number; w: number; h: number },
+    ): boolean =>
+      p[0] >= box.x - 1 && p[0] <= box.x + box.w + 1 && Math.abs(p[1] - (box.y + box.h / 2)) < 1
+    const kinds = new Set(out.links.map((link) => link.access))
+    expect([...kinds].sort()).toEqual(['produce', 'read'])
+    for (const link of out.links) {
+      const { from, to } = ends(link.path)
+      const dock = dockOf(link.to)
+      const one = stepOf(link.step)
+      if (link.access === 'produce') {
+        expect(near(from, one)).toBe(true)
+        expect(near(to, dock)).toBe(true)
+      } else {
+        expect(near(from, dock)).toBe(true)
+        expect(near(to, one)).toBe(true)
+      }
+    }
   })
 
   it('只看流程：都不停靠，步骤上留记号（记忆、写了几个文件）', () => {

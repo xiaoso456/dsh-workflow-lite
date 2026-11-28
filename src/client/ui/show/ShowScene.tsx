@@ -525,7 +525,7 @@ export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.J
         viewBox={`${b.x - 40} ${b.y - 40} ${b.w + 80} ${b.h + 80}`}
         aria-hidden="true"
       >
-        {/* 悬停的虚线：沿着线从步骤那头长出来，移开时沿着线收回去。每条线自己一块遮罩（共用一块的话，长到一条时旁边
+        {/* 悬停的虚线：顺着东西流动的方向长出来（读：资料 → 步骤；产出：步骤 → 资料），移开时从流入的一头沿着线收回去。每条线自己一块遮罩（共用一块的话，长到一条时旁边
             挤在一起的几条也会露出一截）；只改属性，不插拔元素。 */}
         {layout.links.map((link, index) => {
           const on = linkOn(link)
