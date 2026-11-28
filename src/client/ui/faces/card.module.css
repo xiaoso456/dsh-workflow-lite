@@ -8,9 +8,16 @@
  * 状态写在属性上：`data-selected`（选中环）、`data-run`（运行状态）。
  */
 
+/*
+ * 圆角跟着卡片：卡片把自己的圆角放在 `--wl-r-self` 里，选中环、描边层这些贴着它的层读这个变量。
+ * 不写 `border-radius: inherit`：子元素（连伪元素）显式继承一个本不继承的属性，浏览器就把外层标成「有孩子显式继承」，
+ * 之后外层每重算一次样式都连带整棵子树重算——卡片在动画（入场、切模式飞回、悬停浮起）的每一帧都要重算，
+ * 一张卡十几个元素，画布上几十张卡一帧就要十来毫秒。自定义属性照常继承，外层动画不改它，子树就不跟着算。
+ */
 .card {
+  --wl-r-self: var(--wl-r-card);
   border: 1px solid var(--wl-card-line, var(--wl-line));
-  border-radius: var(--wl-r-card);
+  border-radius: var(--wl-r-self);
   background: var(--wl-panel);
   box-shadow: var(--wl-shadow-1);
 }
@@ -25,7 +32,7 @@
   position: absolute;
   inset: -1px;
   border: 2px solid var(--wl-accent);
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   box-shadow: 0 0 0 4px var(--wl-accent-soft);
   content: "";
   opacity: 0;
@@ -80,7 +87,7 @@
   position: absolute;
   inset: -1px;
   border: 1px solid var(--wl-ring);
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   pointer-events: none;
 }
 

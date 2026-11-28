@@ -13,7 +13,8 @@
   height: 20px;
   padding: 0 7px 0 6px;
   border: 1px solid transparent;
-  border-radius: calc(999px * var(--wl-round, 1));
+  --wl-r-self: calc(999px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   box-shadow: var(--wl-shadow-thumb);
   color: var(--wl-chip);
   font-size: var(--wl-fs-micro);
@@ -53,7 +54,7 @@
   position: absolute;
   inset: -1px;
   border: 1px solid color-mix(in srgb, var(--wl-chip) 38%, transparent);
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   background: color-mix(in srgb, var(--wl-chip) 11%, var(--wl-panel));
   opacity: 0;
   transition: opacity 220ms linear;

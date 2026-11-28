@@ -6,11 +6,13 @@
  * 尺寸、排法、拖动、入场由用它的地方给。悬停浮起走单独的 `translate`（展示画布的位置用的是 transform）。
  */
 
+/* 圆角放进 `--wl-r-self`，选中环读它（不用 `inherit`，见 faces/card.module.css）。 */
 .paper {
+  --wl-r-self: calc(7px * var(--wl-round, 1)) 0 calc(7px * var(--wl-round, 1))
+    calc(7px * var(--wl-round, 1));
   position: relative;
   border: 1px solid var(--wl-file-border);
-  border-radius: calc(7px * var(--wl-round, 1)) 0 calc(7px * var(--wl-round, 1))
-    calc(7px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   background: var(--wl-file-surface);
 }
 
@@ -32,7 +34,7 @@
   position: absolute;
   inset: -1px;
   border: 2px solid var(--wl-accent);
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   box-shadow: 0 0 0 4px var(--wl-accent-soft);
   content: "";
   opacity: 0;

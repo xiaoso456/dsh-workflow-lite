@@ -72,7 +72,22 @@ export function useConnectionDrag({ doc, t, hoveredFile, streakMode, files }: Co
   if (!draggingCard) dragFocus.current = hoveredFile
   const focusFile = drag === null ? (draggingCard ? dragFocus.current : hoveredFile) : null
   const focused = focusFile === null ? undefined : files.get(focusFile)
-  /** 正在拖的线从哪张卡拖出来（大图只挂视口附近的卡片时，它一直挂着）。 */
-  const dragFrom = dragKey === '' ? null : ((JSON.parse(dragKey) as [string])[0] ?? null)
-  return { dragInfo, drag, dragFrom, focusFile, focused }
+  /** 正在拖的线从哪张卡拖出来（大图只挂视口附近的卡片时，它一直挂着），落到哪张卡上能连。 */
+  const ends = useMemo(() => dragEnds(dragKey), [dragKey])
+  return { dragInfo, drag, dragFrom: ends.from, dropOn: ends.to, focusFile, focused }
+}
+
+/** 拖线的两头：起点那张卡；指着的点能连时，目标那张卡（不能连、没指着点是 `null`）。 */
+function dragEnds(dragKey: string): { from: string | null; to: string | null } {
+  if (dragKey === '') return { from: null, to: null }
+  const [from, , , , to, , valid] = JSON.parse(dragKey) as [
+    string,
+    unknown,
+    unknown,
+    unknown,
+    string | null,
+    unknown,
+    boolean,
+  ]
+  return { from, to: valid ? to : null }
 }

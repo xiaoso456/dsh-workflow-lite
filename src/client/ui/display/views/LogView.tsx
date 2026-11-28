@@ -181,14 +181,16 @@ function useFollowAway(
     element.addEventListener('scroll', onScroll, { passive: true })
     return () => element.removeEventListener('scroll', onScroll)
   }, [tail, interactive])
-  // 进出交互、开始跟随：回到底下。
+  // 进出交互、开始跟随：回到底下。没进交互时由 useOverflow 的 `pin` 拉到底，这里不读尺寸（挂上时读会逼浏览器提前算样式、排版）。
   useLayoutEffect(() => {
+    setMissed(0)
+    if (!interactive) return
     const element = scroller()
     if (tail && element !== null) element.scrollTop = element.scrollHeight
-    setMissed(0)
   }, [tail, interactive])
-  // 新内容来了：人在底下就跟，翻上去了就记一笔。
+  // 新内容来了：人在底下就跟，翻上去了就记一笔（只在进了交互时：没进交互时同上）。
   useLayoutEffect(() => {
+    if (!interactive) return
     const element = scroller()
     if (!tail || element === null) return
     if (!awayRef.current) element.scrollTop = element.scrollHeight

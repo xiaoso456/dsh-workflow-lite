@@ -560,16 +560,28 @@ path.line[data-lit="true"] {
 /*
  * 展示切回编辑（flyBack.ts，类挂在视图的容器上，只管编辑画布）：编辑画布先藏着等它摆好视口（landWait）；
  * 卡片飞回来时只露卡片，连线、线上的小牌子、画布上的浮层先藏着（landFly）；落定后淡入（landEnd）。
+ * 要藏的几层按类名点出来，不写 `> :not(.react-flow__nodes)`：类挂在视图根上，选择器最右边是 `:not()` 时
+ * 浏览器认不出会碰到哪些元素，换一次类就把整个视图重算一遍（一次几十毫秒）；点了类名就只算这几层。
  */
 .landWait :global([data-testid="wl-canvas"] .react-flow__viewport) {
   opacity: 0;
 }
 
-.landFly :global([data-testid="wl-canvas"] .react-flow__viewport > :not(.react-flow__nodes)) {
+.landFly
+  :global(
+    [data-testid="wl-canvas"]
+      .react-flow__viewport
+      > :is(.react-flow__edges, .react-flow__edgelabel-renderer, .react-flow__viewport-portal)
+  ) {
   opacity: 0;
 }
 
-.landEnd :global([data-testid="wl-canvas"] .react-flow__viewport > :not(.react-flow__nodes)) {
+.landEnd
+  :global(
+    [data-testid="wl-canvas"]
+      .react-flow__viewport
+      > :is(.react-flow__edges, .react-flow__edgelabel-renderer, .react-flow__viewport-portal)
+  ) {
   transition: opacity 220ms linear;
 }
 

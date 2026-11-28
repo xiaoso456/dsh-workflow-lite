@@ -87,7 +87,7 @@
 .card::before {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--wl-r-self, var(--wl-r-card));
   box-shadow: var(--wl-shadow-2);
   content: "";
   opacity: 0;
@@ -338,10 +338,8 @@ span.memToggle {
   pointer-events: all;
 }
 
-/* 起点所在的那张卡：除了起点，别的点都不露（不能连自己）。 */
-.wrap[data-drag]
-  :global(.react-flow__node):has(:global(.connectingfrom))
-  :global(.react-flow__handle):not(:global(.connectingfrom)) {
+/* 起点所在的那张卡（Canvas 拖线时给它的节点挂 `.dragFrom`）：除了起点，别的点都不露（不能连自己）。 */
+.wrap[data-drag] .dragFrom :global(.react-flow__handle):not(:global(.connectingfrom)) {
   visibility: hidden;
   pointer-events: none;
 }
@@ -377,8 +375,9 @@ span.memToggle {
   transform: scale(1.5);
 }
 
-.wrap[data-drag] .card:has(:global(.react-flow__handle.valid))::after,
-.wrap[data-drag] .resCard:has(:global(.react-flow__handle.valid))::after {
+/* 能连的目标那张卡：Canvas 给它的节点挂 `.dropOn`。 */
+.wrap[data-drag] .dropOn .card::after,
+.wrap[data-drag] .dropOn .resCard::after {
   border-color: var(--wl-drag);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--wl-drag) 18%, transparent);
   opacity: 1;
@@ -603,7 +602,8 @@ span.memToggle {
   width: 180px;
   min-height: 48px;
   border: 1px dashed color-mix(in srgb, var(--wl-io-ask) 45%, transparent);
-  border-radius: calc(10px * var(--wl-round, 1));
+  --wl-r-self: calc(10px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   background: var(--wl-file-surface);
   cursor: grab;
   animation: cardIn 380ms var(--wl-spring) backwards;
@@ -617,7 +617,7 @@ span.memToggle {
   position: absolute;
   inset: -1px;
   border: 2px solid var(--wl-accent);
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   box-shadow: 0 0 0 4px var(--wl-accent-soft);
   content: "";
   opacity: 0;
@@ -654,7 +654,7 @@ span.memToggle {
   --wl-h: var(--wl-io-ask);
 }
 
-.wrap[data-drag] .inputCard:has(:global(.react-flow__handle.valid))::after {
+.wrap[data-drag] .dropOn .inputCard::after {
   border-color: var(--wl-drag);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--wl-drag) 18%, transparent);
   opacity: 1;

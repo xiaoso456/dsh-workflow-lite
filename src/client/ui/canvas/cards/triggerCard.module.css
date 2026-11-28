@@ -30,7 +30,8 @@
   width: 18px;
   height: 18px;
   border: 1.5px solid var(--wl-canvas);
-  border-radius: 50%;
+  --wl-r-self: 50%;
+  border-radius: var(--wl-r-self);
   background: var(--wl-text-3);
   color: var(--wl-panel);
   transition: color 180ms linear;
@@ -40,7 +41,7 @@
 .badge::after {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   content: "";
   opacity: 0;
   transition: opacity 180ms linear;

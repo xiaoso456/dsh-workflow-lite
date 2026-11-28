@@ -13,6 +13,10 @@ export const WRAP_LINES = 1000
 /**
  * 裁内容的那层（和展示区一样大）：量内容是不是真的超出了、超出的是哪一边（内容、字号、卡片大小变了都重量）。
  * `pin` 为真时停在最底下（日志跟着末尾）：没进交互时裁的就是这层，量完顺手拉到底。
+ *
+ * 只在 ResizeObserver 的回调里量，挂上时不先量一次：观察一开始它就会在这一帧排版之后、画出来之前回调一次，
+ * 照样赶得上第一帧。挂上时当场读尺寸会逼浏览器提前把样式、排版算完；画布上一次挂上一批展示卡（换图、切回编辑）时，
+ * 每张卡读一次、改一次，整页样式就要连着重算好几遍。
  */
 export function useOverflow(
   pin: boolean,
@@ -30,7 +34,6 @@ export function useOverflow(
       setOver((last) => (last.x === x && last.y === y ? last : { x, y }))
       if (pinned.current) element.scrollTop = element.scrollHeight
     }
-    measure()
     // 量自己（卡片大小、进出交互）和里面那层（字号、图片加载完撑高）。
     const observer = new ResizeObserver(measure)
     observer.observe(element)
@@ -43,6 +46,7 @@ export function useOverflow(
 /**
  * 跟着末尾走（日志）：没进交互时裁的那层停在底下；进了交互展示区自己滚——一进来先到底，
  * 之后人还在底下（差一点也算）才跟着新内容往下走，往上翻着看时不拽回来。
+ * 没进交互时由 {@link useOverflow} 的 `pin` 拉到底（它量尺寸时顺手拉），这里不再读尺寸：挂上时读会逼浏览器提前算样式、排版。
  */
 export function useFollow(
   clip: React.RefObject<HTMLDivElement>,
@@ -67,11 +71,13 @@ export function useFollow(
   // 进出交互、开始跟随：回到底下。
   useLayoutEffect(() => {
     atBottom.current = true
+    if (!interactive) return
     const element = scroller()
     if (follow && element !== null) element.scrollTop = element.scrollHeight
   }, [follow, interactive])
   // 新内容来了（`content` 只是「变了」的信号）：人在底下才跟。
   useLayoutEffect(() => {
+    if (!interactive) return
     const element = scroller()
     if (follow && element !== null && atBottom.current) element.scrollTop = element.scrollHeight
   }, [content])

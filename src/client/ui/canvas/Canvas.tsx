@@ -287,7 +287,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   /** 指针下的那条线：悬停时它也"活"起来，标明是哪种线。 */
   const [hoverEdge, setHoverEdge] = useState<string | null>(null)
 
-  const { dragInfo, drag, dragFrom, focusFile, focused } = useConnectionDrag({
+  const { dragInfo, drag, dragFrom, dropOn, focusFile, focused } = useConnectionDrag({
     doc,
     t,
     hoveredFile,
@@ -410,6 +410,10 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
     dragging,
     dragFrom,
   })
+  const flowNodes = useMemo(
+    () => markDragEnds(shown.nodes, dragFrom, dropOn),
+    [shown.nodes, dragFrom, dropOn],
+  )
 
   // 删掉的步骤、资源、连线原地退场（同一份文档里少了的才放，换图不放）：按整份比，没挂上的不算删掉。
   const flowIds = useMemo(
@@ -465,7 +469,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
           <DragInfo.Provider value={dragInfo}>
             <StreaksMode.Provider value={streakMode}>
               <ReactFlow<FlowNode, FlowEdge>
-                nodes={shown.nodes}
+                nodes={flowNodes}
                 edges={shown.edges}
                 nodeTypes={NODE_TYPES}
                 edgeTypes={EDGE_TYPES}
@@ -578,4 +582,17 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
       )}
     </div>
   )
+}
+
+/**
+ * 拖线时给两头的卡片挂上类：起点那张藏起别的点（不能连自己），能连的目标那张整张亮起来。
+ * 只换这两张卡的节点对象，React Flow 只重画它们；不用 `:has()` 去问"卡里有没有正在拖的点"：
+ * 那样的规则让画布里每插、拔一个元素都要多查一遍。
+ */
+function markDragEnds(nodes: FlowNode[], from: string | null, to: string | null): FlowNode[] {
+  if (from === null && to === null) return nodes
+  return nodes.map((node) => {
+    const mark = node.id === from ? css.dragFrom : node.id === to ? css.dropOn : undefined
+    return mark === undefined ? node : { ...node, className: mark }
+  })
 }

@@ -154,8 +154,9 @@
   position: relative;
   flex: none;
   overflow: hidden;
-  /* 卡的圆角 7、边框 1：里面这块的下边两角是 6。 */
-  border-radius: 0 0 calc(6px * var(--wl-round, 1)) calc(6px * var(--wl-round, 1));
+  /* 卡的圆角 7、边框 1：里面这块的下边两角是 6。放进 `--wl-r-self` 给交互描边读（不用 `inherit`，见 faces/card.module.css）。 */
+  --wl-r-self: 0 0 calc(6px * var(--wl-round, 1)) calc(6px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
 }
 
 /* 进了交互：展示区内沿描一圈强调色，告诉人「现在鼠标在里面」。 */
@@ -163,7 +164,7 @@
   position: absolute;
   z-index: 2;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   box-shadow: inset 0 0 0 2px var(--wl-accent);
   content: "";
   pointer-events: none;
@@ -611,7 +612,8 @@
   padding: 0;
   overflow: hidden;
   border: 0;
-  border-radius: calc(3px * var(--wl-round, 1));
+  --wl-r-self: calc(3px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   background: var(--wl-fill);
   color: var(--wl-text-3);
   font: inherit;
@@ -679,7 +681,7 @@ button.tile:focus-visible {
 .tile[data-new]::after {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   box-shadow: inset 0 0 0 2px var(--wl-accent);
   opacity: 0;
   content: "";
@@ -885,7 +887,8 @@ button.tile:focus-visible {
   align-items: center;
   min-width: 0;
   height: 22px;
-  border-radius: calc(6px * var(--wl-round, 1));
+  --wl-r-self: calc(6px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   color: var(--wl-text-3);
   font-size: var(--wl-fs-micro);
   font-weight: 500;
@@ -905,7 +908,7 @@ button.tile:focus-visible {
   height: 100%;
   padding: 0 4px 0 6px;
   border: 0;
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   background: transparent;
   color: inherit;
   font: inherit;

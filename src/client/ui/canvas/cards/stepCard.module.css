@@ -18,7 +18,8 @@ p.cardBodyEmpty {
   z-index: 2;
   height: 20px;
   padding: 0 8px;
-  border-radius: calc(999px * var(--wl-round, 1));
+  --wl-r-self: calc(999px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   color: var(--wl-panel);
   font-size: var(--wl-fs-micro);
   font-weight: 600;
@@ -35,7 +36,7 @@ p.cardBodyEmpty {
 .roleTone {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
+  border-radius: var(--wl-r-self);
   background: var(--wl-role);
   opacity: 0;
   transition: opacity 220ms linear;
