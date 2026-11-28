@@ -61,7 +61,6 @@ import { dockWidthOf } from './ShowDockBox.tsx'
 import { NO_HOVER, type ShowHover, type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
-import { useHoverIntent } from './useHoverIntent.ts'
 import { useLineStages } from './useLineStages.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
@@ -76,8 +75,6 @@ function crisp(view: Viewport): Viewport {
 }
 const NO_NODES: FlowNode[] = []
 const NO_EDGES: FlowEdge[] = []
-/** 短卡的时机：指着停多久弹、离开多久收、收起后多久之内指别的直接弹。 */
-const CARD_TIMING = { open: 350, close: 200, warm: 600 }
 
 /** 短卡开着的是哪一张、摆在哪（相对展示画布）、旁边的预览摆在哪、底下还有多少地方。 */
 interface CardAt {
@@ -143,13 +140,11 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
   /** 短卡里指着的资源（短卡收起时它自己报 `null`）。 */
   const [point, setPoint] = useState<ShowPoint | null>(null)
-  /** 指针往哪去：从步骤往短卡挪的路上扫过别的块，不换卡、不收。 */
+  /** 指针往哪去：从短卡里的一项往旁边的预览挪的路上扫过别的项，不换预览、不收。 */
   const aim = useAim()
   const cardRef = useRef<HTMLDivElement>(null)
-  const card = useHoverIntent<CardAt>(CARD_TIMING, () =>
-    aim.toward(cardRef.current?.getBoundingClientRect()),
-  )
-  const peek = card.value
+  /** 点开的短卡（点步骤、停靠条或键盘走到）；点空白、按 Esc、挪画布才收，指针离开不收。 */
+  const [peek, setCard] = useState<CardAt | null>(null)
   const [skill, setSkill] = useState<string | null>(null)
   const [live, setLive] = useState<string | null>(null)
   const [enter, setEnter] = useState<Offsets | null>(null)
@@ -158,8 +153,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const holdMs = useRef(0)
   /** 程序在挪视口（走到下一步、看全图）：这时的移动不收短卡。 */
   const steering = useRef(false)
-  const setCard = card.set
-  const closeCard = useCallback((): void => setCard(null), [setCard])
+  const closeCard = useCallback((): void => setCard(null), [])
 
   /** 把展示布局摆进画布里的视口。 */
   const fitViewport = useCallback(
@@ -334,7 +328,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     [insets],
   )
 
-  /** 点一张、键盘走到一张：直接弹，不等（离开照常收）。 */
+  /** 点一张、键盘走到一张：直接弹。 */
   const showCard = useCallback(
     (id: string, viewport: Viewport = flow.getViewport()): void => {
       const at = cardAt(id, viewport)
@@ -343,22 +337,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       setLive(null)
       wrapRef.current?.focus({ preventScroll: true })
     },
-    [cardAt, flow, setCard],
-  )
-
-  /** 指针在画布上换了指着的东西：步骤、停靠条弹短卡，别的（看板、线、空白）收起。程序在挪视口时不动（块从指针底下滑过）。 */
-  const enterCard = card.enter
-  const leaveCard = card.leave
-  const onHover = useCallback(
-    (next: ShowHover): void => {
-      setHover(next)
-      if (steering.current) return
-      const id = next.step ?? next.dock
-      const at = id === null ? null : cardAt(id, flow.getViewport())
-      if (at === null) leaveCard()
-      else enterCard(at)
-    },
-    [cardAt, flow, enterCard, leaveCard],
+    [cardAt, flow],
   )
 
   /** 左右键：走到前一步 / 后一步，把它挪到视图中间（给短卡留出右边）。 */
@@ -511,7 +490,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               live={live}
               enter={enter}
               fx={lineFx}
-              onHover={onHover}
+              onHover={setHover}
               onStep={onPick}
               onDock={onPick}
               onStatus={onStatus}
@@ -539,8 +518,6 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             room={peek.room}
             aim={aim}
             cardRef={cardRef}
-            onHold={card.hold}
-            onLeave={leaveCard}
             onOpen={onOpenItem}
             onPoint={setPoint}
           />

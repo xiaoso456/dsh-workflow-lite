@@ -3,7 +3,7 @@
  *
  * 走一遍：模板缺省编辑 → 点「展示」按步骤骨架排开（资源停靠、看板同一比例、回头线、编辑工具藏起）→
  * 「显示」里换常用组合、单开类型、带说明（提问、触发、说明出现；只看流程时步骤上带产出个数）→
- * 悬停步骤亮出读写线、停一会儿弹短卡、指小签弹内容预览 → 点一下直接弹、← → 换步骤、Esc 关 →
+ * 悬停步骤亮出读写线（不弹短卡）→ 点一下弹短卡、指小签弹内容预览、← → 换步骤、Esc 关 →
  * E 来回切 → 看板单击进入交互、Esc 退出，双击放大 → 双击空白回编辑 →
  * 实例缺省展示、步骤上有状态标，点状态标出状态菜单。
  *
@@ -240,7 +240,7 @@ try {
     '「显示」：全部带提问、触发与说明；只看流程时步骤上标文件数；单开类型是「自定义」；资源组拆不拆开',
   )
 
-  // 3) 悬停短卡：指着停一会儿才弹，指卡里的小签旁边弹内容预览；点一下直接弹，← → 换步骤，Esc 关。
+  // 3) 短卡：悬停只亮线不弹；点一下弹，指卡里的小签旁边弹内容预览，← → 换步骤，Esc 关。
   const card = '[data-testid="wl-show-card"]'
   /** 卡里文字是 `text` 的那个小签 / 那一行的中心。 */
   const inCard = (text) =>
@@ -252,12 +252,17 @@ try {
   const fix = await centerOf(session, '[data-step="fix"]')
   await mouseMove(session, fix)
   await waitFor(session, `${q('[data-testid="wl-show"] svg [data-on="true"]')} !== null`)
-  check(!(await session.evaluate(exists('wl-show-card'))), '刚指上去不弹（路过不弹）')
+  await sleep(900)
+  check(!(await session.evaluate(exists('wl-show-card'))), '悬停停多久都不弹短卡')
+  await mouseClick(session, fix)
   await waitFor(session, exists('wl-show-card'))
   check(await session.evaluate(`${q(card)}.textContent.includes('review.md')`), '短卡列出读的文件')
   await mouseMove(session, await inCard('review.md'))
   await waitFor(session, exists('wl-show-preview'))
   await screenshot(session, `show-03-card-${theme}.png`)
+  await mouseMove(session, { x: 4, y: 4 })
+  await sleep(500)
+  check(await session.evaluate(exists('wl-show-card')), '指针离开短卡不收')
   await mouseClick(session, fix)
   const before = await session.evaluate(
     `${q('[data-testid="wl-show-step"][data-peek="true"]')}.dataset.step`,
@@ -269,7 +274,7 @@ try {
   )
   await pressKey(session, 'Escape')
   await waitFor(session, `${q(card)} === null`)
-  pass('悬停亮出读写线、停一会儿弹短卡，指小签弹内容预览；点一下直接弹，← → 换步骤，Esc 关')
+  pass('悬停亮出读写线不弹短卡；点一下弹，指小签弹内容预览，← → 换步骤，Esc 关')
 
   // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），短卡列出这一项和谁读。
   // 上一步的左右键把视口挪走了：F 看全图，等它停下再量位置。
@@ -284,6 +289,7 @@ try {
     ),
     '悬停虚线那一层在所有块后面挂（画在上面）',
   )
+  await mouseClick(session, await centerOf(session, spec))
   await waitFor(session, exists('wl-show-card'))
   const cardText = await session.evaluate(`${q(card)}.textContent`)
   check(
@@ -295,9 +301,9 @@ try {
   await mouseMove(session, await inCard('spec.md'))
   await waitFor(session, exists('wl-show-preview'))
   await screenshot(session, `show-03b-dock-card-${theme}.png`)
-  await mouseMove(session, { x: 4, y: 4 })
+  await mouseClick(session, { x: 4, y: 4 })
   await waitFor(session, `${q(card)} === null`)
-  pass('停靠条：悬停亮出用它的步骤，短卡列出这一项和谁读，指那一项弹预览；移开收起')
+  pass('停靠条：悬停亮出用它的步骤，点一下弹短卡列出这一项和谁读，指那一项弹预览；点空白收起')
 
   await session.evaluate(click('[data-testid="wl-canvas-mode-edit"]'))
   await waitFor(session, exists('wl-canvas'))

@@ -107,12 +107,8 @@ export interface ShowCardProps {
   room: number
   /** 指针往哪去（展示画布记着）：往预览去的路上不换预览。 */
   aim: Aim
-  /** 卡片本身（展示画布据此判断指针是不是在往卡片去）。 */
+  /** 卡片本身（量高度，卡片太高时往上挪）。 */
   cardRef: React.RefObject<HTMLDivElement>
-  /** 指针进了卡片（连同预览）：留住。 */
-  onHold(): void
-  /** 指针离开卡片：过一会儿收起。 */
-  onLeave(): void
   /** 打开某个资源的某一项（查看框）。 */
   onOpen(node: string, item: number): void
   /** 卡片里指着（或键盘停在）哪个资源变了：画布上把它亮出来；卡片收起时报 `null`。 */
@@ -227,8 +223,6 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
       className={css.seat}
       style={{ translate: `${placed.at.left}px ${placed.at.top}px` }}
       data-glide={glide || undefined}
-      onPointerEnter={props.onHold}
-      onPointerLeave={props.onLeave}
       onPointerDown={(event) => event.stopPropagation()}
     >
       <div
