@@ -80,6 +80,7 @@ import css from './show.module.css'
 import { useAim } from './useAim.ts'
 import { useLeaving } from './useLeaving.ts'
 import { useLineStages } from './useLineStages.ts'
+import { SHRINK_MS } from './useSeatMotion.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 /** 看全图时最多放到多大（再大字发虚、看不全）。 */
@@ -95,7 +96,7 @@ const NO_NODES: FlowNode[] = []
 const NO_EDGES: FlowEdge[] = []
 
 /** 短卡收起后多挂多久放退场（和样式里 `cardOut` 一致）。 */
-const CARD_EXIT_MS = 140
+const CARD_EXIT_MS = SHRINK_MS + 20
 
 /** 短卡开着的是哪一张（步骤、停靠条，或一条线）、摆在哪（相对展示画布）、旁边的预览摆在哪、底下还有多少地方。 */
 interface CardAt {
@@ -105,6 +106,8 @@ interface CardAt {
   top: number
   side: PreviewSide
   room: number
+  /** 短卡从哪个点长出来、缩回哪个点（相对展示画布）。 */
+  origin: { x: number; y: number }
   /** 线的短卡：摆在线下面时 `top` 是离画布顶的距离，摆在上面时改用离画布底的距离（贴着底边往上长）。 */
   bottom?: number | undefined
   /** 线的短卡摆在线的哪一边。 */
@@ -362,7 +365,13 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       else [raw, side] = [leftEdge - CARD_W, 'stack-left']
       const left = Math.max(min, Math.min(raw, limit - CARD_W))
       const top = Math.max(CARD_TOP, Math.min(step.y * z + viewport.y, wrap.clientHeight - 240))
-      return { id, kind: 'node', left, top, side, room: wrap.clientHeight - top - 12 }
+      // 从卡片挨着步骤、资料的那条边的中点长出来。
+      const onRight = side === 'right' || side === 'stack-right'
+      const origin = {
+        x: onRight ? right - 12 : leftEdge + 12,
+        y: (step.y + step.h / 2) * z + viewport.y,
+      }
+      return { id, kind: 'node', left, top, side, room: wrap.clientHeight - top - 12, origin }
     },
     [insets],
   )
@@ -375,8 +384,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const anchor = line === undefined ? null : lineAnchor(line)
       if (wrap === null || anchor === null) return
       const view = flow.getViewport()
+      const screen = { x: anchor.x * view.zoom + view.x, y: anchor.y * view.zoom + view.y }
       const place = placeLineCard(
-        { ...anchor, x: anchor.x * view.zoom + view.x, y: anchor.y * view.zoom + view.y },
+        { ...anchor, ...screen },
         { w: wrap.clientWidth, h: wrap.clientHeight },
         insets,
         around(layoutRef.current, line, view),
@@ -390,6 +400,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
         side: 'right',
         lineSide: place.side,
         room: 0,
+        origin: screen,
       })
       setLive(null)
       wrap.focus({ preventScroll: true })
@@ -597,6 +608,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
 
         {card?.kind === 'line' && cardLine !== undefined && (
           <ShowLineCard
+            key={card.id}
             t={t}
             doc={doc}
             line={cardLine}
@@ -609,6 +621,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               side: card.lineSide ?? 'below',
             }}
             cardRef={cardRef}
+            origin={card.origin}
             leaving={cardLeaving}
           />
         )}
@@ -626,6 +639,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             host={props.host}
             desktop={props.desktop}
             at={card}
+            origin={card.origin}
             side={card.side}
             room={card.room}
             leaving={cardLeaving}

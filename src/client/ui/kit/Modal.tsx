@@ -207,7 +207,7 @@ function foldedTransform(source: Source, dialog: HTMLElement, scrim: HTMLElement
 }
 
 /** 入场的弹簧：读视图根的 `--wl-spring` 令牌（老内核上是贝塞尔）。 */
-function springOf(element: Element): string {
+export function springOf(element: Element): string {
   return (
     getComputedStyle(element).getPropertyValue('--wl-spring').trim() ||
     'cubic-bezier(0.34, 1.3, 0.64, 1)'

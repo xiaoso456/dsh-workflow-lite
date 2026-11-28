@@ -9,6 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowLineCard
  */
 
+import { useRef } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isStep } from '../../../shared/model.ts'
 import type { WorkflowDocument } from '../../../shared/types.ts'
@@ -24,6 +25,7 @@ import { linePaint } from './linePaint.ts'
 import { CARD_TOP, CARD_W } from './ShowCard.tsx'
 import css from './showCard.module.css'
 import { nodeTitle } from './showText.ts'
+import { type SeatOrigin, useSeatMotion } from './useSeatMotion.ts'
 
 export interface ShowLineCardProps {
   t: T
@@ -34,6 +36,8 @@ export interface ShowLineCardProps {
   taken: boolean | undefined
   /** 卡片的位置（相对展示画布）和它在线的哪一边。 */
   at: LineCardPlace
+  /** 从哪个点长出来、缩回哪个点（线的锚点，相对展示画布）。 */
+  origin: SeatOrigin
   /** 卡片本身（和步骤的短卡共用同一个引用，点卡片内部不算点空白）。 */
   cardRef: React.RefObject<HTMLDivElement>
   /** 正在收起（退场动画放着）：不接指针。 */
@@ -191,15 +195,9 @@ function whenLines(t: T, line: ShowLine): string[] {
   return [line.condition ?? '', t('edge.hintJudge')]
 }
 
-/** 卡片从线的那一侧长出来。 */
-const ORIGIN: Record<LineCardSide, string> = {
-  below: '50% 0',
-  above: '50% 100%',
-  right: '0 24px',
-  left: '100% 24px',
-}
-
 export function ShowLineCard(props: ShowLineCardProps): React.JSX.Element {
+  const seat = useRef<HTMLDivElement>(null)
+  useSeatMotion(seat, props.origin, props.leaving)
   const { t, doc, line } = props
   const source = doc.nodes.find((node) => node.id === line.source)
   const target = doc.nodes.find((node) => node.id === line.target)
@@ -213,13 +211,13 @@ export function ShowLineCard(props: ShowLineCardProps): React.JSX.Element {
   const hand = line.orderOnly ? t('hand.flowOnlyHint') : (line.note ?? `${t('hand.result')}。`)
   return (
     <div
+      ref={seat}
       className={css.seat}
       // 摆在线上面的贴着画布底边往上长：卡片高低随内容，底边不动。
       style={{
         top: props.at.top ?? 'auto',
         bottom: props.at.bottom,
         translate: `${props.at.left}px 0`,
-        transformOrigin: ORIGIN[props.at.side],
       }}
       data-side={props.at.side}
       data-leaving={props.leaving || undefined}

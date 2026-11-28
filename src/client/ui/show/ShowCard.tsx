@@ -53,6 +53,7 @@ import { answerText, labelOf, nodeTitle } from './showText.ts'
 import type { Aim } from './useAim.ts'
 import { useHoverIntent } from './useHoverIntent.ts'
 import { useLeaving } from './useLeaving.ts'
+import { type SeatOrigin, useSeatMotion } from './useSeatMotion.ts'
 import { useSwapIn } from './useSwapIn.ts'
 
 /** 短卡的宽度（摆位时要用）。 */
@@ -107,6 +108,8 @@ export interface ShowCardProps {
   desktop: Desktop | undefined
   /** 卡片左上角（相对展示画布）；卡片太高、底下放不下时自己往上挪。 */
   at: { left: number; top: number }
+  /** 从哪个点长出来、缩回哪个点（卡片挨着步骤、资料的那条边的中点，相对展示画布）。 */
+  origin: SeatOrigin
   /** 旁边的预览卡摆在哪儿。 */
   side: PreviewSide
   /** 卡片顶边往下还有多少地方（卡片、预览不出视图）。 */
@@ -126,6 +129,7 @@ export interface ShowCardProps {
 export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   const node = props.doc.nodes.find((one) => one.id === props.id)
   const seat = useRef<HTMLDivElement>(null)
+  useSeatMotion(seat, props.origin, props.leaving)
   const mainRef = useRef<HTMLDivElement>(null)
   const previewRef = useRef<HTMLDivElement>(null)
   const preview = useHoverIntent<PreviewAt>(PREVIEW_TIMING, () =>

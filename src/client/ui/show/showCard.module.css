@@ -4,8 +4,8 @@
  */
 
 /*
- * 弹出、收起和别处的浮层一套：入场走 `--wl-spring`，从被点的那一张的方向（`--wl-from`）长出来，
- * 变换原点也在那一侧；收起时略缩、往回缩，淡出（ShowCanvas 收起后多挂 `useLeaving` 那么久）。
+ * 短卡的弹出、收起是从一个算好的点长出来、缩回那个点（useSeatMotion.ts，弹簧；缩放原点就在那个点上）；
+ * 旁边的预览卡走下面的 `cardIn` / `cardOut`：从短卡的方向（`--wl-from`）滑出来，收起时略缩、淡出。
  */
 @keyframes cardIn {
   from {
@@ -24,24 +24,10 @@
 /* 卡片连同旁边预览卡的外框。 */
 /* 位置走 translate：换一张时滑过去（transform 留给弹出来、收起那一下）。 */
 .seat {
-  --wl-from: 0px;
   position: absolute;
   top: 0;
   left: 0;
   z-index: 6;
-  transform-origin: 50% 24px;
-  animation: cardIn 380ms var(--wl-spring) both;
-}
-
-/* 卡片在步骤的右边：从左边（步骤那侧）长出来；在左边反过来。 */
-.seat:is([data-side="right"], [data-side="stack-right"]) {
-  --wl-from: -12px;
-  transform-origin: 0 24px;
-}
-
-.seat:is([data-side="left"], [data-side="stack-left"]) {
-  --wl-from: 12px;
-  transform-origin: 100% 24px;
 }
 
 .seat[data-glide] {
@@ -49,7 +35,6 @@
 }
 
 .seat[data-leaving] {
-  animation: cardOut 140ms ease-in both;
   pointer-events: none;
 }
 
