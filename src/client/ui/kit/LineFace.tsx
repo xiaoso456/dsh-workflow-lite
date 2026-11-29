@@ -80,6 +80,21 @@ function cross(face: FaceShape, s = 1.1): string {
 }
 
 /**
+ * 只有眼睛（24 见方里、和 {@link LineFace} 同一处），给自己画身子的地方用（图例里箭头变成小脸时，身子是形变出来的）。
+ * 竖眼、^^、× × 的样子和颜色同 LineFace。
+ */
+export function FaceEyes(props: { kind: LineFaceKind }): React.JSX.Element {
+  const face = FACES[props.kind]
+  if (face.eyes === 'dots') return <g className={css.eyes}>{dots(face)}</g>
+  return (
+    <path
+      className={cx(css.eyes, css.stroke)}
+      d={face.eyes === 'happy' ? happy(face) : cross(face)}
+    />
+  )
+}
+
+/**
  * 一块和线同色的实心小形，里面只有一张脸。颜色取 `currentColor`；底下一圈 `--wl-face-gap`（缺省画布色）
  * 把穿过它的线断开、和贴着的牌子分开。悬停（指针在它或挂它的那块上，或 `hot`）时放大一点、眼睛动一下：
  * 竖眼眨眼、^^ 跳一下、× × 晃一下；选中时也放大，竖眼笑成 ^^。

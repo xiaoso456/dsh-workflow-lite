@@ -49,6 +49,7 @@ import { type Edit, findNode } from '../../model/editor.ts'
 import { fileBaseName } from '../../model/fileKind.ts'
 import { NODE_H, NODE_W } from '../../model/layout.ts'
 import { downstreamOf, editedNodes, togglePin, withDraftLog } from '../../model/runDraft.ts'
+import type { ShowLegendKey } from '../../model/showLegend.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { type AddRequest, Canvas, type RunDecor } from '../canvas/Canvas.tsx'
 import { AUTO_FIT, fitPadding, useCanvasGeometry } from '../canvas/hooks/useCanvasGeometry.ts'
@@ -219,6 +220,8 @@ export function RunView(props: RunViewProps): React.JSX.Element {
   const showFit = useRef<(() => void) | null>(null)
   /** 切回编辑时展示画布上各块的位置（编辑画布摆好后卡片从这里飞回去）。 */
   const flyFrom = useRef<ShowRects | null>(null)
+  /** 展示画布报上来的这张图有哪几种线、小脸；刚切过去还没报是 `undefined`（缩放条先留着上一版图例）。 */
+  const [showLegend, setShowLegend] = useState<readonly ShowLegendKey[] | undefined>(undefined)
   const setShowMode = show.setMode
   const setCanvasMode = useCallback(
     (next: CanvasMode): void => {
@@ -228,6 +231,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         cancelLanding(canvasRef.current)
         flyFrom.current = null
         showFrom.current = flow.getViewport()
+        setShowLegend(undefined)
         setQuick(null)
       } else {
         flyFrom.current = captureShow(canvasRef.current)
@@ -535,6 +539,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
             from={showFrom.current}
             onExit={() => setCanvasMode('edit')}
             fitRef={showFit}
+            onLegend={setShowLegend}
             {...(props.onSettled === undefined ? {} : { onSettled: props.onSettled })}
           />
         )}
@@ -675,6 +680,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         setKeysOpen={setKeysOpen}
         onFit={() => (showing ? showFit.current?.() : fitAll())}
         show={showing}
+        legend={showLegend}
       />
 
       {menu !== null && menuNode !== undefined && (

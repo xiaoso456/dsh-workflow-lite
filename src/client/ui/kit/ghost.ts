@@ -18,7 +18,8 @@ export interface Ghost {
 /**
  * 复制一块界面当影子：
  *
- * - 影子不接指针、不进无障碍树，也不带 `data-testid` / `id` / `role`：后面的界面马上能点，查找也找不到它；
+ * - 影子不接指针、不进无障碍树，也不带 `data-testid` / `role`：后面的界面马上能点，查找也找不到它；
+ *   里面自己定义的 `id`（遮罩、渐变、箭头）换个新名字、引用跟着改（{@link renameIds}），不和原来的重名，也不失效；
  * - 影子里的入场动画、过渡都关掉（写在行内），不然复制出来的元素会把入场重放一遍；
  * - 滚动位置、输入框里的字在复制时记下、挂上后照抄，放动画时不跳；
  *   iframe 不复制（挂上就会重新加载页面），换成同样大小的空块。
@@ -40,8 +41,9 @@ export function ghostClone(node: HTMLElement): Ghost {
     blank.style.cssText = `width:${source?.offsetWidth ?? 0}px;height:${source?.offsetHeight ?? 0}px`
     frame.replaceWith(blank)
   })
+  renameIds(to)
   for (const element of to) {
-    for (const name of ['data-testid', 'id', 'role', 'aria-modal', 'tabindex']) {
+    for (const name of ['data-testid', 'role', 'aria-modal', 'tabindex']) {
       element.removeAttribute(name)
     }
     // 写在行内：压得过各处带属性选择器的入场 / 退场规则。
@@ -68,6 +70,42 @@ export function ghostClone(node: HTMLElement): Ghost {
         }
       })
     },
+  }
+}
+
+let ghostSerial = 0
+
+/**
+ * 影子里自己定义的 id 换成新名字，影子里按它引用的地方（`url(#…)`、`href="#…"`）跟着换。
+ * 直接删掉不行：按 id 引用的遮罩、渐变、箭头就失效了——断开画的线靠遮罩只露两头，遮罩一失效整条线连上。
+ * 引用影子外面的 id（页面上共用的定义）不动。
+ */
+function renameIds(elements: readonly Element[]): void {
+  const renamed = new Map<string, string>()
+  ghostSerial += 1
+  for (const element of elements) {
+    const id = element.getAttribute('id')
+    if (id === null || id === '') continue
+    const next = `${id}-ghost${ghostSerial}`
+    renamed.set(id, next)
+    element.setAttribute('id', next)
+  }
+  if (renamed.size === 0) return
+  const swap = (value: string): string =>
+    value.replace(/url\(\s*(['"]?)#([^'")\s]+)\1\s*\)/gu, (whole, _quote, id: string) => {
+      const next = renamed.get(id)
+      return next === undefined ? whole : `url(#${next})`
+    })
+  for (const element of elements) {
+    for (const { name, value } of [...element.attributes]) {
+      if ((name === 'href' || name === 'xlink:href') && value.startsWith('#')) {
+        const next = renamed.get(value.slice(1))
+        if (next !== undefined) element.setAttribute(name, `#${next}`)
+      } else if (value.includes('url(')) {
+        const next = swap(value)
+        if (next !== value) element.setAttribute(name, next)
+      }
+    }
   }
 }
 

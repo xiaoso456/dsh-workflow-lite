@@ -6,18 +6,20 @@
  */
 
 import { useReactFlow, useStore } from '@xyflow/react'
-import { useId, useState } from 'react'
+import { useId, useRef, useState } from 'react'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { oklchRamp } from '../../model/colorRamp.ts'
 import type { ShowLegendKey } from '../../model/showLegend.ts'
 import { SLATE_LINES } from '../../model/themes.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
-import { LineFace, type LineFaceKind } from '../kit/LineFace.tsx'
+import { FaceEyes, LineFace, type LineFaceKind } from '../kit/LineFace.tsx'
 import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
 import { useGlide } from '../motion/exits.tsx'
 import css from './dock.module.css'
+import { FLOW_HEAD, type FlowSampleKind } from './legendShapes.ts'
+import { LEGEND_HOLD_MS, useLegendSwap } from './legendSwap.ts'
 
 /** 快捷键说明里的一行；没有按键组合的写 `text`（缺省「右键空白处」）。 */
 interface KeyRow {
@@ -61,12 +63,15 @@ export function ZoomDock(props: {
   legend?: readonly ShowLegendKey[] | undefined
 }): React.JSX.Element {
   const { t } = props
+  const legend = useLegendShown(props.show === true, props.legend)
+  const slot = useLegendSwap(legend === null ? 'edit' : `show:${legend.join()}`)
   const flow = useReactFlow()
   // 只订缩放：平移时视口每帧都变，订整个视口的话这一排每帧都要重渲染。
   const zoom = useStore((state) => state.transform[2])
   const [legendOpen, setLegendOpen] = useState(false)
-  // 两侧面板一开，整排图例收成「图例」按钮、缩放条变短：底面 scaleX 收过去，不是一下子跳。
-  const glide = useGlide(0)
+  // 两侧面板一开，整排图例收成「图例」按钮、缩放条变短；图例换一版时也变宽变窄：底面 scaleX 收放，不是一下子跳。
+  // 变窄前等旧的那排淡得差不多，字不露在底面外面。
+  const glide = useGlide(LEGEND_HOLD_MS)
   return (
     <div ref={glide} className={css.dock}>
       <span className={css.dockSurface} data-glide-surface="" aria-hidden="true" />
@@ -138,18 +143,11 @@ export function ZoomDock(props: {
         ))}
       </Popover>
       {/* 展示模式下这张图一种都没有（没有线）就不画图例。 */}
-      <span
-        className={css.legendSlot}
-        hidden={props.show === true && (props.legend?.length ?? 0) === 0}
-      >
-        <span className={ui.divider} />
-        {props.show === true ? (
-          <ShowLegend t={t} legend={props.legend ?? []} />
-        ) : (
-          <LineLegend t={t} />
-        )}
+      <span ref={slot} className={css.legendSlot} hidden={legend?.length === 0}>
+        <span className={ui.divider} data-legend-id="lead" />
+        <LegendRow t={t} legend={legend} />
         {/* 放不下整排图例时（左右两边的面板都开着、窗口又窄）收成一个按钮，点开看同一份图例。 */}
-        <span className={css.legendCompact}>
+        <span className={css.legendCompact} data-legend-compact="">
           <Popover
             open={legendOpen}
             onClose={() => setLegendOpen(false)}
@@ -173,12 +171,26 @@ export function ZoomDock(props: {
               </button>
             }
           >
-            <LegendSheet t={t} show={props.show === true} legend={props.legend ?? []} />
+            <LegendSheet t={t} show={legend !== null} legend={legend ?? []} />
           </Popover>
         </span>
       </span>
     </div>
   )
+}
+
+/**
+ * 图例这会儿写哪一版：编辑画布的是 `null`，展示画布的是这张图上有的几种。刚切到展示、展示画布还没报上来（`undefined`）时
+ * 先留着上一版，报上来了再一次换过去——不在中间闪一下空的或上一张图的。
+ */
+function useLegendShown(
+  show: boolean,
+  legend: readonly ShowLegendKey[] | undefined,
+): readonly ShowLegendKey[] | null {
+  const last = useRef<readonly ShowLegendKey[] | null>(null)
+  if (!show) last.current = null
+  else if (legend !== undefined) last.current = legend
+  return last.current
 }
 
 type LegendLine = 'always' | 'pass' | 'fail' | 'custom' | 'produce' | 'update' | 'read' | 'ask'
@@ -240,10 +252,11 @@ const SHOW_LEGEND: readonly {
   },
   {
     head: 'legend.showLinks',
+    // 和编辑画布的图例同一个先后：切换时这几项原地不动。
     items: [
-      { key: 'read', label: 'file.read', tip: 'legend.readTip' },
       { key: 'produce', label: 'file.produce', tip: 'legend.produceTip' },
       { key: 'update', label: 'file.update', tip: 'legend.updateTip' },
+      { key: 'read', label: 'file.read', tip: 'legend.readTip' },
       { key: 'ask', label: 'file.ask', tip: 'legend.askTip' },
     ],
   },
@@ -355,68 +368,183 @@ function presentGroups(legend: readonly ShowLegendKey[]): typeof SHOW_LEGEND {
   })).filter((group) => group.items.length > 0)
 }
 
-/** 展示画布左下角的图例：这张图上有的几种线、小脸各一个样本加名字，悬停看一句解释（放不下时收成「图例」按钮，点开写全）。 */
-function ShowLegend(props: { t: T; legend: readonly ShowLegendKey[] }): React.JSX.Element {
+/** 整排图例里的一项：一种线（编辑、展示两边都有的按同一个 id，切换时是同一个元素）、分隔线或连接点。 */
+type RowItem =
+  | { kind: 'flow'; id: FlowSampleKind; tip: LocaleKey }
+  | { kind: 'line'; id: LegendLine | 'order' | 'bubble'; tip: LocaleKey }
+  | { kind: 'sep'; id: string }
+  | { kind: 'port'; id: 'in' | 'out' }
+
+const FLOW_LABEL: Record<FlowSampleKind, LocaleKey> = {
+  always: 'edge.always',
+  pass: 'edge.pass',
+  fail: 'edge.fail',
+  custom: 'edge.custom',
+}
+
+/** 展示画布的几种在整排图例里对应哪一项（流程线的三种条件和「总是」与编辑画布的是同一项，换个样子）。 */
+const SHOW_ITEM: Partial<Record<ShowSample, FlowSampleKind>> = {
+  tint: 'always',
+  passFace: 'pass',
+  failFace: 'fail',
+  customFace: 'custom',
+}
+
+/**
+ * 整排图例写哪几项：编辑画布（`legend` 是 `null`）是八种线加连接点，展示画布是这张图上有的几种。
+ * 两边都有的（流程线、读写线）用同一个 id、同一个先后，切换时原地不动、只换样子；只有一边有的收起、长出来。
+ */
+function rowItems(legend: readonly ShowLegendKey[] | null): RowItem[] {
+  if (legend === null) {
+    const [flowLines = [], fileLines = []] = LEGEND
+    return [
+      ...flowLines.map((item) => ({
+        kind: 'flow' as const,
+        id: item.key as FlowSampleKind,
+        tip: item.tip,
+      })),
+      { kind: 'sep', id: 'sep-flow' },
+      ...fileLines.map((item) => ({ kind: 'line' as const, id: item.key, tip: item.tip })),
+      { kind: 'sep', id: 'sep-file' },
+      { kind: 'port', id: 'in' },
+      { kind: 'port', id: 'out' },
+    ]
+  }
+  return presentGroups(legend).flatMap((group, index) => [
+    ...(index === 0 ? [] : [{ kind: 'sep' as const, id: 'sep-flow' }]),
+    ...group.items.map((item): RowItem => {
+      const flow = SHOW_ITEM[item.key]
+      return flow === undefined
+        ? { kind: 'line', id: item.key as LegendLine | 'order' | 'bubble', tip: item.tip }
+        : { kind: 'flow', id: flow, tip: item.tip }
+    }),
+  ])
+}
+
+/**
+ * 缩放条右半截的整排图例：每种线一个小样本加名字，悬停看一句解释（放不下时收成「图例」按钮，点开写全）。
+ * 编辑、展示画布共用这一排：切换时两边都有的那几项原地换样子——箭头形变成线上的小脸、「总是」换成彩虹、
+ * 读写线变成虚线；只有一边有的收起或长出来，其余的滑过去让位（legendSwap.ts）。
+ */
+function LegendRow(props: { t: T; legend: readonly ShowLegendKey[] | null }): React.JSX.Element {
   const { t } = props
+  const show = props.legend !== null
   return (
     <ul
       className={css.legend}
       aria-label={t('legend.title')}
       data-testid="wl-legend"
-      data-mode="show"
+      data-mode={show ? 'show' : undefined}
     >
-      {presentGroups(props.legend).flatMap((group, index) => [
-        ...(index === 0
-          ? []
-          : [<li key={`${group.head}-sep`} className={css.legendSep} aria-hidden="true" />]),
-        ...group.items.map((item) => (
+      {rowItems(props.legend).map((item) => {
+        if (item.kind === 'sep') {
+          return (
+            <li
+              key={item.id}
+              className={css.legendSep}
+              data-legend-id={item.id}
+              aria-hidden="true"
+            />
+          )
+        }
+        if (item.kind === 'port') {
+          return (
+            <li
+              key={item.id}
+              className={css.legendItem}
+              data-legend-id={item.id}
+              data-port={item.id}
+              data-wl-tip={t(item.id === 'in' ? 'legend.inTip' : 'legend.outTip')}
+            >
+              <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
+                <circle cx="5" cy="5" r="3.6" />
+              </svg>
+              <span>{t(item.id === 'in' ? 'legend.in' : 'legend.out')}</span>
+            </li>
+          )
+        }
+        if (item.kind === 'flow') {
+          return (
+            <li
+              key={item.id}
+              className={css.legendItem}
+              data-legend-id={item.id}
+              data-flow={item.id}
+              data-wl-tip={t(item.tip)}
+            >
+              <FlowSample kind={item.id} show={show} />
+              <span>{t(FLOW_LABEL[item.id])}</span>
+            </li>
+          )
+        }
+        const face = FACE_SAMPLES[item.id]
+        const label = SHOW_LEGEND.flatMap((group) => group.items).find((one) => one.key === item.id)
+        return (
+          // 小脸用 `data-face` 上色：`data-line` 下面的 path 会被线样本的规则涂成线色。
           <li
-            key={item.key}
+            key={item.id}
             className={css.legendItem}
-            data-line={FACE_SAMPLES[item.key] === undefined ? item.key : undefined}
-            data-face={FACE_SAMPLES[item.key]}
+            data-legend-id={item.id}
+            data-line={face === undefined ? item.id : undefined}
+            data-face={face}
             data-wl-tip={t(item.tip)}
           >
-            <LineSample line={item.key} />
-            <span>{t(item.label)}</span>
+            <LineSample line={item.id} />
+            <span>{t(label?.label ?? 'legend.title')}</span>
           </li>
-        )),
-      ])}
+        )
+      })}
     </ul>
   )
 }
 
-/** 左下角常驻的线条图例：八种线各一个小样本，悬停看一句解释；最后是入口 / 出口两种连接点。 */
-function LineLegend(props: { t: T }): React.JSX.Element {
-  const { t } = props
+/**
+ * 流程线的样本，编辑、展示两种样子在同一个图形里：一道横线加一个头。编辑画布上头是箭头；
+ * 展示画布上「通过」「未通过」「自定义」的头形变成线上的小脸（横线缩进去、眼睛冒出来），「总是」换上彩虹渐变。
+ */
+function FlowSample(props: { kind: FlowSampleKind; show: boolean }): React.JSX.Element {
+  const id = useId()
+  const head = FLOW_HEAD[props.kind][props.show ? 'show' : 'edit']
+  const face = FLOW_FACE[props.kind]
   return (
-    <ul className={css.legend} aria-label={t('legend.title')} data-testid="wl-legend">
-      {LEGEND.map((group) => [
-        ...group.map((item) => (
-          <li
-            key={item.key}
-            className={css.legendItem}
-            data-line={item.key}
-            data-wl-tip={t(item.tip)}
-          >
-            <LineSample line={item.key} />
-            <span>{t(item.label)}</span>
-          </li>
-        )),
-        <li key={`${group[0]?.key}-sep`} className={css.legendSep} aria-hidden="true" />,
-      ])}
-      <li className={css.legendItem} data-port="in" data-wl-tip={t('legend.inTip')}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <circle cx="5" cy="5" r="3.6" />
-        </svg>
-        <span>{t('legend.in')}</span>
-      </li>
-      <li className={css.legendItem} data-port="out" data-wl-tip={t('legend.outTip')}>
-        <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden="true">
-          <circle cx="5" cy="5" r="3.6" />
-        </svg>
-        <span>{t('legend.out')}</span>
-      </li>
-    </ul>
+    <svg
+      className={css.morph}
+      width="20"
+      height="16"
+      viewBox="0 0 20 16"
+      aria-hidden="true"
+      data-face={face}
+    >
+      <line className={css.stem} x1="1" y1="8" x2="14" y2="8" />
+      <path className={css.head} d={head} />
+      {props.kind === 'always' && (
+        <g className={css.rainbow}>
+          <defs>
+            <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="1" y1="0" x2="19" y2="0">
+              {RAINBOW.map((stop) => (
+                <stop key={stop.at} offset={stop.at} stopColor={stop.color} />
+              ))}
+            </linearGradient>
+          </defs>
+          <line x1="1" y1="8" x2="14" y2="8" strokeWidth="1.8" style={{ stroke: `url(#${id})` }} />
+          <path d={head} style={{ fill: `url(#${id})` }} />
+        </g>
+      )}
+      {face !== undefined && (
+        <g className={css.faceEyes}>
+          {/* 眼睛按 LineFace 的 24 见方画，缩到 16 像素的小脸上（中心对到 (12, 8)）。 */}
+          <g transform="translate(4 0) scale(0.6667)">
+            <FaceEyes kind={face} />
+          </g>
+        </g>
+      )}
+    </svg>
   )
+}
+
+/** 流程线在展示画布上变成哪张小脸（「总是」不变脸）。 */
+const FLOW_FACE: Partial<Record<FlowSampleKind, LineFaceKind>> = {
+  pass: 'pass',
+  fail: 'fail',
+  custom: 'custom',
 }

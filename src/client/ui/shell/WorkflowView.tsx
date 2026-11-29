@@ -261,7 +261,8 @@ function Shell(props: {
   const [quick, setQuick] = useState<(AddRequest & { at: Point }) | null>(null)
   const [keysOpen, setKeysOpen] = useState(false)
   /** 展示画布上有的几种线、小脸（左下角的图例只写这些）。 */
-  const [showLegend, setShowLegend] = useState<readonly ShowLegendKey[]>([])
+  /** 展示画布报上来的这张图有哪几种线、小脸；刚切过去还没报是 `undefined`（缩放条先留着上一版图例）。 */
+  const [showLegend, setShowLegend] = useState<readonly ShowLegendKey[] | undefined>(undefined)
   /** 实例视图的右栏开着没有：一进实例先摊开概览，点画布空白处收起。 */
   const [runPanel, setRunPanel] = useState(true)
   // 换了实例就重新摊开概览。
@@ -372,6 +373,7 @@ function Shell(props: {
         cancelLanding(rootRef.current)
         flyFrom.current = null
         showFrom.current = flow.getViewport()
+        setShowLegend(undefined)
         select(null)
         setFocus(null)
         setQuick(null)

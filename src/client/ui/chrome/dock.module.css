@@ -54,6 +54,83 @@
 .dock line[data-line] {
   stroke: var(--wl-line-color);
   stroke-width: 1.8;
+  /* 实线也写成两段（线、空）：切到展示画布变虚线时，空当从 0 张开，不是一下换掉。 */
+  stroke-dasharray: 4 0;
+}
+
+/* 整排图例切换编辑 / 展示时，读写线的线型、颜色过渡过去（同一个元素，见 legendSwap.ts）。 */
+.legendItem[data-line] line {
+  transition:
+    stroke-dasharray 320ms var(--wl-ease-out),
+    stroke 320ms linear;
+}
+
+.legendItem[data-line] path {
+  transition: fill 320ms linear;
+}
+
+/*
+ * 流程线的样本（Dock.tsx 的 FlowSample）：编辑 ↔ 展示时，头从箭头形变成线上的小脸（`d` 过渡，几种形状结构相同，
+ * 见 legendShapes.ts），横线缩进头里，眼睛随后冒出来；回编辑时反过来。「总是」的彩虹淡进来。
+ * 颜色是 currentColor：小脸那几项由 `data-face` 上色，和线上的小脸同色，也就是编辑画布上这种线的颜色。
+ */
+.morph {
+  flex: none;
+  overflow: visible;
+}
+
+.dock [data-flow="always"] .morph {
+  color: var(--wl-flow-always);
+}
+
+.stem {
+  stroke: currentColor;
+  stroke-width: 1.8;
+  transform-box: fill-box;
+  transform-origin: 100% 50%;
+  transition:
+    scale 280ms var(--wl-ease-out) 60ms,
+    opacity 120ms linear 60ms;
+}
+
+.head {
+  fill: currentColor;
+  transition: d 320ms var(--wl-ease-out);
+}
+
+.faceEyes {
+  opacity: 0;
+  scale: 0.4;
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    opacity 90ms linear,
+    scale 140ms var(--wl-ease-out);
+}
+
+.legend[data-mode="show"] .morph[data-face] .stem {
+  opacity: 0;
+  scale: 0 1;
+  transition:
+    scale 240ms var(--wl-ease-out),
+    opacity 140ms linear 80ms;
+}
+
+.legend[data-mode="show"] .morph[data-face] .faceEyes {
+  opacity: 1;
+  scale: 1;
+  transition:
+    opacity 140ms linear 200ms,
+    scale 320ms var(--wl-spring) 200ms;
+}
+
+.rainbow {
+  opacity: 0;
+  transition: opacity 320ms linear;
+}
+
+.legend[data-mode="show"] .rainbow {
+  opacity: 1;
 }
 
 .dock [data-line] path {
@@ -264,7 +341,12 @@
     animation: none;
   }
 
-  .legendSlot {
+  .legendSlot,
+  .legendItem[data-line] :is(line, path),
+  .stem,
+  .head,
+  .faceEyes,
+  .rainbow {
     transition: none;
   }
 }

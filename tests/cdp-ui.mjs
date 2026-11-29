@@ -289,7 +289,7 @@ async function run(session) {
   const strokeOf = (id) =>
     `getComputedStyle(document.querySelector('.react-flow__edge[data-id="${id}"] path.react-flow__edge-path')).stroke`
   const legendStroke = (line) =>
-    `getComputedStyle(document.querySelector('[data-testid="wl-legend"] [data-line="${line}"] line')).stroke`
+    `getComputedStyle(document.querySelector('[data-testid="wl-legend"] :is([data-line="${line}"], [data-flow="${line}"]) svg > line')).stroke`
   await waitFor(session, `${strokeOf('scan->implement#fail')} === ${legendStroke('fail')}`)
   check(
     await session.evaluate(`${strokeOf('implement->step')} === ${legendStroke('always')}`),
@@ -526,7 +526,7 @@ async function run(session) {
   )
   // 八种线（总是 / 通过 / 未通过 / 自定义 / 产出 / 更新 / 读取 / 交回答）各一色，谁也不和谁重样。
   const legendColors = await session.evaluate(
-    `[...document.querySelectorAll('[data-testid="wl-legend"] [data-line] line')].map((el) => getComputedStyle(el).stroke)`,
+    `[...document.querySelectorAll('[data-testid="wl-legend"] :is([data-line], [data-flow]) svg > line')].map((el) => getComputedStyle(el).stroke)`,
   )
   check(legendColors.length === 8, `左下角应常驻八种线的图例，实际 ${legendColors.length}`)
   check(new Set(legendColors).size === 8, `八种线的颜色不能重样：${legendColors.join(' / ')}`)
