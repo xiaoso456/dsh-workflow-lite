@@ -67,6 +67,7 @@ import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
+import { uncoverCanvas } from './canvasCover.ts'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
 import {
@@ -270,6 +271,18 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     frame = requestAnimationFrame(place)
     return () => cancelAnimationFrame(frame)
   }, [props.loadKey])
+  // 场景露出来的这次提交里揭掉切换时盖着的编辑画布副本（同一帧画出来，中间不空）。
+  // 从编辑画布滑过来的块本来就在屏幕上（副本里就是它们）：入场的淡入直接放完，不从半透明再淡一遍。
+  useLayoutEffect(() => {
+    if (!ready) return
+    const wrap = wrapRef.current
+    if (enter !== null && wrap !== null) {
+      for (const box of wrap.querySelectorAll('[data-box]')) {
+        for (const one of box.getAnimations()) if (one instanceof CSSAnimation) one.finish()
+      }
+    }
+    uncoverCanvas(wrap?.parentElement)
+  }, [ready])
   useEffect(() => {
     if (enter === null) return
     // 先按旧位置画一帧（要等旧线收完的话，多等一阵），再去掉位移，过渡把它们带到展示位置。

@@ -67,6 +67,7 @@ import { SWITCH_HOLD_MS, useSwap, useSwapHold } from '../motion/swap.tsx'
 import { EdgeHead, InputHead, StepHead } from '../panel/NodeHeads.tsx'
 import css from '../panel/panel.module.css'
 import { ResourceHead } from '../resources/ResourceHead.tsx'
+import { coverCanvas } from '../show/canvasCover.ts'
 import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
 import { ShowCanvas } from '../show/ShowCanvas.tsx'
 import { keepCanvasFocus } from '../show/showFocus.ts'
@@ -221,6 +222,8 @@ export function RunView(props: RunViewProps): React.JSX.Element {
   const setShowMode = show.setMode
   const setCanvasMode = useCallback(
     (next: CanvasMode): void => {
+      // 新画布摆好之前盖着旧画布的样子（不然中间有几帧是空的）。
+      coverCanvas(canvasRef.current)
       if (next === 'show') {
         cancelLanding(canvasRef.current)
         flyFrom.current = null

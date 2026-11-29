@@ -15,12 +15,14 @@
  * 卡片量完会在根元素上带 `data-measured`（见 useHandlesMeasured），等到都带上了再飞；等的时候画布照样藏着。
  * 飞的途中卡片又变了大小时，画布等卡片落定后会再量一次（见 useSteadyHandles）。
  *
- * 编辑画布只挂视口附近的卡（大图），量、动的也只有这些。系统设了减少动效就直接露出来。
+ * 编辑画布只挂视口附近的卡（大图），量、动的也只有这些。系统设了减少动效时也等量完，然后直接露出来、不飞。
+ * 等的这几帧上面盖着切换前展示画布的副本（canvasCover.ts），露出来时揭掉。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/flyBack
  */
 
 import { EASE, REDUCED } from '../motion/shared.ts'
+import { uncoverCanvas } from './canvasCover.ts'
 import css from './show.module.css'
 
 /** 展示画布上每块的屏幕位置（按节点 id）。 */
@@ -50,9 +52,7 @@ const measured = (node: HTMLElement): boolean =>
  */
 export function captureShow(root: HTMLElement | null): ShowRects | null {
   const scene = root?.querySelector('[data-testid="wl-show"]')
-  if (root === null || scene === null || scene === undefined || REDUCED?.matches === true) {
-    return null
-  }
+  if (root === null || scene === null || scene === undefined) return null
   const rects = new Map<string, DOMRect>()
   for (const box of scene.querySelectorAll<HTMLElement>('[data-box]')) {
     const id = box.dataset.box
@@ -80,6 +80,7 @@ export function landEdit(root: HTMLElement | null, from: ShowRects): void {
     if (viewport === null) {
       window.clearTimeout(pending.get(root))
       root.classList.remove(css.landWait)
+      uncoverCanvas(root)
       return
     }
     const nodes = [...viewport.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')]
@@ -100,6 +101,11 @@ function fly(
   from: ShowRects,
 ): void {
   window.clearTimeout(pending.get(root))
+  uncoverCanvas(root)
+  if (REDUCED?.matches === true) {
+    root.classList.remove(css.landWait)
+    return
+  }
   const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a || 1
   // 先把位置都读完，再一起写。
   const moves = nodes.map((node) => {
@@ -113,6 +119,19 @@ function fly(
       k: now.width > 0 ? Math.min(Math.max(was.width / now.width, MIN_K), MAX_K) : 1,
     }
   })
+  // 飞回来的卡本来就在屏幕上（揭掉的副本里就是它们）：卡片自己的入场（淡入、略放大）直接放完，
+  // 不从半透明再长一遍。一次取完整页的动画，不逐张问（每问一次都要先把样式算一遍）。
+  const carried = new Set(
+    moves.filter((move) => move.dx !== null).map((move) => move.node.firstElementChild),
+  )
+  for (const one of document.getAnimations()) {
+    if (
+      one instanceof CSSAnimation &&
+      carried.has((one.effect as KeyframeEffect | null)?.target ?? null)
+    ) {
+      one.finish()
+    }
+  }
   const timing = { duration: FLY_MS, easing: EASE, fill: 'backwards' as const }
   for (const { node, dx, dy, k } of moves) {
     if (dx === null || dy === null) {
@@ -125,10 +144,10 @@ function fly(
       continue
     }
     node.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0 0' }], timing)
+    const card = node.firstElementChild
     // 大小也从展示里那么大收放回来：缩放放在里面那张卡上（绕它自己的中心），
     // 外层的 transform 是 React Flow 定位用的，在外层缩放会连位置一起缩。
     // 等超时了还没量的卡不缩放（缩着量会量歪），只挪位置。
-    const card = node.firstElementChild
     if (card instanceof HTMLElement && Math.abs(k - 1) > 0.02 && measured(node)) {
       card.animate([{ scale: `${k}` }, { scale: '1' }], timing)
     }

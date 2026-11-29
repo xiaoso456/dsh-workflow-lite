@@ -43,6 +43,7 @@ import { CoverHost, useCoverCount, ViewCovered } from '../kit/viewCover.ts'
 import { ExitSeat, useViewGhost } from '../motion/exits.tsx'
 import { SWITCH_HOLD_MS, useSwapHold } from '../motion/swap.tsx'
 import { type RunStepFocus, RunView } from '../run/RunView.tsx'
+import { coverCanvas } from '../show/canvasCover.ts'
 import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
 import { ShowCanvas } from '../show/ShowCanvas.tsx'
 import { keepCanvasFocus } from '../show/showFocus.ts'
@@ -365,6 +366,8 @@ function Shell(props: {
   const setShowMode = show.setMode
   const setCanvasMode = useCallback(
     (mode: CanvasMode): void => {
+      // 新画布摆好之前盖着旧画布的样子（不然中间有几帧是空的）。
+      coverCanvas(rootRef.current)
       if (mode === 'show') {
         cancelLanding(rootRef.current)
         flyFrom.current = null
