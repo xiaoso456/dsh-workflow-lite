@@ -772,6 +772,63 @@ describe('展示布局：展台', () => {
     expect(asFile.docks.map((dock) => dock.id)).toEqual(['x'])
     expect(layout(d, FLOW).steps[0]?.marks.files).toBe(1)
   })
+
+  describe('写看板的悬停虚线', () => {
+    const ends = (path: string): [number, number][] =>
+      [path.match(/^M([-\d.]+),([-\d.]+)/u), path.match(/([-\d.]+),([-\d.]+)$/u)].map((m) => [
+        Number(m?.[1]),
+        Number(m?.[2]),
+      ])
+    const boardLink = (out: ReturnType<typeof layout>) =>
+      out.links.find((link) => link.access === 'board') as (typeof out.links)[number]
+
+    it('从步骤下沿、停靠条旁边留着的竖缝出来，不悬在停靠条下面的空里', () => {
+      const out = layout(
+        doc([step('a'), resource('f'), board('x', 200, 100)], [edge('a', 'f'), edge('a', 'x')]),
+      )
+      const a = out.steps[0] as (typeof out.steps)[number]
+      const f = out.docks.find((dock) => dock.node === 'f') as (typeof out.docks)[number]
+      const [[x, y]] = ends(boardLink(out).path) as [[number, number]]
+      expect(y).toBe(a.y + a.h)
+      expect(x < f.x - SHOW_GEO.boardLinkPad || x > f.x + f.w + SHOW_GEO.boardLinkPad).toBe(true)
+    })
+
+    it('下方一排停靠条占满时，从最下面一排的正中、贴着它的下沿出来', () => {
+      const out = layout(
+        doc(
+          [step('a'), resource('wide-name-fills-row'), board('x', 200, 100)],
+          [edge('a', 'wide-name-fills-row'), edge('a', 'x')],
+        ),
+      )
+      const f = out.docks[0] as (typeof out.docks)[number]
+      const [[x, y]] = ends(boardLink(out).path) as [[number, number]]
+      expect(y).toBe(f.y + f.h)
+      expect(x).toBe(Math.round(f.x + f.w / 2))
+    })
+
+    it('接到看板画出来的上沿：有卡面的在卡边上，镂空的接到卡外的虚线框上；看板自己选的外观优先', () => {
+      const d = (look?: 'card') =>
+        doc(
+          [
+            step('a'),
+            resource('x', {
+              items: [{ kind: 'file', value: 'x.md' }],
+              view: { width: 200, height: 100, ...(look ? { look } : {}) },
+            }),
+          ],
+          [edge('a', 'x')],
+        )
+      const endY = (out: ReturnType<typeof layout>) =>
+        (ends(boardLink(out).path)[1] as [number, number])[1]
+      const card = layout(d())
+      const top = (card.boards[0] as (typeof card.boards)[number]).y
+      expect(endY(card)).toBe(top)
+      const clear = showLayout(d(), analyzeGraph(d()), ALL, dockWidth, undefined, 'clear')
+      expect(endY(clear)).toBe(top - SHOW_GEO.boardFrameOut)
+      const own = showLayout(d('card'), analyzeGraph(d('card')), ALL, dockWidth, undefined, 'clear')
+      expect(endY(own)).toBe(top)
+    })
+  })
 })
 
 describe('断开画的线的条件签', () => {

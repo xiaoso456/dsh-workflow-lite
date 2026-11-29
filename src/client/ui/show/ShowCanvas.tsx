@@ -38,6 +38,7 @@ import type {
   WorkflowEntry,
 } from '../../../shared/types.ts'
 import type { Desktop } from '../../app/desktop.ts'
+import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
 import type { T } from '../../i18n.ts'
 import { measurePath } from '../../model/pathSample.ts'
@@ -159,9 +160,11 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     [t, doc, props.memories, props.answers],
   )
   const view = useViewSize(wrapRef, insets)
+  // 看板没选外观时跟着设置：镂空的虚线框画在卡外，悬停虚线要接到框上。
+  const look = useDisplayLook()
   const layout = useMemo(
-    () => showLayout(doc, analysis, pick, dockWidth, view ?? undefined),
-    [doc, analysis, pick, dockWidth, view],
+    () => showLayout(doc, analysis, pick, dockWidth, view ?? undefined, look),
+    [doc, analysis, pick, dockWidth, view, look],
   )
   const legendKeys = useMemo(() => showLegendKeys(layout), [layout])
   const reportLegend = useRef(props.onLegend)

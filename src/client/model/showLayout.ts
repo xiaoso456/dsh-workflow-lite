@@ -24,7 +24,13 @@ import type { Display } from '../../shared/display.ts'
 import { edgeWhen, type GraphAnalysis } from '../../shared/graph.ts'
 import { idKey, isStep } from '../../shared/model.ts'
 import { edgeKind, nodeIndex } from '../../shared/resources.ts'
-import type { Handoff, StepNode, WorkflowDocument, WorkflowEdge } from '../../shared/types.ts'
+import type {
+  Handoff,
+  StepNode,
+  ViewLook,
+  WorkflowDocument,
+  WorkflowEdge,
+} from '../../shared/types.ts'
 import { type CutEnds, cutEnds, cutPaths, type ShowCut } from './showCuts.ts'
 import {
   ABOVE_ORDER,
@@ -237,6 +243,8 @@ interface Skeleton {
   lead: number
   /** 每个位置占的上下范围（骨架坐标），线绕开它们。 */
   spans: (readonly [number, number])[][]
+  /** 看板自己没选外观时按哪种画（悬停虚线接到它画出来的边上）。 */
+  look: ViewLook
 }
 
 function skeleton(
@@ -244,6 +252,7 @@ function skeleton(
   analysis: GraphAnalysis,
   pick: ShowPick,
   dockWidth: DockWidth,
+  look: ViewLook,
 ): Skeleton | null {
   const G = SHOW_GEO
   const stepNodes = doc.nodes.filter(isStep)
@@ -385,6 +394,7 @@ function skeleton(
     slots,
     lead,
     spans,
+    look,
   }
 }
 
@@ -1004,6 +1014,32 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   }
 }
 
+/** 镂空的两种外观把虚线框画在卡外多远（和展示卡样式里的 `--wl-frame-out` 一致）；有卡面的就在卡边上。 */
+const frameOut = (look: ViewLook): number =>
+  look === 'clear' || look === 'bare' ? SHOW_GEO.boardFrameOut : 0
+
+/**
+ * 写看板的线从步骤下沿哪儿出来：下方的停靠条、文件小猫之间留着一道竖缝的话，从离正中最近的那道缝出来，
+ * 线贴着步骤、从它们旁边垂下去；整排占满了就从最下面一排停靠条的正中、贴着它的下沿出来。
+ */
+function boardExit(step: ShowStep, sk: Skeleton): Pt {
+  const G = SHOW_GEO
+  const stack = sk.below.get(step.id) ?? NO_STACK
+  const taken: [number, number][] = stack.slots.map(({ x, w }) => [x, x + w])
+  if (step.marks.files > 0) taken.push([step.w - G.markRight - G.markW, step.w - G.markRight])
+  const clear = (x: number): boolean =>
+    taken.every(([left, right]) => x < left - G.boardLinkPad || x > right + G.boardLinkPad)
+  const mid = Math.round(step.w / 2)
+  for (let d = 0; d <= mid - G.radius; d += 2) {
+    for (const x of [mid - d, mid + d]) if (clear(x)) return [step.x + x, step.y + step.h]
+  }
+  const last = stack.slots.reduce((most, slot) => Math.max(most, slot.off), 0)
+  const row = stack.slots.filter((slot) => slot.off === last)
+  const left = Math.min(...row.map((slot) => slot.x))
+  const right = Math.max(...row.map((slot) => slot.x + slot.w))
+  return [step.x + Math.round((left + right) / 2), step.y + step.h + last + G.dockH]
+}
+
 /** 悬停虚线：没停在这一步上的停靠条 → 读它的步骤，写它的步骤 → 停靠条，写看板的步骤 → 看板。 */
 function hoverLinks(
   sk: Skeleton,
@@ -1059,18 +1095,19 @@ function hoverLinks(
   for (const board of boards) {
     const writers =
       board.writers.length > 0 ? board.writers : board.step === null ? [] : [board.step]
+    // 镂空的看板，虚线框画在卡外：线接到框上，不戳进去。
+    const top = board.y - frameOut(board.display.look ?? sk.look)
     for (const writer of writers) {
       const step = stepOf.get(writer)
       if (step === undefined) continue
-      const cx = step.x + step.w / 2
-      const from = step.y + step.h + (sk.below.get(step.id) ?? NO_STACK).height
+      const [cx, from] = boardExit(step, sk)
       const midY = board.y - 18
       const bx = board.x + 14
       const route: Pt[] = [
-        [cx, from + 4],
+        [cx, from],
         [cx, midY],
         [bx, midY],
-        [bx, board.y + 4],
+        [bx, top],
       ]
       links.push({
         id: `${board.id}|${writer}`,
@@ -1113,8 +1150,9 @@ export function showLayout(
   pick: ShowPick,
   dockWidth: DockWidth,
   view: ShowView = UNBOUNDED,
+  look: ViewLook = 'card',
 ): ShowLayout {
-  const sk = skeleton(doc, analysis, pick, dockWidth)
+  const sk = skeleton(doc, analysis, pick, dockWidth, look)
   if (sk === null) return EMPTY
   const count = sk.slots.length
   // 第一列步骤和「全流程」、触发留在第一排（触发连着第一步）。

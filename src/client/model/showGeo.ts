@@ -31,6 +31,10 @@ export const SHOW_GEO = {
   markW: 43,
   memoryLeft: 12,
   memoryW: 20,
+  /** 镂空的看板，虚线框画在卡外多远（展示卡样式里的 `--wl-frame-out`）。 */
+  boardFrameOut: 6,
+  /** 写看板的线从步骤下沿垂下去时，离旁边的停靠条、小猫至少多远。 */
+  boardLinkPad: 8,
   /** 停靠条最窄多宽（名字很短时）。 */
   dockMinW: 52,
   /** 「全流程」框：内边距、框顶留给「全流程」几个字的高。 */
