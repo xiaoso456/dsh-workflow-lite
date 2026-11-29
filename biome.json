@@ -11,6 +11,7 @@
       "src/**",
       "tests/**",
       "*.json",
+      "!screenshots.json",
       "!**/.dsh-meow",
       "!**/lib",
       "!**/dist",
