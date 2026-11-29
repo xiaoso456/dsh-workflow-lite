@@ -65,9 +65,9 @@ import type { FlowEdge, FlowNode } from '../canvas/types.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
+import { uncoverCanvas } from '../motion/canvasCover.ts'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
-import { uncoverCanvas } from './canvasCover.ts'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
 import {
@@ -244,6 +244,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const settled = useRef(props.onSettled)
   settled.current = props.onSettled
   const [ready, setReady] = useState(false)
+  const readyRef = useRef(ready)
+  readyRef.current = ready
   // 只在换图时摆一次（依赖只写 loadKey）。
   useEffect(() => {
     let tries = 0
@@ -266,6 +268,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       }
       from.current = null
       setReady(true)
+      // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的旧图副本（交叉淡过去）。
+      // 第一次露出来的那回在下面「场景露出来的这次提交」里揭。
+      if (readyRef.current) uncoverCanvas(wrapRef.current?.parentElement)
       settled.current?.()
     }
     frame = requestAnimationFrame(place)
@@ -307,9 +312,16 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const pickRef = useRef(pick)
   /** 上一次渲染的布局（下面 `useLayoutEffect` 的顺序保证：换类型那次拿到的还是换之前的）。 */
   const shownBefore = useRef(layout)
+  const keyRef = useRef(props.loadKey)
   useLayoutEffect(() => {
     const before = shownBefore.current
     shownBefore.current = layout
+    // 整张图换了（切工作流、切实例，开关可能跟着变）：两份布局对不上，不滑；新图由上面「换了一份图」那段摆。
+    if (keyRef.current !== props.loadKey) {
+      keyRef.current = props.loadKey
+      pickRef.current = pick
+      return
+    }
     if (pickRef.current === pick) return
     pickRef.current = pick
     if (!ready) return
@@ -341,7 +353,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       )
       setEnter(glide)
     }
-  }, [pick, ready, layout, fitViewport, flow, closeCard, beginLines])
+  }, [pick, ready, layout, fitViewport, flow, closeCard, beginLines, props.loadKey])
 
   // 视图变了大小（窗口、两边的面板）：折行跟着重挑，重新看全图。第一次量出来时还没摆，不用看。
   const viewRef = useRef(view)

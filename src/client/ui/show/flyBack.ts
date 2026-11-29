@@ -16,13 +16,13 @@
  * 飞的途中卡片又变了大小时，画布等卡片落定后会再量一次（见 useSteadyHandles）。
  *
  * 编辑画布只挂视口附近的卡（大图），量、动的也只有这些。系统设了减少动效时也等量完，然后直接露出来、不飞。
- * 等的这几帧上面盖着切换前展示画布的副本（canvasCover.ts），露出来时揭掉。
+ * 等的这几帧上面盖着切换前展示画布的副本（motion/canvasCover.ts），露出来时揭掉。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/flyBack
  */
 
+import { cardMeasured as measured, uncoverCanvas } from '../motion/canvasCover.ts'
 import { EASE, REDUCED } from '../motion/shared.ts'
-import { uncoverCanvas } from './canvasCover.ts'
 import css from './show.module.css'
 
 /** 展示画布上每块的屏幕位置（按节点 id）。 */
@@ -41,10 +41,6 @@ const MEASURE_MAX_MS = 600
 const pending = new WeakMap<HTMLElement, number>()
 /** 等卡片量完的那一帧。 */
 const waiting = new WeakMap<HTMLElement, number>()
-
-/** React Flow 量过这张卡的连接点了（卡片根元素带 `data-measured`）。 */
-const measured = (node: HTMLElement): boolean =>
-  node.firstElementChild?.hasAttribute('data-measured') !== false
 
 /**
  * 切回编辑之前调用：量下展示画布上每块的位置，并让 `root` 里接下来挂上的编辑画布先藏着。

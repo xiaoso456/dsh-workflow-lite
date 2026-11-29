@@ -62,13 +62,14 @@ import { Icon } from '../kit/Icon.tsx'
 import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { useViewCovered } from '../kit/viewCover.ts'
+import { coverCanvas, uncoverCanvas } from '../motion/canvasCover.ts'
 import { expectCanvasMove } from '../motion/canvasMoving.ts'
 import { ExitSeat, useViewGhost } from '../motion/exits.tsx'
-import { SWITCH_HOLD_MS, useSwap, useSwapHold } from '../motion/swap.tsx'
+import { useSwap } from '../motion/swap.tsx'
+import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { EdgeHead, InputHead, StepHead } from '../panel/NodeHeads.tsx'
 import css from '../panel/panel.module.css'
 import { ResourceHead } from '../resources/ResourceHead.tsx'
-import { coverCanvas } from '../show/canvasCover.ts'
 import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
 import { ShowCanvas } from '../show/ShowCanvas.tsx'
 import { keepCanvasFocus } from '../show/showFocus.ts'
@@ -188,11 +189,13 @@ export function RunView(props: RunViewProps): React.JSX.Element {
   // 图分析、判定词只看结构：打字改提示词时沿用上一份（见 model/docShape.ts）。
   const shape = useStable(doc, sameStructure)
   const analysis = useMemo(() => (shape === null ? null : analyzeGraph(shape)), [shape])
-  // 切换实例：新的这份还没读回来时，旧图压暗留着（点不了），到了再换——不卸载重建，画布不闪。
-  const swap = useSwapHold(
-    doc !== null && analysis !== null ? { key: `run:${id}`, doc, analysis } : null,
+  // 切换实例：旧图原地盖着（点不了），新的读回来、在底下摆好再交叉淡过去——不卸载重建（见 useCanvasSwitch）。
+  const swap = useCanvasSwitch(
+    canvasRef,
+    doc !== null && analysis !== null
+      ? { key: `run:${id}`, doc, analysis, workflow: summary?.workflow ?? null }
+      : null,
     doc === null && current.error === null,
-    SWITCH_HOLD_MS,
   )
   const held = swap.view
   const facts = useMemo(() => (shape === null ? null : graphFacts(shape)), [shape])
@@ -211,8 +214,11 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     [current.shown],
   )
   const flow = useReactFlow()
-  /** 画布的编辑 / 展示模式（实例缺省展示，按工作流记在浏览器里）。 */
-  const show = useShowPrefs(summary?.workflow ?? null, 'run')
+  /**
+   * 画布的编辑 / 展示模式（实例缺省展示，按工作流记在浏览器里）。按画布上正画着的那个实例的工作流取：
+   * 切实例时新的还在读、旧图还留着，不能先按新实例的模式、开关把旧图重画一遍。
+   */
+  const show = useShowPrefs(held?.workflow ?? summary?.workflow ?? null, 'run')
   const showing = show.mode === 'show'
   /** 切到展示之前编辑画布的视口（卡片从这里滑过去）。 */
   const showFrom = useRef<Viewport | null>(null)
@@ -517,67 +523,73 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         className={frame.canvas}
         ref={canvasRef}
         data-hidden={held === null || undefined}
-        data-dim={swap.dim || undefined}
-        {...(swap.dim ? { inert: '' } : {})}
+        {...(swap.busy ? { inert: '' } : {})}
       >
-        {held !== null && showing && (
-          <ShowCanvas
-            t={t}
-            doc={held.doc}
-            analysis={held.analysis}
-            pick={show.pick}
-            loadKey={held.key}
-            insets={insets}
-            run={decor === undefined || swap.dim ? undefined : decor}
-            steps={shown?.nodes}
-            answers={current.view?.answers}
-            memories={props.memories}
-            workflows={props.workflows}
-            display={display}
-            host={host}
-            desktop={props.desktop}
-            from={showFrom.current}
-            onExit={() => setCanvasMode('edit')}
-            fitRef={showFit}
-            onLegend={setShowLegend}
-            {...(props.onSettled === undefined ? {} : { onSettled: props.onSettled })}
-          />
-        )}
-        {held !== null && !showing && (
-          <Canvas
-            t={t}
-            doc={held.doc}
-            workflows={props.workflows}
-            analysis={held.analysis}
-            loadKey={held.key}
-            selection={swap.dim ? null : selection}
-            problems={swap.dim ? [] : graph.report}
-            insets={insets}
-            onEdit={edit}
-            onSeal={graph.seal}
-            onSelect={(next) => {
-              // 点中东西：右栏打开看它；点空白处：右栏收起（和模板一样）。
-              setFocusPrompt(false)
-              select(next)
-              setMenu(null)
-              onPanel(next !== null)
-            }}
-            onRequestAdd={requestAdd}
-            onDropSource={(from, at) => void addStep(from, at)}
-            onStarter={() => {}}
-            onSettled={() => {
-              props.onSettled?.()
-              const rects = flyFrom.current
-              flyFrom.current = null
-              if (rects !== null) landEdit(canvasRef.current, rects)
-            }}
-            focusFile={focusFile}
-            onFocusFile={setFocusFile}
-            {...(props.memories === undefined ? {} : { memories: props.memories })}
-            {...(decor === undefined || swap.dim ? {} : { run: decor })}
-            display={display}
-          />
-        )}
+        <HoldWhile hold={swap.busy}>
+          {held !== null && showing && (
+            <ShowCanvas
+              t={t}
+              doc={held.doc}
+              analysis={held.analysis}
+              pick={show.pick}
+              loadKey={held.key}
+              insets={insets}
+              run={decor}
+              steps={shown?.nodes}
+              answers={current.view?.answers}
+              memories={props.memories}
+              workflows={props.workflows}
+              display={display}
+              host={host}
+              desktop={props.desktop}
+              from={showFrom.current}
+              onExit={() => setCanvasMode('edit')}
+              fitRef={showFit}
+              onLegend={setShowLegend}
+              onSettled={() => {
+                // 进展示的起点只用这一回：之后换到别的实例，不再从这里滑过去。
+                showFrom.current = null
+                props.onSettled?.()
+              }}
+            />
+          )}
+          {held !== null && !showing && (
+            <Canvas
+              t={t}
+              doc={held.doc}
+              workflows={props.workflows}
+              analysis={held.analysis}
+              loadKey={held.key}
+              selection={selection}
+              problems={graph.report}
+              insets={insets}
+              onEdit={edit}
+              onSeal={graph.seal}
+              onSelect={(next) => {
+                // 点中东西：右栏打开看它；点空白处：右栏收起（和模板一样）。
+                setFocusPrompt(false)
+                select(next)
+                setMenu(null)
+                onPanel(next !== null)
+              }}
+              onRequestAdd={requestAdd}
+              onDropSource={(from, at) => void addStep(from, at)}
+              onStarter={() => {}}
+              onSettled={() => {
+                props.onSettled?.()
+                const rects = flyFrom.current
+                flyFrom.current = null
+                if (rects !== null) landEdit(canvasRef.current, rects)
+                else uncoverCanvas(canvasRef.current)
+              }}
+              focusFile={focusFile}
+              onFocusFile={setFocusFile}
+              {...(props.memories === undefined ? {} : { memories: props.memories })}
+              {...(decor === undefined ? {} : { run: decor })}
+              display={display}
+            />
+          )}
+        </HoldWhile>
       </div>
 
       <RunTopBar

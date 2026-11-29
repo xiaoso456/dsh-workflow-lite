@@ -1,13 +1,13 @@
 /**
  * dsh-workflow-lite — 右栏、整张图这类大块「换内容」的动效：旧内容（影子）让开淡出、新内容淡入（{@link useSwap}），
- * 收起时的退场（closeOut），切换工作流时旧图多留一会（{@link useSwapHold}）。
+ * 收起时的退场（closeOut）。切换工作流、实例时整张画布的交叉淡化见 useCanvasSwitch.ts。
  *
  * `swappedAt` 记着右栏刚换过内容的时刻：列表那边据此把这一刻的整批增删当成换内容，不放增删动画。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/swap
  */
 
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
 import { whenStill } from './canvasMoving.ts'
 import { EASE, EASE_OUT, REDUCED } from './shared.ts'
@@ -277,63 +277,4 @@ export function useSwap<E extends HTMLElement>(key: string, at: number, view = 0
     }
   }, [key, at, view])
   return ref as RefObject<E>
-}
-
-// ─────────────────────────────────────────────────────────────
-// 切换工作流：旧图多留一会、顶栏左边的药丸展开收缩
-// ─────────────────────────────────────────────────────────────
-
-/** 切换时旧图至少压暗多久再换新的（和 chrome/frame.module.css 里压暗的过渡一致）。 */
-export const SWITCH_HOLD_MS = 170
-
-/**
- * 换一份内容（切换工作流）时，新的还没到、或到得太快，旧的先多留一会儿：
- * `live` 是当前该显示的东西（`key` 变了 = 换了一份）；`loading` 是正在换。
- * 返回 `view`（这一刻真正该画的）与 `dim`（旧的在等新的，外面把它压暗、别让人点）。
- * 新的到了但离开始换还不到 `ms`，就再等到够 `ms`：先压暗、再换内容、再亮回来，是一次完整的呼吸，不是一闪。
- * 同一份内容里的编辑（`key` 不变）原样透传，不等。
- */
-export function useSwapHold<V extends { key: string }>(
-  live: V | null,
-  loading: boolean,
-  ms: number,
-): { view: V | null; dim: boolean } {
-  const shown = useRef<V | null>(null)
-  /** 开始换的时刻；null = 这一轮没经过「正在换」（直接换，不等）。 */
-  const began = useRef<number | null>(null)
-  const [released, setReleased] = useState<string | null>(null)
-  if (loading && began.current === null) began.current = performance.now()
-
-  const held = shown.current
-  let view: V | null
-  let dim = false
-  if (live === null) {
-    view = loading ? held : null
-    dim = loading && view !== null
-  } else if (
-    held === null ||
-    held.key === live.key ||
-    released === live.key ||
-    began.current === null ||
-    REDUCED?.matches === true
-  ) {
-    view = live
-  } else {
-    view = held
-    dim = true
-  }
-  shown.current = view
-
-  const waiting = dim && live !== null ? live.key : null
-  useEffect(() => {
-    if (waiting === null) return
-    const left = Math.max(0, ms - (performance.now() - (began.current ?? 0)))
-    const id = setTimeout(() => setReleased(waiting), left)
-    return () => clearTimeout(id)
-  }, [waiting, ms])
-  // 新的已经画上去了：这一轮结束。
-  useEffect(() => {
-    if (!loading && live !== null && view === live) began.current = null
-  })
-  return { view, dim }
 }

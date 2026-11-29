@@ -40,10 +40,10 @@ import { useScrollbarWidth } from '../kit/scrollbarWidth.ts'
 import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { CoverHost, useCoverCount, ViewCovered } from '../kit/viewCover.ts'
+import { coverCanvas, uncoverCanvas } from '../motion/canvasCover.ts'
 import { ExitSeat, useViewGhost } from '../motion/exits.tsx'
-import { SWITCH_HOLD_MS, useSwapHold } from '../motion/swap.tsx'
+import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { type RunStepFocus, RunView } from '../run/RunView.tsx'
-import { coverCanvas } from '../show/canvasCover.ts'
 import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
 import { ShowCanvas } from '../show/ShowCanvas.tsx'
 import { keepCanvasFocus } from '../show/showFocus.ts'
@@ -93,10 +93,10 @@ export type WorkflowViewProps = PropsRuntime<'conversation.view'> &
   PropsLocale<typeof NS> &
   WorkflowViewInjected
 
-/** 模板编辑的画布层：卸掉时（切到实例视图）留影子淡出；切工作流时压暗、点不了；内容没来先透明。 */
+/** 模板编辑的画布层：卸掉时（切到实例视图）留影子淡出；切工作流时点不了（上面盖着旧图，见 useCanvasSwitch）；内容没来先透明。 */
 function CanvasLayer(props: {
   hidden: boolean
-  dim: boolean
+  busy: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
@@ -106,8 +106,7 @@ function CanvasLayer(props: {
       ref={ref}
       className={frame.canvas}
       data-hidden={props.hidden || undefined}
-      data-dim={props.dim || undefined}
-      {...(props.dim ? { inert: '' } : {})}
+      {...(props.busy ? { inert: '' } : {})}
     >
       {props.children}
     </div>
@@ -151,8 +150,24 @@ function Shell(props: {
   const triggerMarks = useWorkflowTriggerMarks(props.rpc)
   /** 正在看的工作流实例；`null` = 模板编辑。 */
   const [runId, setRunId] = useState<string | null>(null)
-  /** 模板画布的编辑 / 展示模式与展示选择（按工作流记在浏览器里）。 */
-  const show = useShowPrefs(state.name, 'template')
+  const rootRef = useRef<HTMLDivElement>(null)
+  // 切换工作流：旧图原地盖着，新图在底下摆好再交叉淡过去，画布不卸载重建（见 useCanvasSwitch）。
+  const canvasLive =
+    state.phase === 'ready' && state.doc !== null && analysis !== null
+      ? {
+          key: `${state.name ?? ''}#${state.loadSeq}`,
+          name: state.name,
+          doc: state.doc,
+          analysis,
+        }
+      : null
+  const canvasSwitch = useCanvasSwitch(rootRef, canvasLive, state.phase === 'loading')
+  const shown = canvasSwitch.view
+  /**
+   * 模板画布的编辑 / 展示模式与展示选择（按工作流记在浏览器里）。按画布上正画着的那张图取：
+   * 切工作流时新的还在读、旧图还留着，不能先按新图的模式、开关把旧图重画一遍（盖上副本之前就跳了）。
+   */
+  const show = useShowPrefs(shown?.name ?? state.name, 'template')
   const showing = runId === null && show.mode === 'show'
   /** 打开实例时要选中的那一步（工作流中心「在画布上看这一步」）；每次请求一个新对象。 */
   const [runStep, setRunStep] = useState<RunStepFocus | null>(null)
@@ -237,7 +252,6 @@ function Shell(props: {
       quiet: covered,
     })
   const flow = useReactFlow()
-  const rootRef = useRef<HTMLDivElement>(null)
   usePanThrough(rootRef)
   const { theme, themeVars, look, board } = useViewTheme({ rootRef })
   useScrollbarWidth(rootRef)
@@ -412,14 +426,7 @@ function Shell(props: {
     () => agentCatalog(props.rpc, props.session),
     [props.rpc, props.session],
   )
-  // 切换工作流：加载这一小段旧图留着（压暗），新图到了再换，画布不卸载重建。
   const live = state.phase === 'ready' || state.phase === 'loading'
-  const canvasLive =
-    state.phase === 'ready' && doc !== null && analysis !== null
-      ? { key: `${state.name ?? ''}#${state.loadSeq}`, name: state.name, doc, analysis }
-      : null
-  const canvasHold = useSwapHold(canvasLive, state.phase === 'loading', SWITCH_HOLD_MS)
-  const shown = canvasHold.view
   const openHub = (): void => {
     const workflow = shown?.name ?? state.name
     if (runId !== null) setHubFocus({ kind: 'run', id: runId })
@@ -507,62 +514,69 @@ function Shell(props: {
                 <TriggerContext.Provider value={triggerScene}>
                   <CanvasLayer
                     hidden={state.phase === 'loading' && shown === null}
-                    dim={canvasHold.dim}
+                    busy={canvasSwitch.busy}
                   >
-                    {shown !== null && showing && (
-                      <ShowCanvas
-                        t={t}
-                        doc={shown.doc}
-                        analysis={shown.analysis}
-                        pick={show.pick}
-                        loadKey={shown.key}
-                        insets={insets}
-                        memories={memories.entries}
-                        workflows={wf.catalog?.workflows}
-                        display={canvasDisplay}
-                        host={host}
-                        desktop={props.desktop}
-                        from={showFrom.current}
-                        onExit={() => setCanvasMode('edit')}
-                        fitRef={showFit}
-                        onLegend={setShowLegend}
-                        onSettled={() => setTemplateSettled(true)}
-                      />
-                    )}
-                    {shown !== null && !showing && (
-                      <Canvas
-                        t={t}
-                        doc={shown.doc}
-                        workflows={wf.catalog?.workflows}
-                        analysis={shown.analysis}
-                        loadKey={shown.key}
-                        {...(shown.name === null ? {} : { viewKey: shown.name })}
-                        selection={state.selection}
-                        problems={state.problems}
-                        insets={insets}
-                        onEdit={wf.edit}
-                        onSeal={wf.seal}
-                        onSelect={select}
-                        onRequestAdd={requestAdd}
-                        onDropSource={(source, at) => void addStep(source, at)}
-                        onSettled={() => {
-                          setTemplateSettled(true)
-                          const rects = flyFrom.current
-                          flyFrom.current = null
-                          if (rects !== null) landEdit(rootRef.current, rects)
-                        }}
-                        onStarter={() => {
-                          wf.edit({ type: 'addGraph', ...starterGraph(t) })
-                          fitSoon()
-                        }}
-                        focusFile={focusFile}
-                        onFocusFile={onFocusFile}
-                        onMemory={toggleMemory}
-                        memories={memories.entries}
-                        workflow={state.name}
-                        display={canvasDisplay}
-                      />
-                    )}
+                    <HoldWhile hold={canvasSwitch.busy}>
+                      {shown !== null && showing && (
+                        <ShowCanvas
+                          t={t}
+                          doc={shown.doc}
+                          analysis={shown.analysis}
+                          pick={show.pick}
+                          loadKey={shown.key}
+                          insets={insets}
+                          memories={memories.entries}
+                          workflows={wf.catalog?.workflows}
+                          display={canvasDisplay}
+                          host={host}
+                          desktop={props.desktop}
+                          from={showFrom.current}
+                          onExit={() => setCanvasMode('edit')}
+                          fitRef={showFit}
+                          onLegend={setShowLegend}
+                          onSettled={() => {
+                            // 进展示的起点只用这一回：之后换到别的展示中的工作流，不再从这里滑过去。
+                            showFrom.current = null
+                            setTemplateSettled(true)
+                          }}
+                        />
+                      )}
+                      {shown !== null && !showing && (
+                        <Canvas
+                          t={t}
+                          doc={shown.doc}
+                          workflows={wf.catalog?.workflows}
+                          analysis={shown.analysis}
+                          loadKey={shown.key}
+                          {...(shown.name === null ? {} : { viewKey: shown.name })}
+                          selection={state.selection}
+                          problems={state.problems}
+                          insets={insets}
+                          onEdit={wf.edit}
+                          onSeal={wf.seal}
+                          onSelect={select}
+                          onRequestAdd={requestAdd}
+                          onDropSource={(source, at) => void addStep(source, at)}
+                          onSettled={() => {
+                            setTemplateSettled(true)
+                            const rects = flyFrom.current
+                            flyFrom.current = null
+                            if (rects !== null) landEdit(rootRef.current, rects)
+                            else uncoverCanvas(rootRef.current)
+                          }}
+                          onStarter={() => {
+                            wf.edit({ type: 'addGraph', ...starterGraph(t) })
+                            fitSoon()
+                          }}
+                          focusFile={focusFile}
+                          onFocusFile={onFocusFile}
+                          onMemory={toggleMemory}
+                          memories={memories.entries}
+                          workflow={state.name}
+                          display={canvasDisplay}
+                        />
+                      )}
+                    </HoldWhile>
                   </CanvasLayer>
 
                   {state.phase === 'idle' && wf.catalog !== null && <Welcome t={t} wf={wf} />}

@@ -15,13 +15,6 @@
   pointer-events: none;
 }
 
-/* 切换工作流：旧图压暗留着（点不了），新图到了再亮回来——不卸载重建，画布不闪。 */
-.canvas[data-dim] {
-  opacity: 0.4;
-  transition-duration: 160ms;
-  pointer-events: none;
-}
-
 /* ── 属性面板（右）────────────────────────────────────────── */
 
 .inspector {
