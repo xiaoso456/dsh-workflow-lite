@@ -264,6 +264,66 @@
           }
         ]
       }
+    },
+    "0.12.0": {
+      "zh": {
+        "headline": "画布新增展示模式，只看流程、进度和产出",
+        "items": [
+          {
+            "icon": "eye",
+            "tone": "blue",
+            "title": "展示模式",
+            "text": "步骤自动排成一条主线"
+          },
+          {
+            "icon": "sliders",
+            "tone": "teal",
+            "title": "挑选显示内容",
+            "text": "只看流程、产出或看板"
+          },
+          {
+            "icon": "activity",
+            "tone": "gold",
+            "title": "进度一眼看清",
+            "text": "实例默认展示，状态实时更新"
+          },
+          {
+            "icon": "sparkle",
+            "tone": "green",
+            "title": "条件交接一目了然",
+            "text": "线上小记号，点开看具体内容"
+          }
+        ]
+      },
+      "en": {
+        "headline": "View mode: flow, progress and outputs",
+        "items": [
+          {
+            "icon": "eye",
+            "tone": "blue",
+            "title": "View mode",
+            "text": "Steps line up in one clean flow"
+          },
+          {
+            "icon": "sliders",
+            "tone": "teal",
+            "title": "Choose what shows",
+            "text": "Flow only, outputs or boards"
+          },
+          {
+            "icon": "activity",
+            "tone": "gold",
+            "title": "Runs at a glance",
+            "text": "Opens in view mode, status live"
+          },
+          {
+            "icon": "sparkle",
+            "tone": "green",
+            "title": "Marked conditions",
+            "text": "Marks open conditions & handoffs"
+          }
+        ]
+      }
     }
   }
 }

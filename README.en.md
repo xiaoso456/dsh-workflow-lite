@@ -70,7 +70,7 @@ A condition on an edge is just a sentence, judged by the model at run time, with
 
 ### Follow long tasks
 
-Turn on **Record run state** in **Workflow settings** and progress shows on the canvas as it happens. With canvas display (beta), dashboards, logs and tables update during the run, and every round of a loop can be reviewed and compared. Run records are managed in the **Workflow hub**, opened from the top-left corner of the canvas.
+Turn on **Record run state** in **Workflow settings** and progress shows on the canvas as it happens; runs open in **View** mode, showing just the flow, progress and outputs. With canvas display (beta), dashboards, logs and tables update during the run, and every round of a loop can be reviewed and compared. Run records are managed in the **Workflow hub**, opened from the top-left corner of the canvas.
 
 ## Usage
 
@@ -89,6 +89,7 @@ Describe the flow in one sentence in the conversation (see the use cases above f
 | Feature | Description |
 |---|---|
 | Canvas editing | Drag steps and connect them, with pass / fail branches and loops; tidy the layout in one click |
+| View mode | Press E for a read-only canvas: steps line up in one flow, with materials, outputs and boards docked beside them; pick which kinds of cards to show; runs open in this mode by default |
 | Resources | Attach files, folders, URLs or Skills that a step reads or writes |
 | Pre-run questions | Collect the information a run needs from the user; answers are passed to the model with the plan |
 | Model co-editing | The model can create and edit workflows directly, and the canvas updates live |

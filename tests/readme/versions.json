@@ -3,27 +3,15 @@
   "stops": [
     {
       "version": "0.1.0",
-      "to": "0.3.0",
+      "to": "0.6.0",
+      "label": "v0.1~0.6",
       "zh": {
         "title": "画布编排",
-        "lines": ["分支、循环、版本", "文件预览"]
+        "lines": ["分支、循环、版本", "导入导出、导出 Skill"]
       },
       "en": {
         "title": "Canvas flows",
-        "lines": ["Branches and loops", "File previews"]
-      }
-    },
-    {
-      "version": "0.4.0",
-      "to": "0.6.0",
-      "label": "v0.4~0.6",
-      "zh": {
-        "title": "分享与导出",
-        "lines": ["导入导出、导出 Skill", "弹簧动效、瑞士主题"]
-      },
-      "en": {
-        "title": "Share & Skills",
-        "lines": ["Import, export, Skill", "Motion, Swiss theme"]
+        "lines": ["Branches and loops", "Export as a Skill"]
       }
     },
     {
@@ -74,6 +62,17 @@
         "title": "Triggers",
         "tag": "Beta",
         "lines": ["Schedule, watch, HTTP", "May break in updates"]
+      }
+    },
+    {
+      "version": "0.12.0",
+      "zh": {
+        "title": "展示模式",
+        "lines": ["流程排成一条主线", "只看进度和产出"]
+      },
+      "en": {
+        "title": "View mode",
+        "lines": ["Flow in one clean line", "Progress and outputs"]
       }
     }
   ]
