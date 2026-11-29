@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { cutEnds } from '../../src/client/model/showCuts.ts'
 import { chipWidth, markParts } from '../../src/client/model/showLanes.ts'
 import {
   type DockWidth,
@@ -515,6 +516,47 @@ describe('展示布局：停靠', () => {
     expect(out.steps.find((s) => s.id === 'a')?.marks).toEqual({ memory: false, files: 1 })
     expect(out.steps.find((s) => s.id === 'b')?.marks).toEqual({ memory: true, files: 0 })
   })
+
+  it('记忆藏起来时上沿骑一朵小云：上方的停靠条从小云顶上起', () => {
+    const G = SHOW_GEO
+    const lowest = (pick: ShowPick): number => {
+      const out = layout(base(), pick)
+      const b = out.steps.find((s) => s.id === 'b') as (typeof out.steps)[number]
+      const above = out.docks.filter((d) => d.step === 'b' && d.side === 'above')
+      return b.y - Math.max(...above.map((d) => d.y + d.h))
+    }
+    expect(lowest({ types: ['resource', 'input', 'memory'], desc: false, split: true })).toBe(
+      G.dockOff,
+    )
+    expect(lowest({ types: ['resource', 'input'], desc: false, split: true })).toBe(
+      G.dockOff + G.markRise,
+    )
+  })
+
+  it('同一列上下两步：给上一步下沿的文件小猫、下一步上沿的记忆小云留出地方', () => {
+    const G = SHOW_GEO
+    const out = layout(
+      doc(
+        [
+          step('a'),
+          step('b', { x: 0, y: 0 }),
+          step('c', { x: 0, y: 100 }),
+          resource('out'),
+          resource('lessons', {
+            items: [],
+            preset: { kind: 'memory', memory: 'lessons', type: 'step' },
+          }),
+        ],
+        [edge('a', 'b'), edge('a', 'c'), edge('b', 'out'), edge('c', 'lessons')],
+      ),
+      FLOW,
+    )
+    const b = out.steps.find((s) => s.id === 'b') as (typeof out.steps)[number]
+    const c = out.steps.find((s) => s.id === 'c') as (typeof out.steps)[number]
+    expect(b.marks.files).toBe(1)
+    expect(c.marks.memory).toBe(true)
+    expect(c.y - (b.y + b.h)).toBe(G.markDrop + G.laneGap + G.markRise)
+  })
 })
 
 describe('展示布局：折行', () => {
@@ -729,6 +771,27 @@ describe('展示布局：展台', () => {
     expect(asFile.boards).toEqual([])
     expect(asFile.docks.map((dock) => dock.id)).toEqual(['x'])
     expect(layout(d, FLOW).steps[0]?.marks.files).toBe(1)
+  })
+})
+
+describe('断开画的线的条件签', () => {
+  const s = { x: 0, y: 0, w: 168, h: 40 }
+  const t = { x: 0, y: 200, w: 168, h: 40 }
+  // 卡片下沿右边骑着的文件小猫。
+  const cat = { x: 109, y: 40, w: 46, h: 16 }
+  const plan = { s, t, outX: 180, inX: -12, down: true, chipW: 76 }
+
+  it('折着的通过 / 未通过只露一张脸：旁边有东西时往下找，不离开竖线', () => {
+    const ends = cutEnds({ ...plan, fold: true }, [cat])
+    expect(ends.chip?.[0]).toBe(plan.outX)
+    expect((ends.chip?.[1] ?? 0) - 11).toBeGreaterThanOrEqual(cat.y + cat.h)
+  })
+
+  it('展开的签可以左右挪一点，仍盖住竖线', () => {
+    const ends = cutEnds({ ...plan, fold: false }, [cat])
+    const x = ends.chip?.[0] ?? 0
+    expect(x).not.toBe(plan.outX)
+    expect(Math.abs(x - plan.outX)).toBeLessThan(plan.chipW / 2)
   })
 })
 

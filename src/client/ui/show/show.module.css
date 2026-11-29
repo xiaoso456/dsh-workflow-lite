@@ -436,18 +436,15 @@ path.line[data-lit="true"] {
   padding-right: 22px;
 }
 
-.marks {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
-}
-
-.mark {
-  display: inline-flex;
-  gap: 2px;
-  align-items: center;
-  font-size: var(--wl-fs-micro);
-  font-variant-numeric: tabular-nums;
+/* 记忆小云：骑在卡片上沿左边，冒出上沿的高度布局按 SHOW_GEO.markRise 留了；一圈面板色把它和卡片描边分开。 */
+.memoryMark {
+  position: absolute;
+  top: -10px;
+  left: 12px;
+  z-index: 1;
+  display: block;
+  color: var(--wl-memory);
+  --wl-face-gap: var(--wl-panel);
 }
 
 /*

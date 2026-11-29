@@ -95,6 +95,11 @@
   --wl-io-update: light-dark(var(--wl-l-update), var(--wl-d-update));
   --wl-io-read: light-dark(var(--wl-l-read), var(--wl-d-read));
 
+  /* 展示画布步骤卡下沿的文件小猫（每套主题同一组值）。 */
+  --wl-cat: light-dark(var(--wl-l-cat), var(--wl-d-cat));
+  --wl-cat-back: light-dark(var(--wl-l-cat-back), var(--wl-d-cat-back));
+  --wl-cat-eye: light-dark(var(--wl-l-cat-eye), var(--wl-d-cat-eye));
+
   /*
    * 资源卡：纸面接近面板色（干净），靠左侧的类型签、折角和平铺的描边和步骤卡分开；
    * 类型签与折角背面用一档很淡的石板色。它连着的线才有鲜明的颜色。

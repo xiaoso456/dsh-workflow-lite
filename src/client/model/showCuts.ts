@@ -60,6 +60,8 @@ export interface CutPlan {
   /** 目标在后面的排：出发一头往下走、到达一头从上方来（跨排的回边反过来）。 */
   down: boolean
   chipW: number | null
+  /** 字折在脸后面（通过、未通过）：平时只露一张小脸，得落在竖线上，不左右挪。 */
+  fold: boolean
 }
 
 /** 两头停在哪（y 各按自己那一排的骨架坐标）。 */
@@ -93,10 +95,10 @@ export function cutEnds(plan: CutPlan, busy: Box[]): CutEnds {
 }
 
 function chipSpot(plan: CutPlan, w: number, busy: readonly Box[]): Box {
-  const { s, outX, down } = plan
-  // 左右挪的时候签仍要盖住竖线。
+  const { s, outX, down, fold } = plan
+  // 左右挪的时候签仍要盖住竖线；折着的只露一张脸，挪开就离了线，只往外找。
   const shifts = [0]
-  for (let d = STEP; d <= w / 2 - 10; d += STEP) shifts.push(-d, d)
+  if (!fold) for (let d = STEP; d <= w / 2 - 10; d += STEP) shifts.push(-d, d)
   const at = (i: number, dx: number): Box => ({
     x: outX + dx - w / 2,
     y: down ? s.y + s.h + CHIP_GAP + i * STEP : s.y - CHIP_GAP - CHIP_H - i * STEP,

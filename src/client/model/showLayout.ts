@@ -45,6 +45,7 @@ import {
   type Lane,
   type LaneAsk,
   laneUp,
+  markParts,
   placeChip,
 } from './showLanes.ts'
 import { curve, leadPath, orthPath, type Pt, polyLength } from './showPaths.ts'
@@ -283,9 +284,17 @@ function skeleton(
   for (const list of [...above.values(), wideList]) {
     list.sort((a, b) => ABOVE_ORDER[a.kind] - ABOVE_ORDER[b.kind])
   }
-  const stack = (list: Placed[]): Stack => stackDocks(list, dockWidth, G.stepW, G.dockOff)
-  const aboveStack = new Map([...above].map(([id, list]) => [id, stack(list)]))
-  const belowStack = new Map([...below].map(([id, list]) => [id, stack(list)]))
+  const marksOf = (id: string): ShowMarks => sorted.marks.get(id) ?? EMPTY_MARKS
+  // 上沿骑着记忆小云的步骤，上方的停靠条从小云顶上再起。
+  const stack = (list: Placed[], start: number): Stack =>
+    stackDocks(list, dockWidth, G.stepW, start)
+  const aboveStack = new Map(
+    [...above].map(([id, list]) => [
+      id,
+      stack(list, G.dockOff + (marksOf(id).memory ? G.markRise : 0)),
+    ]),
+  )
+  const belowStack = new Map([...below].map(([id, list]) => [id, stack(list, G.dockOff)]))
   const wide =
     wideList.length === 0
       ? null
@@ -310,8 +319,11 @@ function skeleton(
 
   // 一列一列排，每一步想和前置的中线齐平。
   const tileH = G.stepH + (pick.desc ? G.descH : 0)
-  const aboveH = (id: string): number => (aboveStack.get(id) ?? NO_STACK).height
-  const belowH = (id: string): number => (belowStack.get(id) ?? NO_STACK).height
+  // 骑在卡边上的记号也占地方：没有停靠条时，上下至少留出小云、小猫的高。
+  const aboveH = (id: string): number =>
+    Math.max((aboveStack.get(id) ?? NO_STACK).height, marksOf(id).memory ? G.markRise : 0)
+  const belowH = (id: string): number =>
+    Math.max((belowStack.get(id) ?? NO_STACK).height, marksOf(id).files > 0 ? G.markDrop : 0)
   const center = new Map<string, number>()
   const columns: string[][] = []
   for (const id of order) {
@@ -572,6 +584,14 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       for (const { off, x, w } of (sk.below.get(id) ?? NO_STACK).slots) {
         out.push({ x: box.x + x, y: box.y + box.h + off, w, h: G.dockH })
       }
+      const marks = sk.sorted.marks.get(id) ?? EMPTY_MARKS
+      if (marks.memory) {
+        out.push({ x: box.x + G.memoryLeft, y: box.y - G.markRise, w: G.memoryW, h: G.markRise })
+      }
+      if (marks.files > 0) {
+        const x = box.x + box.w - G.markRight - G.markW
+        out.push({ x, y: box.y + box.h, w: G.markW, h: G.markDrop })
+      }
     }
     return out
   }
@@ -621,8 +641,10 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const row = rowOf(ss)
     const rowBusy = busy.get(row) ?? busyOf(row)
     busy.set(row, rowBusy)
-    const chipW = chipWidth(makeLine(flow))
-    const ends = cutEnds({ s, t, outX, inX, down: !flow.back, chipW }, rowBusy)
+    const line = makeLine(flow)
+    const chipW = chipWidth(line)
+    const { fold } = markParts(line)
+    const ends = cutEnds({ s, t, outX, inX, down: !flow.back, chipW, fold }, rowBusy)
     const reach = chipW === null ? 4 : chipW / 2 + 40
     stubs[row]?.push({
       x1: outX - reach,

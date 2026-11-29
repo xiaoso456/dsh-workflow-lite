@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 展示画布线上的小脸：交接说明的气泡、通过、未通过、自定义条件各一张，图例里也用它。
+ * dsh-workflow-lite — 展示画布的小脸：线上交接说明的气泡、通过、未通过、自定义条件各一张，图例里也用它；
+ * 步骤卡上沿那朵记忆小云（记忆没显示时）也是这一家。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/LineFace
  */
@@ -7,7 +8,7 @@
 import { cx } from './cx.ts'
 import css from './lineFace.module.css'
 
-export type LineFaceKind = 'note' | 'pass' | 'fail' | 'custom'
+export type LineFaceKind = 'note' | 'pass' | 'fail' | 'custom' | 'memory'
 
 /** 眼睛：两颗竖胶囊、笑成 ^^、× ×。 */
 type Eyes = 'dots' | 'happy' | 'cross'
@@ -43,6 +44,15 @@ const FACES: Record<LineFaceKind, FaceShape> = {
     cx: 13.3,
     cy: 10.9,
     gap: 5.4,
+  },
+  // 记忆：一朵圆鼓鼓的小云，右边一个大鼓包、左边一个小鼓包，底边平。眼睛落在大鼓包下面、云肚子偏右，
+  // 比别的几张低一些。
+  memory: {
+    body: 'M7.2 20.4h10.2a4.3 4.3 0 0 0 1.1-8.5a5.6 5.6 0 0 0-10.8-1.6a5.1 5.1 0 0 0-.5 10.1z',
+    eyes: 'dots',
+    cx: 13.6,
+    cy: 14.2,
+    gap: 5.6,
   },
 }
 

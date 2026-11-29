@@ -1,5 +1,6 @@
 /**
- * dsh-workflow-lite — 展示画布上的一张步骤块：序号角片、标题行（外观、名字、记忆与文件个数、运行状态）、可选的说明。
+ * dsh-workflow-lite — 展示画布上的一张步骤块：序号角片、标题行（外观、名字、运行状态）、可选的说明；
+ * 记忆、文件没显示出来时，卡片上沿骑一朵记忆小云、下沿骑一只文件小猫。
  *
  * 悬停、短卡开着、亮起都靠属性（`lit` / `peek` / `outLit`）：这几个没变的块不跟着重渲染，
  * 悬停一条线或一张卡时只有亮起、熄灭的那几块动。
@@ -18,9 +19,10 @@ import { RunChip } from '../faces/RunChip.tsx'
 import { RUN_TEXT } from '../faces/runFace.ts'
 import { tintStyle } from '../faces/tint.ts'
 import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
+import { LineFace } from '../kit/LineFace.tsx'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { FadeRing } from '../motion/marks.tsx'
+import { ShowFilesCat } from './ShowFilesCat.tsx'
 import css from './show.module.css'
 import { type EnterOffset, NO_HOVER, placed, type ShowHover } from './showHover.ts'
 import { descOf, labelOf } from './showText.ts'
@@ -95,31 +97,6 @@ export const ShowStep = memo(function ShowStep(props: {
         <StepMark look={look} />
         {/* 名字被省略时不另弹提示：悬停弹出的短卡里写全。 */}
         <span className={face.title}>{labelOf(node.id, node.data.label)}</span>
-        {(marks.memory || marks.files > 0) && (
-          <span className={css.marks}>
-            {marks.memory && (
-              <span
-                className={css.mark}
-                role="img"
-                aria-label={t('show.mark.memory')}
-                style={{ color: 'var(--wl-memory)' }}
-              >
-                <Icon name="memory" size={12} />
-              </span>
-            )}
-            {marks.files > 0 && (
-              <span
-                className={css.mark}
-                role="img"
-                aria-label={t('show.mark.files').replace('{n}', String(marks.files))}
-                style={{ color: 'var(--wl-kind-file)' }}
-              >
-                <Icon name="file" size={12} />
-                {marks.files}
-              </span>
-            )}
-          </span>
-        )}
         {state !== undefined && (
           <RunChip
             status={state.status}
@@ -134,6 +111,25 @@ export const ShowStep = memo(function ShowStep(props: {
         )}
       </div>
       {props.desc && <p className={cx(face.body, css.stepDesc)}>{descOf(node)}</p>}
+      {/* 藏起来的类型骑在卡边上：记忆小云在上沿左边，文件小猫在下沿右边；短卡开着时跟着选中。 */}
+      {marks.memory && (
+        <span
+          className={css.memoryMark}
+          role="img"
+          aria-label={t('show.mark.memory')}
+          data-wl-tip={props.peek ? undefined : t('show.mark.memory')}
+          data-testid="wl-show-memory-mark"
+        >
+          <LineFace kind="memory" hot={props.peek} />
+        </span>
+      )}
+      {marks.files > 0 && (
+        <ShowFilesCat
+          count={marks.files}
+          peek={props.peek}
+          label={t('show.mark.files').replace('{n}', String(marks.files))}
+        />
+      )}
     </div>
   )
 })

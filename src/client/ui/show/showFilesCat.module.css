@@ -1,0 +1,318 @@
+/**
+ * dsh-workflow-lite — 展示画布步骤卡下沿的文件小猫（ShowFilesCat.tsx）。
+ *
+ * 骑在卡片下沿右边：一半在卡里、一半垂到卡外（布局按 SHOW_GEO 的 markDrop / markRight / markW 留了地方）。
+ * 颜色是 `--wl-cat*`（每套主题同一组值）；隔开圈、缝是面板色。
+ * 状态：自己被指着（`:hover`）是悬停的动效；这一步的短卡开着（`data-peek`）是选中。只动 transform 和 opacity。
+ */
+
+.cat {
+  position: absolute;
+  top: calc(100% - 10.5px);
+  right: 28px;
+  z-index: 1;
+  display: block;
+  width: 21px;
+  height: 21px;
+}
+
+.face {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ── 各层 ── */
+
+.gap,
+.seam {
+  fill: var(--wl-panel);
+  stroke: var(--wl-panel);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gap {
+  stroke-width: 3.2;
+}
+
+.seam {
+  stroke-width: 2.4;
+}
+
+/* 遮罩里黑的地方挖掉：主体外扩一圈（和缝一样宽）。 */
+.cut {
+  fill: black;
+  stroke: black;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gapTail {
+  fill: none;
+  stroke: var(--wl-panel);
+  stroke-width: 5.5;
+  stroke-linecap: round;
+}
+
+.tail {
+  fill: none;
+  stroke: var(--wl-cat);
+  stroke-width: 2.3;
+  stroke-linecap: round;
+}
+
+.solid {
+  fill: var(--wl-cat);
+}
+
+.back {
+  fill: var(--wl-cat-back);
+}
+
+/* ── 整只：悬停、选中时放大一点；选中时脑袋往眨眼那边回正一点（仍略微左歪） ── */
+
+.fig {
+  transform-box: fill-box;
+  transform-origin: 40% 85%;
+  transition:
+    scale 320ms var(--wl-spring),
+    rotate 420ms var(--wl-spring);
+}
+
+.cat:is(:hover, [data-peek]) .fig {
+  scale: 1.13;
+}
+
+.cat[data-peek] .fig {
+  rotate: 2.5deg;
+}
+
+/* ── 耳朵：悬停左耳抖一下，选中右耳往外撇 ── */
+
+.earL {
+  transform-box: fill-box;
+  transform-origin: 100% 100%;
+}
+
+.earR {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+  transition: rotate 380ms var(--wl-spring) 40ms;
+}
+
+.cat:hover .earL {
+  animation: twitch 460ms 1;
+}
+
+.cat[data-peek] .earR {
+  rotate: 9deg;
+}
+
+/* ── 眼睛：悬停眨一下；选中时右眼上眼皮落下来——胶囊收到下半截、淡掉，同一处的闭眼弧线从扁到弯弹出来 ── */
+
+.eyes {
+  fill: var(--wl-cat-eye);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+
+.cat:hover .eyes {
+  animation: blink 520ms 1;
+}
+
+.cat[data-peek] .eyes {
+  animation: none;
+}
+
+.eyeL {
+  transform-box: fill-box;
+  transform-origin: 50% 70%;
+  transition: scale 360ms var(--wl-spring) 60ms;
+}
+
+.cat[data-peek] .eyeL {
+  scale: 1 0.9;
+}
+
+.eyeR {
+  transform-box: fill-box;
+  transform-origin: 50% 72%;
+  transition:
+    scale 260ms var(--wl-spring) 70ms,
+    opacity 40ms linear 60ms;
+}
+
+.cat[data-peek] .eyeR {
+  opacity: 0;
+  scale: 1.05 0.1;
+  transition:
+    scale 110ms cubic-bezier(0.55, 0, 0.9, 0.6),
+    opacity 30ms linear 95ms;
+}
+
+.lid {
+  fill: none;
+  stroke: var(--wl-cat-eye);
+  stroke-width: 1.35;
+  stroke-linecap: round;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: 50% 0%;
+  scale: 1 0.15;
+  transition:
+    scale 80ms ease-in,
+    opacity 50ms linear 20ms;
+}
+
+.cat[data-peek] .lid {
+  opacity: 1;
+  scale: 1;
+  transition:
+    scale 360ms var(--wl-spring) 100ms,
+    opacity 30ms linear 95ms;
+}
+
+/* ── 后面那只：平时只露耳朵；悬停、选中时往左探出、歪头，眼睛这时才淡进来 ── */
+
+.sheet {
+  transform-box: fill-box;
+  transform-origin: 70% 100%;
+  transition:
+    translate 420ms var(--wl-spring),
+    rotate 420ms var(--wl-spring);
+}
+
+.cat:is(:hover, [data-peek]) .sheet {
+  translate: -6.8px 0.4px;
+  rotate: 9deg;
+}
+
+.backEyes {
+  fill: var(--wl-cat-eye);
+  opacity: 0;
+  transition: opacity 160ms linear;
+}
+
+.cat:is(:hover, [data-peek]) .backEyes {
+  opacity: 0.75;
+  transition-delay: 80ms;
+}
+
+/* ── 尾巴：只有一条、只绕尾巴根转（两条交替会闪）。平时卷在身子左下，尖儿往上勾 ── */
+
+.swing,
+.wag {
+  transform-box: view-box;
+  transform-origin: 4.6px 18.8px;
+}
+
+.swing {
+  rotate: 30deg;
+  transition: rotate 520ms var(--wl-spring);
+}
+
+/* 一个文件：悬停时往上甩一下、回弹就停。 */
+.cat:hover .wag {
+  animation: wag 620ms 1;
+}
+
+/* 多个文件：和后面那只用同一条弹簧、一样长，一起出来、一起停稳；落到它脚下托着它，停稳后不再甩。 */
+.face[data-many] .swing {
+  transition: rotate 420ms var(--wl-spring);
+}
+
+.cat:is(:hover, [data-peek]) .face[data-many] .swing {
+  rotate: 15deg;
+}
+
+.cat:hover .face[data-many] .wag {
+  animation: none;
+}
+
+/* ── ×N：和运行状态圆点右下角的轮数同一个样子 ── */
+
+.count {
+  position: absolute;
+  top: 13px;
+  left: 15px;
+  padding: 0 3px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-panel);
+  color: var(--wl-text-2);
+  font-size: 9px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+  white-space: nowrap;
+  transition:
+    translate 320ms var(--wl-spring),
+    color 120ms linear;
+}
+
+.cat:is(:hover, [data-peek]) .count {
+  translate: 2px 1px;
+  color: var(--wl-text);
+}
+
+@keyframes wag {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+
+  30% {
+    rotate: 18deg;
+  }
+
+  65% {
+    rotate: -10deg;
+  }
+}
+
+@keyframes blink {
+  0%,
+  60%,
+  100% {
+    scale: 1 1;
+  }
+
+  80% {
+    scale: 1 0.12;
+  }
+}
+
+@keyframes twitch {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+
+  35% {
+    rotate: -14deg;
+  }
+
+  70% {
+    rotate: 4deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fig,
+  .earR,
+  .eyeL,
+  .eyeR,
+  .lid,
+  .sheet,
+  .swing,
+  .face[data-many] .swing,
+  .count {
+    transition: opacity 120ms linear;
+  }
+
+  .cat:hover :is(.eyes, .earL, .wag) {
+    animation: none;
+  }
+}
