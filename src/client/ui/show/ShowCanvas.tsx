@@ -67,6 +67,7 @@ import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
 import { uncoverCanvas } from '../motion/canvasCover.ts'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import { finishCssAnimations } from '../motion/shared.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
@@ -282,9 +283,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     if (!ready) return
     const wrap = wrapRef.current
     if (enter !== null && wrap !== null) {
-      for (const box of wrap.querySelectorAll('[data-box]')) {
-        for (const one of box.getAnimations()) if (one instanceof CSSAnimation) one.finish()
-      }
+      finishCssAnimations((target) => target.hasAttribute('data-box') && wrap.contains(target))
     }
     uncoverCanvas(wrap?.parentElement)
   }, [ready])

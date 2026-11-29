@@ -17,6 +17,21 @@ export function seen(band: [number, number], top: number, height: number): boole
   return top + height >= band[0] && top <= band[1]
 }
 
+/**
+ * 把页面上作用在 `owns` 认的元素上的 CSS 动画直接放完（卡片、线的入场在藏着时已经放过一截，露出来时不再重放）。
+ * 一直循环的（运行中步骤的呼吸光环、光点）没有尽头：`finish()` 会抛错，也不用放完，跳过。
+ * 一次取完整页的动画，不逐个元素问（每问一次都要先把样式算一遍）。
+ */
+export function finishCssAnimations(owns: (target: Element) => boolean): void {
+  for (const one of document.getAnimations()) {
+    if (!(one instanceof CSSAnimation)) continue
+    const effect = one.effect as KeyframeEffect | null
+    if (effect === null || effect.target === null) continue
+    if (effect.getComputedTiming().endTime === Number.POSITIVE_INFINITY) continue
+    if (owns(effect.target)) one.finish()
+  }
+}
+
 /** 删掉的项留下的影子：列表再量各项时跳过它们。 */
 export const leaving = new WeakSet<Element>()
 

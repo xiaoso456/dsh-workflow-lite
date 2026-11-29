@@ -18,7 +18,7 @@
 
 import { ghostClone } from '../kit/ghost.ts'
 import css from './canvasCover.module.css'
-import { REDUCED } from './shared.ts'
+import { finishCssAnimations, REDUCED } from './shared.ts'
 
 /** 编辑、展示两种画布的外层。 */
 const CANVAS = '[data-testid="wl-canvas"], [data-testid="wl-show"]'
@@ -175,18 +175,7 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
   const canvas = liveCanvas(layer)
   const renderer = liveRenderer(layer)
   // 藏着时卡片、线自己的入场已经放过了一截：直接放完，整张图只随这一层淡入。
-  // 一次取完整页的动画，不逐个元素问（每问一次都要先把样式算一遍）。
-  if (canvas !== null) {
-    for (const one of document.getAnimations()) {
-      if (!(one instanceof CSSAnimation)) continue
-      const effect = one.effect as KeyframeEffect | null
-      // 一直循环的（运行中的光点、呼吸灯）没有尽头，放不完，也不用放完。
-      if (effect === null || effect.getComputedTiming().endTime === Number.POSITIVE_INFINITY)
-        continue
-      const target = effect.target
-      if (target !== null && canvas.contains(target)) one.finish()
-    }
-  }
+  if (canvas !== null) finishCssAnimations((target) => canvas.contains(target))
   const from = state.dim === null ? 1 : Number(getComputedStyle(cover).opacity)
   state.dim?.cancel()
   cover.setAttribute(LEAVING, '')

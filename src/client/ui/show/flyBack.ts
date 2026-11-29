@@ -22,7 +22,7 @@
  */
 
 import { cardMeasured as measured, uncoverCanvas } from '../motion/canvasCover.ts'
-import { EASE, REDUCED } from '../motion/shared.ts'
+import { EASE, finishCssAnimations, REDUCED } from '../motion/shared.ts'
 import css from './show.module.css'
 
 /** 展示画布上每块的屏幕位置（按节点 id）。 */
@@ -116,18 +116,11 @@ function fly(
     }
   })
   // 飞回来的卡本来就在屏幕上（揭掉的副本里就是它们）：卡片自己的入场（淡入、略放大）直接放完，
-  // 不从半透明再长一遍。一次取完整页的动画，不逐张问（每问一次都要先把样式算一遍）。
-  const carried = new Set(
+  // 不从半透明再长一遍。
+  const carried = new Set<Element | null>(
     moves.filter((move) => move.dx !== null).map((move) => move.node.firstElementChild),
   )
-  for (const one of document.getAnimations()) {
-    if (
-      one instanceof CSSAnimation &&
-      carried.has((one.effect as KeyframeEffect | null)?.target ?? null)
-    ) {
-      one.finish()
-    }
-  }
+  finishCssAnimations((target) => carried.has(target))
   const timing = { duration: FLY_MS, easing: EASE, fill: 'backwards' as const }
   for (const { node, dx, dy, k } of moves) {
     if (dx === null || dy === null) {
