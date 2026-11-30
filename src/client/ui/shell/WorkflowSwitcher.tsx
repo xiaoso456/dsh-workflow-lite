@@ -84,13 +84,19 @@ export interface WorkflowSwitcherProps {
   run?: { id: string; trigger(open: boolean): React.ReactNode }
 }
 
+/**
+ * 换一张图会把顶栏整块重建（视图按图重挂），列表跟着被卸下来——那不是用户收起，是重挂。
+ * 记一个短窗口：窗口内重新挂上就把列表接着开着，人的鼠标还在原来那一行上，不用重新点开。
+ */
+let resumeOpenUntil = 0
+
 export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Element {
   const { t, wf } = props
   const { state, catalog } = wf
   const inRun = props.run !== undefined
   /** 正开着的这张模板；在实例视图里没有「正开着的」。 */
   const current = inRun ? null : state.name
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(() => performance.now() < resumeOpenUntil)
   const [query, setQuery] = useState('')
   /** 实例那一组展开到全部（默认只露最近几个）。 */
   const [runsExpanded, setRunsExpanded] = useState(false)
@@ -121,6 +127,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   }, [inRun, wf.fresh, state.name, wf.clearFresh])
 
   const close = (): void => {
+    resumeOpenUntil = 0
     setOpen(false)
     setSeenTimes(null)
     setQuery('')
@@ -134,8 +141,19 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    * 模板编辑和实例视图共用同一个顶栏，切过去下拉也还在。
    */
   const choose = (event: React.MouseEvent): void => {
-    if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') setLingering(true)
-    else close()
+    if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') {
+      setLingering(true)
+      // 点完这一下就要换图，顶栏可能整块重挂：让新挂上的那个接着开着。
+      resumeOpenUntil = performance.now() + 2000
+    } else close()
+  }
+
+  /**
+   * 指针真的移出去了：鼠标点开过的才收（键盘、触屏点开的一开始就收）。
+   * 只在"指针确实不在触发器和浮层里"时调用（见 Popover 的 leaveTo），换图重排不会误收。
+   */
+  const leaveMaybe = (): void => {
+    if (lingering && editing === null && !remove.open) close()
   }
 
   /** 打开下拉那一刻各张的修改时间：开着时按它排（见 `holdTimes`），存盘、换图不让行在手底下挪。 */
@@ -210,9 +228,8 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
       open={open}
       onClose={close}
       hold={editing !== null || remove.open}
-      onLeave={() => {
-        if (lingering && editing === null && !remove.open) close()
-      }}
+      onLeave={leaveMaybe}
+      onFloatLeave={leaveMaybe}
       label={t('wf.pick')}
       className={shared.menu}
       trigger={

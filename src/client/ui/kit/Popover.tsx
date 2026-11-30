@@ -66,6 +66,8 @@ export function Popover(props: {
   wide?: boolean
   /** 鼠标从触发器和浮层上整个移开（离开两者合起来的范围）。 */
   onLeave?: () => void
+  /** 鼠标从浮层本身移开（浮层是 portal 出去的，不挂在触发器下面）。 */
+  onFloatLeave?: () => void
   /** 第一次打开后保留浮层 DOM，关闭只隐藏；用于切换关键路径。 */
   keepMounted?: boolean
 }): React.JSX.Element {
@@ -86,6 +88,25 @@ export function Popover(props: {
     if (!mounted) setMounted(true)
     if (hidden) setHidden(false)
   }
+  /**
+   * 指针是不是真的走了：重排、换行、换图都会让指针底下的元素被换掉，
+   * 浏览器照样发 pointerleave（relatedTarget 为 null），那时指针其实还在原处。
+   * 所以等一帧按坐标看指针底下是谁，还在触发器或浮层里就不算离开。
+   */
+  const leaveTo = (event: React.PointerEvent, run: (() => void) | undefined): void => {
+    if (props.open !== true || event.pointerType !== 'mouse' || run === undefined) return
+    const { clientX, clientY } = event
+    window.requestAnimationFrame(() => {
+      const under = document.elementFromPoint(clientX, clientY)
+      if (
+        under !== null &&
+        (ref.current?.contains(under) === true || floatRef.current?.contains(under) === true)
+      ) {
+        return
+      }
+      run()
+    })
+  }
   const leaving = !props.open && mounted && !hidden
   useEffect(() => {
     if (!leaving) return
@@ -100,9 +121,7 @@ export function Popover(props: {
     <div
       className={cx(css.anchor, props.wide === true && css.anchorWide)}
       ref={ref}
-      onPointerLeave={(event) => {
-        if (props.open && event.pointerType === 'mouse') props.onLeave?.()
-      }}
+      onPointerLeave={(event) => leaveTo(event, props.onLeave)}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !props.open) return
         event.stopPropagation()
@@ -126,6 +145,7 @@ export function Popover(props: {
             role="dialog"
             aria-label={props.label}
             style={props.style}
+            onPointerLeave={(event) => leaveTo(event, props.onFloatLeave)}
             hidden={hidden || undefined}
             aria-hidden={hidden || leaving ? true : undefined}
             data-leaving={hidden || leaving ? true : undefined}
