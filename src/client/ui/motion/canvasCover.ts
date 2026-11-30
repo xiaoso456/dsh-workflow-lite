@@ -48,7 +48,7 @@ const OUT_MS = 140
  * 那才是切换里最贵的一步；幕布只有一个元素。
  */
 const VEIL_IN_MS = 110
-const VEIL_OUT_MS = 200
+const VEIL_OUT_MS = 120
 const IN_SCALE = 0.985
 const OUT_SCALE = 1.01
 const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)'

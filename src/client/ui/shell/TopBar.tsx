@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/TopBar
  */
 
-import { useCallback, useLayoutEffect, useRef } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import type { Runs } from '../../app/useRuns.ts'
 import type { Workflow } from '../../app/useWorkflow.ts'
 import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
@@ -109,6 +109,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
   // 换完再动。加载期间先钉住宽度，画布好了再放开，回到同一段 glide 里。
   const loadingNow = state.phase === 'loading'
   const heldWidth = useRef(0)
+  const lastIdleWidth = useRef(0)
   useLayoutEffect(() => {
     const element = pillBox.current
     if (element === null) return
@@ -118,9 +119,17 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
       element.style.minWidth = ''
       return
     }
-    if (heldWidth.current === 0) heldWidth.current = element.offsetWidth
+    // 宽度在空闲时已经量好了（见下面那个 effect）：这里读一次就要把整页样式算完，换图正忙时很贵。
+    if (heldWidth.current === 0) heldWidth.current = lastIdleWidth.current
+    if (heldWidth.current === 0) return
     element.style.minWidth = `${heldWidth.current}px`
   }, [loadingNow])
+  // 画完、版面干净时记下宽度（此时读尺寸不会逼出额外的重排）。
+  useEffect(() => {
+    if (loadingNow) return
+    const element = pillBox.current
+    if (element !== null) lastIdleWidth.current = element.offsetWidth
+  })
 
   const tone: SaveTone =
     state.phase === 'loading'

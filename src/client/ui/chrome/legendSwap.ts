@@ -11,8 +11,9 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/chrome/legendSwap
  */
 
-import { type RefObject, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { useCanvasSwitching } from '../motion/canvasSwitching.ts'
 import { EASE, REDUCED } from '../motion/shared.ts'
 
 /** 挤动的项滑多久；收起的项缩多久；长出来的项长多久、晚多久起步（先让旁边的让开一点）。 */
@@ -71,18 +72,15 @@ export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
   const slot = useRef<HTMLSpanElement>(null)
   const shown = useRef(key)
   const before = useRef<Map<string, Seen> | null>(null)
-  // 渲染阶段 DOM 还是旧的：旧位置、要收起的影子只能在这里记（同 Staged）；提交之后就是新的一排了。
+  /**
+   * 上一版落定时的样子（位置 + 要收起的影子）。换版式时直接拿它当起点，
+   * 渲染阶段不再量：那会儿刚插完一批节点，一次 \`getComputedStyle\` 会把整页样式重算一遍，几百张卡时很贵。
+   */
+  const settled = useRef<Map<string, Seen> | null>(null)
+  const switching = useCanvasSwitching()
   if (key !== shown.current) {
     shown.current = key
-    const node = slot.current
-    const dock = node?.parentElement
-    const seen = new Map<string, Seen>()
-    if (node?.isConnected === true && dock && REDUCED?.matches !== true && spread(node)) {
-      for (const [id, el] of parts(node)) {
-        seen.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
-      }
-    }
-    before.current = seen
+    before.current = settled.current
   }
   useLayoutEffect(() => {
     const was = before.current
@@ -153,5 +151,19 @@ export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
       out.finished.then(drop, drop)
     }
   }, [key])
+  // 这一排落定了记一份，下次换版式直接用它当起点（换图期间先不记：那会儿量一次很贵，等画布好了再记）。
+  useEffect(() => {
+    if (switching) return
+    const node = slot.current
+    const dock = node?.parentElement
+    if (node === null || !dock) return
+    const seen = new Map<string, Seen>()
+    if (REDUCED?.matches !== true && spread(node)) {
+      for (const [id, el] of parts(node)) {
+        seen.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
+      }
+    }
+    settled.current = seen
+  }, [key, switching])
   return slot
 }
