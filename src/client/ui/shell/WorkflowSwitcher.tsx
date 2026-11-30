@@ -57,6 +57,7 @@ import { EditActions } from '../kit/EditActions.tsx'
 import { Icon } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
+import { useCanvasSwitching } from '../motion/canvasSwitching.ts'
 import { useLineExit } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
 import { SwapIcon, SwapText } from '../motion/swapText.tsx'
@@ -84,19 +85,17 @@ export interface WorkflowSwitcherProps {
   run?: { id: string; trigger(open: boolean): React.ReactNode }
 }
 
-/**
- * 换一张图会把顶栏整块重建（视图按图重挂），列表跟着被卸下来——那不是用户收起，是重挂。
- * 记一个短窗口：窗口内重新挂上就把列表接着开着，人的鼠标还在原来那一行上，不用重新点开。
- */
-let resumeOpenUntil = 0
-
 export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Element {
   const { t, wf } = props
   const { state, catalog } = wf
   const inRun = props.run !== undefined
   /** 正开着的这张模板；在实例视图里没有「正开着的」。 */
   const current = inRun ? null : state.name
-  const [open, setOpen] = useState(() => performance.now() < resumeOpenUntil)
+  const [open, setOpen] = useState(false)
+  /** 用鼠标点过一行：指针真移出去才收（移开就消失是人的预期，换图期间不算移开，见 `frozen`）。 */
+  const [picked, setPicked] = useState(false)
+  /** 画布正在换：这段时间里指针位置不作数（幕布见 motion/canvasSwitching）。 */
+  const switching = useCanvasSwitching()
   const [query, setQuery] = useState('')
   /** 实例那一组展开到全部（默认只露最近几个）。 */
   const [runsExpanded, setRunsExpanded] = useState(false)
@@ -112,8 +111,6 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   /** 删除确认卡指着哪一张、挂在哪一行（行的键）的删除按钮上；下拉不收。 */
   const [doomed, setDoomed] = useState<{ name: string; key: string } | null>(null)
   const remove = useConfirm<HTMLButtonElement>()
-  /** 用鼠标点开了一张：下拉先不收，让人看到「已切过去」，鼠标移出去再收。 */
-  const [lingering, setLingering] = useState(false)
   /** 刚点过「从磁盘重新加载」：图标换成对勾、字换成「已重新加载」，一会儿换回来（同实例顶栏的「复制路径」）。 */
   const [reloaded, setReloaded] = useState(false)
   const reloadedTimer = useRef(0)
@@ -127,14 +124,14 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   }, [inRun, wf.fresh, state.name, wf.clearFresh])
 
   const close = (): void => {
-    resumeOpenUntil = 0
     setOpen(false)
+    setPicked(false)
     setSeenTimes(null)
     setQuery('')
     setRunsExpanded(false)
     setEditing(null)
-    setLingering(false)
   }
+  const dismiss = () => close()
 
   /**
    * 点中一行：用鼠标点的，下拉先留着，让人看到已经切过去，鼠标移出再收；键盘、触屏立刻收起。
@@ -142,9 +139,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    */
   const choose = (event: React.MouseEvent): void => {
     if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') {
-      setLingering(true)
-      // 点完这一下就要换图，顶栏可能整块重挂：让新挂上的那个接着开着。
-      resumeOpenUntil = performance.now() + 2000
+      setPicked(true)
     } else close()
   }
 
@@ -153,7 +148,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    * 只在"指针确实不在触发器和浮层里"时调用（见 Popover 的 leaveTo），换图重排不会误收。
    */
   const leaveMaybe = (): void => {
-    if (lingering && editing === null && !remove.open) close()
+    if (picked && editing === null && !remove.open) close()
   }
 
   /** 打开下拉那一刻各张的修改时间：开着时按它排（见 `holdTimes`），存盘、换图不让行在手底下挪。 */
@@ -226,10 +221,11 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
     <Popover
       keepMounted
       open={open}
-      onClose={close}
+      onClose={dismiss}
       hold={editing !== null || remove.open}
       onLeave={leaveMaybe}
       onFloatLeave={leaveMaybe}
+      frozen={switching}
       label={t('wf.pick')}
       className={shared.menu}
       trigger={
@@ -252,6 +248,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                 close()
                 return
               }
+              setPicked(false)
               setOpen(true)
               setSeenTimes(new Map(workflows.map((entry) => [entry.name, entry.updatedAt])))
               void wf.refreshCatalog()

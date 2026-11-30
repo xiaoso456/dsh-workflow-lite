@@ -8,6 +8,7 @@
 
 import { type RefObject, useLayoutEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
+import { canvasSwitching } from './canvasCover.ts'
 import { REDUCED } from './shared.ts'
 
 // ── 整块换样子：新旧两张快照交叉淡（View Transitions） ─────────────
@@ -106,6 +107,9 @@ export function crossfade(
     target === null ||
     !target.isConnected ||
     REDUCED?.matches === true ||
+    // 画布正在换：整页过渡会把页面拍成两张快照，这期间整页接不到点击、指针也变回箭头，
+    // 换图本来就有幕布盖着，这一下不值得——直接换。
+    canvasSwitching() ||
     viewTransitions() === null
   ) {
     apply()

@@ -99,6 +99,37 @@ export class RendererFadeRegistry {
 const rendererFades = new RendererFadeRegistry()
 
 /**
+ * 正盖着的幕布（换图还没揭）：给别处读「画布这会儿不能算数」用。
+ * 换图期间指针底下的东西会被整批换掉、页面短暂接不到点击，凡是靠指针位置做的判断都得先让开。
+ */
+const liveCovers = new Set<Element>()
+const coverWatchers = new Set<() => void>()
+
+/** 画布还没换好（幕布还盖着）。 */
+export function canvasSwitching(): boolean {
+  return liveCovers.size > 0
+}
+
+/** 订阅「换好了 / 又换了」：返回退订。 */
+export function watchCanvasSwitching(watch: () => void): () => void {
+  coverWatchers.add(watch)
+  return () => {
+    coverWatchers.delete(watch)
+  }
+}
+
+function markCovered(node: Element): void {
+  if (liveCovers.has(node)) return
+  liveCovers.add(node)
+  for (const watch of coverWatchers) watch()
+}
+
+function markSettled(node: Element): void {
+  if (!liveCovers.delete(node)) return
+  for (const watch of coverWatchers) watch()
+}
+
+/**
  * 换画布之前调用，按换法盖住画布：
  *
  * - `mode`（切编辑 / 展示）：把现在的画布复制一份盖着，旧图的卡片位置和新图对得上，揭开时接得紧；
@@ -153,6 +184,7 @@ function placeVeil(layer: Element): HTMLElement {
   node.setAttribute('aria-hidden', 'true')
   node.style.opacity = '0'
   layer.appendChild(node)
+  markCovered(node)
   node.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: VEIL_IN_MS,
     easing: 'linear',
@@ -168,6 +200,7 @@ function placeGhost(layer: Element, canvas: HTMLElement): HTMLElement {
   ghost.node.setAttribute(COVER, '')
   ghost.node.style.zIndex = '1'
   ghost.place(layer)
+  markCovered(ghost.node)
   return ghost.node
 }
 
@@ -181,6 +214,7 @@ export function uncoverCanvas(root: Element | null | undefined): void {
     const state = covers.get(cover)
     const layer = cover.parentElement
     if (state === undefined || layer === null) {
+      markSettled(cover)
       cover.remove()
       continue
     }
@@ -238,6 +272,7 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
   covers.delete(cover)
   if (state.kind === 'mode' || REDUCED?.matches === true) {
     layer.classList.remove(css.switching)
+    markSettled(cover)
     cover.remove()
     return
   }
@@ -255,7 +290,10 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
       easing: EASE_OUT,
       fill: 'forwards',
     })
-    const dropVeil = (): void => cover.remove()
+    const dropVeil = (): void => {
+      markSettled(cover)
+      cover.remove()
+    }
     veil.finished.then(dropVeil, dropVeil)
     return
   }
@@ -269,7 +307,10 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
     ],
     { duration: OUT_MS, easing: EASE_OUT, fill: 'forwards' },
   )
-  const drop = (): void => cover.remove()
+  const drop = (): void => {
+    markSettled(cover)
+    cover.remove()
+  }
   out.finished.then(drop, drop)
   const fade = renderer?.animate(
     [

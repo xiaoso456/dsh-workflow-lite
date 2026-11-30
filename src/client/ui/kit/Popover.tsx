@@ -4,7 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/Popover
  */
 
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cx } from './cx.ts'
 import css from './popover.module.css'
@@ -22,6 +22,8 @@ export function useDismiss(
   onClose: () => void,
   /** 不在 `ref` 里面、但点在上面也不算「外面」的（挂到别处的浮层）。 */
   also?: RefObject<HTMLElement | null>,
+  /** 现在还不该收（正换图、浮层自己会重挂）：这一下先不算。 */
+  ignore?: () => boolean,
 ): void {
   const close = useRef(onClose)
   close.current = onClose
@@ -32,11 +34,12 @@ export function useDismiss(
       if (element === null || !(event.target instanceof Node)) return
       if (element.contains(event.target)) return
       if (also?.current?.contains(event.target) === true) return
+      if (ignore?.() === true) return
       close.current()
     }
     document.addEventListener('pointerdown', onPointerDown, true)
     return () => document.removeEventListener('pointerdown', onPointerDown, true)
-  }, [open, ref, also])
+  }, [open, ref, also, ignore])
 }
 
 /**
@@ -68,12 +71,22 @@ export function Popover(props: {
   onLeave?: () => void
   /** 鼠标从浮层本身移开（浮层是 portal 出去的，不挂在触发器下面）。 */
   onFloatLeave?: () => void
+  /**
+   * 这会儿先别理会指针：画布正在换（见 motion/canvasSwitching），指针底下的东西被整批换掉、
+   * 页面短暂接不到点击，按指针位置做的判断都不算数。冻结时先记下「指针已经出去」，
+   * 解开时指针真的动过、并且还在外面才收；中途回来就算了。
+   */
+  frozen?: boolean
   /** 第一次打开后保留浮层 DOM，关闭只隐藏；用于切换关键路径。 */
   keepMounted?: boolean
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const floatRef = useRef<HTMLDivElement>(null)
-  useDismiss(props.open && props.hold !== true, ref, props.onClose, floatRef)
+  // 冻结是「现在」的状态，不是渲染那一刻的：等冻结解开的那次重试要读到新的值。
+  const frozen = useRef(props.frozen === true)
+  frozen.current = props.frozen === true
+  const frozenNow = useCallback(() => frozen.current, [])
+  useDismiss(props.open && props.hold !== true, ref, props.onClose, floatRef, frozenNow)
   // 收起后再挂一会儿放退场动画（同 useFloat：在渲染时就判断，不先卸掉再挂一个新的）。
   const keepMounted = props.keepMounted === true
   const [mounted, setMounted] = useState(false)
@@ -93,18 +106,79 @@ export function Popover(props: {
    * 浏览器照样发 pointerleave（relatedTarget 为 null），那时指针其实还在原处。
    * 所以等一帧按坐标看指针底下是谁，还在触发器或浮层里就不算离开。
    */
+  const underPointer = (x: number, y: number): boolean => {
+    const under = document.elementFromPoint(x, y)
+    if (under === null) return false
+    return ref.current?.contains(under) === true || floatRef.current?.contains(under) === true
+  }
+  /** 挂着「指针已经出去、等换图完再收」的那一次。 */
+  const pending = useRef<{
+    point: { x: number; y: number }
+    /** 等的时候指针自己动过：只有动过才算真的走开（换图、重排也会发 pointerleave）。 */
+    moved: boolean
+    run: () => void
+    timer: number
+    track: (event: PointerEvent) => void
+  } | null>(null)
+  const stopPending = (): void => {
+    const one = pending.current
+    if (one === null) return
+    pending.current = null
+    window.clearTimeout(one.timer)
+    document.removeEventListener('pointermove', one.track)
+  }
+  useEffect(() => stopPending, [])
+  /**
+   * 指针出去了：该收就收；正换图之类的先记下，等能收了再看指针在哪。
+   */
+  const settle = (x: number, y: number, run: () => void): void => {
+    if (!frozenNow()) {
+      run()
+      return
+    }
+    stopPending()
+    const one = {
+      point: { x, y },
+      moved: false,
+      run,
+      timer: 0,
+      track: (event: PointerEvent): void => {
+        one.point.x = event.clientX
+        one.point.y = event.clientY
+        one.moved = true
+      },
+    }
+    pending.current = one
+    document.addEventListener('pointermove', one.track, { passive: true })
+    const again = (): void => {
+      if (props.open !== true || pending.current !== one) {
+        stopPending()
+        return
+      }
+      if (underPointer(one.point.x, one.point.y)) {
+        stopPending()
+        return
+      }
+      if (frozenNow()) {
+        one.timer = window.setTimeout(again, 150)
+        return
+      }
+      // 指针一直没动过：是换图把列表挪走了，不算走开（真走开时还会再来一次 pointerleave）。
+      if (!one.moved) {
+        stopPending()
+        return
+      }
+      stopPending()
+      one.run()
+    }
+    one.timer = window.setTimeout(again, 150)
+  }
   const leaveTo = (event: React.PointerEvent, run: (() => void) | undefined): void => {
     if (props.open !== true || event.pointerType !== 'mouse' || run === undefined) return
     const { clientX, clientY } = event
     window.requestAnimationFrame(() => {
-      const under = document.elementFromPoint(clientX, clientY)
-      if (
-        under !== null &&
-        (ref.current?.contains(under) === true || floatRef.current?.contains(under) === true)
-      ) {
-        return
-      }
-      run()
+      if (underPointer(clientX, clientY)) return
+      settle(clientX, clientY, run)
     })
   }
   const leaving = !props.open && mounted && !hidden
