@@ -66,25 +66,35 @@ export function Popover(props: {
   wide?: boolean
   /** 鼠标从触发器和浮层上整个移开（离开两者合起来的范围）。 */
   onLeave?: () => void
+  /** 第一次打开后保留浮层 DOM，关闭只隐藏；用于切换关键路径。 */
+  keepMounted?: boolean
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const floatRef = useRef<HTMLDivElement>(null)
   useDismiss(props.open && props.hold !== true, ref, props.onClose, floatRef)
   // 收起后再挂一会儿放退场动画（同 useFloat：在渲染时就判断，不先卸掉再挂一个新的）。
+  const keepMounted = props.keepMounted === true
   const [mounted, setMounted] = useState(false)
+  const [hidden, setHidden] = useState(false)
   const [round, setRound] = useState(0)
   const [wasOpen, setWasOpen] = useState(props.open)
   if (wasOpen !== props.open) {
     setWasOpen(props.open)
     if (props.open) setRound((n) => n + 1)
   }
-  if (props.open && !mounted) setMounted(true)
-  const leaving = !props.open && mounted
+  if (props.open) {
+    if (!mounted) setMounted(true)
+    if (hidden) setHidden(false)
+  }
+  const leaving = !props.open && mounted && !hidden
   useEffect(() => {
     if (!leaving) return
-    const id = window.setTimeout(() => setMounted(false), FLOAT_EXIT_MS)
+    const id = window.setTimeout(() => {
+      if (keepMounted) setHidden(true)
+      else setMounted(false)
+    }, FLOAT_EXIT_MS)
     return () => window.clearTimeout(id)
-  }, [leaving])
+  }, [leaving, keepMounted])
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 只在这一层消化浮层内冒上来的 Esc
     <div
@@ -100,12 +110,12 @@ export function Popover(props: {
       }}
     >
       {props.trigger}
-      {(props.open || leaving) &&
+      {(props.open || leaving || (keepMounted && mounted)) &&
         place(
           props.layer,
           <div
             ref={floatRef}
-            key={round}
+            key={keepMounted ? 'resident' : round}
             className={cx(
               css.popover,
               props.align === 'end' && css.popoverEnd,
@@ -116,8 +126,9 @@ export function Popover(props: {
             role="dialog"
             aria-label={props.label}
             style={props.style}
-            aria-hidden={leaving ? true : undefined}
-            data-leaving={leaving ? true : undefined}
+            hidden={hidden || undefined}
+            aria-hidden={hidden || leaving ? true : undefined}
+            data-leaving={hidden || leaving ? true : undefined}
             tabIndex={-1}
           >
             {props.children}

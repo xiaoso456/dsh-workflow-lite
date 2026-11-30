@@ -206,6 +206,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
 
   return (
     <Popover
+      keepMounted
       open={open}
       onClose={close}
       hold={editing !== null || remove.open}
@@ -267,8 +268,8 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
         value={query}
         placeholder={t('wf.search')}
         testId="wl-search"
-        autoFocus
-        deferFocus
+        autoFocus={open}
+        deferFocus={open}
         flush
         onChange={setQuery}
       />
