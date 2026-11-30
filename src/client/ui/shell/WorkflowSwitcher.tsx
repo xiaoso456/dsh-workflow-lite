@@ -268,6 +268,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
         placeholder={t('wf.search')}
         testId="wl-search"
         autoFocus
+        deferFocus
         flush
         onChange={setQuery}
       />
