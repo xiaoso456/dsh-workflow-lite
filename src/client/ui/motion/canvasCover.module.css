@@ -9,3 +9,15 @@
   opacity: 0;
   pointer-events: none;
 }
+
+/*
+ * 切换（换工作流、换实例）时的幕布：一整层画布底色，盖住"换成另一张图"的那一下。
+ * 只有一个元素——不复制旧画布，省掉整棵画布的布局（400 张卡约 500ms），那是切换里最贵的一步。
+ */
+.veil {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background: var(--wl-canvas);
+  pointer-events: none;
+}

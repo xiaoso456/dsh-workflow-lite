@@ -42,6 +42,13 @@ const MEASURE_MAX_MS = 600
 const IN_MS = 260
 const IN_DELAY_MS = 70
 const OUT_MS = 140
+/**
+ * 切换用的幕布：一层纯底色在开切时盖上来、新图铺好后淡掉。
+ * 不复制旧画布——复制一份要把整棵画布的布局重做一遍（400 张卡约 500ms），
+ * 那才是切换里最贵的一步；幕布只有一个元素。
+ */
+const VEIL_IN_MS = 110
+const VEIL_OUT_MS = 200
 const IN_SCALE = 0.985
 const OUT_SCALE = 1.01
 const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
@@ -92,8 +99,13 @@ export class RendererFadeRegistry {
 const rendererFades = new RendererFadeRegistry()
 
 /**
- * 换画布之前调用：`root` 里现在的画布原地留一张副本盖着。上一次的副本还盖着（新画布还没露出来就又换了）时
- * 留着那一张——屏幕上看到的就是它，底下那个还藏着的画布不用再复制；只把盖法升到 `switch`（要是这次是切换）。
+ * 换画布之前调用，按换法盖住画布：
+ *
+ * - `mode`（切编辑 / 展示）：把现在的画布复制一份盖着，旧图的卡片位置和新图对得上，揭开时接得紧；
+ * - `switch`（切工作流、切实例）：只盖一层纯底色。复制旧画布要把整棵画布的布局重做一遍（400 张卡约 500ms），
+ *   而这两张图本来就没有对应关系，留旧图没有意义——幕布只花一个元素的代价。
+ *
+ * 上一次的盖层还盖着（新画布还没露出来就又换了）时留着它，只把盖法升到 `switch`。
  */
 export function coverCanvas(root: HTMLElement | null, kind: CoverKind = 'mode'): void {
   if (kind === 'switch' && REDUCED?.matches === true) return
@@ -101,14 +113,7 @@ export function coverCanvas(root: HTMLElement | null, kind: CoverKind = 'mode'):
   const layer = canvas?.parentElement
   if (canvas === null || canvas === undefined || layer === null || layer === undefined) return
   let cover = layer.querySelector<HTMLElement>(`:scope > [${COVER}]:not([${LEAVING}])`)
-  if (cover === null) {
-    const ghost = ghostClone(canvas)
-    ghost.node.querySelector('.react-flow__background')?.remove()
-    ghost.node.setAttribute(COVER, '')
-    ghost.node.style.zIndex = '1'
-    ghost.place(layer)
-    cover = ghost.node
-  }
+  if (cover === null) cover = kind === 'switch' ? placeVeil(layer) : placeGhost(layer, canvas)
   const node = cover
   const was = covers.get(node)
   if (was !== undefined) {
@@ -125,15 +130,45 @@ export function coverCanvas(root: HTMLElement | null, kind: CoverKind = 'mode'):
     // 底下的画布换成新的一份之前就藏起来（正在淡入的那一份也停下、藏回去）。
     rendererFades.cancel(liveRenderer(layer))
     layer.classList.add(css.switching)
-    next.dim ??= node.animate([{ opacity: 1 }, { opacity: DIM_OPACITY }], {
-      duration: 240,
-      delay: DIM_AFTER_MS,
-      easing: 'linear',
-      fill: 'forwards',
-    })
+    // 幕布是一整层底色，压暗没有意义；只有旧画布的副本才需要"还在读"的提示。
+    if (node.dataset.veil !== '1') {
+      next.dim ??= node.animate([{ opacity: 1 }, { opacity: DIM_OPACITY }], {
+        duration: 240,
+        delay: DIM_AFTER_MS,
+        easing: 'linear',
+        fill: 'forwards',
+      })
+    }
   }
   next.timer = window.setTimeout(() => reveal(layer, node, next), COVER_MAX_MS[next.kind])
   covers.set(node, next)
+}
+
+/** 纯底色幕布：铺满画布层，淡上来盖住换图的那一下。 */
+function placeVeil(layer: Element): HTMLElement {
+  const node = document.createElement('div')
+  node.className = css.veil
+  node.dataset.veil = '1'
+  node.setAttribute(COVER, '')
+  node.setAttribute('aria-hidden', 'true')
+  node.style.opacity = '0'
+  layer.appendChild(node)
+  node.animate([{ opacity: 0 }, { opacity: 1 }], {
+    duration: VEIL_IN_MS,
+    easing: 'linear',
+    fill: 'forwards',
+  })
+  return node
+}
+
+/** 旧画布的副本：切编辑 / 展示时用，旧图的卡片位置就是新图的起点。 */
+function placeGhost(layer: Element, canvas: HTMLElement): HTMLElement {
+  const ghost = ghostClone(canvas)
+  ghost.node.querySelector('.react-flow__background')?.remove()
+  ghost.node.setAttribute(COVER, '')
+  ghost.node.style.zIndex = '1'
+  ghost.place(layer)
+  return ghost.node
 }
 
 /**
@@ -210,6 +245,20 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
   const renderer = liveRenderer(layer)
   // 藏着时卡片、线自己的入场已经放过了一截：直接放完，整张图只随这一层淡入。
   if (canvas !== null) finishCssAnimations((target) => canvas.contains(target))
+  // 幕布：新图已经铺满、静止，画布直接露出来、幕布淡掉就行——不再交叉，也就没有中途发空的那一段。
+  if (cover.dataset.veil === '1') {
+    state.dim?.cancel()
+    layer.classList.remove(css.switching)
+    cover.setAttribute(LEAVING, '')
+    const veil = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
+      duration: VEIL_OUT_MS,
+      easing: EASE_OUT,
+      fill: 'forwards',
+    })
+    const dropVeil = (): void => cover.remove()
+    veil.finished.then(dropVeil, dropVeil)
+    return
+  }
   const from = state.dim === null ? 1 : Number(getComputedStyle(cover).opacity)
   state.dim?.cancel()
   cover.setAttribute(LEAVING, '')
