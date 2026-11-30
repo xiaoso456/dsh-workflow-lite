@@ -11,6 +11,25 @@ import css from './popover.module.css'
 import { FLOAT_EXIT_MS } from './useFloat.tsx'
 
 /**
+ * 这个点在不在这些框里：按元素矩形算，不看命中测试的结果。
+ * 命中测试会被整页过渡（页面被拍成快照，点哪儿都落到 `<html>`）、遮罩、`inert` 改掉，矩形不会。
+ */
+function inside(
+  one: RefObject<HTMLElement | null> | null | undefined,
+  two: RefObject<HTMLElement | null> | null | undefined,
+  x: number,
+  y: number,
+): boolean {
+  for (const box of [one, two]) {
+    const element = box?.current
+    if (element === null || element === undefined) continue
+    const rect = element.getBoundingClientRect()
+    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true
+  }
+  return false
+}
+
+/**
  * 在 `ref` 之外按下指针就关掉。
  *
  * 监听挂在 `document` 的**捕获**阶段：React Flow 会在自己的按下处理里拦截冒泡，
@@ -30,10 +49,9 @@ export function useDismiss(
   useEffect(() => {
     if (!open) return
     const onPointerDown = (event: PointerEvent): void => {
-      const element = ref.current
-      if (element === null || !(event.target instanceof Node)) return
-      if (element.contains(event.target)) return
-      if (also?.current?.contains(event.target) === true) return
+      if (ref.current === null) return
+      // 按坐标判里外：命中测试的结果会被整页过渡、遮罩、inert 改掉，坐标不会。
+      if (inside(ref, also, event.clientX, event.clientY)) return
       if (ignore?.() === true) return
       close.current()
     }
@@ -106,11 +124,7 @@ export function Popover(props: {
    * 浏览器照样发 pointerleave（relatedTarget 为 null），那时指针其实还在原处。
    * 所以等一帧按坐标看指针底下是谁，还在触发器或浮层里就不算离开。
    */
-  const underPointer = (x: number, y: number): boolean => {
-    const under = document.elementFromPoint(x, y)
-    if (under === null) return false
-    return ref.current?.contains(under) === true || floatRef.current?.contains(under) === true
-  }
+  const underPointer = (x: number, y: number): boolean => inside(ref, floatRef, x, y)
   /** 挂着「指针已经出去、等换图完再收」的那一次。 */
   const pending = useRef<{
     point: { x: number; y: number }
