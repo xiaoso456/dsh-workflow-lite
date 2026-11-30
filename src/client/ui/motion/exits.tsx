@@ -205,8 +205,12 @@ const GLIDE_HOLD_MS = 260
 export function useGlide(
   hold: number = GLIDE_HOLD_MS,
   anchor: 'left' | 'right' = 'left',
+  /** 紧挨在药丸右边、被它挤动的小件：宽度一变，跟着底面同一个时长、同一段等待滑过去，不跳。 */
+  followers?: () => readonly HTMLElement[],
 ): (pill: HTMLElement | null) => void {
   const stop = useRef<(() => void) | null>(null)
+  const follow = useRef(followers)
+  follow.current = followers
   useEffect(() => () => stop.current?.(), [])
   return useCallback(
     (pill: HTMLElement | null) => {
@@ -295,6 +299,21 @@ export function useGlide(
               timing,
             ),
           )
+        }
+        // 右边挨着的小件：它们被布局挤动的距离正好是药丸宽度的差，先用同样的时长垫回去。
+        if (Math.abs(seenWidth / next - 1) > 0.002) {
+          for (const el of follow.current?.() ?? []) {
+            const offset = running.has(el)
+              ? new DOMMatrixReadOnly(getComputedStyle(el).transform).m41
+              : 0
+            running.set(
+              el,
+              el.animate(
+                [{ transform: `translateX(${was - next + offset}px)` }, { transform: 'none' }],
+                timing,
+              ),
+            )
+          }
         }
         spots = fresh
         for (const [el, anim] of running) {

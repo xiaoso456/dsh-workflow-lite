@@ -56,6 +56,12 @@
   pointer-events: none;
 }
 
+/* 「编辑 / 展示」那颗的座位：名字药丸变宽变窄时跟着滑（位置由 useGlide 的 followers 垫）。 */
+.modeSeat {
+  display: flex;
+  flex: none;
+}
+
 .chev {
   display: inline-flex;
   flex: none;

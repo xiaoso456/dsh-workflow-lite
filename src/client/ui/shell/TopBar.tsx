@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/TopBar
  */
 
-import { useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
 import type { Runs } from '../../app/useRuns.ts'
 import type { Workflow } from '../../app/useWorkflow.ts'
 import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
@@ -89,9 +89,38 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
   const ready = state.phase === 'ready' || (loading && last.current.phase === 'ready')
   const inRun = props.runId !== null
   const view = loading ? last.current : state
-  const glide = useGlide()
+  /** 「编辑 / 展示」那颗的位置：名字药丸一变宽就被挤过去，跟着底面一起滑（见 useGlide 的 followers）。 */
+  const modeSeat = useRef<HTMLDivElement | null>(null)
+  const pillBox = useRef<HTMLDivElement | null>(null)
+  // hold 传 0：换图时主线程被画布占着，宽度变化要等一两帧才被观察到；再等 260ms 才收，
+  // 会先按新位置画一下、再弹回旧宽度，看起来就是跳一下又把右边那颗盖住。
+  const glideTo = useGlide(0, 'left', () => (modeSeat.current === null ? [] : [modeSeat.current]))
+  const glide = useCallback(
+    (element: HTMLDivElement | null): void => {
+      pillBox.current = element
+      glideTo(element)
+    },
+    [glideTo],
+  )
   const showing = props.canvas.mode === 'show'
   const libraryOn = props.libraryOpen && !inRun && !showing
+
+  // 换图加载中名字、状态字一变，药丸就跟着换宽窄——那会让右边那颗在画布还在读的时候被推着跳，
+  // 换完再动。加载期间先钉住宽度，画布好了再放开，回到同一段 glide 里。
+  const loadingNow = state.phase === 'loading'
+  const heldWidth = useRef(0)
+  useLayoutEffect(() => {
+    const element = pillBox.current
+    if (element === null) return
+    if (!loadingNow) {
+      if (heldWidth.current === 0) return
+      heldWidth.current = 0
+      element.style.minWidth = ''
+      return
+    }
+    if (heldWidth.current === 0) heldWidth.current = element.offsetWidth
+    element.style.minWidth = `${heldWidth.current}px`
+  }, [loadingNow])
 
   const tone: SaveTone =
     state.phase === 'loading'
@@ -181,7 +210,11 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
       </div>
 
       {inRun && <span ref={props.slotRefs.mode} style={{ display: 'contents' }} />}
-      {ready && !inRun && <ModePill t={t} {...props.canvas} />}
+      {ready && !inRun && (
+        <div ref={modeSeat} className={css.modeSeat}>
+          <ModePill t={t} {...props.canvas} />
+        </div>
+      )}
 
       <span className={ui.grow} />
 
