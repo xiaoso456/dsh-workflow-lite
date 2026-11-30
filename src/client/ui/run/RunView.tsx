@@ -287,6 +287,9 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     return set
   }, [current.draft, graph.changes])
   const showPanel = panelOpen && !narrow
+  // 切实例时新图还在读：右栏沿用旧快照，别先卸载再挂载（卸载会触发 closeOut 的整页布局测量）。
+  const panelDoc = swap.busy ? (held?.doc ?? doc) : doc
+  const panelAnalysis = swap.busy ? (held?.analysis ?? analysis) : analysis
   const insets = { left: 0, right: showPanel ? inspectorW + GAP : 0 }
   const select = graph.select
   /** 收起右栏：和模板里一样，连选中一起放掉。 */
@@ -616,14 +619,14 @@ export function RunView(props: RunViewProps): React.JSX.Element {
       />
 
       {showPanel &&
-        doc !== null &&
-        analysis !== null &&
+        panelDoc !== null &&
+        panelAnalysis !== null &&
         (mode === 'edit' && selection !== null ? (
           <div className={frame.inspector}>
             <Inspector
               t={t}
-              doc={doc}
-              analysis={analysis}
+              doc={panelDoc}
+              analysis={panelAnalysis}
               selection={selection}
               focusPrompt={focusPrompt && selection.kind === 'node'}
               onEdit={edit}
@@ -652,8 +655,8 @@ export function RunView(props: RunViewProps): React.JSX.Element {
               rpc={props.rpc}
               instance={id}
               current={current}
-              doc={doc}
-              analysis={analysis}
+              doc={panelDoc}
+              analysis={panelAnalysis}
               state={shown}
               fresh={fresh}
               taken={shown === null ? null : (decor?.taken ?? null)}
