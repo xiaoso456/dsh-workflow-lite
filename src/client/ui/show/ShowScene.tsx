@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo, useId, useMemo, useState } from 'react'
+import { memo, useId, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
@@ -89,6 +89,37 @@ export interface ShowSceneProps {
 function stepColor(byId: ReadonlyMap<string, WorkflowNode>, id: string): StepColor | undefined {
   const node = byId.get(id)
   return node !== undefined && isStep(node) ? lookOf(node.id, node.data).color : undefined
+}
+
+/**
+ * 同一类展示元素在图之间复用 DOM 槽位：同 id 保留原槽，消失的 id 释放，新 id 取最小空槽。
+ * 只给内容完全由 props 决定、没有跨图动画状态的元素用；宿主的一次插拔会触发整页样式重算。
+ */
+function useSlots(items: readonly { id: string }[]): ReadonlyMap<string, number> {
+  const held = useRef<{
+    items: readonly { id: string }[]
+    slots: ReadonlyMap<string, number>
+  } | null>(null)
+  if (held.current?.items === items) return held.current.slots
+
+  const previous = held.current?.slots ?? new Map<string, number>()
+  const slots = new Map<string, number>()
+  const used = new Set<number>()
+  for (const item of items) {
+    const slot = previous.get(item.id)
+    if (slot === undefined) continue
+    slots.set(item.id, slot)
+    used.add(slot)
+  }
+  let next = 0
+  for (const item of items) {
+    if (slots.has(item.id)) continue
+    while (used.has(next)) next += 1
+    slots.set(item.id, next)
+    used.add(next)
+  }
+  held.current = { items, slots }
+  return slots
 }
 
 /**
@@ -201,6 +232,12 @@ const Scene = memo(function Scene(
     () => new Set(props.fx.before?.lines.filter((line) => line.cut !== null).map((l) => l.id)),
     [props.fx.before],
   )
+  const lineSlots = useSlots(layout.lines)
+  const linkSlots = useSlots(layout.links)
+  const dockSlots = useSlots(layout.docks)
+  const stepSlots = useSlots(layout.steps)
+  const boardSlots = useSlots(layout.boards)
+  const triggerSlots = useSlots(layout.triggers)
   /** 一条不断开的线。`old` 是它换布局之前的路径；`leaving` 是新布局里已经没有、只为演完收回去才留着的。 */
   const drawLine = (
     line: ShowLine,
@@ -211,7 +248,7 @@ const Scene = memo(function Scene(
     const { color, arrow } = paintOf(line)
     return (
       <ShowFlowLine
-        key={leaving ? `gone-${line.id}` : line.id}
+        key={leaving ? `gone-${line.id}` : `line-${lineSlots.get(line.id) ?? line.id}`}
         line={line}
         color={color}
         arrow={arrow}
@@ -245,7 +282,7 @@ const Scene = memo(function Scene(
           const walked = run === undefined || run.taken.has(line.id)
           return (
             <ShowCutLine
-              key={line.id}
+              key={`cut-${lineSlots.get(line.id) ?? line.id}`}
               line={line}
               cut={line.cut}
               maskId={`${maskBase}-cut-${index}`}
@@ -269,7 +306,11 @@ const Scene = memo(function Scene(
         </g>
         {layout.triggers.map((trigger) =>
           trigger.feed === '' ? null : (
-            <path key={`feed-${trigger.id}`} className={css.feed} d={trigger.feed} />
+            <path
+              key={`feed-${triggerSlots.get(trigger.id) ?? trigger.id}`}
+              className={css.feed}
+              d={trigger.feed}
+            />
           ),
         )}
         {layout.entries.map((entry) => (
@@ -300,7 +341,7 @@ const Scene = memo(function Scene(
         const parts = markParts(line)
         return (
           <ShowLineMark
-            key={`chip-${line.id}`}
+            key={`chip-${lineSlots.get(line.id) ?? line.id}`}
             line={line}
             color={paintOf(line).color}
             walked={run === undefined || run.taken.has(line.id)}
@@ -327,7 +368,7 @@ const Scene = memo(function Scene(
         const on = node.data.enabled === true
         return (
           <div
-            key={box.id}
+            key={`trigger-${triggerSlots.get(box.id) ?? box.id}`}
             className={cx(css.box, face.card, css.trigger)}
             style={placed(box, props.enter?.get(box.id))}
             data-on={on}
@@ -373,7 +414,7 @@ const Scene = memo(function Scene(
 
       {layout.docks.map((dock) => (
         <DockBox
-          key={dock.id}
+          key={`dock-${dockSlots.get(dock.id) ?? dock.id}`}
           dock={dock}
           node={byId.get(dock.node)}
           memories={props.memories}
@@ -392,7 +433,7 @@ const Scene = memo(function Scene(
         if (node === undefined || !isStep(node)) return null
         return (
           <ShowStep
-            key={step.id}
+            key={`step-${stepSlots.get(step.id) ?? step.id}`}
             t={t}
             step={step}
             node={node}
@@ -418,7 +459,7 @@ const Scene = memo(function Scene(
         const writer = board.step === null ? undefined : byId.get(board.step)
         return (
           <ShowBoard
-            key={board.id}
+            key={`board-${boardSlots.get(board.id) ?? board.id}`}
             t={t}
             board={board}
             node={node}
@@ -446,7 +487,7 @@ const Scene = memo(function Scene(
             挤在一起的几条也会露出一截）；只改属性，不插拔元素。 */}
         {layout.links.map((link, index) => (
           <ShowLink
-            key={link.id}
+            key={`link-${linkSlots.get(link.id) ?? link.id}`}
             link={link}
             maskId={`${maskBase}-link-${index}`}
             area={area}
