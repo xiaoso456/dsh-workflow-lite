@@ -57,6 +57,40 @@ interface CoverState {
 
 const covers = new WeakMap<Element, CoverState>()
 
+/** 只登记本模块给 renderer 加的淡入；切换时直接取消，不再枚举页面上的动画。 */
+export interface RendererFade {
+  readonly finished: Promise<unknown>
+  cancel(): void
+}
+
+export class RendererFadeRegistry {
+  private readonly fades = new WeakMap<object, RendererFade>()
+
+  track(renderer: object | null, fade: RendererFade | null): void {
+    if (renderer === null) return
+    if (fade === null) {
+      this.cancel(renderer)
+      return
+    }
+    this.cancel(renderer)
+    this.fades.set(renderer, fade)
+    const clear = (): void => {
+      if (this.fades.get(renderer) === fade) this.fades.delete(renderer)
+    }
+    fade.finished.then(clear, clear)
+  }
+
+  cancel(renderer: object | null): void {
+    if (renderer === null) return
+    const fade = this.fades.get(renderer)
+    if (fade === undefined) return
+    this.fades.delete(renderer)
+    fade.cancel()
+  }
+}
+
+const rendererFades = new RendererFadeRegistry()
+
 /**
  * 换画布之前调用：`root` 里现在的画布原地留一张副本盖着。上一次的副本还盖着（新画布还没露出来就又换了）时
  * 留着那一张——屏幕上看到的就是它，底下那个还藏着的画布不用再复制；只把盖法升到 `switch`（要是这次是切换）。
@@ -89,7 +123,7 @@ export function coverCanvas(root: HTMLElement | null, kind: CoverKind = 'mode'):
   }
   if (next.kind === 'switch') {
     // 底下的画布换成新的一份之前就藏起来（正在淡入的那一份也停下、藏回去）。
-    for (const one of liveRenderer(layer)?.getAnimations() ?? []) one.cancel()
+    rendererFades.cancel(liveRenderer(layer))
     layer.classList.add(css.switching)
     next.dim ??= node.animate([{ opacity: 1 }, { opacity: DIM_OPACITY }], {
       duration: 240,
@@ -188,12 +222,13 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
   )
   const drop = (): void => cover.remove()
   out.finished.then(drop, drop)
-  renderer?.animate(
+  const fade = renderer?.animate(
     [
       { opacity: 0, transform: `scale(${IN_SCALE})` },
       { opacity: 1, transform: 'scale(1)' },
     ],
     { duration: IN_MS, delay: IN_DELAY_MS, easing: EASE_OUT, fill: 'backwards' },
   )
+  rendererFades.track(renderer, fade ?? null)
   layer.classList.remove(css.switching)
 }
