@@ -74,8 +74,10 @@ export function ListThumb(props: {
       setPlace((was) => (was === null ? null : { ...was, hidden: true }))
       return
     }
-    const next = spots.current?.get(item) ?? placeOf(item)
+    const cached = spots.current?.get(item)
     const from = props.carry === undefined ? undefined : thumbCarry.get(props.carry)
+    // carry 重开时先用上次位置；真实几何画后再量，不在提交期逼整页重排。
+    const next = cached ?? from ?? placeOf(item)
     if (props.carry !== undefined) thumbCarry.set(props.carry, next)
     setPlace((was) => {
       if (was === null) {
@@ -86,7 +88,8 @@ export function ListThumb(props: {
       glideTo.current = null
       return samePlace(was, next) ? was : next
     })
-    if (props.pick === undefined) return
+    const remeasure = cached === undefined && (props.pick !== undefined || from !== undefined)
+    if (!remeasure) return
     // 画完再记一遍各项的位置（下次换选中用），顺便对一下这次摆的对不对。
     return afterPaint(() => {
       if (!item.isConnected) return
