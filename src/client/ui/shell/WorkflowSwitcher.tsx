@@ -106,6 +106,8 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   /** 删除确认卡指着哪一张、挂在哪一行（行的键）的删除按钮上；下拉不收。 */
   const [doomed, setDoomed] = useState<{ name: string; key: string } | null>(null)
   const remove = useConfirm<HTMLButtonElement>()
+  /** 用鼠标点开了一张：下拉先不收，让人看到「已切过去」，鼠标移出去再收。 */
+  const [lingering, setLingering] = useState(false)
   /** 刚点过「从磁盘重新加载」：图标换成对勾、字换成「已重新加载」，一会儿换回来（同实例顶栏的「复制路径」）。 */
   const [reloaded, setReloaded] = useState(false)
   const reloadedTimer = useRef(0)
@@ -124,17 +126,16 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
     setQuery('')
     setRunsExpanded(false)
     setEditing(null)
+    setLingering(false)
   }
 
   /**
-   * 点中一行：鼠标点的就把下拉留着——指针还在列表上，收起来没有道理；键盘、触屏立刻收起。
-   *
-   * 这里原来还有一条"鼠标移出触发器和浮层就收"：浮层是 portal 出去的，切换后列表重排会把
-   * 指针停着的那一行换掉，浏览器对换掉的行发 pointerout，React 顺着组件树当成"离开了触发器"，
-   * 于是切到实例时下拉自己就没了。收起来只由这三件事决定：再点一次触发器、点浮层外面、按 Esc。
+   * 点中一行：用鼠标点的，下拉先留着，让人看到已经切过去，鼠标移出再收；键盘、触屏立刻收起。
+   * 模板编辑和实例视图共用同一个顶栏，切过去下拉也还在。
    */
   const choose = (event: React.MouseEvent): void => {
-    if ((event.nativeEvent as PointerEvent).pointerType !== 'mouse') close()
+    if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') setLingering(true)
+    else close()
   }
 
   /** 打开下拉那一刻各张的修改时间：开着时按它排（见 `holdTimes`），存盘、换图不让行在手底下挪。 */
@@ -209,6 +210,9 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
       open={open}
       onClose={close}
       hold={editing !== null || remove.open}
+      onLeave={() => {
+        if (lingering && editing === null && !remove.open) close()
+      }}
       label={t('wf.pick')}
       className={shared.menu}
       trigger={
