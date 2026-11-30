@@ -9,6 +9,8 @@
   position: absolute;
   inset: 0;
   outline: none;
+  /* 与编辑画布同一边界：只隔离样式，不改变布局、绘制和尺寸。 */
+  contain: style;
 }
 
 .wrap :global(.react-flow) {

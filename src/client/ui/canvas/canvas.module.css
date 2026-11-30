@@ -14,6 +14,8 @@
   position: absolute;
   inset: 0;
   outline: none;
+  /* 画布内插拔只重算这一层，不再扩大到整个视图外壳。 */
+  contain: style;
 }
 
 .wrap :global(.react-flow) {
