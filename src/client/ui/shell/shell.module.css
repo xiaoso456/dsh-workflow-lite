@@ -291,6 +291,8 @@
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
+  /* 视图内部的插拔不要连带重算宿主 :has 选择器与整个会话外壳。 */
+  contain: style;
   container-type: inline-size;
   background: var(--wl-canvas);
   color: var(--wl-text);
