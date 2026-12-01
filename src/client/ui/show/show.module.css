@@ -623,10 +623,60 @@ path.line[data-lit="true"] {
 
 /* ── 进场 ───────────────────────────────────────────────── */
 
-/* 进场、换布局时的那一帧直接摆在旧位置（不过渡）；下一帧位移去掉，过渡把块带过来。 */
-.scene[data-entering] .box,
-.scene[data-entering] .board {
+/* 视口摆好露出前不放块动画；露出来时带着 `data-glide` 的块按 `@keyframes` 从旧位置一次滑到位（无需二次渲染）。 */
+.wrap:not([data-ready]) :is(.box, .board) {
+  animation: none;
+}
+
+.scene[data-glide] .box {
+  transition:
+    height 300ms var(--wl-ease-out),
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+}
+
+.scene[data-glide] .step {
+  transition:
+    height 300ms var(--wl-ease-out),
+    border-color 120ms linear,
+    opacity 160ms linear;
+}
+
+.scene[data-glide] .dock {
+  transition:
+    translate 160ms var(--wl-ease-out),
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+}
+
+.scene[data-glide] .board {
   transition: none;
+}
+
+.wrap[data-ready] .scene[data-glide="a"] :is(.box, .board)[data-glide] {
+  animation: showGlideA 420ms var(--wl-ease-out) var(--wl-glide-delay, 0ms) backwards;
+}
+
+.wrap[data-ready] .scene[data-glide="b"] :is(.box, .board)[data-glide] {
+  animation: showGlideB 420ms var(--wl-ease-out) var(--wl-glide-delay, 0ms) backwards;
+}
+
+@keyframes showGlideA {
+  from {
+    translate: var(--wl-dx, 0px) var(--wl-dy, 0px);
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes showGlideB {
+  from {
+    translate: var(--wl-dx, 0px) var(--wl-dy, 0px);
+  }
+  to {
+    translate: 0 0;
+  }
 }
 
 /*
@@ -761,19 +811,18 @@ path.line[data-lit="true"] {
 }
 
 /*
- * 展示切回编辑（flyBack.ts，类挂在视图的容器上，只管编辑画布）：编辑画布先藏着等它摆好视口（landWait）；
+ * 展示切回编辑（flyBack.ts，类挂在编辑画布的槽位容器上）：编辑画布先藏着等它摆好视口（landWait）；
  * 卡片飞回来时只露卡片，连线、线上的小牌子、画布上的浮层先藏着（landFly）；落定后淡入（landEnd）。
- * 要藏的几层按类名点出来，不写 `> :not(.react-flow__nodes)`：类挂在视图根上，选择器最右边是 `:not()` 时
- * 浏览器认不出会碰到哪些元素，换一次类就把整个视图重算一遍（一次几十毫秒）；点了类名就只算这几层。
+ * 要藏的几层按类名点出来，不写 `> :not(.react-flow__nodes)`：选择器最右边是 `:not()` 时
+ * 浏览器认不出会碰到哪些元素，换一次类就把整个视图重算一遍；点了类名就只算这几层。
  */
-.landWait :global([data-testid="wl-canvas"] .react-flow__viewport) {
+.landWait :global(.react-flow__viewport) {
   opacity: 0;
 }
 
 .landFly
   :global(
-    [data-testid="wl-canvas"]
-      .react-flow__viewport
+    .react-flow__viewport
       > :is(.react-flow__edges, .react-flow__edgelabel-renderer, .react-flow__viewport-portal)
   ) {
   opacity: 0;
@@ -781,14 +830,17 @@ path.line[data-lit="true"] {
 
 .landEnd
   :global(
-    [data-testid="wl-canvas"]
-      .react-flow__viewport
+    .react-flow__viewport
       > :is(.react-flow__edges, .react-flow__edgelabel-renderer, .react-flow__viewport-portal)
   ) {
   transition: opacity 220ms linear;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .wrap[data-ready] .scene[data-glide] :is(.box, .board)[data-glide] {
+    animation: none;
+  }
+
   .box,
   .board,
   .chip,

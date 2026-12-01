@@ -64,6 +64,7 @@ export const ShowStep = memo(function ShowStep(props: {
       data-peek={props.peek}
       data-out-lit={props.outLit || undefined}
       data-run={state?.status}
+      data-glide={props.from !== undefined ? '' : undefined}
       data-testid="wl-show-step"
       data-box={step.id}
       onPointerEnter={() => props.onHover({ ...NO_HOVER, step: step.id })}

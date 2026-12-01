@@ -5,7 +5,6 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/chrome/Dock
  */
 
-import { useReactFlow, useStore } from '@xyflow/react'
 import { useId, useRef, useState } from 'react'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { oklchRamp } from '../../model/colorRamp.ts'
@@ -16,7 +15,7 @@ import { Icon } from '../kit/Icon.tsx'
 import { FaceEyes, LineFace, type LineFaceKind } from '../kit/LineFace.tsx'
 import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
-import { useZoomReadout } from '../motion/canvasSession.tsx'
+import { useCanvasSession, useLiveZoom, useZoomReadout } from '../motion/canvasSession.tsx'
 import { useGlide } from '../motion/exits.tsx'
 import css from './dock.module.css'
 import { FLOW_HEAD, type FlowSampleKind } from './legendShapes.ts'
@@ -66,9 +65,8 @@ export function ZoomDock(props: {
   const { t } = props
   const legend = useLegendShown(props.show === true, props.legend)
   const slot = useLegendSwap(legend === null ? 'edit' : `show:${legend.join()}`)
-  const flow = useReactFlow()
-  // 只订缩放：平移时视口每帧都变，订整个视口的话这一排每帧都要重渲染。
-  const live = useStore((state) => state.transform[2])
+  const session = useCanvasSession()
+  const live = useLiveZoom() ?? 1
   // 换图时新画布的头几帧还停在缺省视口：没摆好之前数字不跟着走，保持上一份的（见 motion/canvasSession.tsx）。
   const readout = useZoomReadout()
   const zoom = readout.settled || readout.zoom === null ? live : readout.zoom
@@ -84,7 +82,7 @@ export function ZoomDock(props: {
         className={cx(ui.btn, ui.icon, ui.small)}
         data-wl-tip={t('tool.zoomOut')}
         aria-label={t('tool.zoomOut')}
-        onClick={() => void flow.zoomOut({ duration: 200 })}
+        onClick={() => session.zoomOut()}
       >
         <Icon name="minus" size={15} />
       </button>
@@ -94,7 +92,7 @@ export function ZoomDock(props: {
         className={cx(ui.btn, ui.icon, ui.small)}
         data-wl-tip={t('tool.zoomIn')}
         aria-label={t('tool.zoomIn')}
-        onClick={() => void flow.zoomIn({ duration: 200 })}
+        onClick={() => session.zoomIn()}
       >
         <Icon name="plus" size={15} />
       </button>

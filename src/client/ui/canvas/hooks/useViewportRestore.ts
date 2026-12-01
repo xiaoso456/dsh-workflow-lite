@@ -6,7 +6,7 @@
 
 import type { ReactFlowInstance } from '@xyflow/react'
 import { useEffect, useRef, useState } from 'react'
-import type { WorkflowDocument } from '../../../../shared/types.ts'
+import type { Viewport, WorkflowDocument } from '../../../../shared/types.ts'
 import { recallViewport } from '../../../app/viewport.ts'
 import type { CanvasProps } from '../Canvas.tsx'
 import type { FlowEdge, FlowNode } from '../types.ts'
@@ -19,6 +19,8 @@ export interface ViewportRestoreInput {
   docRef: React.MutableRefObject<WorkflowDocument>
   props: Pick<CanvasProps, 'insets' | 'onSettled' | 'loadKey'>
   viewKey: string | undefined
+  initialViewport?: Viewport | null | undefined
+  initialAppliedKey?: string | null | undefined
 }
 
 export function useViewportRestore({
@@ -26,6 +28,8 @@ export function useViewportRestore({
   docRef,
   props,
   viewKey,
+  initialViewport,
+  initialAppliedKey,
 }: ViewportRestoreInput): boolean {
   const { fitDoc, sizes, store } = useCanvasGeometry()
   /** 这一份图摆好了没有。画布按它决定露不露面（见 canvas.module.css 的 `[data-view='pending']`）。 */
@@ -35,16 +39,33 @@ export function useViewportRestore({
   insets.current = props.insets
   const settled = useRef(props.onSettled)
   settled.current = props.onSettled
+  const initialViewportRef = useRef(initialViewport)
+  const initialAppliedRef = useRef(initialAppliedKey)
+  const mountOwner = useRef(owner)
+  const appliedOnce = useRef(false)
+
   useEffect(() => {
+    const isMountOwner = !appliedOnce.current && mountOwner.current === owner
+    appliedOnce.current = true
+    const explicitInitial = isMountOwner ? (initialViewportRef.current ?? null) : null
     const saved =
-      (viewKey === undefined ? null : recallViewport(viewKey)) ?? docRef.current.viewport
-    const untouched = saved.x === 0 && saved.y === 0 && saved.zoom === 1
+      explicitInitial ??
+      (viewKey === undefined ? null : recallViewport(viewKey)) ??
+      docRef.current.viewport
+    const untouched = explicitInitial === null && saved.x === 0 && saved.y === 0 && saved.zoom === 1
     let live = true
     /** 这一份图真的就绪了：视口写进去了、卡片量完了、连线也画出来了。这时才让画布露面、才撤幕布。 */
     const ready = (): void => {
       if (!live) return
       setPlacedOn(owner)
       settled.current?.()
+    }
+    // 挂载时 `<ReactFlow defaultViewport>` 已经把准确视口写进 ZoomPane：直接就绪。
+    if (isMountOwner && initialAppliedRef.current === owner) {
+      ready()
+      return () => {
+        live = false
+      }
     }
     const nextFrame = (): Promise<void> =>
       new Promise((resolve) => {
@@ -95,6 +116,6 @@ export function useViewportRestore({
     return () => {
       live = false
     }
-  }, [props.loadKey, viewKey, flow, fitDoc, sizes, store, owner])
+  }, [props.loadKey, viewKey, flow, fitDoc, sizes, store, owner, docRef])
   return placedOn === owner
 }

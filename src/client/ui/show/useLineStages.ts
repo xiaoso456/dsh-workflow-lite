@@ -14,7 +14,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/useLineStages
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ShowLayout, ShowLine } from '../../model/showLayout.ts'
 
 /** 换布局之前的布局，和把它的坐标换算到现在的视口下的办法（画布坐标 = 旧坐标 × k + 位移）。 */
@@ -53,40 +53,78 @@ export function useLineStages(): {
 } {
   const scene = useRef<HTMLElement | null>(null)
   const timers = useRef<number[]>([])
+  const queued = useRef<{ ghost: LineGhost | null; gone: readonly ShowLine[] } | null>(null)
   const [before, setBefore] = useState<ShowLayout | null>(null)
   const [leaving, setLeaving] = useState<readonly ShowLine[]>(NONE)
-  const attach = useCallback((element: HTMLElement | null): void => {
-    scene.current = element
-  }, [])
-  const clear = (): void => {
+
+  const clear = useCallback((): void => {
     for (const timer of timers.current) window.clearTimeout(timer)
     timers.current = []
-  }
-  useEffect(() => clear, [])
-  const begin = useCallback((ghost: LineGhost | null, gone: readonly ShowLine[]): number => {
-    const element = scene.current
-    if (element === null) return 0
-    clear()
-    const after = (ms: number, next: () => void): void => {
-      timers.current.push(window.setTimeout(next, ms))
-    }
-    if (ghost !== null) {
-      // 把原点的差补回去：样式里的 transform 以视图框左上角为原点。
-      const { x: ox, y: oy } = ghost.origin
-      element.style.setProperty('--wl-gk', String(ghost.k))
-      element.style.setProperty('--wl-gx', `${ghost.x - ox * (1 - ghost.k)}px`)
-      element.style.setProperty('--wl-gy', `${ghost.y - oy * (1 - ghost.k)}px`)
-      setBefore(ghost.before)
-      if (gone.length > 0) setLeaving(gone)
-    }
-    element.dataset.lines = ghost === null ? 'hold' : 'retract'
-    if (ghost !== null) after(RETRACT_MS, () => (element.dataset.lines = 'hold'))
-    after(GROW_AT_MS, () => (element.dataset.lines = 'grow'))
-    after(GROW_AT_MS + GROW_DONE_MS, () => {
-      delete element.dataset.lines
-      setLeaving((was) => (was.length === 0 ? was : NONE))
-    })
-    return ghost === null ? 0 : RETRACT_MS
   }, [])
-  return { fx: { attach, before, leaving }, begin }
+
+  const startOn = useCallback(
+    (element: HTMLElement, ghost: LineGhost | null, gone: readonly ShowLine[]): void => {
+      clear()
+      const after = (ms: number, next: () => void): void => {
+        timers.current.push(window.setTimeout(next, ms))
+      }
+      if (ghost !== null) {
+        // 把原点的差补回去：样式里的 transform 以视图框左上角为原点。
+        const { x: ox, y: oy } = ghost.origin
+        element.style.setProperty('--wl-gk', String(ghost.k))
+        element.style.setProperty('--wl-gx', `${ghost.x - ox * (1 - ghost.k)}px`)
+        element.style.setProperty('--wl-gy', `${ghost.y - oy * (1 - ghost.k)}px`)
+        setBefore(ghost.before)
+        if (gone.length > 0) setLeaving(gone)
+      } else {
+        setBefore(null)
+        setLeaving((was) => (was.length === 0 ? was : NONE))
+      }
+      element.dataset.lines = ghost === null ? 'hold' : 'retract'
+      if (ghost !== null) after(RETRACT_MS, () => (element.dataset.lines = 'hold'))
+      after(GROW_AT_MS, () => (element.dataset.lines = 'grow'))
+      after(GROW_AT_MS + GROW_DONE_MS, () => {
+        delete element.dataset.lines
+        setLeaving((was) => (was.length === 0 ? was : NONE))
+      })
+    },
+    [clear],
+  )
+
+  const attach = useCallback(
+    (element: HTMLElement | null): void => {
+      scene.current = element
+      if (element !== null && queued.current !== null) {
+        const pending = queued.current
+        queued.current = null
+        startOn(element, pending.ghost, pending.gone)
+      }
+    },
+    [startOn],
+  )
+
+  useEffect(
+    () => () => {
+      clear()
+      queued.current = null
+    },
+    [clear],
+  )
+
+  const begin = useCallback(
+    (ghost: LineGhost | null, gone: readonly ShowLine[]): number => {
+      const element = scene.current
+      if (element === null) {
+        queued.current = { ghost, gone }
+        return ghost === null ? 0 : RETRACT_MS
+      }
+      queued.current = null
+      startOn(element, ghost, gone)
+      return ghost === null ? 0 : RETRACT_MS
+    },
+    [startOn],
+  )
+
+  const fx = useMemo(() => ({ attach, before, leaving }), [attach, before, leaving])
+  return { fx, begin }
 }

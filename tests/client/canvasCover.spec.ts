@@ -76,4 +76,54 @@ describe('CanvasSession', () => {
     session.unmountCanvas(id)
     expect(session.getZoomReadout()).toEqual({ settled: false, zoom: 1.5 })
   })
+
+  it('zoom bridge：按百分比取整变化才通知，主画布切换与卸载时回退干净', () => {
+    const session = new CanvasSession()
+    const edit = Symbol('edit')
+    const show = Symbol('show')
+    const editZoomIn = vi.fn()
+    const editZoomOut = vi.fn()
+    const showZoomIn = vi.fn()
+    const showZoomOut = vi.fn()
+    const listener = vi.fn()
+    session.subscribeLiveZoom(listener)
+
+    session.registerZoomControl(edit, { zoomIn: editZoomIn, zoomOut: editZoomOut })
+    session.setPrimaryCanvas(edit)
+    session.reportLiveZoom(edit, 1)
+    expect(session.getLiveZoom()).toBe(1)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    // 微小浮点抖动（四舍五入仍为 100%）：不重复通知。
+    session.reportLiveZoom(edit, 1.004)
+    expect(session.getLiveZoom()).toBe(1)
+    expect(listener).toHaveBeenCalledTimes(1)
+
+    session.zoomIn()
+    session.zoomOut()
+    expect(editZoomIn).toHaveBeenCalledTimes(1)
+    expect(editZoomOut).toHaveBeenCalledTimes(1)
+
+    // 交接期切主画布到 show：忽略旧 edit 的迟到上报。
+    session.registerZoomControl(show, { zoomIn: showZoomIn, zoomOut: showZoomOut })
+    session.setPrimaryCanvas(show)
+    session.reportLiveZoom(edit, 0.5)
+    expect(session.getLiveZoom()).toBe(1)
+
+    session.reportLiveZoom(show, 0.8)
+    expect(session.getLiveZoom()).toBe(0.8)
+    expect(listener).toHaveBeenCalledTimes(2)
+
+    session.zoomIn()
+    expect(showZoomIn).toHaveBeenCalledTimes(1)
+    expect(editZoomIn).toHaveBeenCalledTimes(1)
+
+    // 卸载 show 后主画布回退到仍在的 edit，dispose 清空状态。
+    session.unregisterZoomControl(show)
+    session.zoomOut()
+    expect(editZoomOut).toHaveBeenCalledTimes(2)
+
+    session.dispose()
+    expect(session.getLiveZoom()).toBeNull()
+  })
 })

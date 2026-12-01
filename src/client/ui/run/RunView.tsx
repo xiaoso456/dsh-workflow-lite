@@ -28,7 +28,6 @@ import type {
   ResourceNode,
   StepNode,
   TemplateEntry,
-  Viewport,
   WorkflowDocument,
   WorkflowEdge,
   WorkflowEntry,
@@ -37,7 +36,7 @@ import { addOrigin } from '../../app/addStep.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../app/host.ts'
 import { afterPaint } from '../../app/reveal.ts'
-import { type CanvasMode, useShowPrefs } from '../../app/showPrefs.ts'
+import { useShowPrefs } from '../../app/showPrefs.ts'
 import type { FileTarget } from '../../app/useRunFile.ts'
 import { useRunGraph } from '../../app/useRunGraph.ts'
 import { useRunHistory } from '../../app/useRunHistory.ts'
@@ -49,7 +48,6 @@ import { type Edit, findNode } from '../../model/editor.ts'
 import { fileBaseName } from '../../model/fileKind.ts'
 import { NODE_H, NODE_W } from '../../model/layout.ts'
 import { downstreamOf, editedNodes, togglePin, withDraftLog } from '../../model/runDraft.ts'
-import type { ShowLegendKey } from '../../model/showLegend.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { type AddRequest, Canvas, type RunDecor } from '../canvas/Canvas.tsx'
 import { AUTO_FIT, fitPadding, useCanvasGeometry } from '../canvas/hooks/useCanvasGeometry.ts'
@@ -70,9 +68,8 @@ import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { EdgeHead, InputHead, StepHead } from '../panel/NodeHeads.tsx'
 import css from '../panel/panel.module.css'
 import { ResourceHead } from '../resources/ResourceHead.tsx'
-import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
 import { ShowCanvas } from '../show/ShowCanvas.tsx'
-import { keepCanvasFocus } from '../show/showFocus.ts'
+import { useCanvasModeSwitch } from '../show/useCanvasModeSwitch.ts'
 import { OverviewHead } from './OverviewHead.tsx'
 import { DraftBar } from './RunDraftBar.tsx'
 import { RunEdgeDetail } from './RunEdge.tsx'
@@ -220,34 +217,6 @@ export function RunView(props: RunViewProps): React.JSX.Element {
    */
   const show = useShowPrefs(held?.workflow ?? summary?.workflow ?? null, 'run')
   const showing = show.mode === 'show'
-  /** 切到展示之前编辑画布的视口（卡片从这里滑过去）。 */
-  const showFrom = useRef<Viewport | null>(null)
-  /** 展示画布的「看全图」（缩放条、F 键）。 */
-  const showFit = useRef<(() => void) | null>(null)
-  /** 切回编辑时展示画布上各块的位置（编辑画布摆好后卡片从这里飞回去）。 */
-  const flyFrom = useRef<ShowRects | null>(null)
-  /** 展示画布报上来的这张图有哪几种线、小脸；刚切过去还没报是 `undefined`（缩放条先留着上一版图例）。 */
-  const [showLegend, setShowLegend] = useState<readonly ShowLegendKey[] | undefined>(undefined)
-  const setShowMode = show.setMode
-  const setCanvasMode = useCallback(
-    (next: CanvasMode): void => {
-      // 新画布摆好之前盖着旧画布的样子（不然中间有几帧是空的）。
-      canvasSession.cover(canvasRef.current, 'mode')
-      if (next === 'show') {
-        cancelLanding(canvasRef.current)
-        flyFrom.current = null
-        showFrom.current = flow.getViewport()
-        setShowLegend(undefined)
-        setQuick(null)
-      } else {
-        flyFrom.current = captureShow(canvasRef.current)
-      }
-      setMenu(null)
-      setShowMode(next)
-      keepCanvasFocus(canvasRef.current)
-    },
-    [canvasSession, flow, setShowMode],
-  )
   const [mode, setMode] = useState<PanelMode>('run')
   const [focusPrompt, setFocusPrompt] = useState(false)
   const [menu, setMenu] = useState<{
@@ -259,6 +228,19 @@ export function RunView(props: RunViewProps): React.JSX.Element {
   const [quick, setQuick] = useState<
     (AddRequest & { at: Point; bounds: { width: number; height: number } }) | null
   >(null)
+  const modeSwitch = useCanvasModeSwitch({
+    mode: show.mode,
+    setMode: show.setMode,
+    loadKey: held?.key ?? null,
+    containerRef: canvasRef,
+    editFlow: flow,
+    onBeforeShow: () => {
+      setQuick(null)
+      setMenu(null)
+    },
+    onBeforeEdit: () => setMenu(null),
+  })
+  const { setCanvasMode, showFit, showLegend } = modeSwitch
   const [keysOpen, setKeysOpen] = useState(false)
   /** 悬停着的文件（画布上的文件卡、右栏的文件行）：画布高亮它和它的上下游。 */
   const [focusFile, setFocusFile] = useState<string | null>(null)
@@ -529,71 +511,94 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         {...(swap.busy ? { inert: '' } : {})}
       >
         <HoldWhile hold={swap.busy}>
-          {held !== null && showing && (
-            <ShowCanvas
-              t={t}
-              doc={held.doc}
-              analysis={held.analysis}
-              pick={show.pick}
-              loadKey={held.key}
-              insets={insets}
-              run={decor}
-              steps={shown?.nodes}
-              answers={current.view?.answers}
-              memories={props.memories}
-              workflows={props.workflows}
-              display={display}
-              host={host}
-              desktop={props.desktop}
-              from={showFrom.current}
-              onExit={() => setCanvasMode('edit')}
-              fitRef={showFit}
-              onLegend={setShowLegend}
-              onSettled={() => {
-                // 进展示的起点只用这一回：之后换到别的实例，不再从这里滑过去。
-                showFrom.current = null
-                props.onSettled?.()
-              }}
-            />
+          {held !== null && modeSwitch.show.mounted && (
+            <div
+              ref={modeSwitch.showSlotRef}
+              className={cx(
+                frame.canvasSlot,
+                modeSwitch.show.exiting && frame.canvasExiting,
+                modeSwitch.show.hidden && frame.canvasHidden,
+              )}
+              aria-hidden={modeSwitch.show.exiting || undefined}
+            >
+              <ShowCanvas
+                t={t}
+                doc={held.doc}
+                analysis={held.analysis}
+                pick={show.pick}
+                loadKey={held.key}
+                insets={insets}
+                run={decor}
+                steps={shown?.nodes}
+                answers={current.view?.answers}
+                memories={props.memories}
+                workflows={props.workflows}
+                display={display}
+                host={host}
+                desktop={props.desktop}
+                from={modeSwitch.showFrom}
+                exiting={modeSwitch.show.exiting}
+                frozen={modeSwitch.showFrozen}
+                initialSize={modeSwitch.containerSize}
+                onReady={modeSwitch.onShowReady}
+                onExit={() => setCanvasMode('edit')}
+                fitRef={showFit}
+                onLegend={modeSwitch.setShowLegend}
+                onSettled={() => {
+                  // 进展示的起点只用这一回：之后换到别的实例，不再从这里滑过去。
+                  modeSwitch.clearShowFrom()
+                  props.onSettled?.()
+                }}
+              />
+            </div>
           )}
-          {held !== null && !showing && (
-            <Canvas
-              t={t}
-              doc={held.doc}
-              workflows={props.workflows}
-              analysis={held.analysis}
-              loadKey={held.key}
-              selection={selection}
-              problems={graph.report}
-              insets={insets}
-              onEdit={edit}
-              onSeal={graph.seal}
-              onSelect={(next) => {
-                // 点中东西：右栏打开看它；点空白处：右栏收起（和模板一样）。
-                setFocusPrompt(false)
-                select(next)
-                setMenu(null)
-                onPanel(next !== null)
-              }}
-              onRequestAdd={requestAdd}
-              onDropSource={(from, at) => void addStep(from, at)}
-              onStarter={() => {}}
-              onSettled={() => {
-                props.onSettled?.()
-                const rects = flyFrom.current
-                flyFrom.current = null
-                if (rects !== null) {
-                  landEdit(canvasRef.current, rects, (node) => canvasSession.uncover(node))
-                } else {
+          {held !== null && modeSwitch.edit.mounted && (
+            <div
+              ref={modeSwitch.editSlotRef}
+              className={cx(
+                frame.canvasSlot,
+                modeSwitch.edit.exiting && frame.canvasExiting,
+                modeSwitch.edit.hidden && frame.canvasHidden,
+              )}
+              aria-hidden={modeSwitch.edit.exiting || undefined}
+            >
+              <Canvas
+                t={t}
+                doc={held.doc}
+                workflows={props.workflows}
+                analysis={held.analysis}
+                loadKey={held.key}
+                selection={selection}
+                problems={graph.report}
+                insets={insets}
+                onEdit={edit}
+                onSeal={graph.seal}
+                onSelect={(next) => {
+                  // 点中东西：右栏打开看它；点空白处：右栏收起（和模板一样）。
+                  setFocusPrompt(false)
+                  select(next)
+                  setMenu(null)
+                  onPanel(next !== null)
+                }}
+                onRequestAdd={requestAdd}
+                onDropSource={(from, at) => void addStep(from, at)}
+                onStarter={() => {}}
+                onSettled={() => {
+                  props.onSettled?.()
                   canvasSession.uncover(canvasRef.current)
-                }
-              }}
-              focusFile={focusFile}
-              onFocusFile={setFocusFile}
-              {...(props.memories === undefined ? {} : { memories: props.memories })}
-              {...(decor === undefined ? {} : { run: decor })}
-              display={display}
-            />
+                  modeSwitch.onEditSettled()
+                }}
+                focusFile={focusFile}
+                onFocusFile={setFocusFile}
+                {...(props.memories === undefined ? {} : { memories: props.memories })}
+                {...(decor === undefined ? {} : { run: decor })}
+                display={display}
+                exiting={modeSwitch.edit.exiting}
+                frozen={modeSwitch.editFrozen}
+                initialSize={modeSwitch.containerSize}
+                initialViewport={modeSwitch.lastEditViewport}
+              />
+            </div>
           )}
         </HoldWhile>
       </div>
@@ -697,7 +702,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         keysOpen={keysOpen}
         setKeysOpen={setKeysOpen}
         onFit={() => (showing ? showFit.current?.() : fitAll())}
-        show={showing}
+        show={modeSwitch.dockShow}
         legend={showLegend}
       />
 

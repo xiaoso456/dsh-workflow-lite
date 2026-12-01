@@ -11,6 +11,7 @@ import {
   type ShowView,
   showLayout,
 } from '../../src/client/model/showLayout.ts'
+import { cachedShowLayout } from '../../src/client/model/showLayoutCache.ts'
 import { orthPath } from '../../src/client/model/showPaths.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import type {
@@ -875,5 +876,85 @@ describe('折线', () => {
         [40, 40],
       ]),
     ).toBe('M0,0 L32,0 Q40,0 40,8 L40,40')
+  })
+})
+
+describe('cachedShowLayout', () => {
+  it('同一份 doc 与参数命中缓存返回同一引用，任一参数变化后重算', () => {
+    const d = doc([step('a'), step('b'), resource('r')], [edge('a', 'b'), edge('a', 'r')])
+    const analysis = analyzeGraph(d)
+    const view: ShowView = { w: 1200, h: 800 }
+    const memories = undefined
+    const answers = undefined
+
+    const first = cachedShowLayout({
+      doc: d,
+      analysis,
+      pick: ALL,
+      dockWidth,
+      view,
+      look: 'card',
+      memories,
+      answers,
+    })
+    const second = cachedShowLayout({
+      doc: d,
+      analysis,
+      pick: { types: [...ALL.types], desc: ALL.desc, split: ALL.split },
+      dockWidth,
+      view: { w: 1200, h: 800 },
+      look: 'card',
+      memories,
+      answers,
+    })
+    expect(second).toBe(first)
+
+    const diffPick = cachedShowLayout({
+      doc: d,
+      analysis,
+      pick: FLOW,
+      dockWidth,
+      view,
+      look: 'card',
+      memories,
+      answers,
+    })
+    expect(diffPick).not.toBe(first)
+
+    const diffView = cachedShowLayout({
+      doc: d,
+      analysis,
+      pick: ALL,
+      dockWidth,
+      view: { w: 800, h: 600 },
+      look: 'card',
+      memories,
+      answers,
+    })
+    expect(diffView).not.toBe(first)
+
+    const diffLook = cachedShowLayout({
+      doc: d,
+      analysis,
+      pick: ALL,
+      dockWidth,
+      view,
+      look: 'clear',
+      memories,
+      answers,
+    })
+    expect(diffLook).not.toBe(first)
+
+    const diffAnswers = cachedShowLayout({
+      doc: d,
+      analysis,
+      pick: ALL,
+      dockWidth,
+      view,
+      look: 'card',
+      memories,
+      answers: { a: { value: 'ok' } as never },
+    })
+    expect(diffAnswers).not.toBe(first)
   })
 })

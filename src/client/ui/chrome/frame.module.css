@@ -15,6 +15,25 @@
   pointer-events: none;
 }
 
+/* 模式切换时的双画布槽位：平时满铺，退场层盖在上面直至新画布就绪，随后透明等待下一帧卸载。 */
+.canvasSlot {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.canvasExiting {
+  z-index: 2;
+  background: var(--wl-canvas);
+  pointer-events: none;
+  user-select: none;
+}
+
+.canvasHidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
 /* ── 属性面板（右）────────────────────────────────────────── */
 
 .inspector {

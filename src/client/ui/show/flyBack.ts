@@ -1,27 +1,19 @@
 /**
- * dsh-workflow-lite — 展示切回编辑：卡片从展示画布上的位置飞回编辑画布上各自的位置（和进展示时对称）。
+ * dsh-workflow-lite — 展示切回编辑：卡片直接从活着的展示画布位置飞回编辑画布位置（和进展示时对称）。
  *
- * 三段，全在 React 之外、只改属性和 `translate` / `opacity`，不插拔元素：
+ * 三段，全在 React 之外、只改属性和 `translate` / `opacity`，不复制 DOM、不插拔元素：
  *
- * 1. 切走前（{@link captureShow}）量下展示画布上每块的屏幕位置，给编辑画布的容器挂上「等着」：
- *    编辑画布挂上后先藏着，免得在终点闪一下再跳回起点；
- * 2. 编辑画布摆好视口、挂着的卡都量完连接点后（{@link landEdit}，接在画布的 `onSettled` 上）：每张卡按中心对中心，
- *    从展示里的位置、大小滑回原位；展示里没有的卡（藏起来的类型）原地淡入。这时连线还藏着；
- * 3. 卡片落定，连线和线上的小牌子淡入。
- *
- * 为什么要等量完：React Flow 量连接点时取屏幕位置、减去节点外层的位置，缩放加在里面那张卡上，
- * 缩着的时候量，点就跟着缩歪了，之后尺寸不变就不会重量，线一直接不上点。`onSettled` 在一帧的开头调，
- * React Flow 第一次量卡片在同一帧稍后（ResizeObserver），直接起飞就正好量在缩着的时候。
- * 卡片量完会在根元素上带 `data-measured`（见 useHandlesMeasured），等到都带上了再飞；等的时候画布照样藏着。
- * 飞的途中卡片又变了大小时，画布等卡片落定后会再量一次（见 useSteadyHandles）。
- *
- * 编辑画布只挂视口附近的卡（大图），量、动的也只有这些。系统设了减少动效时也等量完，然后直接露出来、不飞。
- * 等的这几帧上面盖着切换前展示画布的副本（motion/canvasCover.ts），露出来时揭掉。
+ * 1. 开始切回编辑（{@link prepareLanding}）：给编辑画布的槽位挂上 `.landWait`，
+ *    让编辑画布先透明挂在下面，免得在终点闪一下再跳回起点，同时上面还直接盖着活着的展示画布；
+ * 2. 编辑画布摆好视口、挂着的卡都量完连接点后（{@link landEdit}）：
+ *    一次性批量读取展示画布上各块的屏幕位置（{@link captureShowRects}）与编辑画布各节点的屏幕位置
+ *    （两层都处于干净排版，零强制重排），再一次性启动飞回动画并同时揭开展示画布；
+ * 3. 卡片落定，连线和线上的小牌子淡入（`.landFly` → `.landEnd`）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/flyBack
  */
 
-import { cardMeasured as measured, uncoverCanvas } from '../motion/canvasCover.ts'
+import { cardMeasured as measured } from '../motion/canvasCover.ts'
 import { EASE, finishCssAnimations, REDUCED } from '../motion/shared.ts'
 import css from './show.module.css'
 
@@ -43,72 +35,84 @@ const pending = new WeakMap<HTMLElement, number>()
 const waiting = new WeakMap<HTMLElement, number>()
 
 /**
- * 切回编辑之前调用：量下展示画布上每块的位置，并让 `root` 里接下来挂上的编辑画布先藏着。
- * 展示画布不在（已经是编辑模式）时返回 `null`、什么都不做。
+ * 切回编辑开始时调用：让 `editSlot` 里挂上的编辑画布先透明等着量好连接点，免得闪一下。
  */
-export function captureShow(root: HTMLElement | null): ShowRects | null {
-  const scene = root?.querySelector('[data-testid="wl-show"]')
-  if (root === null || scene === null || scene === undefined) return null
+export function prepareLanding(editSlot: HTMLElement | null): void {
+  if (editSlot === null) return
+  window.clearTimeout(pending.get(editSlot))
+  window.cancelAnimationFrame(waiting.get(editSlot) ?? 0)
+  waiting.delete(editSlot)
+  editSlot.classList.remove(css.landFly, css.landEnd)
+  editSlot.classList.add(css.landWait)
+  pending.set(
+    editSlot,
+    window.setTimeout(() => editSlot.classList.remove(css.landWait), WAIT_MAX_MS),
+  )
+}
+
+/** 纯读取：量下 `showSlot` 里展示画布各块的屏幕位置。 */
+export function captureShowRects(showSlot: HTMLElement | null): ShowRects {
   const rects = new Map<string, DOMRect>()
-  for (const box of scene.querySelectorAll<HTMLElement>('[data-box]')) {
+  if (showSlot === null) return rects
+  for (const box of showSlot.querySelectorAll<HTMLElement>('[data-box]')) {
     const id = box.dataset.box
     if (id !== undefined && !rects.has(id)) rects.set(id, box.getBoundingClientRect())
   }
-  root.classList.remove(css.landFly, css.landEnd)
-  root.classList.add(css.landWait)
-  window.clearTimeout(pending.get(root))
-  pending.set(
-    root,
-    window.setTimeout(() => root.classList.remove(css.landWait), WAIT_MAX_MS),
-  )
   return rects
 }
 
-/** 编辑画布摆好视口之后调用：等挂着的卡都量完连接点，卡片再从 `from` 里各自的位置飞回来。 */
+/**
+ * 编辑画布摆好视口之后调用：等挂着的卡都量完连接点，批量读完两边屏幕位置后再同时揭开展示画布、起飞卡片。
+ */
 export function landEdit(
-  root: HTMLElement | null,
-  from: ShowRects,
-  uncover: (root: Element | null | undefined) => void = uncoverCanvas,
+  editSlot: HTMLElement | null,
+  showSlot: HTMLElement | null,
+  onReveal: () => void,
 ): void {
-  if (root === null) return
-  window.cancelAnimationFrame(waiting.get(root) ?? 0)
+  if (editSlot === null) {
+    if (showSlot !== null) showSlot.style.opacity = '0'
+    onReveal()
+    return
+  }
+  window.cancelAnimationFrame(waiting.get(editSlot) ?? 0)
   const since = performance.now()
   const check = (): void => {
-    const viewport = root.querySelector<HTMLElement>(
-      '[data-testid="wl-canvas"] .react-flow__viewport',
-    )
+    const viewport = editSlot.querySelector<HTMLElement>('.react-flow__viewport')
     if (viewport === null) {
-      window.clearTimeout(pending.get(root))
-      root.classList.remove(css.landWait)
-      uncover(root)
+      window.clearTimeout(pending.get(editSlot))
+      editSlot.classList.remove(css.landWait)
+      if (showSlot !== null) showSlot.style.opacity = '0'
+      onReveal()
       return
     }
     const nodes = [...viewport.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')]
     if (!nodes.every(measured) && performance.now() - since < MEASURE_MAX_MS) {
-      waiting.set(root, window.requestAnimationFrame(check))
+      waiting.set(editSlot, window.requestAnimationFrame(check))
       return
     }
-    waiting.delete(root)
-    fly(root, viewport, nodes, from, uncover)
+    waiting.delete(editSlot)
+    fly(editSlot, showSlot, viewport, nodes, onReveal)
   }
   check()
 }
 
 function fly(
-  root: HTMLElement,
+  editSlot: HTMLElement,
+  showSlot: HTMLElement | null,
   viewport: HTMLElement,
   nodes: HTMLElement[],
-  from: ShowRects,
-  uncover: (root: Element | null | undefined) => void,
+  onReveal: () => void,
 ): void {
-  window.clearTimeout(pending.get(root))
-  uncover(root)
+  window.clearTimeout(pending.get(editSlot))
   if (REDUCED?.matches === true) {
-    root.classList.remove(css.landWait)
+    editSlot.classList.remove(css.landWait)
+    if (showSlot !== null) showSlot.style.opacity = '0'
+    onReveal()
     return
   }
+  // ── 纯 READ 批次：两边画布都已完成排版，零强制重排 ──
+  const from = captureShowRects(showSlot)
   const zoom = new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a || 1
-  // 先把位置都读完，再一起写。
   const moves = nodes.map((node) => {
     const was = from.get(node.dataset.id ?? '')
     if (was === undefined) return { node, dx: null, dy: null, k: 1 }
@@ -120,7 +124,8 @@ function fly(
       k: now.width > 0 ? Math.min(Math.max(was.width / now.width, MIN_K), MAX_K) : 1,
     }
   })
-  // 飞回来的卡本来就在屏幕上（揭掉的副本里就是它们）：卡片自己的入场（淡入、略放大）直接放完，
+  // ── 纯 WRITE 批次：启动飞回、藏掉展示层并通知控制器揭开 ──
+  // 飞回来的卡本来就在屏幕上（展示画布里就是它们）：卡片自己的入场（淡入、略放大）直接放完，
   // 不从半透明再长一遍。
   const carried = new Set<Element | null>(
     moves.filter((move) => move.dx !== null).map((move) => move.node.firstElementChild),
@@ -146,26 +151,28 @@ function fly(
       card.animate([{ scale: `${k}` }, { scale: '1' }], timing)
     }
   }
-  root.classList.remove(css.landWait)
-  root.classList.add(css.landFly)
+  editSlot.classList.remove(css.landWait)
+  editSlot.classList.add(css.landFly)
+  if (showSlot !== null) showSlot.style.opacity = '0'
+  onReveal()
   pending.set(
-    root,
+    editSlot,
     window.setTimeout(() => {
-      root.classList.remove(css.landFly)
-      root.classList.add(css.landEnd)
+      editSlot.classList.remove(css.landFly)
+      editSlot.classList.add(css.landEnd)
       pending.set(
-        root,
-        window.setTimeout(() => root.classList.remove(css.landEnd), FADE_MS),
+        editSlot,
+        window.setTimeout(() => editSlot.classList.remove(css.landEnd), FADE_MS),
       )
     }, FLY_MS),
   )
 }
 
 /** 切走又切回来、或视图卸掉：收掉没走完的那几段。 */
-export function cancelLanding(root: HTMLElement | null): void {
-  if (root === null) return
-  window.clearTimeout(pending.get(root))
-  window.cancelAnimationFrame(waiting.get(root) ?? 0)
-  waiting.delete(root)
-  root.classList.remove(css.landWait, css.landFly, css.landEnd)
+export function cancelLanding(editSlot: HTMLElement | null): void {
+  if (editSlot === null) return
+  window.clearTimeout(pending.get(editSlot))
+  window.cancelAnimationFrame(waiting.get(editSlot) ?? 0)
+  waiting.delete(editSlot)
+  editSlot.classList.remove(css.landWait, css.landFly, css.landEnd)
 }

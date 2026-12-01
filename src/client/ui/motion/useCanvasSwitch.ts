@@ -11,7 +11,7 @@ import { useCanvasSession } from './canvasSession.tsx'
  * `live` 是当前该画的那一份（`key` 变了 = 换了一份），`loading` 是正在读新的一份。
  * 返回 `view`（这一刻真正交给画布的）和 `busy`（画着的是旧的、新的还没到：外面让它点不了）。
  *
- * - 开始读：旧画布原地盖上纯色幕布（`CanvasSession.cover(..., 'switch')`），旧的一份照样挂着，画布不卸载；
+ * - 开始读：旧画布原地盖上纯色幕布（`CanvasSession.cover(...)`），旧的一份照样挂着，画布不卸载；
  * - 新的一份到了、上面还没盖：这一次渲染先照旧画，提交后盖上幕布，同一帧里再换成新的——新图换上去时上面一定盖着；
  * - 新画布摆好后由画布自己揭开（见 canvasCover.ts / canvasSession.tsx），这里不管揭；
  * - 卸载（例如模板与实例切换）时自动撤掉该层尚未揭开的幕布。
@@ -45,14 +45,14 @@ export function useCanvasSwitch<V extends { key: string }>(
 
   useLayoutEffect(() => {
     if (!reading) return
-    session.cover(root.current, 'switch')
+    session.cover(root.current)
     // 数字从这一刻起不再跟实时值：新画布挂上会把视口重置成缺省，缩放条不能先闪一下 100%。
     session.lockZoom()
   }, [reading, root, session])
 
   useLayoutEffect(() => {
     if (pending === null) return
-    session.cover(root.current, 'switch')
+    session.cover(root.current)
     session.lockZoom()
     setCovered(pending)
   }, [pending, root, session])

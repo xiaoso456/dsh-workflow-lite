@@ -72,8 +72,12 @@ export interface ShowSceneProps {
   point: ShowPoint | null
   /** 正在交互的看板。 */
   live: string | null
-  /** 进场：每个块从哪儿滑过来（画布坐标的位移）；`null` = 已经到位。 */
+  /** 进场：每个块从哪儿滑过来（画布坐标的位移）；`null` = 不滑（新图淡入）。 */
   enter: ReadonlyMap<string, { dx: number; dy: number }> | null
+  /** 滑动关键帧阶段（`'a' | 'b'` 交替触发 CSS `@keyframes`，无需二次渲染）。 */
+  glidePhase: 'a' | 'b' | null
+  /** 滑动起步延迟（毫秒，重排时先等旧线收起）。 */
+  glideDelay: number
   /** 换布局时线的先后（先收、再长）。 */
   fx: LineFx
   onStep(id: string, anchor: HTMLElement): void
@@ -126,10 +130,10 @@ function useSlots(items: readonly { id: string }[]): ReadonlyMap<string, number>
  * 悬停的状态放在这一层：指针在块、线上扫过时只有这一层和里面真的变了的块重渲染，
  * 外面的画布（短卡、视口）和没亮起、没熄灭的块都不动。
  */
-export function ShowScene(props: ShowSceneProps): React.JSX.Element {
+export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.JSX.Element {
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
   return <Scene {...props} hover={hover} onHover={setHover} />
-}
+})
 
 const Scene = memo(function Scene(
   props: ShowSceneProps & { hover: ShowHover; onHover(hover: ShowHover): void },
@@ -266,7 +270,12 @@ const Scene = memo(function Scene(
     <div
       ref={props.fx.attach}
       className={css.scene}
-      data-entering={props.enter !== null || undefined}
+      data-glide={props.glidePhase ?? undefined}
+      style={
+        props.glideDelay > 0
+          ? ({ '--wl-glide-delay': `${props.glideDelay}ms` } as React.CSSProperties)
+          : undefined
+      }
     >
       <svg
         className={css.lines}
@@ -371,6 +380,7 @@ const Scene = memo(function Scene(
             className={cx(css.box, face.card, css.trigger)}
             style={placed(box, props.enter?.get(box.id))}
             data-on={on}
+            data-glide={props.enter?.has(box.id) ? '' : undefined}
             data-testid="wl-show-trigger"
             data-box={box.id}
           >

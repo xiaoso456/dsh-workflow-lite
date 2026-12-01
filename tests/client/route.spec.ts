@@ -21,6 +21,8 @@ import {
   WRITE_REACH,
   writePoints,
 } from '../../src/client/model/route.ts'
+import { buildRoutes, type RouteBase } from '../../src/client/ui/canvas/flow/buildRoutes.ts'
+import type { WorkflowDocument } from '../../src/shared/types.ts'
 
 const step: Rect = { x: 0, y: 0, w: 200, h: 90 }
 
@@ -312,5 +314,63 @@ describe('先按控制点外框筛卡', () => {
       expect(bezierBlocked(from, to, boxes, skip)).toBe(oracle(from, to, boxes, skip))
       expect(bezierBlocked(from, to, boxes, [])).toBe(oracle(from, to, boxes, []))
     }
+  })
+})
+
+describe('buildRoutes 缓存', () => {
+  it('同文档与同尺寸跨 routeBase 命中同一份结果，尺寸或拖动变化时重算', () => {
+    const doc: WorkflowDocument = {
+      nodes: [
+        { id: 'a', type: 'wfNode', position: { x: 0, y: 0 }, data: { prompt: 'a' } },
+        { id: 'b', type: 'wfNode', position: { x: 300, y: 0 }, data: { prompt: 'b' } },
+        {
+          id: 'r',
+          type: 'wfResource',
+          position: { x: 150, y: 180 },
+          data: { items: [{ kind: 'file', value: 'out.md' }] },
+        },
+      ],
+      edges: [
+        { id: 'a->b', source: 'a', target: 'b', sourceHandle: null, targetHandle: null },
+        { id: 'a->r', source: 'a', target: 'r', sourceHandle: null, targetHandle: null },
+      ],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    const sizes = new Map([['a', { width: 216, height: 80 }]])
+    const firstBase = { current: null as RouteBase | null }
+    const first = buildRoutes({ doc, dragging: {}, sized: 0, sizes, routeBase: firstBase })
+
+    const secondBase = { current: null as RouteBase | null }
+    const second = buildRoutes({
+      doc,
+      dragging: {},
+      sized: 3,
+      sizes: new Map([['a', { width: 216, height: 80 }]]),
+      routeBase: secondBase,
+    })
+    expect(second).toBe(first)
+    expect(secondBase.current?.sized).toBe(3)
+
+    // 尺寸变了：必须重算，且新结果不等于旧引用。
+    const resized = new Map([['a', { width: 216, height: 110 }]])
+    const third = buildRoutes({
+      doc,
+      dragging: {},
+      sized: 4,
+      sizes: resized,
+      routeBase: { current: null },
+    })
+    expect(third).not.toBe(first)
+
+    // 拖动中：走实时路线而不返还缓存结果，且能复用 routeBase。
+    const dragBase = { current: secondBase.current }
+    const dragged = buildRoutes({
+      doc,
+      dragging: { a: { x: 40, y: 60 } },
+      sized: 3,
+      sizes,
+      routeBase: dragBase,
+    })
+    expect(dragged).not.toBe(first)
   })
 })

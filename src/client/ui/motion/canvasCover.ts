@@ -1,18 +1,15 @@
 /**
- * dsh-workflow-lite — 换画布时盖住新画布还没摆好的那几帧。
+ * dsh-workflow-lite — 换图时（切工作流、切实例）盖住新画布还没摆好的那几帧。
  *
- * 两种换法，盖和揭的方式不同：
- * - `mode`（切编辑 / 展示）：把旧画布复制一份盖着（位置和新图对得上），新画布摆好后直接揭掉；
- *   进展示时由展示画布露出场景那次提交里揭（`ShowCanvas`），回编辑时由卡片起飞那一刻揭（`flyBack.ts`）。
- * - `switch`（切工作流、切实例）：只盖一层纯底色幕布（`.veil`），避免复制 400 卡画布带来的整棵布局重算；
- *   新画布摆好、挂着的卡片量完连接点后，从当前透明度平滑淡出。
+ * 只盖一层纯底色幕布（`.veil`），避免复制 400 卡画布带来的整棵布局重算；
+ * 新画布摆好、挂着的卡片量完连接点后，从当前透明度平滑淡出。
+ * （编辑 / 展示模式切换由 `show/useCanvasModeSwitch.ts` 的双画布直接交接承担，不走盖层。）
  *
  * 这里只管 DOM 盖层的创建、定时兜底与揭除；多视图隔离与状态订阅由 `canvasSession.tsx` 统一管理。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/canvasCover
  */
 
-import { ghostClone } from '../kit/ghost.ts'
 import css from './canvasCover.module.css'
 import { finishCssAnimations, REDUCED } from './shared.ts'
 
@@ -22,8 +19,6 @@ const COVER = 'data-canvas-cover'
 /** 揭开时正在淡出的盖层：再换一次时不复用它，另盖一张。 */
 const LEAVING = 'data-canvas-leaving'
 
-export type CoverKind = 'mode' | 'switch'
-
 /** 盖层生命周期回调（由所属视图的 `CanvasSession` 订阅状态）。 */
 export interface CoverObserver {
   onCovered(node: Element): void
@@ -31,7 +26,7 @@ export interface CoverObserver {
 }
 
 /** 新画布一直没露出来时最多盖多久。 */
-const COVER_MAX_MS: Record<CoverKind, number> = { mode: 1500, switch: 6000 }
+const COVER_MAX_MS = 6000
 /** 等卡片量完连接点最多等多久，过了就不等了。 */
 const MEASURE_MAX_MS = 600
 /** 切换用的纯色幕布淡入 / 淡出时长。 */
@@ -40,7 +35,6 @@ const VEIL_OUT_MS = 120
 const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
 interface CoverState {
-  kind: CoverKind
   timer: number
   /** 揭开前等卡片量完、等走线重算的那几帧。 */
   frame: number
@@ -68,58 +62,37 @@ function settleCover(cover: Element, observer: CoverObserver | undefined): void 
 }
 
 /**
- * 换画布之前调用，按换法盖住画布：
- * - `mode`（切编辑 / 展示）：复制旧画布；
- * - `switch`（切工作流、切实例）：盖纯底色幕布。
- *
- * 若先前的 `mode` 副本还没揭开就被 `switch` 抢占，直接撤掉旧副本换上纯色幕布。
+ * 换图（切工作流、切实例）之前调用：盖一层纯底色幕布。
  */
-export function coverCanvas(
-  root: HTMLElement | null,
-  kind: CoverKind = 'mode',
-  observer?: CoverObserver,
-): void {
-  if (kind === 'switch' && REDUCED?.matches === true) return
+export function coverCanvas(root: HTMLElement | null, observer?: CoverObserver): void {
+  if (REDUCED?.matches === true) return
   const canvas = root?.querySelector<HTMLElement>(CANVAS)
   const layer = canvas?.parentElement
   if (canvas === null || canvas === undefined || layer === null || layer === undefined) return
 
   let cover = layer.querySelector<HTMLElement>(`:scope > [${COVER}]:not([${LEAVING}])`)
   const existing = cover === null ? undefined : covers.get(cover)
-  // mode 副本尚未揭开就被 switch 抢占：撤掉副本改铺单层幕布，不再留着半透明交叉淡出。
-  if (cover !== null && existing !== undefined && kind === 'switch' && existing.kind === 'mode') {
-    stopCover(cover, existing)
-    settleCover(cover, existing.observer)
-    cover.remove()
-    cover = null
-  }
 
   let veilIn: Animation | null = existing?.veilIn ?? null
   if (cover === null) {
-    if (kind === 'switch') {
-      const placed = placeVeil(layer, observer)
-      cover = placed.node
-      veilIn = placed.veilIn
-    } else {
-      cover = placeGhost(layer, canvas, observer)
-    }
+    const placed = placeVeil(layer, observer)
+    cover = placed.node
+    veilIn = placed.veilIn
   } else if (existing !== undefined) {
     window.clearTimeout(existing.timer)
     window.cancelAnimationFrame(existing.frame)
   }
 
-  const nextKind: CoverKind = existing?.kind === 'switch' ? 'switch' : kind
-  if (nextKind === 'switch') layer.classList.add(css.switching)
+  layer.classList.add(css.switching)
 
   const state: CoverState = {
-    kind: nextKind,
     timer: 0,
     frame: 0,
     veilIn,
     veilOut: null,
     observer: observer ?? existing?.observer,
   }
-  state.timer = window.setTimeout(() => reveal(layer, cover, state), COVER_MAX_MS[nextKind])
+  state.timer = window.setTimeout(() => reveal(layer, cover, state), COVER_MAX_MS)
   covers.set(cover, state)
 }
 
@@ -143,24 +116,8 @@ function placeVeil(
   return { node, veilIn }
 }
 
-/** 旧画布的副本：切编辑 / 展示时用，旧图的卡片位置就是新图的起点。 */
-function placeGhost(
-  layer: Element,
-  canvas: HTMLElement,
-  observer: CoverObserver | undefined,
-): HTMLElement {
-  const ghost = ghostClone(canvas)
-  ghost.node.querySelector('.react-flow__background')?.remove()
-  ghost.node.setAttribute(COVER, '')
-  ghost.node.style.zIndex = '1'
-  ghost.place(layer)
-  observer?.onCovered(ghost.node)
-  return ghost.node
-}
-
 /**
- * 新画布摆好了（视口定了）：揭掉 `root` 里盖着的盖层。
- * `mode` 当场揭；`switch` 等卡片量完连接点、线按量出来的尺寸重走两帧再淡掉幕布。
+ * 新画布摆好了（视口定了）：等卡片量完连接点、线按量出来的尺寸重走两帧再淡掉幕布。
  */
 export function uncoverCanvas(root: Element | null | undefined): void {
   if (root === null || root === undefined) return
@@ -169,10 +126,6 @@ export function uncoverCanvas(root: Element | null | undefined): void {
     const layer = cover.parentElement
     if (state === undefined || layer === null) {
       cover.remove()
-      continue
-    }
-    if (state.kind === 'mode') {
-      reveal(layer, cover, state)
       continue
     }
     window.cancelAnimationFrame(state.frame)
@@ -245,7 +198,7 @@ function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
   window.cancelAnimationFrame(state.frame)
   layer.classList.remove(css.switching)
 
-  if (state.kind === 'mode' || REDUCED?.matches === true) {
+  if (REDUCED?.matches === true) {
     stopCover(cover, state)
     settleCover(cover, state.observer)
     cover.remove()

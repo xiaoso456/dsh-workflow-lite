@@ -55,6 +55,7 @@ export const ShowBoard = memo(function ShowBoard(props: {
       style={placed(board, props.from)}
       data-lit={props.lit}
       data-live={props.live || undefined}
+      data-glide={props.from !== undefined ? '' : undefined}
       data-testid="wl-show-board"
       data-box={board.id}
       data-id={board.id}
