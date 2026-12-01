@@ -4,15 +4,15 @@
  * 两种手势，各管一件事：
  * - **拖**：拖到画布上哪里，步骤就落在哪里。往图里加东西只有这一条路（和右侧面板里那个
  *   明确写着「添加到画布」的按钮）——单击加节点落点不明确，容易误加。
- * - **点**：在右侧面板里看它。常用步骤只读；我的步骤可以改、可以删。
+ * - **点**：在右侧面板里看它。内置步骤只读；我的步骤可以改、可以删。
  *
- * 「基础」「常用步骤」「我的步骤」三节都能收起，收起状态记在本机；标题右边的数字是这一节里有几项，收起后也看得出。
+ * 「基础」「常用步骤」「SpecRune 步骤」「我的步骤」四节都能收起，收起状态记在本机；标题右边的数字是这一节里有几项，收起后也看得出。
  * 「基础」里的「记忆」拖出去后再选已有的 / 新建。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/editor/Library
  */
 
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { appearanceOf, presetAppearance } from '../../../shared/appearance.ts'
 import type { TemplateEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
@@ -20,7 +20,7 @@ import {
   DND_MIME,
   encodeStepSource,
   type LibraryFocus,
-  PRESETS,
+  librarySections,
   type StepSource,
 } from '../../model/library.ts'
 import { cx } from '../kit/cx.ts'
@@ -31,9 +31,9 @@ import { Presence } from '../motion/exits.tsx'
 import { FadeMark, FadeText } from '../motion/marks.tsx'
 import css from './library.module.css'
 
-type Section = 'basic' | 'builtin' | 'custom'
+type Section = 'basic' | 'builtin' | 'specrune' | 'custom'
 
-const SECTIONS: readonly Section[] = ['basic', 'builtin', 'custom']
+const SECTIONS: readonly Section[] = ['basic', 'builtin', 'specrune', 'custom']
 
 const SECTIONS_KEY = 'workflow-lite.library.collapsed'
 
@@ -181,6 +181,7 @@ export function Library(props: {
     })
   }
   const open = (section: Section): boolean => !collapsed.includes(section)
+  const sections = librarySections()
   // 分组收起 / 展开的动效在 `Presence` 里（高度连续地变，下面的分组跟着走）；这里不再叠 `useResizeFlip`——
   // 它按「各项上一次的位置」补位移，和每一帧都在变的布局叠在一起，分组标题会被甩到别的分组上面。
 
@@ -298,29 +299,40 @@ export function Library(props: {
           </div>
         </Presence>
 
-        <SectionHead
-          label={t('lib.builtin')}
-          count={PRESETS.length}
-          open={open('builtin')}
-          testId="wl-lib-section-builtin"
-          onToggle={() => toggle('builtin')}
-        />
-        <Presence show={open('builtin')}>
-          <div className={css.group}>
-            {PRESETS.map((preset) => (
-              <Item
-                key={preset.id}
-                source={{ kind: 'preset', id: preset.id }}
-                mark={<StepMark look={presetAppearance(preset.id)} />}
-                title={t(preset.labelKey)}
-                desc={t(preset.descKey)}
-                active={focus?.kind === 'preset' && focus.id === preset.id}
-                testId={`wl-lib-preset-${preset.id}`}
-                onClick={() => props.onFocus({ kind: 'preset', id: preset.id })}
+        {sections.map((section) => {
+          const id: Section = section.id === 'common' ? 'builtin' : 'specrune'
+          return (
+            <Fragment key={section.id}>
+              <SectionHead
+                label={t(section.titleKey)}
+                count={section.count}
+                open={open(id)}
+                testId={`wl-lib-section-${id}`}
+                onToggle={() => toggle(id)}
               />
-            ))}
-          </div>
-        </Presence>
+              <Presence show={open(id)}>
+                <div className={css.group}>
+                  {section.items.map((preset) => (
+                    <Item
+                      key={preset.id}
+                      source={{ kind: 'preset', id: preset.id }}
+                      mark={<StepMark look={presetAppearance(preset.id)} />}
+                      title={t(preset.labelKey)}
+                      desc={t(preset.descKey)}
+                      active={focus?.kind === 'preset' && focus.id === preset.id}
+                      testId={
+                        section.id === 'common'
+                          ? `wl-lib-preset-${preset.id}`
+                          : `wl-lib-preset-specrune-${preset.id}`
+                      }
+                      onClick={() => props.onFocus({ kind: 'preset', id: preset.id })}
+                    />
+                  ))}
+                </div>
+              </Presence>
+            </Fragment>
+          )
+        })}
 
         <SectionHead
           label={t('lib.custom')}

@@ -102,9 +102,9 @@ describe('deriveDocument', () => {
     const node = (id: string): StepNode | undefined =>
       document.nodes.find((entry) => entry.id === id) as StepNode | undefined
     expect(node('1.1')?.data).toMatchObject({
-      label: '侦察',
-      icon: presetAppearance('scan').icon,
-      color: presetAppearance('scan').color,
+      label: '需求探索',
+      icon: presetAppearance('explore').icon,
+      color: presetAppearance('explore').color,
     })
     expect(node('1.2')?.data).toMatchObject({
       label: '调研',
@@ -125,7 +125,7 @@ describe('deriveDocument', () => {
     const expected: Record<string, { preset: string; label: string; icon: string; color: string }> =
       {
         '1.0': { preset: 'create-task', label: '创建任务', icon: 'clipboard', color: 'blue' },
-        '1.1': { preset: 'scan', label: '侦察', icon: 'scan', color: 'blue' },
+        '1.1': { preset: 'explore', label: '需求探索', icon: 'checklist', color: 'blue' },
         '1.2': { preset: 'research', label: '调研', icon: 'book', color: 'violet' },
         '1.3': { preset: 'context', label: '配置上下文', icon: 'layers', color: 'green' },
         '1.4': { preset: 'activate', label: '激活任务', icon: 'rocket', color: 'amber' },

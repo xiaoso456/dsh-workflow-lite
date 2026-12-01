@@ -7,8 +7,11 @@ import {
   encodeStepSource,
   INPUT_KIND_OPTIONS,
   inputData,
+  librarySections,
+  PRESET_GROUPS,
   PRESETS,
   presetData,
+  presetsOf,
   STARTERS,
   specruneStarterGraph,
   starterGraph,
@@ -94,18 +97,9 @@ describe('内置步骤', () => {
     expect(guessAppearance('something')).toEqual({ icon: 'blank', color: 'slate' })
   })
 
-  it('SpecRune 流程的 9 个预设都在，中英文案齐全、样子认得出', () => {
-    const ids = [
-      'create-task',
-      'research',
-      'context',
-      'activate',
-      'criteria',
-      'rollback',
-      'retrospective',
-      'spec-update',
-      'commit',
-    ]
+  it('SpecRune 组的 14 个预设都在，中英文案齐全、样子认得出', () => {
+    const ids = [...new Set(PRESET_GROUPS.specrune)]
+    expect(ids).toHaveLength(14)
     for (const id of ids) {
       const preset = PRESETS.find((entry) => entry.id === id)
       if (preset === undefined) throw new Error(`缺少预设 ${id}`)
@@ -144,6 +138,90 @@ describe('内置步骤', () => {
   })
 })
 
+describe('步骤库分组', () => {
+  it('两组：常用 5 项、SpecRune 14 项，顺序即 workflow.md 顺序', () => {
+    expect(PRESET_GROUPS.common).toEqual(['scan', 'implement', 'review', 'fix', 'report'])
+    expect(PRESET_GROUPS.specrune).toEqual([
+      'create-task',
+      'explore',
+      'research',
+      'context',
+      'activate',
+      'criteria',
+      'implement',
+      'review',
+      'fix',
+      'rollback',
+      'retrospective',
+      'spec-update',
+      'commit',
+      'report',
+    ])
+    expect(new Set(PRESET_GROUPS.specrune).size).toBe(14)
+    expect(zh['lib.specrune']).toBe('SpecRune 步骤')
+    expect(en['lib.specrune']).toBe('SpecRune steps')
+  })
+
+  it('组里引用的 id 都在 PRESETS 里，且 id 唯一', () => {
+    const ids = new Set(PRESETS.map((preset) => preset.id))
+    expect(ids.size).toBe(PRESETS.length)
+    for (const group of ['common', 'specrune'] as const) {
+      for (const id of PRESET_GROUPS[group]) expect(ids.has(id)).toBe(true)
+      expect(presetsOf(group).map((preset) => preset.id)).toEqual([...PRESET_GROUPS[group]])
+    }
+  })
+
+  it('通用预设可以在两组复用（同一 id、同一预设）', () => {
+    const shared = PRESET_GROUPS.common.filter((id) => PRESET_GROUPS.specrune.includes(id))
+    expect(shared).toEqual(['implement', 'review', 'fix', 'report'])
+    for (const id of shared) {
+      expect(presetsOf('common').find((preset) => preset.id === id)).toBe(
+        presetsOf('specrune').find((preset) => preset.id === id),
+      )
+    }
+  })
+
+  it('librarySections：常用 5 项、SpecRune 14 项，标题与计数同源（渲染按它取）', () => {
+    const sections = librarySections()
+    expect(sections.map((section) => section.id)).toEqual(['common', 'specrune'])
+    expect(sections.map((section) => section.titleKey)).toEqual(['lib.builtin', 'lib.specrune'])
+    expect(sections.map((section) => section.count)).toEqual([5, 14])
+    const [common, specrune] = sections
+    expect(common?.items.map((preset) => preset.id)).toEqual([...PRESET_GROUPS.common])
+    expect(specrune?.items.map((preset) => preset.id)).toEqual([...PRESET_GROUPS.specrune])
+    // 计数就是这一节的项数，不另算。
+    for (const section of sections) expect(section.count).toBe(section.items.length)
+  })
+
+  it('组里引用了不存在的 id 时跳过（防御分支）', () => {
+    const sections = librarySections({
+      common: ['scan', 'missing', 'implement'],
+      specrune: [],
+    })
+    const [common, specrune] = sections
+    expect(common?.items.map((preset) => preset.id)).toEqual(['scan', 'implement'])
+    expect(common?.count).toBe(2)
+    expect(specrune?.items).toEqual([])
+    expect(specrune?.count).toBe(0)
+  })
+
+  it('explore（需求探索）：清单样子、不产出文件、中英文案齐全', () => {
+    const preset = PRESETS.find((entry) => entry.id === 'explore')
+    if (preset === undefined) throw new Error('缺少 explore 预设')
+    expect(presetData(preset, t)).toMatchObject({
+      label: '需求探索',
+      icon: 'checklist',
+      color: 'blue',
+      output: false,
+    })
+    expect(zh[preset.labelKey]).toBe('需求探索')
+    expect(en[preset.labelKey]).toBe('Requirement exploration')
+    expect(en[preset.descKey]).not.toBe('')
+    expect(en[preset.promptKey]).not.toBe('')
+    expect(preset.output).toBe(false)
+  })
+})
+
 describe('示例流程注册表', () => {
   it('空态可选两项：默认流程与 SpecRune 流程，文案中英文都有', () => {
     expect(STARTERS.map((example) => example.id)).toEqual(['default', 'specrune'])
@@ -179,7 +257,7 @@ describe('示例流程注册表', () => {
 describe('SpecRune 示例流程', () => {
   const steps = [
     ['1.0', 'create-task'],
-    ['1.1', 'scan'],
+    ['1.1', 'explore'],
     ['1.2', 'research'],
     ['1.3', 'context'],
     ['1.4', 'activate'],
@@ -213,6 +291,10 @@ describe('SpecRune 示例流程', () => {
       // 产出由资源卡承载，步骤自己不声明文件。
       expect(node.data.output).toBeUndefined()
     }
+    // 14 步全部来自 SpecRune 组：1.1 是「需求探索」，不再是「侦察」。
+    expect(steps.map(([, presetId]) => presetId)).toEqual([...PRESET_GROUPS.specrune])
+    expect(stepNodes.find((node) => node.id === '1.1')?.data.label).toBe('需求探索')
+    expect(stepNodes.every((node) => node.data.label !== '侦察')).toBe(true)
   })
 
   it('布局不重叠：列间距放得下步骤卡与资源卡，行间距放得下卡高', () => {

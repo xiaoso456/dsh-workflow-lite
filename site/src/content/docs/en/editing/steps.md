@@ -13,9 +13,9 @@ A workflow is made of **steps** and **connections**. A step says what to do; con
 - Right-click an empty spot on the canvas and choose the step to add.
 - Select a step and click **Add next step**.
 
-![The step library: Common steps, Basics, My steps](../../../../assets/shots/en/library.webp)
+![The step library: Basics, Common steps, SpecRune steps, My steps](../../../../assets/shots/en/library.webp)
 
-The library has three groups: **Common steps** (Recon, Implement, Review, Fix, Summarise), **Basics** (blank step, user input, resource, memory) and **My steps**. Built-in steps can be edited freely once on the canvas; click **Save to my steps** to reuse one long term.
+The library has four groups: **Basics** (blank step, user input, resource, memory), **Common steps** (Recon, Implement, Review, Fix, Summarise), **SpecRune steps** (Create task, Requirement exploration, Research, Configure context, Activate task, Done criteria, Implement, Review, Fix, Roll back, Retrospective, Update specs, Commit, Summarise) and **My steps**. Built-in steps can be edited freely once on the canvas; click **Save to my steps** to reuse one long term.
 
 ## Edit a step
 

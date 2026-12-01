@@ -87,7 +87,7 @@ export interface SpecruneStepPreset {
 /** 14 个 SpecRune 步骤的预设映射；未知步骤回退 `workflow.md` 的标题、不带头像与颜色。 */
 export const SPECRUNE_STEP_PRESETS: Readonly<Record<string, SpecruneStepPreset>> = {
   '1.0': { preset: 'create-task', label: '创建任务', description: '建任务目录与 prd 骨架' },
-  '1.1': { preset: 'scan', label: '侦察', description: '读代码，摸清现状' },
+  '1.1': { preset: 'explore', label: '需求探索', description: '把需求问清楚，写下验收标准' },
   '1.2': { preset: 'research', label: '调研', description: '查资料，定取舍' },
   '1.3': { preset: 'context', label: '配置上下文', description: '挑规范与技能，定注入内容' },
   '1.4': { preset: 'activate', label: '激活任务', description: '把会话绑到这个任务上' },

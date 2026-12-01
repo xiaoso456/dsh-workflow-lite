@@ -12,6 +12,7 @@ export const zh = {
   'lib.title': '步骤库',
   'lib.hint': '拖到画布上使用',
   'lib.builtin': '常用步骤',
+  'lib.specrune': 'SpecRune 步骤',
   'lib.custom': '我的步骤',
   'lib.newCustom': '新建我的步骤',
   'lib.customEmpty': '点上面的「＋」新建一个，或选中画布上的步骤，点「存为我的步骤」。',
@@ -75,6 +76,10 @@ export const zh = {
   'preset.create-task.label': '创建任务',
   'preset.create-task.desc': '建任务目录与 prd 骨架',
   'preset.create-task.prompt': '建任务目录与 prd 骨架，写清目标与范围。',
+  'preset.explore.label': '需求探索',
+  'preset.explore.desc': '把需求问清楚，写下验收标准',
+  'preset.explore.prompt':
+    '把需求问清楚：目标、范围、不做什么，逐条写下可验证的验收标准。\n先别急着写方案或改代码。',
   'preset.research.label': '调研',
   'preset.research.desc': '查资料，定取舍',
   'preset.research.prompt': '查清这个问题的事实与可选做法：读文档、看现成实现，把取舍写清楚。',
@@ -136,6 +141,7 @@ export const en: Record<keyof typeof zh, string> = {
   'lib.title': 'Step library',
   'lib.hint': 'Drag onto the canvas to use',
   'lib.builtin': 'Common steps',
+  'lib.specrune': 'SpecRune steps',
   'lib.custom': 'My steps',
   'lib.newCustom': 'New step of my own',
   'lib.customEmpty':
@@ -210,6 +216,10 @@ export const en: Record<keyof typeof zh, string> = {
   'preset.create-task.desc': 'Set up the task folder and PRD',
   'preset.create-task.prompt':
     'Create the task folder and the PRD skeleton: state the goal and scope.',
+  'preset.explore.label': 'Requirement exploration',
+  'preset.explore.desc': 'Clarify the requirements, write the acceptance criteria',
+  'preset.explore.prompt':
+    'Get the requirements clear: the goal, the scope, and what is out of scope; write down verifiable acceptance criteria one by one.\nDo not jump to a design or code yet.',
   'preset.research.label': 'Research',
   'preset.research.desc': 'Look things up, weigh the options',
   'preset.research.prompt':

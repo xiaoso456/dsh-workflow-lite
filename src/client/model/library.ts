@@ -83,6 +83,13 @@ export const PRESETS: readonly StepPreset[] = [
     output: false,
   },
   {
+    id: 'explore',
+    labelKey: 'preset.explore.label',
+    descKey: 'preset.explore.desc',
+    promptKey: 'preset.explore.prompt',
+    output: false,
+  },
+  {
     id: 'research',
     labelKey: 'preset.research.label',
     descKey: 'preset.research.desc',
@@ -140,6 +147,73 @@ export const PRESETS: readonly StepPreset[] = [
     output: false,
   },
 ]
+
+/** 步骤库的分组。 */
+export type PresetGroup = 'common' | 'specrune'
+
+/**
+ * 步骤库的分组：只引用 `PRESETS` 的 id，同一个预设可以在多组出现——通用语境与 SpecRune 语境
+ * 各看一次（方案 A：复用 id，不重复定义文案与样式）。
+ */
+export const PRESET_GROUPS: Readonly<Record<PresetGroup, readonly string[]>> = {
+  common: ['scan', 'implement', 'review', 'fix', 'report'],
+  specrune: [
+    'create-task',
+    'explore',
+    'research',
+    'context',
+    'activate',
+    'criteria',
+    'implement',
+    'review',
+    'fix',
+    'rollback',
+    'retrospective',
+    'spec-update',
+    'commit',
+    'report',
+  ],
+}
+
+/** 一组里的预设（按组内顺序）；组里引用了不存在的 id 时跳过。`groups` 可注入，测试用。 */
+export function presetsOf(
+  group: PresetGroup,
+  groups: Readonly<Record<PresetGroup, readonly string[]>> = PRESET_GROUPS,
+): StepPreset[] {
+  return groups[group]
+    .map((id) => PRESETS.find((preset) => preset.id === id))
+    .filter((preset): preset is StepPreset => preset !== undefined)
+}
+
+/** 步骤库预设节的顺序（渲染顺序）。 */
+const LIBRARY_GROUP_ORDER: readonly PresetGroup[] = ['common', 'specrune']
+
+/** 组 → 这一节的标题键。 */
+const GROUP_TITLES: Readonly<Record<PresetGroup, LocaleKey>> = {
+  common: 'lib.builtin',
+  specrune: 'lib.specrune',
+}
+
+/** 步骤库的一节：组、标题键、这一节渲染的预设与计数（渲染与测试共用，计数就是项数）。 */
+export interface LibrarySection {
+  id: PresetGroup
+  titleKey: LocaleKey
+  items: StepPreset[]
+  count: number
+}
+
+/**
+ * 步骤库的预设节（顺序即渲染顺序）。「基础」与「我的步骤」不是预设组，不在这里。
+ * `groups` 可注入，测试用它构造缺失 id 的组视图。
+ */
+export function librarySections(
+  groups: Readonly<Record<PresetGroup, readonly string[]>> = PRESET_GROUPS,
+): LibrarySection[] {
+  return LIBRARY_GROUP_ORDER.map((id) => {
+    const items = presetsOf(id, groups)
+    return { id, titleKey: GROUP_TITLES[id], items, count: items.length }
+  })
+}
 
 /** 默认示例只摆这条主线（新增的预设不进示例，免得示例跟着步骤库变）。 */
 const STARTER_STEPS: readonly string[] = ['scan', 'implement', 'review', 'fix', 'report']
@@ -350,7 +424,7 @@ export function starterGraph(t: T): StarterGraph {
 /** SpecRune 步骤编号 → 步骤库预设（与派生图的映射一致）。 */
 const SPECRUNE_STARTER_STEPS: readonly (readonly [string, string])[] = [
   ['1.0', 'create-task'],
-  ['1.1', 'scan'],
+  ['1.1', 'explore'],
   ['1.2', 'research'],
   ['1.3', 'context'],
   ['1.4', 'activate'],
