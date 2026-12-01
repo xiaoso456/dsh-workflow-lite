@@ -116,7 +116,7 @@ export function Popover(props: {
   /** 鼠标从浮层本身移开（浮层是 portal 出去的，不挂在触发器下面）。 */
   onFloatLeave?: () => void
   /**
-   * 这会儿先别理会指针：画布正在换（见 motion/canvasSwitching），指针底下的东西被整批换掉、
+   * 这会儿先别理会指针：画布正在换（见 motion/canvasSession.tsx），指针底下的东西被整批换掉、
    * 页面短暂接不到点击，按指针位置做的判断都不算数。冻结时先记下「指针已经出去」，
    * 解开时指针真的动过、并且还在外面才收；中途回来就算了。
    */

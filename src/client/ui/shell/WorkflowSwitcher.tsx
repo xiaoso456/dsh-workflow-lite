@@ -118,7 +118,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   /** 列表里那块选中底块：按下时直接把块挪过去，不等渲染（见 `motion/thumb.tsx` 的 `preview`）。 */
   const thumb = useRef<ListThumbHandle>(null)
 
-  /** 画布正在换：这段时间里指针位置不作数（幕布见 motion/canvasSwitching）。 */
+  /** 画布正在换：这段时间里指针位置不作数（幕布见 motion/canvasSession.tsx）。 */
   const switching = useCanvasSwitching()
   /** 刚在按下时处理过的按钮：紧随其后的 click 不重复触发（键盘回车 / 程序化 click 的 detail 为 0，仍走 click）。 */
   const pressedTarget = useRef<EventTarget | null>(null)
@@ -225,7 +225,8 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    */
   const choose = useCallback(
     (event: React.MouseEvent): void => {
-      if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') {
+      const native = event.nativeEvent
+      if ('pointerType' in native && native.pointerType === 'mouse') {
         /*
          * 只记在 ref 里：按下这一下要是改了状态，那次渲染（实例里右栏整块都可能跟着动）几十毫秒起步，
          * 底块的滑动排在它后面，就是"按下去没反应"。

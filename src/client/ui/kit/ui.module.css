@@ -807,24 +807,7 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
 
 /*
  * 滚动区的上下边缘渐隐（macOS / GNOME 的做法）：往下滚了，顶上一条渐隐、告诉你上面还有；还没到底，底下一条渐隐。
- * 用滚动驱动动画（animation-timeline: scroll）把两个注册过的长度变量从 0 推到 24px，再喂给 mask——
- * 不用 JS 监听滚动；不能滚的容器时间线不起作用，变量保持 0，一点渐隐也没有。
- * 不认滚动驱动动画的内核上就是没有渐隐。
- */
-@property --wl-fade-top {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --wl-fade-bottom {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-/*
- * 上下渐隐：两个长度由 kit/scrollFade.ts 在滚动时写进来（`useScrollFade`）。
+ * 两个长度由 kit/scrollFade.ts 在滚动或尺寸变化时写进来（`useScrollFade`）。
  * 原来这里是两条滚动驱动的 CSS 动画——那两条动画一直在跑，页面每算一次样式都要捎上它们，
  * 400 张卡时按一下就是 100ms 以上（见 scrollFade.ts 的说明）。
  */
@@ -930,10 +913,6 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
   .switch::before,
   .knob {
     transition: none;
-  }
-
-  .scrollFade {
-    animation: none;
   }
 
   .rise,

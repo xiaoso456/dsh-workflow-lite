@@ -69,7 +69,7 @@ export function ZoomDock(props: {
   const flow = useReactFlow()
   // 只订缩放：平移时视口每帧都变，订整个视口的话这一排每帧都要重渲染。
   const live = useStore((state) => state.transform[2])
-  // 换图时新画布的头几帧还停在缺省视口：没摆好之前数字不跟着走，保持上一份的（见 app/zoomReadout.ts）。
+  // 换图时新画布的头几帧还停在缺省视口：没摆好之前数字不跟着走，保持上一份的（见 motion/canvasSession.tsx）。
   const readout = useZoomReadout()
   const zoom = readout.settled || readout.zoom === null ? live : readout.zoom
   const [legendOpen, setLegendOpen] = useState(false)

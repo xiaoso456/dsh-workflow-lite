@@ -130,7 +130,6 @@ function placeVeil(
 ): { node: HTMLElement; veilIn: Animation } {
   const node = document.createElement('div')
   node.className = css.veil
-  node.dataset.veil = '1'
   node.setAttribute(COVER, '')
   node.setAttribute('aria-hidden', 'true')
   node.style.opacity = '0'
