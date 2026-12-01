@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { warmImage } from '../../../app/imageWarm.ts'
 import { readCache } from '../../../app/readCache.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
 
@@ -37,7 +38,11 @@ export function useDisplayImage(
   const version = kept === null ? signal : 'kept'
   const [state, setState] = useState<LoadedImage>(() => {
     const hit = version === null ? undefined : images.get(cacheKey, version)
-    return { url: hit ?? null, error: null, at: hit === undefined ? null : signal }
+    if (hit !== undefined) return { url: hit, error: null, at: signal }
+    // 刚挂上，修改时间还没问回来：先用这张最近读过的那一份顶着（见 readCache 的 `recent`）。
+    // 不然换回来的时候卡片先空一下，等版本回来才有图——看着就是闪一下。
+    const stale = images.recent(cacheKey)
+    return { url: stale ?? null, error: null, at: stale === undefined ? null : signal }
   })
   useEffect(() => {
     if (signal === null || version === null) return
@@ -51,9 +56,11 @@ export function useDisplayImage(
     let alive = true
     rpc
       .call('run/image', { id: instance, node, item, ...(kept === null ? {} : { version: kept }) })
-      .then(({ mime, data }) => {
+      .then(async ({ mime, data }) => {
         const url = `data:${mime};base64,${data}`
         images.put(cacheKey, version, url)
+        // 解码并进这段等待（见 app/imageWarm.ts）：挂上去的那一帧就是完整的图。
+        if (alive) await warmImage(url)
         if (alive) setState({ url, error: null, at: signal })
       })
       .catch((reason: unknown) => {

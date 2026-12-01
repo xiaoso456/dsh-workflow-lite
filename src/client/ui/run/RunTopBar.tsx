@@ -290,6 +290,8 @@ export function RunMenuRow(props: {
   /** 标准行高：名字下面一行写状态、进度、时间；紧凑时都挤在行尾。 */
   standard: boolean
   onOpen(event: React.MouseEvent): void
+  /** 按下就去开：手快连点时第二下常常等不到 click（那一行的 DOM 正在换）。 */
+  onPress?(event: React.PointerEvent): void
   onBind(): void
 }): React.JSX.Element {
   const { t, item } = props
@@ -318,6 +320,7 @@ export function RunMenuRow(props: {
         data-testid="wl-run-item"
         data-id={item.id}
         onClick={props.onOpen}
+        onPointerDown={props.onPress}
       >
         <RunKindMark item={item} className={top.rowMark} />
         {props.standard ? (

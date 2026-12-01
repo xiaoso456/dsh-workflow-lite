@@ -32,9 +32,17 @@
   left: 0;
 }
 
-/* 视口摆好之前不露出来（React Flow 挂上那一帧还是缺省视口）。 */
-.wrap:not([data-ready]) .scene {
-  visibility: hidden;
+/*
+ * 视口摆好之前盖一块画布底色（React Flow 挂上那一帧还是缺省视口）。
+ * 用盖的、不用 `visibility: hidden`：被藏起来的层浏览器常常先不光栅化，露出来的头一帧会缺连线、缺卡片内容。
+ */
+.wrap:not([data-ready])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--wl-canvas);
+  pointer-events: none;
 }
 
 /* ── 线 ─────────────────────────────────────────────────── */

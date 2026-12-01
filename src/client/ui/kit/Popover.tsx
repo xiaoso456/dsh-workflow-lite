@@ -13,6 +13,9 @@ import { FLOAT_EXIT_MS } from './useFloat.tsx'
 /**
  * 这个点在不在这些框里：按元素矩形算，不看命中测试的结果。
  * 命中测试会被整页过渡（页面被拍成快照，点哪儿都落到 `<html>`）、遮罩、`inert` 改掉，矩形不会。
+ *
+ * **只在命中测试不可信时才用**（见 {@link within}）：量一次矩形要逼整页重排，大图上一次就是几十到几百毫秒，
+ * 而这个判断在每一次按下指针时都要跑一遍。
  */
 function inside(
   one: RefObject<HTMLElement | null> | null | undefined,
@@ -25,6 +28,23 @@ function inside(
     if (element === null || element === undefined) continue
     const rect = element.getBoundingClientRect()
     if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) return true
+  }
+  return false
+}
+
+/**
+ * 指到的东西在不在这些框里：顺着祖先链找，不量尺寸。
+ * 正常的一下按键走这条，不逼重排。
+ */
+function within(
+  target: EventTarget | null,
+  one: RefObject<HTMLElement | null>,
+  two?: RefObject<HTMLElement | null>,
+): boolean {
+  if (!(target instanceof Node)) return false
+  for (const box of [one, two]) {
+    const element = box?.current
+    if (element?.contains(target) === true) return true
   }
   return false
 }
@@ -50,8 +70,14 @@ export function useDismiss(
     if (!open) return
     const onPointerDown = (event: PointerEvent): void => {
       if (ref.current === null) return
-      // 按坐标判里外：命中测试的结果会被整页过渡、遮罩、inert 改掉，坐标不会。
-      if (inside(ref, also, event.clientX, event.clientY)) return
+      // 一般情况顺祖先链就判完了，一次矩形都不用量。
+      if (within(event.target, ref, also)) return
+      /*
+       * 落在 `<html>` / `<body>` 上：换图那一下整页被拍成快照，点哪儿都落到这里，命中测试不可信——
+       * 这时才退回按坐标量（只有这一种情况会量，不在每次按下时都量）。
+       */
+      const covered = event.target === document.documentElement || event.target === document.body
+      if (covered && inside(ref, also, event.clientX, event.clientY)) return
       if (ignore?.() === true) return
       close.current()
     }

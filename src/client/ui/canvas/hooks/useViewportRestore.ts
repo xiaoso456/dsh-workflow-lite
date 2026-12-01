@@ -5,13 +5,15 @@
  */
 
 import type { ReactFlowInstance } from '@xyflow/react'
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { WorkflowDocument } from '../../../../shared/types.ts'
 import { recallViewport } from '../../../app/viewport.ts'
 import type { CanvasProps } from '../Canvas.tsx'
 import type { FlowEdge, FlowNode } from '../types.ts'
 import { AUTO_FIT, fitPadding, useCanvasGeometry } from './useCanvasGeometry.ts'
 
+/** 等卡片量尺寸最多等多久（量一遍两百多毫秒，留够余量）。 */
+const PLACE_MAX_MS = 1500
 export interface ViewportRestoreInput {
   flow: ReactFlowInstance<FlowNode, FlowEdge>
   docRef: React.MutableRefObject<WorkflowDocument>
@@ -19,8 +21,16 @@ export interface ViewportRestoreInput {
   viewKey: string | undefined
 }
 
-export function useViewportRestore({ flow, docRef, props, viewKey }: ViewportRestoreInput): void {
-  const { fitDoc } = useCanvasGeometry()
+export function useViewportRestore({
+  flow,
+  docRef,
+  props,
+  viewKey,
+}: ViewportRestoreInput): boolean {
+  const { fitDoc, sizes, store } = useCanvasGeometry()
+  /** 这一份图摆好了没有。画布按它决定露不露面（见 canvas.module.css 的 `[data-view='pending']`）。 */
+  const owner = props.loadKey ?? ''
+  const [placedOn, setPlacedOn] = useState<string | null>(null)
   const insets = useRef(props.insets)
   insets.current = props.insets
   const settled = useRef(props.onSettled)
@@ -29,32 +39,53 @@ export function useViewportRestore({ flow, docRef, props, viewKey }: ViewportRes
     const saved =
       (viewKey === undefined ? null : recallViewport(viewKey)) ?? docRef.current.viewport
     const untouched = saved.x === 0 && saved.y === 0 && saved.zoom === 1
-    const settle = (): number =>
-      requestAnimationFrame(() => {
-        settled.current?.()
+    let live = true
+    /** 这一份图真的就绪了：视口写进去了、卡片量完了、连线也画出来了。这时才让画布露面、才撤幕布。 */
+    const ready = (): void => {
+      if (!live) return
+      setPlacedOn(owner)
+      settled.current?.()
+    }
+    const nextFrame = (): Promise<void> =>
+      new Promise((resolve) => {
+        requestAnimationFrame(() => resolve())
       })
     if (!untouched) {
-      void flow.setViewport(saved)
-      const done = settle()
-      return () => cancelAnimationFrame(done)
+      void flow.setViewport(saved).then(() => {
+        if (live) ready()
+      })
+      return () => {
+        live = false
+      }
     }
     if (docRef.current.nodes.length === 0) {
-      settled.current?.()
-      return
+      ready()
+      return () => {
+        live = false
+      }
     }
-    // 等卡片渲染并量完尺寸再看全图（隔两帧）。
-    let second = 0
-    let third = 0
-    const first = requestAnimationFrame(() => {
-      second = requestAnimationFrame(() => {
-        fitDoc(docRef.current, { ...AUTO_FIT, padding: fitPadding(insets.current) })
-        third = settle()
-      })
-    })
+    // 等卡片量完尺寸再看全图：按名义尺寸算出来的框偏小，会摆成 100% 再跳到该有的缩放。
+    void (async () => {
+      const deadline = performance.now() + PLACE_MAX_MS
+      while (live && performance.now() < deadline) {
+        await nextFrame()
+        if (!live) return
+        // 只等这一刻真挂着的卡片：大图只挂视口附近的那几张，没挂的永远量不到。
+        if (store.getState().nodes.some((node) => !sizes.has(node.id))) continue
+        const applied = fitDoc(docRef.current, { ...AUTO_FIT, padding: fitPadding(insets.current) })
+        if (applied === null) continue
+        await applied
+        if (!live) return
+        // 摆进视口之后才挂上来的卡片要再量一遍（只挂视口附近的），没量完就再来一轮。
+        if (store.getState().nodes.every((node) => sizes.has(node.id))) break
+      }
+      // 量完到连线画出来还差一帧（React Flow 要按量出来的连接点走线）：藏着多画一帧，露面时才是完整的。
+      await nextFrame()
+      ready()
+    })()
     return () => {
-      cancelAnimationFrame(first)
-      cancelAnimationFrame(second)
-      cancelAnimationFrame(third)
+      live = false
     }
-  }, [props.loadKey, viewKey, flow, fitDoc])
+  }, [props.loadKey, viewKey, flow, fitDoc, sizes, store, owner])
+  return placedOn === owner
 }

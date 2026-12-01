@@ -5,6 +5,7 @@
  */
 
 import { useLayoutEffect, useRef, useState } from 'react'
+import { reportZoomReadout } from '../../app/zoomReadout.ts'
 import { coverCanvas } from './canvasCover.ts'
 
 /**
@@ -37,11 +38,15 @@ export function useCanvasSwitch<V extends { key: string }>(
   const reading = loading && held !== null
 
   useLayoutEffect(() => {
-    if (reading) coverCanvas(root.current, 'switch')
+    if (!reading) return
+    coverCanvas(root.current, 'switch')
+    // 数字从这一刻起不再跟实时值：新画布挂上会把视口重置成缺省，缩放条不能先闪一下 100%。
+    reportZoomReadout(false)
   }, [reading, root])
   useLayoutEffect(() => {
     if (pending === null) return
     coverCanvas(root.current, 'switch')
+    reportZoomReadout(false)
     setCovered(pending)
   }, [pending, root])
   return { view, busy }

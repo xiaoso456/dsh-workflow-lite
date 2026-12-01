@@ -64,7 +64,7 @@ import ui from '../kit/ui.module.css'
 import { useViewCovered } from '../kit/viewCover.ts'
 import { coverCanvas, uncoverCanvas } from '../motion/canvasCover.ts'
 import { expectCanvasMove } from '../motion/canvasMoving.ts'
-import { ExitSeat, useViewGhost } from '../motion/exits.tsx'
+import { ExitSeat } from '../motion/exits.tsx'
 import { useSwap } from '../motion/swap.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { EdgeHead, InputHead, StepHead } from '../panel/NodeHeads.tsx'
@@ -160,7 +160,6 @@ function useSnapshot(
 export function RunView(props: RunViewProps): React.JSX.Element {
   const { t, id, narrow, inspectorW, panelOpen, onPanel } = props
   const canvasRef = useRef<HTMLDivElement>(null)
-  useViewGhost(canvasRef)
   /** 开着弹窗时背后不轮询，揭开再接着（见 kit/viewCover.ts）。 */
   const covered = useViewCovered()
   const current = useRun(props.rpc, id, props.session, t, () => void props.runs.refresh(), covered)

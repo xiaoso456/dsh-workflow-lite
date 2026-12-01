@@ -7,6 +7,7 @@
 
 import { useReactFlow, useStore } from '@xyflow/react'
 import { useId, useRef, useState } from 'react'
+import { useZoomReadout } from '../../app/zoomReadout.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { oklchRamp } from '../../model/colorRamp.ts'
 import type { ShowLegendKey } from '../../model/showLegend.ts'
@@ -67,7 +68,10 @@ export function ZoomDock(props: {
   const slot = useLegendSwap(legend === null ? 'edit' : `show:${legend.join()}`)
   const flow = useReactFlow()
   // 只订缩放：平移时视口每帧都变，订整个视口的话这一排每帧都要重渲染。
-  const zoom = useStore((state) => state.transform[2])
+  const live = useStore((state) => state.transform[2])
+  // 换图时新画布的头几帧还停在缺省视口：没摆好之前数字不跟着走，保持上一份的（见 app/zoomReadout.ts）。
+  const readout = useZoomReadout()
+  const zoom = readout.settled || readout.zoom === null ? live : readout.zoom
   const [legendOpen, setLegendOpen] = useState(false)
   // 两侧面板一开，整排图例收成「图例」按钮、缩放条变短；图例换一版时也变宽变窄：底面 scaleX 收放，不是一下子跳。
   // 变窄前等旧的那排淡得差不多，字不露在底面外面。

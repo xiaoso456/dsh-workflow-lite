@@ -516,14 +516,15 @@
 /*
  * 画布占满会话详情页：把会话页自己的输入框与列宽拖拽柄藏掉。
  *
- * 宿主把它们渲染成活动视图的兄弟，且没有"某个视图不显示输入框"的开关。`:has()` 把作用域
- * 限定在"我的视图挂载着"这一种情况下：切回「对话」时根节点卸载，它们自己回来。
+ * 宿主把它们渲染成活动视图的兄弟，且没有"某个视图不显示输入框"的开关。视图挂上时由
+ * shell/WorkflowView.tsx 给这个容器盖上 `data-workflow-lite-active`，卸载时摘掉：切回「对话」时它们自己回来。
+ * 不用 `:has()`：那条选择器挂在整页的祖先上，视图里任何一次样式变化（连面板入场动画都算）都会让它重算整棵子树。
  * 选的是宿主的 data 属性（给外部的稳定钩子），不是会在版本间变的哈希类名。
  */
 :global(
-  [data-conversation-content]:has([data-workflow-lite-view]) [data-conversation-region="composer"]
+  [data-conversation-content][data-workflow-lite-active] [data-conversation-region="composer"]
 ),
-:global([data-conversation-content]:has([data-workflow-lite-view]) [data-width-handle]) {
+:global([data-conversation-content][data-workflow-lite-active] [data-width-handle]) {
   display: none;
 }
 

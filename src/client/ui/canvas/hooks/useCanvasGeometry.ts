@@ -77,8 +77,13 @@ export interface CanvasGeometry {
   sizes: SizeTable
   /** 量出来的尺寸（整理排版用）；没量过是 `undefined`。 */
   sizeOf(id: string): Size | undefined
-  /** 把整张图摆进画布：按文档里的坐标和尺寸表算，和挂着哪些卡片无关。 */
-  fitDoc(doc: WorkflowDocument, options: FitOptions): void
+  /** 这张画布的 store（看挂着的卡片、画布尺寸）。 */
+  store: ReturnType<typeof useStoreApi>
+  /**
+   * 把整张图摆进画布：按文档里的坐标和尺寸表算，和挂着哪些卡片无关。
+   * 摆成了返回「视口真的写进去了」的 promise；画布没量出尺寸、或图里一张卡都没有时返回 `null`。
+   */
+  fitDoc(doc: WorkflowDocument, options: FitOptions): Promise<void> | null
 }
 
 export function useCanvasGeometry(): CanvasGeometry {
@@ -87,10 +92,10 @@ export function useCanvasGeometry(): CanvasGeometry {
   const sizes = useCardSizes()
   const sizeOf = useCallback((id: string): Size | undefined => sizes.get(id), [sizes])
   const fitDoc = useCallback(
-    (doc: WorkflowDocument, options: FitOptions): void => {
+    (doc: WorkflowDocument, options: FitOptions): Promise<void> | null => {
       const { width, height, minZoom, maxZoom } = store.getState()
       const bounds = boundsOf(doc.nodes, sizes)
-      if (bounds === null || width === 0 || height === 0) return
+      if (bounds === null || width === 0 || height === 0) return null
       const { top, right, bottom, left } = options.padding
       const viewport = getViewportForBounds(
         { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h },
@@ -100,12 +105,15 @@ export function useCanvasGeometry(): CanvasGeometry {
         options.maxZoom ?? maxZoom,
         { top: `${top}px`, right: `${right}px`, bottom: `${bottom}px`, left: `${left}px` },
       )
-      void flow.setViewport(
-        viewport,
-        options.duration === undefined ? undefined : { duration: options.duration },
-      )
+      // 摆成了要等视口真的写进画布：调用方（露不露面）按它决定。
+      return flow
+        .setViewport(
+          viewport,
+          options.duration === undefined ? undefined : { duration: options.duration },
+        )
+        .then(() => undefined)
     },
     [store, flow, sizes],
   )
-  return useMemo(() => ({ sizes, sizeOf, fitDoc }), [sizes, sizeOf, fitDoc])
+  return useMemo(() => ({ sizes, sizeOf, fitDoc, store }), [sizes, sizeOf, fitDoc, store])
 }

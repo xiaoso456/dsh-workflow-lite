@@ -61,7 +61,7 @@ import { useCanvasSwitching } from '../motion/canvasSwitching.ts'
 import { useLineExit } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
 import { SwapIcon, SwapText } from '../motion/swapText.tsx'
-import { ListThumb } from '../motion/thumb.tsx'
+import { ListThumb, type ListThumbHandle } from '../motion/thumb.tsx'
 import { RunMenuRow, runSearchTexts } from '../run/RunTopBar.tsx'
 import run from '../run/run.module.css'
 import { workflowFace } from './switcherFace.tsx'
@@ -91,11 +91,60 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   const inRun = props.run !== undefined
   /** 正开着的这张模板；在实例视图里没有「正开着的」。 */
   const current = inRun ? null : state.name
+  /**
+   * 刚点中、还没到的那一条：行和底块先认它，不等图读完。读图要几百毫秒，这期间要是还停在旧的那行，
+   * 看着就像没点中；到货、或者明确失败再交还给真状态。
+   */
+  const [pendingWorkflow, setPendingWorkflow] = useState<string | null>(null)
+  const [pendingRun, setPendingRun] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
   /** 用鼠标点过一行：指针真移出去才收（移开就消失是人的预期，换图期间不算移开，见 `frozen`）。 */
-  const [picked, setPicked] = useState(false)
+  const picked = useRef(false)
+  /** 列表里那块选中底块：按下时直接把块挪过去，不等渲染（见 `motion/thumb.tsx` 的 `preview`）。 */
+  const thumb = useRef<ListThumbHandle | null>(null)
+
   /** 画布正在换：这段时间里指针位置不作数（幕布见 motion/canvasSwitching）。 */
   const switching = useCanvasSwitching()
+  /** 刚在按下时开过：跟着来的那次 click 不再重复开（键盘回车没有 pointerdown，仍然走 click）。 */
+  const pressedAt = useRef(0)
+  const byPress = (): boolean => performance.now() - pressedAt.current < 600
+  const afterPaint = (run: () => void): void => {
+    /*
+     * 等两帧：一帧是「底块挪过去的那次提交」画出来，再一帧才轮到换图。
+     * 只等一帧时，换图那次提交会和底块的提交挤进同一帧，底块的滑动要等整页重算完才开始动。
+     */
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        window.setTimeout(run, 0)
+      })
+    })
+  }
+
+  /**
+   * 选中一行：底块先挪过去（直接写样式），换图等两帧——换图那几百毫秒占住主线程，
+   * 同一拍里开始的话，块的滑动要等它过去才动得起来。
+   */
+  const openWorkflow = (name: string): void => {
+    if (name === shownWorkflow) return
+    afterPaint(() => {
+      setPendingWorkflow(name)
+      props.onOpenWorkflow(name)
+    })
+  }
+  const openRun = (id: string): void => {
+    const skip = (globalThis as { __skipPick?: boolean }).__skipPick === true
+    afterPaint(() => {
+      if (!skip) setPendingRun(id)
+      props.onOpenRun(id)
+    })
+  }
+  /** 按下这一下：鼠标先把块挪过去；触屏收起下拉（默认行为还要用来滚列表）。 */
+  const press = (event: React.PointerEvent): void => {
+    if (event.pointerType === 'mouse') thumb.current?.preview(event.currentTarget)
+    pressedAt.current = performance.now()
+    choose(event)
+  }
+
   const [query, setQuery] = useState('')
   /** 实例那一组展开到全部（默认只露最近几个）。 */
   const [runsExpanded, setRunsExpanded] = useState(false)
@@ -125,7 +174,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
 
   const close = (): void => {
     setOpen(false)
-    setPicked(false)
+    picked.current = false
     setSeenTimes(null)
     setQuery('')
     setRunsExpanded(false)
@@ -139,7 +188,11 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    */
   const choose = (event: React.MouseEvent): void => {
     if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') {
-      setPicked(true)
+      /*
+       * 只记在 ref 里：按下这一下要是改了状态，那次渲染（实例里右栏整块都可能跟着动）几十毫秒起步，
+       * 底块的滑动排在它后面，就是"按下去没反应"。
+       */
+      picked.current = true
     } else close()
   }
 
@@ -148,7 +201,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    * 只在"指针确实不在触发器和浮层里"时调用（见 Popover 的 leaveTo），换图重排不会误收。
    */
   const leaveMaybe = (): void => {
-    if (picked && editing === null && !remove.open) close()
+    if (picked.current && editing === null && !remove.open) close()
   }
 
   /** 打开下拉那一刻各张的修改时间：开着时按它排（见 `holdTimes`），存盘、换图不让行在手底下挪。 */
@@ -199,18 +252,37 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
     [props.runs.list, props.runs.current, needle, t],
   )
   const activeRun = props.run?.id ?? null
+  /** 选中底块认的目标：点下去就是它，不等真状态跟上来。 */
+  const shownWorkflow = pendingWorkflow ?? current
+  const shownRun = pendingRun ?? activeRun
+  useEffect(() => {
+    if (pendingWorkflow === null) return
+    // 按下时块已经挪过去了：换成了没换成，都让块按真选中落定（没换成就是摆回去）。
+    if (state.name === pendingWorkflow && state.phase !== 'loading') {
+      thumb.current?.settle()
+      setPendingWorkflow(null)
+    } else if (state.phase === 'idle' || state.phase === 'broken') {
+      thumb.current?.settle()
+      setPendingWorkflow(null)
+    }
+  }, [pendingWorkflow, state.name, state.phase])
+  useEffect(() => {
+    if (pendingRun === null || props.run?.id !== pendingRun) return
+    thumb.current?.settle()
+    setPendingRun(null)
+  }, [pendingRun, props.run?.id])
   const { shown: shownRuns, hidden: hiddenRuns } = visibleRuns(matchedRuns, {
     expanded: runsExpanded || searching,
-    active: activeRun,
+    active: shownRun,
   })
   /** 实例多到要折叠；搜索时全部摊开，不折。 */
   const foldable = !searching && matchedRuns.length > RUNS_SHOWN + 1
   /** 本会话有实例：两组各带一个标题；一个实例都没有就只有工作流，不加标题。 */
   const grouped = props.runs.list.length > 0
   const flip = useResizeFlip()
+  // 选中的是哪一项不在这里：换选中只挪底块（用上次量好的格子，见 motion/thumb.tsx），
+  // 不重量——量一次要逼整页重排，大图上一百多毫秒，底块的移动就排在那之后了。
   const thumbLayout = [
-    current ?? '',
-    activeRun ?? '',
     shownRuns.map((item) => item.id).join(','),
     rows.map((row) => row.key).join(','),
     standard ? 'standard' : 'compact',
@@ -248,7 +320,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                 close()
                 return
               }
-              setPicked(false)
+              picked.current = false
               setOpen(true)
               setSeenTimes(new Map(workflows.map((entry) => [entry.name, entry.updatedAt])))
               void wf.refreshCatalog()
@@ -288,14 +360,29 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
         onChange={setQuery}
       />
       {/* 实例与工作流共用一个滚动区：直接子项是平铺的（选中底块、滑动、依次浮出都按直接子项算）。 */}
-      <div className={cx(css.scroll, ui.scrollFade)}>
+      <div
+        className={cx(css.scroll, ui.scrollFade)}
+        /*
+         * 按在这里时不让浏览器把 \`:active\` 往祖先上传：宿主页面的样式里有一条 \`:active\` 规则，祖先一旦变成
+         * \`:active\`，整页（400 张卡时一万七千多个元素）都要重算样式——一次按下就是 100ms 以上，
+         * 排在底块动画前面，手感就没了。只挡鼠标：触屏还要靠默认行为滚列表。
+         */
+        onPointerDownCapture={(event) => {
+          if (event.pointerType === 'mouse') event.preventDefault()
+        }}
+      >
         <div
           ref={flip}
           className={cx(css.listBody, ui.stagger)}
           data-density={standard ? 'standard' : 'compact'}
           data-testid="wl-switch-list"
         >
-          <ListThumb layout={thumbLayout} carry="switcher" />
+          <ListThumb
+            ref={thumb}
+            layout={thumbLayout}
+            pick={`${shownWorkflow ?? ''}|${shownRun ?? ''}`}
+            carry="switcher"
+          />
           {grouped && shownRuns.length > 0 && (
             <p className={cx(ui.menuTitle, css.groupTitle)} data-testid="wl-run-head">
               {t('run.thisSession')}
@@ -307,13 +394,19 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
               key={item.id}
               t={t}
               item={item}
-              active={item.id === activeRun}
+              active={item.id === shownRun}
               current={item.id === props.runs.current}
               needle={needle}
               standard={standard}
+              onPress={(event) => {
+                if (event.button !== 0) return
+                press(event)
+                openRun(item.id)
+              }}
               onOpen={(event) => {
+                if (byPress()) return
                 choose(event)
-                props.onOpenRun(item.id)
+                openRun(item.id)
               }}
               onBind={() => void props.runs.bind(item.id)}
             />
@@ -398,7 +491,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                 key={row.key}
                 t={t}
                 entry={entry}
-                active={row.first && entry.name === current}
+                active={row.first && entry.name === shownWorkflow}
                 editing={editing === row.key}
                 needle={needle}
                 sub={face.sub}
@@ -406,9 +499,15 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                 mark={triggerMark(t, props.triggerMarks.marks.get(entry.name))}
                 busy={remove.open && doomed?.key === row.key}
                 deleteRef={doomed?.key === row.key ? remove.anchorRef : undefined}
+                onPress={(event) => {
+                  if (event.button !== 0) return
+                  press(event)
+                  openWorkflow(entry.name)
+                }}
                 onOpen={(event) => {
+                  if (byPress()) return
                   choose(event)
-                  if (entry.name !== current) props.onOpenWorkflow(entry.name)
+                  openWorkflow(entry.name)
                 }}
                 onEdit={() => {
                   if (remove.open) remove.hide()

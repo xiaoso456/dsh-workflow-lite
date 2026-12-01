@@ -13,7 +13,15 @@
 
 import '@xyflow/react/dist/base.css'
 import { Background, BackgroundVariant, ReactFlow, useReactFlow, useStore } from '@xyflow/react'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { GraphAnalysis } from '../../../shared/graph.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { idKey } from '../../../shared/model.ts'
@@ -29,6 +37,7 @@ import type {
 } from '../../../shared/types.ts'
 import { useStable } from '../../app/useStable.ts'
 import { rememberViewport } from '../../app/viewport.ts'
+import { reportZoomReadout, useCanvasAlive } from '../../app/zoomReadout.ts'
 import type { T } from '../../i18n.ts'
 import { linkAllowed } from '../../model/connect.ts'
 import { sameRouting } from '../../model/docShape.ts'
@@ -433,7 +442,14 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   })
 
   const viewKey = props.viewKey
-  useViewportRestore({ flow, docRef, props, viewKey })
+  // 摆好之前整层藏着（见 canvas.module.css 的 `[data-view='pending']`）：先画出来的那帧是默认视口，
+  // 卡片按名义尺寸摆在 100%，露出来就是「先小小一张、再跳成该有的样子」。
+  const viewPlaced = useViewportRestore({ flow, docRef, props, viewKey })
+  useCanvasAlive()
+  // 告诉缩放条这份画布摆好了没有：没摆好时它保持上一份的数字，不跟着缺省视口闪一下 100%。
+  useLayoutEffect(() => {
+    reportZoomReadout(viewPlaced, flow.getViewport().zoom)
+  }, [viewPlaced, flow])
 
   const { onDragOver, onDrop } = useStepDrop({ wrapRef, flow, onDropSource })
 
@@ -450,6 +466,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
       tabIndex={-1}
       data-testid="wl-canvas"
       data-drag={drag?.kind ?? undefined}
+      data-view={viewPlaced ? undefined : 'pending'}
       style={drag === null ? undefined : ({ '--wl-drag': drag.color } as React.CSSProperties)}
       data-inset-right={props.insets.right}
       onDragOver={onDragOver}
@@ -548,6 +565,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 onMoveEnd={(event, viewport) => {
                   setCanvasMoving(false)
                   publishZoom(wrapRef.current, viewport.zoom)
+                  reportZoomReadout(true, viewport.zoom)
                   // 只记人动的视口；程序触发的移动（看全图、定位）事件参数是 null。
                   // 视口只记在浏览器里：浏览不改图，不会变成「待保存」。
                   if (event !== null && viewKey !== undefined) rememberViewport(viewKey, viewport)

@@ -14,6 +14,13 @@ export type ReadSignal = string | number
 export interface ReadCache<V> {
   /** 目标 `key` 在信号 `signal` 下读回来的那一份；没有、或信号对不上是 `undefined`。 */
   get(key: string, signal: ReadSignal): V | undefined
+  /**
+   * 目标 `key` 最近存的那一份，不管信号。
+   *
+   * 给「信号还没问回来」的时候用：刚挂上那一拍还不知道文件是哪一版，要是空着，卡片就先白一下、
+   * 等修改时间回来才显示（一张大图来回切换时很明显）。先用最近那一份顶着，版本回来对不上再换。
+   */
+  recent(key: string): V | undefined
   put(key: string, signal: ReadSignal, value: V): void
 }
 
@@ -40,6 +47,13 @@ export function readCache<V>(options: ReadCacheOptions<V>): ReadCache<V> {
       const entry = kept.get(key)
       if (entry === undefined || entry.signal !== signal) return undefined
       // 用过的挪到最后（最近用过）。
+      kept.delete(key)
+      kept.set(key, entry)
+      return entry.value
+    },
+    recent(key) {
+      const entry = kept.get(key)
+      if (entry === undefined) return undefined
       kept.delete(key)
       kept.set(key, entry)
       return entry.value

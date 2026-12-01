@@ -10,7 +10,7 @@
 
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
 import type { Point, Viewport } from '../../../shared/types.ts'
 import { agentCatalog } from '../../app/agents.ts'
@@ -37,11 +37,12 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { ModalHostProvider } from '../kit/Modal.tsx'
 import { useScrollbarWidth } from '../kit/scrollbarWidth.ts'
+import { installScrollFade } from '../kit/scrollFade.ts'
 import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { CoverHost, useCoverCount, ViewCovered } from '../kit/viewCover.ts'
 import { coverCanvas, uncoverCanvas } from '../motion/canvasCover.ts'
-import { ExitSeat, useViewGhost } from '../motion/exits.tsx'
+import { ExitSeat } from '../motion/exits.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { type RunStepFocus, RunView } from '../run/RunView.tsx'
 import { cancelLanding, captureShow, landEdit, type ShowRects } from '../show/flyBack.ts'
@@ -100,7 +101,6 @@ function CanvasLayer(props: {
   children: React.ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
-  useViewGhost(ref)
   return (
     <div
       ref={ref}
@@ -151,6 +151,27 @@ function Shell(props: {
   /** 正在看的工作流实例；`null` = 模板编辑。 */
   const [runId, setRunId] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
+  /* 滚动容器的上下渐隐：滚的时候算两个长度（见 ui/kit/scrollFade.ts，别让动画一直在跑）。 */
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    return root === null ? undefined : installScrollFade(root)
+  }, [])
+  /**
+   * 挂在这张视图上时，把宿主会话页的输入框与列宽拖拽柄藏掉（样式在 shell.module.css）。
+   *
+   * 以前是在样式里用 `[data-conversation-content]:has([data-workflow-lite-view])` 挑的：那条 `:has()` 挂在整页的
+   * 祖先上，视图里任何一次样式变化（连属性面板的入场动画都算）都要重新算一遍"这个祖先里有没有我的视图"，
+   * 一算就是整棵子树重算样式——400 张卡时按一次键、点一下，都是 100~300ms 的卡顿。
+   * 改成视图挂上时给那个容器盖一个属性：只变一次，平时不参与任何重算。
+   */
+  useLayoutEffect(() => {
+    const host = rootRef.current?.closest('[data-conversation-content]')
+    if (!(host instanceof HTMLElement)) return
+    host.setAttribute('data-workflow-lite-active', '')
+    return () => {
+      host.removeAttribute('data-workflow-lite-active')
+    }
+  }, [])
   // 切换工作流：旧图原地盖着，新图在底下摆好再交叉淡过去，画布不卸载重建（见 useCanvasSwitch）。
   const canvasLive =
     state.phase === 'ready' && state.doc !== null && analysis !== null

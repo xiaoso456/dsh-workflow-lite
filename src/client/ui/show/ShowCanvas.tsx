@@ -40,6 +40,7 @@ import type {
 import type { Desktop } from '../../app/desktop.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
+import { reportZoomReadout, useCanvasAlive } from '../../app/zoomReadout.ts'
 import type { T } from '../../i18n.ts'
 import { measurePath } from '../../model/pathSample.ts'
 import { chipWidth } from '../../model/showLanes.ts'
@@ -53,7 +54,7 @@ import {
 } from '../../model/showLayout.ts'
 import { type ShowLegendKey, showLegendKeys } from '../../model/showLegend.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
-import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
+import { fitPadding, useCanvasGeometry } from '../canvas/hooks/useCanvasGeometry.ts'
 import {
   CLICK_SLOP,
   MAX_ZOOM,
@@ -88,6 +89,8 @@ import { SHRINK_MS } from './useSeatMotion.ts'
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 /** 看全图时最多放到多大（再大字发虚、看不全）。 */
 const FIT_MAX = 1
+/** 等卡片量完尺寸最多等多久（量一遍两百多毫秒，留够余量）。 */
+const PLACE_MAX_MS = 1500
 
 /** 视口平移落在整像素（设备像素）上：落在半像素时，每张卡 1px 的描边都跨两个像素，糊成两道浅线。 */
 function crisp(view: Viewport): Viewport {
@@ -155,6 +158,7 @@ type Offsets = ReadonlyMap<string, { dx: number; dy: number }>
 export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const { t, doc, analysis, pick, run, insets } = props
   const flow = useReactFlow<FlowNode, FlowEdge>()
+  const { sizes, store } = useCanvasGeometry()
   const wrapRef = useRef<HTMLDivElement>(null)
   useWheelZoom({ wrapRef, flow, settle: crisp })
   const dockWidth = useMemo(
@@ -174,6 +178,9 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   // 键一样就不重报：布局重排（换显示类型）不一定换了图例。
   const legendSig = legendKeys.join()
   useEffect(() => reportLegend.current?.(legendKeys), [legendSig])
+  /** 这一刻画布量出来的大小（和上面比变化用的 `viewRef` 不同，这个是实时的）。 */
+  const viewNow = useRef(view)
+  viewNow.current = view
   const layoutRef = useRef(layout)
   const docRef = useRef(doc)
   docRef.current = doc
@@ -250,8 +257,19 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   // 只在换图时摆一次（依赖只写 loadKey）。
   useEffect(() => {
     let tries = 0
+    let waited = 0
     let frame = 0
     const place = (): void => {
+      // 卡片得先量完尺寸：按名义尺寸算出来的框偏小，会摆成 100% 再跳到该有的缩放（看得见的一跳）。
+      // 只等这一刻真挂着的卡片——大图只挂视口附近的那几张，没挂的永远量不到。
+      // 画布自己的尺寸也得到位：量之前按「无界」排，摆出来是个被夹到 100% 的错位置。
+      const missing =
+        viewNow.current === null || store.getState().nodes.some((node) => !sizes.has(node.id))
+      if (missing && waited < PLACE_MAX_MS) {
+        waited += 16
+        frame = requestAnimationFrame(place)
+        return
+      }
       const next = fitViewport(layoutRef.current)
       // 视图还没量出尺寸：再等一帧（最多等十帧）。
       if (next === null && tries < 10) {
@@ -259,26 +277,33 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
         frame = requestAnimationFrame(place)
         return
       }
-      if (next !== null) {
-        void flow.setViewport(next)
-        const was = from.current
-        if (was !== null && !REDUCED) {
-          holdMs.current = beginLines(null, [])
-          setEnter(enterOffsets(doc, layoutRef.current, was, next))
-        }
+      const was = from.current
+      if (next !== null && was !== null && !REDUCED) {
+        holdMs.current = beginLines(null, [])
+        setEnter(enterOffsets(doc, layoutRef.current, was, next))
       }
       from.current = null
-      setReady(true)
-      // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的旧图副本（交叉淡过去）。
-      // 第一次露出来的那回在下面「场景露出来的这次提交」里揭。
-      if (readyRef.current) uncoverCanvas(wrapRef.current?.parentElement)
-      settled.current?.()
+      // 等视口真的写进去再露面：setViewport 落到画布上要一次提交，
+      // 先露面那一帧会停在默认视口（100%），看着就是「先摆错、再跳一下」。
+      const written = next === null ? Promise.resolve() : flow.setViewport(next)
+      void written.then(() => {
+        setReady(true)
+        // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的旧图副本（交叉淡过去）。
+        // 第一次露出来的那回在下面「场景露出来的这次提交」里揭。
+        if (readyRef.current) uncoverCanvas(wrapRef.current?.parentElement)
+        settled.current?.()
+      })
     }
     frame = requestAnimationFrame(place)
     return () => cancelAnimationFrame(frame)
-  }, [props.loadKey])
+  }, [props.loadKey, sizes, store])
   // 场景露出来的这次提交里揭掉切换时盖着的编辑画布副本（同一帧画出来，中间不空）。
   // 从编辑画布滑过来的块本来就在屏幕上（副本里就是它们）：入场的淡入直接放完，不从半透明再淡一遍。
+  useCanvasAlive()
+  // 告诉缩放条这份画布摆好了没有（换图时头几帧还停在缺省视口，这时不跟着走）。
+  useLayoutEffect(() => {
+    reportZoomReadout(ready, flow.getViewport().zoom)
+  }, [ready, flow])
   useLayoutEffect(() => {
     if (!ready) return
     const wrap = wrapRef.current
@@ -596,6 +621,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             if (!steering.current && !still) closeCard()
           }}
           onMoveEnd={(event, view) => {
+            reportZoomReadout(true, view.zoom)
             setCanvasMoving(false)
             publishZoom(wrapRef.current, view.zoom)
             steering.current = false

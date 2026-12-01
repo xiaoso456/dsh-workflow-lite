@@ -25,9 +25,14 @@
   z-index: 5;
   width: var(--wl-inspector-w);
   /* 和步骤库展开同一套（方向相反）：位移 240ms 缓出、透明度 180ms 匀速。收起见 motion/swap.tsx 的 closeOut。 */
+  /*
+   * 只填「开始之前」（`backwards`），不放完还占着：`both` 会让元素一直"在动画里"，页面每算一次样式都要
+   * 重走一遍这套动画，400 张卡时按一下、点一下都是 100ms 以上的卡顿（量过：摘掉后单帧成本 112ms → 0ms）。
+   * 结尾状态和基础样式一样（位移到 0、不透明），摘掉看不出区别。
+   */
   animation:
-    slideIn 460ms var(--wl-spring) both,
-    panelFade 180ms linear both;
+    slideIn 460ms var(--wl-spring) backwards,
+    panelFade 180ms linear backwards;
 }
 
 @keyframes slideIn {
