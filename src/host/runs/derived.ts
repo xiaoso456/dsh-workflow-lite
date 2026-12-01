@@ -28,6 +28,7 @@ import {
   type RunState,
 } from '../../shared/runState.ts'
 import type { WorkflowDocument } from '../../shared/types.ts'
+import type { DerivedSource } from './derivedFiles.ts'
 import type { StatePatch } from './runProgress.ts'
 
 /** 一个派生实例：图、状态、归属会话都在内存里。 */
@@ -45,6 +46,14 @@ export interface DerivedInstance {
 /** 图名 → 稳定 id（重启后同一个任务还是同一个 id）。 */
 export function derivedId(workflow: string): string {
   return `derived-${createHash('sha256').update(workflow).digest('hex').slice(0, 8)}`
+}
+
+/** 一个派生实例的读取源（图 + 工作区）；`run/file`、`run/latest` 用。 */
+function sourceOfInstance(instance: DerivedInstance): DerivedSource {
+  return {
+    document: instance.document,
+    ...(instance.cwd === undefined ? {} : { cwd: instance.cwd }),
+  }
 }
 
 /** 派生实例表：进程内，不落盘。 */
@@ -93,6 +102,20 @@ export class DerivedRuns {
   /** 这个图当前的图结构（没有实例回 `undefined`）；用来判断图有没有变，不必重算整份实例。 */
   documentOf(workflow: string): WorkflowDocument | undefined {
     return this.byWorkflow(workflow)?.document
+  }
+
+  /** 这个派生实例的图与工作区（`run/file` 等读文件用；不建完整视图、不碰磁盘）。 */
+  sourceOf(id: string): DerivedSource | undefined {
+    const instance = this.instances.get(id)
+    return instance === undefined ? undefined : sourceOfInstance(instance)
+  }
+
+  /** 这个图名当前的派生实例（`run/latest` 按图名找它）；没有回 `undefined`。 */
+  sourceOfWorkflow(workflow: string): { id: string; source: DerivedSource } | undefined {
+    const instance = this.byWorkflow(workflow)
+    return instance === undefined
+      ? undefined
+      : { id: instance.id, source: sourceOfInstance(instance) }
   }
 
   /** 按图名应用一次状态改动（内存）。实例不存在回 `false`。 */

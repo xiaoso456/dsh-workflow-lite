@@ -15,8 +15,11 @@ import {
   type TaskFact,
   workflowNameFor,
 } from '../../src/host/deriveGraph.ts'
+import { resolveRunFile } from '../../src/host/runs/files.ts'
 import type { WorkflowStep } from '../../src/host/workflowSteps.ts'
 import { presetAppearance } from '../../src/shared/appearance.ts'
+import { defaultView, displayOf } from '../../src/shared/display.ts'
+import { isResource } from '../../src/shared/model.ts'
 import { NODE_TYPE, RESOURCE_TYPE, type StepNode } from '../../src/shared/types.ts'
 
 let root: string
@@ -219,7 +222,7 @@ describe('deriveDocument', () => {
     expect(document.edges.every((edge) => edge.sourceHandle === null)).toBe(true)
   })
 
-  it('步骤节点用预设的中文名 / icon / color；未知步骤回退标题且不带头像颜色', () => {
+  it('步骤节点用「编号 + 预设中文名」/ icon / color；未知步骤回退「编号 + 标题」且不带头像颜色', () => {
     const document = deriveDocument({
       task: task(),
       steps: [...steps, { id: '9.9', title: '自定义步骤' }],
@@ -227,21 +230,21 @@ describe('deriveDocument', () => {
     const node = (id: string): StepNode | undefined =>
       document.nodes.find((entry) => entry.id === id) as StepNode | undefined
     expect(node('1.1')?.data).toMatchObject({
-      label: '需求探索',
+      label: '1.1 需求探索',
       icon: presetAppearance('explore').icon,
       color: presetAppearance('explore').color,
     })
     expect(node('1.2')?.data).toMatchObject({
-      label: '调研',
+      label: '1.2 调研',
       icon: 'book',
       color: 'violet',
     })
     expect(node('2.1')?.data).toMatchObject({
-      label: '实现',
+      label: '2.1 实现',
       icon: presetAppearance('implement').icon,
       color: presetAppearance('implement').color,
     })
-    expect(node('9.9')?.data.label).toBe('自定义步骤')
+    expect(node('9.9')?.data.label).toBe('9.9 自定义步骤')
     expect(node('9.9')?.data.icon).toBeUndefined()
     expect(node('9.9')?.data.color).toBeUndefined()
   })
@@ -281,7 +284,7 @@ describe('deriveDocument', () => {
     expect(node?.data.prompt).toContain('.specrune/tasks/12-01-demo')
     expect(node?.data.prompt).toContain('2.1')
     expect(node?.data.prompt).toContain('Implement')
-    expect(node?.data.label).toBe('实现')
+    expect(node?.data.label).toBe('2.1 实现')
   })
 
   it('资源节点用中文名，排一列（x=520、间隔 256）', async () => {
@@ -298,10 +301,62 @@ describe('deriveDocument', () => {
     expect(resources[0]?.data.items).toEqual([
       {
         kind: 'file',
-        value: join(root, 'prd.md'),
+        // 资源写**仓库根相对**路径：`run/file` 按实例 cwd（= repoRoot）拼，预览才找得到。
+        value: 'prd.md',
         note: 'SpecRune 任务 .specrune/tasks/12-01-demo 的 prd.md，只读。',
       },
     ])
+    const value = resources[0]?.data.items[0]?.value ?? ''
+    expect(value.startsWith('/')).toBe(false)
+    expect(join(root, value)).toBe(join(root, 'prd.md'))
+  })
+
+  it('资源节点默认开着展示：view + displayOf 非 null（模板视图能显示/点开 md）', async () => {
+    await write('prd.md')
+    const document = deriveDocument({ task: task(), steps })
+    const resource = document.nodes.filter(isResource).find((node) => node.id === 'task-prd')
+    if (resource === undefined) throw new Error('缺少任务 PRD 资源节点')
+    expect(resource.data.view).toEqual({ ...defaultView('markdown', 0), height: 200 })
+    expect(displayOf(resource.data)).toMatchObject({ item: 0, kind: 'markdown' })
+  })
+
+  it('资源路径相对 repoRoot：任务在 `.specrune/tasks/<task>` 下时写成 `.specrune/tasks/<task>/<file>`', async () => {
+    const taskDir = join(root, '.specrune', 'tasks', '12-01-demo')
+    await mkdir(taskDir, { recursive: true })
+    await writeFile(join(taskDir, 'prd.md'), '# prd\n')
+    const document = deriveDocument({ task: task({ taskDir }), steps })
+    const resource = document.nodes.filter(isResource).find((node) => node.id === 'task-prd')
+    expect(resource?.data.items[0]?.value).toBe('.specrune/tasks/12-01-demo/prd.md')
+  })
+
+  it('资源路径经 run/file 解析回任务目录里的文件（被写的资源也正确）', async () => {
+    const taskDir = join(root, '.specrune', 'tasks', '12-01-demo')
+    await mkdir(taskDir, { recursive: true })
+    await writeFile(join(taskDir, 'prd.md'), '# prd\n')
+    const document = deriveDocument({
+      task: task({ taskDir }),
+      steps: [
+        { id: '1.1', title: 'Requirement exploration' },
+        { id: '2.1', title: 'Implement' },
+      ],
+    })
+    // 1.1 写 task-prd：`run/file` 会先拼产出根目录（`.` = 仓库根），再按实例 cwd 解析。
+    const resolved = resolveRunFile({ cwd: root }, document, { node: 'task-prd', item: 0 })
+    expect(resolved.ok).toBe(true)
+    if (!resolved.ok) return
+    expect(resolved.result.full).toBe(join(taskDir, 'prd.md'))
+  })
+
+  it('任务目录不在 repoRoot 下：回退绝对路径（预览失败，但图结构不变）', async () => {
+    const outside = await mkdtemp(join(tmpdir(), 'wl-derive-outside-'))
+    try {
+      await writeFile(join(outside, 'prd.md'), '# prd\n')
+      const document = deriveDocument({ task: task({ taskDir: outside }), steps })
+      const resource = document.nodes.filter(isResource).find((node) => node.id === 'task-prd')
+      expect(resource?.data.items[0]?.value).toBe(join(outside, 'prd.md'))
+    } finally {
+      await rm(outside, { recursive: true, force: true })
+    }
   })
 
   it('资源读写边：1.1 写三份文档、2.1 读它们；两端都在才画', async () => {
@@ -401,13 +456,13 @@ describe('deriveDocument', () => {
     })
     const first = document.nodes.find((node) => node.id === '1.0') as StepNode | undefined
     expect(first?.position).toEqual({ x: 80, y: 80 })
-    expect(first?.data.label).toBe('创建任务')
+    expect(first?.data.label).toBe('1.0 创建任务')
     expect(document.nodes.find((node) => node.id === '1.1')?.position).toEqual({ x: 80, y: 212 })
   })
 
-  it('产出根目录 = taskRef；没有步骤时放一个「任务」节点', () => {
+  it('产出根目录 = 仓库根（资源路径都相对它写）；没有步骤时放一个「任务」节点', () => {
     const withSteps = deriveDocument({ task: task(), steps })
-    expect(withSteps.settings?.outputRoot).toBe('.specrune/tasks/12-01-demo')
+    expect(withSteps.settings?.outputRoot).toBe('.')
     expect(withSteps.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
 
     const empty = deriveDocument({ task: task(), steps: [] })

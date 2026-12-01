@@ -24,7 +24,8 @@ import { recordSaved } from '../model/catalog.ts'
 import { sameStructure } from '../model/docShape.ts'
 import {
   type Action,
-  canEdit,
+  canApplyEdit,
+  canLayout,
   type Edit,
   type EditorState,
   initialState,
@@ -190,8 +191,8 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
     async (force = false): Promise<void> => {
       const current = stateRef.current
       if (current.phase !== 'ready' || current.name === null || current.doc === null) return
-      // 派生图只读：host 也会拒，这里不发起写。
-      if (!canEdit(current)) return
+      // 派生图内容只读，但布局（节点位置）是用户数据：照样存盘——host 只写 `layouts/<图名>.json`。
+      if (!canLayout(current)) return
       if (current.saving) return
       // 到点再判一次：防抖期间改动可能已经被撤回去了，别空写。
       if (!force && !isDirty(current)) return
@@ -279,8 +280,8 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
 
   const edit = useCallback(
     (action: Edit): void => {
-      // 派生图只读：编辑动作一律忽略（画布上点不动）。
-      if (!canEdit(stateRef.current)) return
+      // 派生图内容只读：增删改、连线、改文案一律忽略；挪节点（布局）放行，存进布局文件。
+      if (!canApplyEdit(stateRef.current, action)) return
       const before = stateRef.current
       apply(action)
       if (stateRef.current !== before) schedule()
@@ -289,14 +290,15 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
   )
 
   const undo = useCallback((): void => {
-    if (!canEdit(stateRef.current)) return
+    // 派生图的撤销栈里只有挪节点（内容编辑进不来），撤销布局也是布局编辑。
+    if (!canLayout(stateRef.current)) return
     const before = stateRef.current
     apply({ type: 'undo' })
     if (stateRef.current !== before) schedule()
   }, [apply, schedule])
 
   const redo = useCallback((): void => {
-    if (!canEdit(stateRef.current)) return
+    if (!canLayout(stateRef.current)) return
     const before = stateRef.current
     apply({ type: 'redo' })
     if (stateRef.current !== before) schedule()

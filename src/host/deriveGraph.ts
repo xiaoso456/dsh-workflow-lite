@@ -1,9 +1,11 @@
 /**
- * dsh-workflow-lite — 从 SpecRune 任务现场生成一张派生图（**不落盘**）。
+ * dsh-workflow-lite — 从 SpecRune 任务现场生成一张派生图（**图内容不落盘**）。
  *
  * 图里的每一项都能从任务数据算回来：步骤来自 `workflow.md` 与会话里已触发的 `--step`，
- * 资源来自任务目录里的产物文件，位置按顺序算。所以派生图没有文件，也不该有文件
+ * 资源来自任务目录里的产物文件，位置按顺序算。所以派生图没有图文件，也不该有
  * （req:plugins/dsh-plugin-conventions#derived-not-persisted 是 SpecRune 侧的同一判据）。
+ * 例外是**用户摆的节点位置与视口**（算不回来）：单独存在 `layouts/<图名>.json`，
+ * 见 `host/store/layouts.ts`。
  *
  * **图只画已触发（或按阶段补全）的步骤，状态是动态的**：步骤集合随对话推进而增长，但当前步骤
  * 不进图结构（进了图内容就随每一步变，实例的 planId 跟着变，等于每次推进都重建实例）。当前
@@ -13,11 +15,13 @@
  */
 
 import { existsSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { presetAppearance } from '../shared/appearance.ts'
+import { defaultView } from '../shared/display.ts'
 import { MAX_NAME_CODEPOINTS } from '../shared/limits.ts'
 import { makeEdgeId } from '../shared/model.ts'
 import { checkName } from '../shared/naming.ts'
+import { WORKSPACE_ROOT } from '../shared/outputPaths.ts'
 import {
   NODE_TYPE,
   RESOURCE_TYPE,
@@ -209,7 +213,10 @@ function stepPrompt(task: TaskFact, step: WorkflowStep): string {
   ].join('\n')
 }
 
-/** 步骤节点：预设给中文名 / icon / color，未知步骤退回 `workflow.md` 的标题。 */
+/**
+ * 步骤节点：编号 + 预设中文名 / icon / color，未知步骤退回编号 + `workflow.md` 的标题。
+ * 编号是 SpecRune 的步骤坐标（`1.1`、`2.1`），卡片上一眼能对上 `--step`。
+ */
 function stepNode(task: TaskFact, step: WorkflowStep, index: number): StepNode {
   const preset = SPECRUNE_STEP_PRESETS[step.id]
   const look = preset === undefined ? undefined : presetAppearance(preset.preset)
@@ -218,12 +225,24 @@ function stepNode(task: TaskFact, step: WorkflowStep, index: number): StepNode {
     type: NODE_TYPE,
     position: { x: STEP_X, y: STEP_Y + index * STEP_GAP },
     data: {
-      label: preset?.label ?? step.title,
+      label: preset === undefined ? `${step.id} ${step.title}` : `${step.id} ${preset.label}`,
       description: preset?.description ?? `SpecRune 任务 ${task.taskRef} 的第 ${step.id} 步`,
       ...(look === undefined ? {} : { icon: look.icon, color: look.color }),
       prompt: stepPrompt(task, step),
     },
   }
+}
+
+/**
+ * 资源里写的路径：**仓库根相对**（`run/file` 按实例 cwd = `repoRoot` 解析，
+ * `join(cwd, value)` 正好落回任务目录）。任务目录不在仓库根下（异常场景）时回退绝对路径：
+ * 预览会失败，但不影响图结构。
+ */
+function artifactValue(task: TaskFact, file: string): string {
+  const full = join(task.taskDir, file)
+  const rel = relative(task.repoRoot, full)
+  const outside = rel === '' || rel === '..' || rel.startsWith(`..${sep}`) || isAbsolute(rel)
+  return outside ? full : rel
 }
 
 /** 任务目录里存在的产物文件 → 资源节点（中文名，按存在顺序排一列，相邻间隔 256）。 */
@@ -238,7 +257,7 @@ function artifactNodes(task: TaskFact): { nodes: WorkflowNode[]; ids: Map<string
     const items: ResourceItem[] = [
       {
         kind: 'file',
-        value: path,
+        value: artifactValue(task, artifact.file),
         note: `SpecRune 任务 ${task.taskRef} 的 ${artifact.file}，只读。`,
       },
     ]
@@ -246,7 +265,15 @@ function artifactNodes(task: TaskFact): { nodes: WorkflowNode[]; ids: Map<string
       id,
       type: RESOURCE_TYPE,
       position: { x: RESOURCE_X, y: RESOURCE_Y + index * RESOURCE_GAP },
-      data: { label: artifact.label, description: `跟随任务产物：${artifact.file}`, items },
+      data: {
+        label: artifact.label,
+        description: `跟随任务产物：${artifact.file}`,
+        items,
+        // 默认开着画布展示（模板视图也认）：卡片上直接看到 md，点开走 `run/file` 的派生分支。
+        // 任务产物都是 Markdown，展示项固定是第 0 项。展示区高 200：整张卡 38 + 200 = 238，
+        // 资源列间距 256 放得下（默认 m 的 232 会让相邻两张叠 14px）。
+        view: { ...defaultView('markdown', 0), height: 200 },
+      },
     })
     ids.set(artifact.file, id)
     index += 1
@@ -330,6 +357,10 @@ export function deriveDocument(input: {
     nodes,
     edges,
     viewport: { x: 0, y: 0, zoom: 1 },
-    settings: { outputRoot: task.taskRef },
+    // 产出根目录 = 仓库根（`.`）：资源路径是**仓库根相对**的（`.specrune/tasks/<task>/…`）。
+    // `run/file` 对「被步骤写的资源」会先拼产出根目录（`itemLocation` → `resolveItemPath`），
+    // 这里若写 taskRef，相对路径会被拼成 `.specrune/tasks/<task>/.specrune/tasks/<task>/…`。
+    // 派生图不可执行，这个字段只影响资源路径解析。
+    settings: { outputRoot: WORKSPACE_ROOT },
   }
 }

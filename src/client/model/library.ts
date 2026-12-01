@@ -466,12 +466,13 @@ export function specruneStarterGraph(t: T): StarterGraph {
     const preset = PRESETS.find((entry) => entry.id === presetId)
     if (preset === undefined) continue
     // 产出由资源卡承载（1.1 写三份计划文档、2.2 写审查报告），步骤自己不声明文件。
+    // label 带步骤编号（`1.1 需求探索`），与派生图一致：卡片上一眼对得上 `--step`。
     const { output: _output, ...data } = presetData(preset, t)
     nodes.push({
       id,
       type: NODE_TYPE,
       position: { x: SPECRUNE_STEP_X, y: SPECRUNE_STEP_Y + index * SPECRUNE_STEP_GAP },
-      data,
+      data: { ...data, label: `${id} ${data.label}` },
     })
   }
   for (const [index, resource] of SPECRUNE_STARTER_RESOURCES.entries()) {

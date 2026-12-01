@@ -272,7 +272,7 @@ describe('SpecRune 示例流程', () => {
     ['3.4', 'report'],
   ] as const
 
-  it('14 个步骤按 workflow.md 顺序排一列，名字 / icon / color 与步骤库预设一致', () => {
+  it('14 个步骤按 workflow.md 顺序排一列，名字带编号，icon / color 与步骤库预设一致', () => {
     const stepNodes = specruneStarterGraph(t).nodes.filter(isStep)
     expect(stepNodes.map((node) => node.id)).toEqual(steps.map(([id]) => id))
     expect(stepNodes.map((node) => node.position)).toEqual(
@@ -283,7 +283,8 @@ describe('SpecRune 示例流程', () => {
       const preset = PRESETS.find((entry) => entry.id === presetId)
       if (node === undefined || preset === undefined) throw new Error(`缺少步骤 ${id}`)
       const data = presetData(preset, t)
-      expect(node.data.label).toBe(data.label)
+      // 展示名带 SpecRune 编号（`1.1 需求探索`），与派生图一致；其余预设字段原样。
+      expect(node.data.label).toBe(`${id} ${data.label}`)
       expect(node.data.description).toBe(data.description)
       expect(node.data.prompt).toBe(data.prompt)
       expect(node.data.icon).toBe(data.icon)
@@ -291,9 +292,9 @@ describe('SpecRune 示例流程', () => {
       // 产出由资源卡承载，步骤自己不声明文件。
       expect(node.data.output).toBeUndefined()
     }
-    // 14 步全部来自 SpecRune 组：1.1 是「需求探索」，不再是「侦察」。
+    // 14 步全部来自 SpecRune 组：1.1 是「1.1 需求探索」，不再是「侦察」。
     expect(steps.map(([, presetId]) => presetId)).toEqual([...PRESET_GROUPS.specrune])
-    expect(stepNodes.find((node) => node.id === '1.1')?.data.label).toBe('需求探索')
+    expect(stepNodes.find((node) => node.id === '1.1')?.data.label).toBe('1.1 需求探索')
     expect(stepNodes.every((node) => node.data.label !== '侦察')).toBe(true)
   })
 

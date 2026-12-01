@@ -8,8 +8,17 @@ import { normalizeDocument } from '../../shared/model.ts'
 import type { StateEdit } from '../../shared/runState.ts'
 import { readSessionAgent } from '../../shared/sessionChoice.ts'
 import type { LineFilter } from '../../shared/types.ts'
-import { RUN_STAT_MAX } from '../../shared/wire/run.ts'
+import { RUN_STAT_MAX, type RunLinesRequest } from '../../shared/wire/run.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
+import { deriveDocument, shownSteps } from '../deriveGraph.ts'
+import {
+  readDerivedDir,
+  readDerivedFile,
+  readDerivedImage,
+  readDerivedLatest,
+  readDerivedLines,
+  readDerivedStat,
+} from '../runs/derivedFiles.ts'
 import type { RunFileTarget } from '../runs/files.ts'
 import type { GraphEdit } from '../runs/runEdits.ts'
 import { storageAction } from '../runs/storage.ts'
@@ -223,7 +232,12 @@ export async function dispatchRun(
       const input = asRecord(payload)
       const id = requireString(input, 'id')
       const target = runFileTarget(input, 'run/file')
-      const outcome = await deps.runs.file(id, target, { tail: input.tail === true })
+      const source = deps.derived.sourceOf(id)
+      // 派生实例只在内存里，`RunService` 看不到它：用同一套路径规则直接读。
+      const outcome =
+        source === undefined
+          ? await deps.runs.file(id, target, { tail: input.tail === true })
+          : await readDerivedFile(source, target, { tail: input.tail === true })
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }
@@ -233,7 +247,7 @@ export async function dispatchRun(
       const id = requireString(input, 'id')
       const target = runFileTarget(input, 'run/lines')
       if (!('node' in target)) throw new Error('run/lines requires node')
-      const mode = input.mode === 'head' || input.mode === 'follow' ? input.mode : 'tail'
+      const mode = input.mode === 'head' ? 'head' : input.mode === 'follow' ? 'follow' : 'tail'
       const offset = (field: string): number | undefined => {
         const value = input[field]
         return typeof value === 'number' && Number.isInteger(value) && value >= 0
@@ -246,7 +260,7 @@ export async function dispatchRun(
       const owed = offset('owed')
       const tag = optionalString(input, 'tag')
       const filter = readLineFilter(input.filter)
-      const outcome = await deps.runs.lines(id, target, {
+      const request: Omit<RunLinesRequest, 'id' | 'node' | 'item' | 'sub' | 'version'> = {
         mode,
         limit,
         ...(before === undefined ? {} : { before }),
@@ -254,7 +268,12 @@ export async function dispatchRun(
         ...(tag === undefined ? {} : { tag }),
         ...(owed === undefined ? {} : { owed }),
         ...(filter === undefined ? {} : { filter }),
-      })
+      }
+      const source = deps.derived.sourceOf(id)
+      const outcome =
+        source === undefined
+          ? await deps.runs.lines(id, target, request)
+          : await readDerivedLines(source, target, request)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }
@@ -264,7 +283,11 @@ export async function dispatchRun(
       const id = requireString(input, 'id')
       const src = optionalString(input, 'src')
       const target = runFileTarget(input, 'run/image')
-      const outcome = await deps.runs.image(id, target, src)
+      const source = deps.derived.sourceOf(id)
+      const outcome =
+        source === undefined
+          ? await deps.runs.image(id, target, src)
+          : await readDerivedImage(source, target, src)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }
@@ -281,6 +304,9 @@ export async function dispatchRun(
           typeof target.item === 'number' && Number.isInteger(target.item) ? target.item : 0
         return { node, item }
       })
+      // 派生实例的展示卡也问「在不在」：内存实例直接 stat，不去磁盘实例里找。
+      const source = deps.derived.sourceOf(id)
+      if (source !== undefined) return ok(await readDerivedStat(source, targets))
       const outcome = await deps.runs.stat(id, targets)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
@@ -305,6 +331,28 @@ export async function dispatchRun(
         const target = asRecord(raw)
         return { node: requireString(target, 'node'), value: requireString(target, 'value') }
       })
+      // 派生图只在内存里，`RunService` 的磁盘实例里找不到：模板视图的「上次执行」用它自己的实例。
+      const derived = deps.derived.sourceOfWorkflow(workflow)
+      if (derived !== undefined) {
+        return ok(await readDerivedLatest(derived.source, derived.id, targets))
+      }
+      // 模板视图可能在任何会话都没跟随这个任务时打开（工作流中心直接开图）：现场建一个内存实例，
+      // 让「上次执行」和随后的 `run/file` 都有东西可读。图内容仍不落盘。
+      const task = (await deps.follow.index()).byName.get(workflow)
+      if (task !== undefined) {
+        const document = deriveDocument({
+          task: task.fact,
+          steps: shownSteps(task.steps, [], task.fact.phase),
+        })
+        const instance = deps.derived.ensure({
+          workflow: task.name,
+          document,
+          cwd: task.fact.repoRoot,
+        })
+        return ok(
+          await readDerivedLatest({ document, cwd: task.fact.repoRoot }, instance.id, targets),
+        )
+      }
       return ok(await deps.runs.latest(workflow, targets))
     }
 
@@ -314,7 +362,12 @@ export async function dispatchRun(
       const node = requireString(input, 'node')
       const sub = optionalString(input, 'sub')
       const item = typeof input.item === 'number' && Number.isInteger(input.item) ? input.item : 0
-      const outcome = await deps.runs.dir(id, { node, item, ...(sub === undefined ? {} : { sub }) })
+      const request = { node, item, ...(sub === undefined ? {} : { sub }) }
+      const source = deps.derived.sourceOf(id)
+      const outcome =
+        source === undefined
+          ? await deps.runs.dir(id, request)
+          : await readDerivedDir(source, request)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }

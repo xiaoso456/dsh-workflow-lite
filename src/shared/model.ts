@@ -150,13 +150,15 @@ function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function readPoint(raw: unknown): { x: number; y: number } | null {
+/** 读一个坐标（有限数值、按 {@link COORD_DECIMALS} 归一）；形状不对回 `null`。 */
+export function readPoint(raw: unknown): { x: number; y: number } | null {
   if (!isPlainObject(raw)) return null
   if (!isFiniteNumber(raw.x) || !isFiniteNumber(raw.y)) return null
   return { x: normalizeCoord(raw.x), y: normalizeCoord(raw.y) }
 }
 
-function readViewport(raw: unknown): Viewport | null {
+/** 读一个视口（坐标有限、`zoom > 0`）；形状不对回 `null`。派生图布局也用它。 */
+export function readViewport(raw: unknown): Viewport | null {
   if (!isPlainObject(raw)) return null
   if (!isFiniteNumber(raw.x) || !isFiniteNumber(raw.y) || !isFiniteNumber(raw.zoom)) return null
   if (raw.zoom <= 0) return null

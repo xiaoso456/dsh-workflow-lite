@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 扫描工作区里的 SpecRune 任务，生成「跟随任务」的派生图条目。
  *
- * 派生图没有文件，列表来源是**任务目录本身**：`.specrune/tasks/` 与 `.specrune/tasks/archive/`。
+ * 派生图没有图文件，列表来源是**任务目录本身**：`.specrune/tasks/` 与 `.specrune/tasks/archive/`。
  * 归档任务一样扫得到（「归档后还能看」天然成立），任务删了图自然消失（不存在孤儿）。
  *
  * 跨项目靠 `ctx.workspaceRegistry.list()` 枚举工作区；服务不在且没给 `fallbackCwd` 时**不列**

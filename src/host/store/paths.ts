@@ -22,6 +22,7 @@ import { compareByCodepoint } from '../../shared/graph.ts'
 import {
   ASSETS_DIR,
   DISPATCH_DIR,
+  LAYOUTS_DIR,
   MEMORIES_DIR,
   MEMORY_VERSIONS_DIR,
   PACK_DIR,
@@ -103,6 +104,16 @@ export function memoryVersionsDir(dataDir: string, id: string): string {
 /** `<dataDir>/workflows/<名>.json`。 */
 export function workflowFile(dataDir: string, name: string): string {
   return join(workflowsDir(dataDir), `${name}${JSON_SUFFIX}`)
+}
+
+/** `<dataDir>/layouts/`：派生图的布局（只有节点位置与视口）。 */
+export function layoutsDir(dataDir: string): string {
+  return join(dataDir, LAYOUTS_DIR)
+}
+
+/** `<dataDir>/layouts/<名>.json`。 */
+export function layoutFile(dataDir: string, name: string): string {
+  return join(layoutsDir(dataDir), `${name}${JSON_SUFFIX}`)
 }
 
 /** `<dataDir>/templates/nodes/<名>.json`。 */

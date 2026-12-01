@@ -16,6 +16,12 @@ export const DISPATCH_DIR = '.dispatch'
 /** 图目录名（`dataDir` 下的固定子目录）。 */
 export const WORKFLOWS_DIR = 'workflows'
 
+/**
+ * 派生图布局目录名：`layouts/<图名>.json`。只存用户摆的节点位置与视口，
+ * **不存图内容**（派生图仍不落盘，见 `host/store/layouts.ts`）。
+ */
+export const LAYOUTS_DIR = 'layouts'
+
 /** 模板目录名。 */
 export const TEMPLATES_DIR = 'templates'
 

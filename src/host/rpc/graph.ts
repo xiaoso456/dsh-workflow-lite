@@ -13,6 +13,7 @@ import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { deriveDocument, shownSteps } from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
+import { applyLayout, layoutOf, readLayout, saveLayout } from '../store/layouts.ts'
 import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
 import { problemsToWarnings } from '../store/repoResult.ts'
@@ -97,7 +98,7 @@ export async function dispatchGraph(
       const name = requireString(input, 'name')
       const load: LoadResult = await deps.repository.load(name)
       if (!load.exists) {
-        // 派生图：现场生成，不读任何图文件、不落盘。
+        // 派生图：现场生成，不读任何图文件、不写整图（布局单独存在 `layouts/`）。
         const follow = await deps.follow.index()
         const task = follow.byName.get(name)
         if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
@@ -105,12 +106,15 @@ export async function dispatchGraph(
         // 打开图看到的就是进度。实例还没建（重启后首次打开）时没有会话可读，现场生成
         // 只能按阶段补全（`shownSteps` 的空集合分支，当前步骤未知）。
         const current = deps.derived.documentOf(name)
-        const document =
+        const generated =
           current ??
           deriveDocument({
             task: task.fact,
             steps: shownSteps(task.steps, [], task.fact.phase),
           })
+        // 布局（用户摆的位置与视口）单独存盘；没有就按生成时的默认位置。
+        const layout = await readLayout(deps.dataDir(), name)
+        const document = layout === null ? generated : applyLayout(generated, layout)
         return ok({
           name,
           document,
@@ -135,19 +139,22 @@ export async function dispatchGraph(
     case 'graph/save': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
-      // 派生图只读（防线①）。文件图先走原路径：只有盘上没这张时才去认派生图，
-      // 文件图的保存不为跟随功能付扫描成本。
-      if (!(await deps.repository.load(name)).exists) {
-        if ((await deps.follow.index()).byName.has(name)) {
-          return fail('blocked', `图 ${name} 是跟随 SpecRune 任务的派生图，不能保存`)
-        }
-      }
       const parsed = normalizeDocument(input.document)
       if (parsed.document === null) {
         return fail(
           'invalid_args',
           `提交的文档形状不合法：${parsed.problems.map((problem) => problem.message).join('；')}`,
         )
+      }
+      // 派生图的内容只读（防线①），但**位置与视口是用户数据**：只把布局写进
+      // `layouts/<图名>.json`，整图仍不落盘。文件图先走原路径：只有盘上没这张时才去认派生图，
+      // 文件图的保存不为跟随功能付扫描成本。
+      if (!(await deps.repository.load(name)).exists) {
+        if ((await deps.follow.index()).byName.has(name)) {
+          const saved = await saveLayout(deps.dataDir(), name, layoutOf(parsed.document))
+          if (!saved.ok) return failFrom(saved.error)
+          return ok({ hash: '', warnings: [], conflictIds: [] })
+        }
       }
       const baseHash = optionalString(input, 'baseHash') ?? null
       // 「保留我的」只在画布（人在场、看过冲突清单）时有意义；工具写路径不传，也就拿不到。
@@ -191,7 +198,7 @@ export async function dispatchGraph(
     case 'graph/delete': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
-      // 派生图没有文件可删（防线①）；文件图先走原路径。
+      // 派生图没有图文件可删（防线①）；布局是另一份用户数据，不跟着删。
       if (!(await deps.repository.load(name)).exists) {
         if ((await deps.follow.index()).byName.has(name)) {
           return fail('blocked', `图 ${name} 是跟随 SpecRune 任务的派生图，没有可删的文件`)
@@ -206,7 +213,7 @@ export async function dispatchGraph(
       const input = asRecord(payload)
       if (!Array.isArray(input.tags)) return fail('invalid_args', 'tags 要是一组字符串')
       const name = requireString(input, 'name')
-      // 标签存在 tags.json 里、按图名归属：派生图没有文件，不给它挂孤儿标签。
+      // 标签存在 tags.json 里、按图名归属：派生图没有图文件，不给它挂孤儿标签。
       if ((await deps.follow.index()).byName.has(name)) {
         return fail('blocked', '跟随 SpecRune 任务的派生图不能打标签')
       }

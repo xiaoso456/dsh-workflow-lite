@@ -2,6 +2,7 @@
  * 资源卡的画布展示：存盘形状（`view`）、哪些项能展示、尺寸怎么算、布局给它让位、改展示不通知模型。
  */
 import { describe, expect, it } from 'vitest'
+import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
 import {
   DISPLAY_HEAD,
   defaultView,
@@ -265,6 +266,29 @@ describe('改展示不通知模型', () => {
     expect(describeGraphChange(changes[0] as (typeof changes)[number], before, after)).toContain(
       '画布展示',
     )
+  })
+})
+
+describe('模板视图的「上次执行」目标', () => {
+  it('派生资源节点默认开着展示：进 displayTargets（run/latest 按这些项问）', () => {
+    const document: WorkflowDocument = {
+      nodes: [
+        {
+          id: 'task-prd',
+          type: 'wfResource',
+          position: { x: 520, y: 80 },
+          data: {
+            items: [{ kind: 'file', value: '.specrune/tasks/12-01-demo/prd.md' }],
+            view: defaultView('markdown', 0),
+          },
+        },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    expect(displayTargets(document)).toEqual([
+      { node: 'task-prd', item: 0, value: '.specrune/tasks/12-01-demo/prd.md' },
+    ])
   })
 })
 

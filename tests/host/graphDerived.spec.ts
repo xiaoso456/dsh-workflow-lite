@@ -1,13 +1,14 @@
 /**
- * 派生图的 RPC 面：list 追加、load 现场生成、save/delete 拒绝、run/start 拒绝、触发器拒绝、
- * 暂停 / 继续。
+ * 派生图的 RPC 面：list 追加、load 现场生成并应用布局、save 只存布局、delete 拒绝、
+ * run/start 拒绝、触发器拒绝、暂停 / 继续。
  */
 
 import { existsSync } from 'node:fs'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
@@ -169,7 +170,7 @@ describe('graph/load', () => {
     expect(value.hash).toBe('')
     // 没有实例、也拿不到会话：按 execute 补全到 2.1（1.1 + 2.1），不预绘 2.1 之后的步骤。
     expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', '2.1', 'task-prd'])
-    expect(value.document.settings?.outputRoot).toBe('.specrune/tasks/12-01-demo')
+    expect(value.document.settings?.outputRoot).toBe('.')
     expect(value.document.edges.map((edge) => edge.id)).toEqual([
       '1.1->2.1',
       '1.1->task-prd',
@@ -205,15 +206,371 @@ describe('graph/load', () => {
   })
 })
 
-describe('派生图只读（防线①）', () => {
-  it('graph/save 拒绝', async () => {
+describe('派生实例的文件读取（run/file / run/lines / run/dir / run/image / run/latest）', () => {
+  /** 任务在 `.specrune/tasks/<task>` 下：资源写的是仓库根相对路径，实例 cwd 是仓库根。 */
+  const nestedTask = async (ensure = true): Promise<{ workspace: string; id: string }> => {
+    const workspace = await mkdtemp(join(tmpdir(), 'wl-derived-ws-'))
+    const taskDir = join(workspace, '.specrune', 'tasks', '12-01-demo')
+    await mkdir(taskDir, { recursive: true })
+    await writeFile(join(taskDir, 'prd.md'), '# 任务 PRD\n\n正文\n')
+    const fact = {
+      ...followTask().fact,
+      taskRef: '.specrune/tasks/12-01-demo',
+      taskDir,
+      repoRoot: workspace,
+    }
+    const task = { ...followTask(), fact, workspace }
+    index = { tasks: [task], byName: new Map([[task.name, task]]) }
+    if (ensure) {
+      derived.ensure({
+        workflow: task.name,
+        document: deriveDocument({ task: fact, steps: task.steps }),
+        session: 'session-a',
+        cwd: workspace,
+      })
+    }
+    return { workspace, id: derivedId(task.name) }
+  }
+
+  /** 手写一份派生文档建实例（目录 / 图片测试用）；`prepare` 在实例工作区里造文件。 */
+  const ensureCustom = async (
+    document: WorkflowDocument,
+    prepare: (workspace: string) => Promise<void>,
+  ): Promise<{ workspace: string; id: string }> => {
+    const workspace = await mkdtemp(join(tmpdir(), 'wl-derived-ws-'))
+    await prepare(workspace)
+    derived.ensure({ workflow: '演示任务', document, session: 'session-a', cwd: workspace })
+    return { workspace, id: derivedId('演示任务') }
+  }
+
+  const customDocument = (
+    items: readonly { id: string; kind: 'file' | 'folder'; value: string }[],
+  ): WorkflowDocument => ({
+    nodes: items.map(({ id, kind, value }) => ({
+      id,
+      type: 'wfResource',
+      position: { x: 0, y: 0 },
+      data: { items: [{ kind, value }] },
+    })),
+    edges: [],
+    viewport: { x: 0, y: 0, zoom: 1 },
+    settings: { outputRoot: '.' },
+  })
+
+  it('run/file 读派生实例里的 md：仓库根相对路径解析、返回 markdown 正文', async () => {
+    const { workspace, id } = await nestedTask()
+    try {
+      const result = await dispatchRun(makeDeps(), 'run/file', { id, node: 'task-prd', item: 0 })
+      expect(result.ok).toBe(true)
+      const value = (
+        result as { ok: true; value: { kind: string; text?: string; display: string } }
+      ).value
+      expect(value.kind).toBe('markdown')
+      expect(value.text).toBe('# 任务 PRD\n\n正文\n')
+      expect(value.display).toBe('.specrune/tasks/12-01-demo/prd.md')
+      // 读文件不落整图副本。
+      expect(existsSync(join(dataDir, 'workflows', '演示任务.json'))).toBe(false)
+
+      // 展示卡问「在不在」：派生实例直接 stat，派生实例没有各版。
+      const stat = await dispatchRun(makeDeps(), 'run/stat', {
+        id,
+        targets: [{ node: 'task-prd', item: 0 }],
+      })
+      expect(stat.ok).toBe(true)
+      const statValue = (
+        stat as {
+          ok: true
+          value: { stats: { exists: boolean; size: number; versions: number }[] }
+        }
+      ).value
+      expect(statValue.stats[0]).toMatchObject({ exists: true, versions: 0 })
+      expect(statValue.stats[0]?.size).toBeGreaterThan(0)
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('run/lines 按行读同一个文件；带 version 的请求按不存在处理（派生实例没有历史版本）', async () => {
+    const { workspace, id } = await nestedTask()
+    try {
+      const result = await dispatchRun(makeDeps(), 'run/lines', {
+        id,
+        node: 'task-prd',
+        item: 0,
+        mode: 'tail',
+        limit: 10,
+      })
+      expect(result.ok).toBe(true)
+      const value = (result as { ok: true; value: { kind: string; lines: { text: string }[] } })
+        .value
+      expect(value.kind).toBe('lines')
+      expect(value.lines.map((line) => line.text)).toEqual(['# 任务 PRD', '', '正文'])
+
+      const versioned = await dispatchRun(makeDeps(), 'run/file', {
+        id,
+        node: 'task-prd',
+        item: 0,
+        version: 1,
+      })
+      expect(versioned.ok).toBe(false)
+      expect((versioned as { ok: false; error: { code: string } }).error.code).toBe('not_found')
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('run/latest 命中派生实例：模板视图的「上次执行」指向它自己', async () => {
+    const { workspace, id } = await nestedTask()
+    try {
+      const result = await dispatchRun(makeDeps(), 'run/latest', {
+        workflow: '演示任务',
+        targets: [{ node: 'task-prd', value: '.specrune/tasks/12-01-demo/prd.md' }],
+      })
+      expect(result.ok).toBe(true)
+      const latest = (
+        result as {
+          ok: true
+          value: {
+            latest: ({ instance: string; item: number; size: number; mtime: number } | null)[]
+          }
+        }
+      ).value.latest
+      expect(latest[0]).toMatchObject({ instance: id, item: 0 })
+      expect(latest[0]?.size).toBeGreaterThan(0)
+      expect(latest[0]?.mtime).toBeGreaterThan(0)
+
+      // 路径对不上：当没有（模板视图显示草图）。
+      const missing = await dispatchRun(makeDeps(), 'run/latest', {
+        workflow: '演示任务',
+        targets: [{ node: 'task-prd', value: 'nope.md' }],
+      })
+      expect((missing as { ok: true; value: { latest: unknown[] } }).value.latest[0]).toBeNull()
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('run/latest 在实例还没建时现场建一个（工作流中心直接开图也能预览）', async () => {
+    const { workspace, id } = await nestedTask(false)
+    try {
+      expect(derived.view(id)).toBeUndefined()
+      const latest = await dispatchRun(makeDeps(), 'run/latest', {
+        workflow: '演示任务',
+        targets: [{ node: 'task-prd', value: '.specrune/tasks/12-01-demo/prd.md' }],
+      })
+      expect(latest.ok).toBe(true)
+      const got = (
+        latest as { ok: true; value: { latest: ({ instance: string; item: number } | null)[] } }
+      ).value.latest
+      expect(got[0]).toMatchObject({ instance: id, item: 0 })
+
+      // 随后的 run/file 用同一个 id 能读：实例已经在内存里。
+      const file = await dispatchRun(makeDeps(), 'run/file', { id, node: 'task-prd', item: 0 })
+      expect(file.ok).toBe(true)
+      expect((file as { ok: true; value: { text?: string } }).value.text).toBe(
+        '# 任务 PRD\n\n正文\n',
+      )
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('模板视图链路：graph/load → displayTargets → run/latest → run/file 读到正文', async () => {
+    const { workspace } = await nestedTask()
+    try {
+      const loaded = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
+      expect(loaded.ok).toBe(true)
+      const document = (loaded as { ok: true; value: { document: WorkflowDocument } }).value
+        .document
+      const targets = displayTargets(document)
+      expect(targets).toContainEqual({
+        node: 'task-prd',
+        item: 0,
+        value: '.specrune/tasks/12-01-demo/prd.md',
+      })
+      const index = targets.findIndex((target) => target.node === 'task-prd')
+      const latest = await dispatchRun(makeDeps(), 'run/latest', {
+        workflow: '演示任务',
+        targets: targets.map(({ node, value }) => ({ node, value })),
+      })
+      const found = (
+        latest as { ok: true; value: { latest: ({ instance: string; item: number } | null)[] } }
+      ).value.latest[index]
+      expect(found).toMatchObject({ item: 0 })
+      if (found === null || found === undefined) throw new Error('派生实例没有被 run/latest 命中')
+
+      const file = await dispatchRun(makeDeps(), 'run/file', {
+        id: found.instance,
+        node: 'task-prd',
+        item: found.item,
+      })
+      expect(file.ok).toBe(true)
+      expect((file as { ok: true; value: { text?: string } }).value.text).toBe(
+        '# 任务 PRD\n\n正文\n',
+      )
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('run/dir 列派生实例资源里的文件夹', async () => {
+    const document = customDocument([{ id: 'res-docs', kind: 'folder', value: 'docs' }])
+    const { workspace, id } = await ensureCustom(document, async (ws) => {
+      await mkdir(join(ws, 'docs'), { recursive: true })
+      await writeFile(join(ws, 'docs', 'a.md'), '# a\n')
+    })
+    try {
+      const result = await dispatchRun(makeDeps(), 'run/dir', { id, node: 'res-docs', item: 0 })
+      expect(result.ok).toBe(true)
+      const value = (
+        result as {
+          ok: true
+          value: { exists: boolean; entries: { name: string; dir: boolean }[] }
+        }
+      ).value
+      expect(value.exists).toBe(true)
+      expect(value.entries.map((entry) => [entry.name, entry.dir])).toEqual([['a.md', false]])
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+
+  it('run/image 读派生实例里的图片（文件自己与 md 内嵌），非图拒绝', async () => {
+    const bytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const document = customDocument([
+      { id: 'res-pic', kind: 'file', value: 'pic.png' },
+      { id: 'res-prd', kind: 'file', value: 'prd.md' },
+      { id: 'res-txt', kind: 'file', value: 'notes.txt' },
+    ])
+    const { workspace, id } = await ensureCustom(document, async (ws) => {
+      await writeFile(join(ws, 'pic.png'), bytes)
+      await writeFile(join(ws, 'prd.md'), '# p\n\n![pic](pic.png)\n')
+      await writeFile(join(ws, 'notes.txt'), 'notes\n')
+    })
+    try {
+      const self = await dispatchRun(makeDeps(), 'run/image', { id, node: 'res-pic', item: 0 })
+      expect(self.ok).toBe(true)
+      const selfValue = (self as { ok: true; value: { mime: string; data: string } }).value
+      expect(selfValue.mime).toBe('image/png')
+      expect(selfValue.data).toBe(bytes.toString('base64'))
+
+      // Markdown 里内嵌的图：FileViewer 的 `useRunImages` 走这条。
+      const embedded = await dispatchRun(makeDeps(), 'run/image', {
+        id,
+        node: 'res-prd',
+        item: 0,
+        src: 'pic.png',
+      })
+      expect(embedded.ok).toBe(true)
+      expect((embedded as { ok: true; value: { mime: string } }).value.mime).toBe('image/png')
+
+      const refused = await dispatchRun(makeDeps(), 'run/image', {
+        id,
+        node: 'res-txt',
+        item: 0,
+      })
+      expect(refused.ok).toBe(false)
+      expect((refused as { ok: false; error: { code: string } }).error.code).toBe('invalid_args')
+    } finally {
+      await rm(workspace, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('派生图：内容只读、布局可存（防线①）', () => {
+  /** 一份拖动过的派生图：位置与视口都是用户数据，节点/边/提示词不该进布局文件。 */
+  const dragged = (): WorkflowDocument => ({
+    nodes: [
+      {
+        id: '1.1',
+        type: 'wfNode',
+        position: { x: 12, y: 34 },
+        data: { label: '1.1 需求', prompt: '做需求' },
+      },
+      {
+        id: '2.1',
+        type: 'wfNode',
+        position: { x: 56, y: 78 },
+        data: { label: '2.1 实施', prompt: '做实施' },
+      },
+      {
+        id: 'task-prd',
+        type: 'wfResource',
+        position: { x: 520, y: 90 },
+        data: { items: [{ kind: 'file', value: '.specrune/tasks/12-01-demo/prd.md' }] },
+      },
+    ],
+    edges: [],
+    viewport: { x: -20, y: 10, zoom: 1.4 },
+  })
+
+  const layoutPath = (): string => join(dataDir, 'layouts', '演示任务.json')
+
+  it('graph/save 写 layouts/<图名>.json 并返回 ok，不写整图副本', async () => {
     const result = await dispatchGraph(makeDeps(), 'graph/save', {
       name: '演示任务',
-      document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+      document: dragged(),
       baseHash: '',
     })
-    expect(result.ok).toBe(false)
-    expect((result as { ok: false; error: { code: string } }).error.code).toBe('blocked')
+    expect(result.ok).toBe(true)
+    const value = (result as { ok: true; value: { hash: string } }).value
+    expect(value.hash).toBe('')
+
+    expect(existsSync(layoutPath())).toBe(true)
+    const saved: unknown = JSON.parse(await readFile(layoutPath(), 'utf8'))
+    expect(saved).toEqual({
+      nodes: {
+        '1.1': { x: 12, y: 34 },
+        '2.1': { x: 56, y: 78 },
+        'task-prd': { x: 520, y: 90 },
+      },
+      viewport: { x: -20, y: 10, zoom: 1.4 },
+    })
+    // 只存布局：workflows/ 下没有整图副本，文件里也没有节点内容 / 边 / 提示词。
+    expect(existsSync(join(dataDir, 'workflows', '演示任务.json'))).toBe(false)
+    const text = JSON.stringify(saved)
+    expect(text).not.toContain('prompt')
+    expect(text).not.toContain('edges')
+    expect(text).not.toContain('做需求')
+  })
+
+  it('graph/load 生成后应用布局：节点 id 匹配的坐标与视口', async () => {
+    await dispatchGraph(makeDeps(), 'graph/save', {
+      name: '演示任务',
+      document: dragged(),
+      baseHash: '',
+    })
+    const result = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
+    expect(result.ok).toBe(true)
+    const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
+    const position = (id: string): { x: number; y: number } | undefined =>
+      value.document.nodes.find((node) => node.id === id)?.position
+    expect(position('1.1')).toEqual({ x: 12, y: 34 })
+    expect(position('2.1')).toEqual({ x: 56, y: 78 })
+    expect(position('task-prd')).toEqual({ x: 520, y: 90 })
+    expect(value.document.viewport).toEqual({ x: -20, y: 10, zoom: 1.4 })
+  })
+
+  it('重启（新仓储、新派生实例）后仍从文件读回布局；新增节点用默认位置', async () => {
+    const document = dragged()
+    await dispatchGraph(makeDeps(), 'graph/save', {
+      name: '演示任务',
+      document: { ...document, nodes: document.nodes.slice(0, 1) },
+      baseHash: '',
+    })
+    const restarted = makeDeps({
+      repository: createRepository({ dataDir }),
+      derived: new DerivedRuns(),
+    })
+    const result = await dispatchGraph(restarted, 'graph/load', { name: '演示任务' })
+    expect(result.ok).toBe(true)
+    const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
+    const position = (id: string): { x: number; y: number } | undefined =>
+      value.document.nodes.find((node) => node.id === id)?.position
+    expect(position('1.1')).toEqual({ x: 12, y: 34 })
+    // 布局里没有 2.1：保留派生图的默认位置（第二步：80 + 132）。
+    expect(position('2.1')).toEqual({ x: 80, y: 212 })
+    expect(value.document.viewport).toEqual({ x: -20, y: 10, zoom: 1.4 })
   })
 
   it('graph/delete 拒绝', async () => {

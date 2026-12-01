@@ -81,7 +81,10 @@ export interface EditorState {
   phase: Phase
   name: string | null
   doc: WorkflowDocument | null
-  /** 派生图（跟随 SpecRune 任务）：只读，编辑动作一律忽略、不写盘。 */
+  /**
+   * 派生图（跟随 SpecRune 任务）：**内容**只读，编辑动作一律忽略、不写整图；
+   * 但用户摆的节点位置是用户数据，仍可改（host 只把布局存进 `layouts/<图名>.json`）。
+   */
   readOnly: boolean
   /** 本地文档所基于的磁盘内容哈希（保存时提交它做写前比对）。 */
   baseHash: string | null
@@ -112,8 +115,11 @@ export interface EditorState {
 /** 撤销栈上限。 */
 export const HISTORY_LIMIT = 60
 
-/** 这张图能不能改：打开了、而且不是派生图（派生图只读）。 */
+/** 这张图的**内容**能不能改：打开了、而且不是派生图（派生图内容只读）。 */
 export const canEdit = (state: EditorState): boolean => state.phase === 'ready' && !state.readOnly
+
+/** 这张图的**布局**（节点位置）能不能改：打开了就行——派生图内容只读，但用户摆的位置是用户数据。 */
+export const canLayout = (state: EditorState): boolean => state.phase === 'ready'
 
 export const initialState: EditorState = {
   phase: 'idle',
@@ -224,6 +230,14 @@ export type Edit =
   | { type: 'setSettings'; settings: WorkflowSettings | undefined }
   /** 整张换掉（实例视图撤回某一处改动时用）；选中的东西不在了就放掉。 */
   | { type: 'replaceDoc'; doc: WorkflowDocument }
+
+/**
+ * 这个编辑动作现在能不能做：内容编辑要 {@link canEdit}；**布局**（只挪节点）在派生图上放行
+ * ——位置存布局文件，不写整图（见 `host/store/layouts.ts`）。
+ */
+export function canApplyEdit(state: EditorState, edit: Edit): boolean {
+  return canEdit(state) || (edit.type === 'moveNodes' && canLayout(state))
+}
 
 export type Action =
   | Edit
