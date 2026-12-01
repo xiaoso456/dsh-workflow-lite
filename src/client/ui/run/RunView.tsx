@@ -62,8 +62,8 @@ import { Icon } from '../kit/Icon.tsx'
 import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { useViewCovered } from '../kit/viewCover.ts'
-import { coverCanvas, uncoverCanvas } from '../motion/canvasCover.ts'
 import { expectCanvasMove } from '../motion/canvasMoving.ts'
+import { useCanvasSession } from '../motion/canvasSession.tsx'
 import { ExitSeat } from '../motion/exits.tsx'
 import { useSwap } from '../motion/swap.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
@@ -213,6 +213,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     [current.shown],
   )
   const flow = useReactFlow()
+  const canvasSession = useCanvasSession()
   /**
    * 画布的编辑 / 展示模式（实例缺省展示，按工作流记在浏览器里）。按画布上正画着的那个实例的工作流取：
    * 切实例时新的还在读、旧图还留着，不能先按新实例的模式、开关把旧图重画一遍。
@@ -231,7 +232,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
   const setCanvasMode = useCallback(
     (next: CanvasMode): void => {
       // 新画布摆好之前盖着旧画布的样子（不然中间有几帧是空的）。
-      coverCanvas(canvasRef.current)
+      canvasSession.cover(canvasRef.current, 'mode')
       if (next === 'show') {
         cancelLanding(canvasRef.current)
         flyFrom.current = null
@@ -245,7 +246,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
       setShowMode(next)
       keepCanvasFocus(canvasRef.current)
     },
-    [flow, setShowMode],
+    [canvasSession, flow, setShowMode],
   )
   const [mode, setMode] = useState<PanelMode>('run')
   const [focusPrompt, setFocusPrompt] = useState(false)
@@ -581,8 +582,11 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 props.onSettled?.()
                 const rects = flyFrom.current
                 flyFrom.current = null
-                if (rects !== null) landEdit(canvasRef.current, rects)
-                else uncoverCanvas(canvasRef.current)
+                if (rects !== null) {
+                  landEdit(canvasRef.current, rects, (node) => canvasSession.uncover(node))
+                } else {
+                  canvasSession.uncover(canvasRef.current)
+                }
               }}
               focusFile={focusFile}
               onFocusFile={setFocusFile}

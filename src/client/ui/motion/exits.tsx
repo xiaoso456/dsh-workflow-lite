@@ -207,10 +207,14 @@ export function useGlide(
   anchor: 'left' | 'right' = 'left',
   /** 紧挨在药丸右边、被它挤动的小件：宽度一变，跟着底面同一个时长、同一段等待滑过去，不跳。 */
   followers?: () => readonly HTMLElement[],
+  /** 药丸自身宽度首次量到或每次变化时回调（由 ResizeObserver 在版面干净时触发）。 */
+  onWidth?: (width: number) => void,
 ): (pill: HTMLElement | null) => void {
   const stop = useRef<(() => void) | null>(null)
   const follow = useRef(followers)
   follow.current = followers
+  const onWidthRef = useRef(onWidth)
+  onWidthRef.current = onWidth
   useEffect(() => () => stop.current?.(), [])
   return useCallback(
     (pill: HTMLElement | null) => {
@@ -242,6 +246,7 @@ export function useGlide(
 
       const sizes = new ResizeObserver(() => {
         const next = pill.offsetWidth
+        onWidthRef.current?.(next)
         if (width === null) {
           width = next
           remember()
@@ -263,6 +268,11 @@ export function useGlide(
         for (const el of items()) {
           const before = spots.get(el)
           if (before !== undefined) seen.set(el, before + shift(el))
+        }
+        const followerEls = follow.current?.() ?? []
+        const followerShift = new Map<HTMLElement, number>()
+        for (const el of followerEls) {
+          if (running.has(el)) followerShift.set(el, shift(el))
         }
         const seenWidth = running.has(base)
           ? new DOMMatrixReadOnly(getComputedStyle(base).transform).a * was
@@ -302,10 +312,8 @@ export function useGlide(
         }
         // 右边挨着的小件：它们被布局挤动的距离正好是药丸宽度的差，先用同样的时长垫回去。
         if (Math.abs(seenWidth / next - 1) > 0.002) {
-          for (const el of follow.current?.() ?? []) {
-            const offset = running.has(el)
-              ? new DOMMatrixReadOnly(getComputedStyle(el).transform).m41
-              : 0
+          for (const el of followerEls) {
+            const offset = followerShift.get(el) ?? 0
             running.set(
               el,
               el.animate(

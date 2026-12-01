@@ -126,9 +126,11 @@ export function Popover(props: {
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const floatRef = useRef<HTMLDivElement>(null)
-  // 冻结是「现在」的状态，不是渲染那一刻的：等冻结解开的那次重试要读到新的值。
+  // 冻结是「现在」的状态，不是渲染那一刻的；open 同理，避免旧闭包在解冻后误关新打开的浮层。
   const frozen = useRef(props.frozen === true)
   frozen.current = props.frozen === true
+  const openRef = useRef(props.open)
+  openRef.current = props.open
   const frozenNow = useCallback(() => frozen.current, [])
   useDismiss(props.open && props.hold !== true, ref, props.onClose, floatRef, frozenNow)
   // 收起后再挂一会儿放退场动画（同 useFloat：在渲染时就判断，不先卸掉再挂一个新的）。
@@ -150,28 +152,52 @@ export function Popover(props: {
    * 浏览器照样发 pointerleave（relatedTarget 为 null），那时指针其实还在原处。
    * 所以等一帧按坐标看指针底下是谁，还在触发器或浮层里就不算离开。
    */
-  const underPointer = (x: number, y: number): boolean => inside(ref, floatRef, x, y)
+  const underPointer = useCallback(
+    (x: number, y: number): boolean => inside(ref, floatRef, x, y),
+    [],
+  )
   /** 挂着「指针已经出去、等换图完再收」的那一次。 */
   const pending = useRef<{
     point: { x: number; y: number }
     /** 等的时候指针自己动过：只有动过才算真的走开（换图、重排也会发 pointerleave）。 */
     moved: boolean
     run: () => void
-    timer: number
     track: (event: PointerEvent) => void
   } | null>(null)
-  const stopPending = (): void => {
+  const leaveFrame = useRef(0)
+  const stopPending = useCallback((): void => {
     const one = pending.current
     if (one === null) return
     pending.current = null
-    window.clearTimeout(one.timer)
     document.removeEventListener('pointermove', one.track)
-  }
-  useEffect(() => stopPending, [])
+  }, [])
+  useEffect(() => {
+    return () => {
+      window.cancelAnimationFrame(leaveFrame.current)
+      leaveFrame.current = 0
+      stopPending()
+    }
+  }, [stopPending])
+  // 响应式推进或取消待决的移出关闭：不轮询，不依赖旧闭包，关闭后立刻清掉。
+  useEffect(() => {
+    if (!props.open) {
+      window.cancelAnimationFrame(leaveFrame.current)
+      leaveFrame.current = 0
+      stopPending()
+      return
+    }
+    if (props.frozen === true) return
+    const one = pending.current
+    if (one === null) return
+    stopPending()
+    if (underPointer(one.point.x, one.point.y)) return
+    if (one.moved) one.run()
+  }, [props.open, props.frozen, stopPending, underPointer])
   /**
-   * 指针出去了：该收就收；正换图之类的先记下，等能收了再看指针在哪。
+   * 指针出去了：该收就收；正换图之类的先记下，等 `frozen` 解开时在 effect 里复核。
    */
   const settle = (x: number, y: number, run: () => void): void => {
+    if (!openRef.current) return
     if (!frozenNow()) {
       run()
       return
@@ -181,7 +207,6 @@ export function Popover(props: {
       point: { x, y },
       moved: false,
       run,
-      timer: 0,
       track: (event: PointerEvent): void => {
         one.point.x = event.clientX
         one.point.y = event.clientY
@@ -190,34 +215,14 @@ export function Popover(props: {
     }
     pending.current = one
     document.addEventListener('pointermove', one.track, { passive: true })
-    const again = (): void => {
-      if (props.open !== true || pending.current !== one) {
-        stopPending()
-        return
-      }
-      if (underPointer(one.point.x, one.point.y)) {
-        stopPending()
-        return
-      }
-      if (frozenNow()) {
-        one.timer = window.setTimeout(again, 150)
-        return
-      }
-      // 指针一直没动过：是换图把列表挪走了，不算走开（真走开时还会再来一次 pointerleave）。
-      if (!one.moved) {
-        stopPending()
-        return
-      }
-      stopPending()
-      one.run()
-    }
-    one.timer = window.setTimeout(again, 150)
   }
   const leaveTo = (event: React.PointerEvent, run: (() => void) | undefined): void => {
     if (props.open !== true || event.pointerType !== 'mouse' || run === undefined) return
     const { clientX, clientY } = event
-    window.requestAnimationFrame(() => {
-      if (underPointer(clientX, clientY)) return
+    window.cancelAnimationFrame(leaveFrame.current)
+    leaveFrame.current = window.requestAnimationFrame(() => {
+      leaveFrame.current = 0
+      if (!openRef.current || underPointer(clientX, clientY)) return
       settle(clientX, clientY, run)
     })
   }

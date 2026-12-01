@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo, useId, useMemo, useRef, useState } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
@@ -96,29 +96,29 @@ function stepColor(byId: ReadonlyMap<string, WorkflowNode>, id: string): StepCol
  * 只给内容完全由 props 决定、没有跨图动画状态的元素用；宿主的一次插拔会触发整页样式重算。
  */
 function useSlots(items: readonly { id: string }[]): ReadonlyMap<string, number> {
-  const held = useRef<{
-    items: readonly { id: string }[]
-    slots: ReadonlyMap<string, number>
-  } | null>(null)
-  if (held.current?.items === items) return held.current.slots
-
-  const previous = held.current?.slots ?? new Map<string, number>()
-  const slots = new Map<string, number>()
-  const used = new Set<number>()
-  for (const item of items) {
-    const slot = previous.get(item.id)
-    if (slot === undefined) continue
-    slots.set(item.id, slot)
-    used.add(slot)
-  }
-  let next = 0
-  for (const item of items) {
-    if (slots.has(item.id)) continue
-    while (used.has(next)) next += 1
-    slots.set(item.id, next)
-    used.add(next)
-  }
-  held.current = { items, slots }
+  const previousRef = useRef<ReadonlyMap<string, number>>(new Map())
+  const slots = useMemo(() => {
+    const previous = previousRef.current
+    const map = new Map<string, number>()
+    const used = new Set<number>()
+    for (const item of items) {
+      const slot = previous.get(item.id)
+      if (slot === undefined) continue
+      map.set(item.id, slot)
+      used.add(slot)
+    }
+    let next = 0
+    for (const item of items) {
+      if (map.has(item.id)) continue
+      while (used.has(next)) next += 1
+      map.set(item.id, next)
+      used.add(next)
+    }
+    return map
+  }, [items])
+  useLayoutEffect(() => {
+    previousRef.current = slots
+  }, [slots])
   return slots
 }
 
@@ -235,8 +235,6 @@ const Scene = memo(function Scene(
   const lineSlots = useSlots(layout.lines)
   const linkSlots = useSlots(layout.links)
   const dockSlots = useSlots(layout.docks)
-  const stepSlots = useSlots(layout.steps)
-  const boardSlots = useSlots(layout.boards)
   const triggerSlots = useSlots(layout.triggers)
   /** 一条不断开的线。`old` 是它换布局之前的路径；`leaving` 是新布局里已经没有、只为演完收回去才留着的。 */
   const drawLine = (
@@ -277,15 +275,16 @@ const Scene = memo(function Scene(
         aria-hidden="true"
       >
         <FlowArrowDefs />
-        {layout.lines.map((line, index) => {
+        {layout.lines.map((line) => {
           if (line.cut === null) return null
+          const slot = lineSlots.get(line.id) ?? line.id
           const walked = run === undefined || run.taken.has(line.id)
           return (
             <ShowCutLine
-              key={`cut-${lineSlots.get(line.id) ?? line.id}`}
+              key={`cut-${slot}`}
               line={line}
               cut={line.cut}
-              maskId={`${maskBase}-cut-${index}`}
+              maskId={`${maskBase}-cut-${slot}`}
               paint={paintOf(line)}
               area={area}
               walked={walked}
@@ -433,7 +432,7 @@ const Scene = memo(function Scene(
         if (node === undefined || !isStep(node)) return null
         return (
           <ShowStep
-            key={`step-${stepSlots.get(step.id) ?? step.id}`}
+            key={step.id}
             t={t}
             step={step}
             node={node}
@@ -459,7 +458,7 @@ const Scene = memo(function Scene(
         const writer = board.step === null ? undefined : byId.get(board.step)
         return (
           <ShowBoard
-            key={`board-${boardSlots.get(board.id) ?? board.id}`}
+            key={board.id}
             t={t}
             board={board}
             node={node}
@@ -485,15 +484,18 @@ const Scene = memo(function Scene(
       >
         {/* 悬停的虚线：顺着东西流动的方向长出来（读：资料 → 步骤；产出：步骤 → 资料），移开时从流入的一头沿着线收回去。每条线自己一块遮罩（共用一块的话，长到一条时旁边
             挤在一起的几条也会露出一截）；只改属性，不插拔元素。 */}
-        {layout.links.map((link, index) => (
-          <ShowLink
-            key={`link-${linkSlots.get(link.id) ?? link.id}`}
-            link={link}
-            maskId={`${maskBase}-link-${index}`}
-            area={area}
-            on={linkOn(link)}
-          />
-        ))}
+        {layout.links.map((link) => {
+          const slot = linkSlots.get(link.id) ?? link.id
+          return (
+            <ShowLink
+              key={`link-${slot}`}
+              link={link}
+              maskId={`${maskBase}-link-${slot}`}
+              area={area}
+              on={linkOn(link)}
+            />
+          )
+        })}
       </svg>
     </div>
   )

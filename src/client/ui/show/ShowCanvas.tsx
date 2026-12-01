@@ -40,7 +40,6 @@ import type {
 import type { Desktop } from '../../app/desktop.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
-import { reportZoomReadout, useCanvasAlive } from '../../app/zoomReadout.ts'
 import type { T } from '../../i18n.ts'
 import { measurePath } from '../../model/pathSample.ts'
 import { chipWidth } from '../../model/showLanes.ts'
@@ -54,7 +53,7 @@ import {
 } from '../../model/showLayout.ts'
 import { type ShowLegendKey, showLegendKeys } from '../../model/showLegend.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
-import { fitPadding, useCanvasGeometry } from '../canvas/hooks/useCanvasGeometry.ts'
+import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
 import {
   CLICK_SLOP,
   MAX_ZOOM,
@@ -66,8 +65,8 @@ import type { FlowEdge, FlowNode } from '../canvas/types.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
-import { uncoverCanvas } from '../motion/canvasCover.ts'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import { useCanvasReadiness, useCanvasSession } from '../motion/canvasSession.tsx'
 import { finishCssAnimations } from '../motion/shared.ts'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
@@ -158,12 +157,13 @@ type Offsets = ReadonlyMap<string, { dx: number; dy: number }>
 export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const { t, doc, analysis, pick, run, insets } = props
   const flow = useReactFlow<FlowNode, FlowEdge>()
-  const { sizes, store } = useCanvasGeometry()
+  const canvasSession = useCanvasSession()
+  const reportReadiness = useCanvasReadiness()
   const wrapRef = useRef<HTMLDivElement>(null)
   useWheelZoom({ wrapRef, flow, settle: crisp })
   const dockWidth = useMemo(
     () => dockWidthOf(doc, props.memories, props.answers),
-    [t, doc, props.memories, props.answers],
+    [doc, props.memories, props.answers],
   )
   const view = useViewSize(wrapRef, insets)
   // 看板没选外观时跟着设置：镂空的虚线框画在卡外，悬停虚线要接到框上。
@@ -251,26 +251,25 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const from = useRef(props.from)
   const settled = useRef(props.onSettled)
   settled.current = props.onSettled
+  const fitViewportRef = useRef(fitViewport)
+  fitViewportRef.current = fitViewport
   const [ready, setReady] = useState(false)
   const readyRef = useRef(ready)
   readyRef.current = ready
   // 只在换图时摆一次（依赖只写 loadKey）。
   useEffect(() => {
+    let live = true
     let tries = 0
-    let waited = 0
+    const deadline = performance.now() + PLACE_MAX_MS
     let frame = 0
     const place = (): void => {
-      // 卡片得先量完尺寸：按名义尺寸算出来的框偏小，会摆成 100% 再跳到该有的缩放（看得见的一跳）。
-      // 只等这一刻真挂着的卡片——大图只挂视口附近的那几张，没挂的永远量不到。
-      // 画布自己的尺寸也得到位：量之前按「无界」排，摆出来是个被夹到 100% 的错位置。
-      const missing =
-        viewNow.current === null || store.getState().nodes.some((node) => !sizes.has(node.id))
-      if (missing && waited < PLACE_MAX_MS) {
-        waited += 16
+      if (!live) return
+      // 画布自己的尺寸得到位：量之前按「无界」排，摆出来是个被夹到 100% 的错位置。
+      if (viewNow.current === null && performance.now() < deadline) {
         frame = requestAnimationFrame(place)
         return
       }
-      const next = fitViewport(layoutRef.current)
+      const next = fitViewportRef.current(layoutRef.current)
       // 视图还没量出尺寸：再等一帧（最多等十帧）。
       if (next === null && tries < 10) {
         tries += 1
@@ -280,38 +279,42 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       const was = from.current
       if (next !== null && was !== null && !REDUCED) {
         holdMs.current = beginLines(null, [])
-        setEnter(enterOffsets(doc, layoutRef.current, was, next))
+        setEnter(enterOffsets(docRef.current, layoutRef.current, was, next))
       }
       from.current = null
       // 等视口真的写进去再露面：setViewport 落到画布上要一次提交，
       // 先露面那一帧会停在默认视口（100%），看着就是「先摆错、再跳一下」。
       const written = next === null ? Promise.resolve() : flow.setViewport(next)
       void written.then(() => {
+        if (!live) return
         setReady(true)
-        // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的旧图副本（交叉淡过去）。
+        reportReadiness(true, next?.zoom ?? flow.getViewport().zoom)
+        // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的幕布。
         // 第一次露出来的那回在下面「场景露出来的这次提交」里揭。
-        if (readyRef.current) uncoverCanvas(wrapRef.current?.parentElement)
+        if (readyRef.current) canvasSession.uncover(wrapRef.current?.parentElement)
         settled.current?.()
       })
     }
     frame = requestAnimationFrame(place)
-    return () => cancelAnimationFrame(frame)
-  }, [props.loadKey, sizes, store])
+    return () => {
+      live = false
+      cancelAnimationFrame(frame)
+    }
+  }, [props.loadKey, canvasSession, reportReadiness, flow, beginLines])
   // 场景露出来的这次提交里揭掉切换时盖着的编辑画布副本（同一帧画出来，中间不空）。
   // 从编辑画布滑过来的块本来就在屏幕上（副本里就是它们）：入场的淡入直接放完，不从半透明再淡一遍。
-  useCanvasAlive()
   // 告诉缩放条这份画布摆好了没有（换图时头几帧还停在缺省视口，这时不跟着走）。
   useLayoutEffect(() => {
-    reportZoomReadout(ready, flow.getViewport().zoom)
-  }, [ready, flow])
+    reportReadiness(ready, flow.getViewport().zoom)
+  }, [ready, flow, reportReadiness])
   useLayoutEffect(() => {
     if (!ready) return
     const wrap = wrapRef.current
     if (enter !== null && wrap !== null) {
       finishCssAnimations((target) => target.hasAttribute('data-box') && wrap.contains(target))
     }
-    uncoverCanvas(wrap?.parentElement)
-  }, [ready])
+    canvasSession.uncover(wrap?.parentElement)
+  }, [ready, canvasSession])
   useEffect(() => {
     if (enter === null) return
     // 先按旧位置画一帧（要等旧线收完的话，多等一阵），再去掉位移，过渡把它们带到展示位置。
@@ -621,7 +624,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             if (!steering.current && !still) closeCard()
           }}
           onMoveEnd={(event, view) => {
-            reportZoomReadout(true, view.zoom)
+            reportReadiness(true, view.zoom)
             setCanvasMoving(false)
             publishZoom(wrapRef.current, view.zoom)
             steering.current = false

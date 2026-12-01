@@ -11,16 +11,21 @@
 /** 什么时候算「还是那一份」：现在的文件拿修改时间，存下的旧版不会再变，给个常量。 */
 export type ReadSignal = string | number
 
+export interface RecentEntry<V> {
+  value: V
+  signal: ReadSignal
+}
+
 export interface ReadCache<V> {
   /** 目标 `key` 在信号 `signal` 下读回来的那一份；没有、或信号对不上是 `undefined`。 */
   get(key: string, signal: ReadSignal): V | undefined
   /**
-   * 目标 `key` 最近存的那一份，不管信号。
+   * 目标 `key` 最近存的那一份及其信号，不管本次信号是否到达。
    *
    * 给「信号还没问回来」的时候用：刚挂上那一拍还不知道文件是哪一版，要是空着，卡片就先白一下、
    * 等修改时间回来才显示（一张大图来回切换时很明显）。先用最近那一份顶着，版本回来对不上再换。
    */
-  recent(key: string): V | undefined
+  recent(key: string): RecentEntry<V> | undefined
   put(key: string, signal: ReadSignal, value: V): void
 }
 
@@ -56,7 +61,7 @@ export function readCache<V>(options: ReadCacheOptions<V>): ReadCache<V> {
       if (entry === undefined) return undefined
       kept.delete(key)
       kept.set(key, entry)
-      return entry.value
+      return { value: entry.value, signal: entry.signal }
     },
     put(key, signal, value) {
       drop(key)

@@ -248,4 +248,19 @@ describe('ListThumbController', () => {
 
     expect(h.placeCalls).toBe(afterInit)
   })
+
+  it('StrictMode 双重挂载时首轮 dispose 取消 rAF 后，第二轮同步仍会补排 setLive', () => {
+    const [a, b, c] = makeRows()
+    const h = createHarness([a, b, c], a)
+
+    // 首轮挂载：尚未 flushFrame（this.live 仍为 false）即卸载。
+    h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
+    expect(h.live).toBe(false)
+    h.controller.dispose()
+
+    // StrictMode 二次挂载：相同布局同步后，刷新帧回调应正常激活 data-live。
+    h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
+    h.flushFrame()
+    expect(h.live).toBe(true)
+  })
 })

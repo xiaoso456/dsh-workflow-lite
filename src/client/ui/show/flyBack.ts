@@ -65,7 +65,11 @@ export function captureShow(root: HTMLElement | null): ShowRects | null {
 }
 
 /** 编辑画布摆好视口之后调用：等挂着的卡都量完连接点，卡片再从 `from` 里各自的位置飞回来。 */
-export function landEdit(root: HTMLElement | null, from: ShowRects): void {
+export function landEdit(
+  root: HTMLElement | null,
+  from: ShowRects,
+  uncover: (root: Element | null | undefined) => void = uncoverCanvas,
+): void {
   if (root === null) return
   window.cancelAnimationFrame(waiting.get(root) ?? 0)
   const since = performance.now()
@@ -76,7 +80,7 @@ export function landEdit(root: HTMLElement | null, from: ShowRects): void {
     if (viewport === null) {
       window.clearTimeout(pending.get(root))
       root.classList.remove(css.landWait)
-      uncoverCanvas(root)
+      uncover(root)
       return
     }
     const nodes = [...viewport.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')]
@@ -85,7 +89,7 @@ export function landEdit(root: HTMLElement | null, from: ShowRects): void {
       return
     }
     waiting.delete(root)
-    fly(root, viewport, nodes, from)
+    fly(root, viewport, nodes, from, uncover)
   }
   check()
 }
@@ -95,9 +99,10 @@ function fly(
   viewport: HTMLElement,
   nodes: HTMLElement[],
   from: ShowRects,
+  uncover: (root: Element | null | undefined) => void,
 ): void {
   window.clearTimeout(pending.get(root))
-  uncoverCanvas(root)
+  uncover(root)
   if (REDUCED?.matches === true) {
     root.classList.remove(css.landWait)
     return

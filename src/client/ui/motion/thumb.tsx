@@ -67,6 +67,8 @@ export class ListThumbController<TNode extends object = HTMLElement> {
     this.cancelLive = null
     this.cancelMeasure?.()
     this.cancelMeasure = null
+    // StrictMode 双重挂载时 cancelLive 被清理掉但还没标成 live：清掉 applied，让第二次同步补排 setLive。
+    if (!this.live) this.applied = null
   }
 
   private apply(next: Place | null): void {
@@ -622,14 +624,23 @@ export function PickThumb(props: {
     })
     at.current = next
     thumb.dataset.on = 'true'
+    let liveFrame = 0
     if (thumb.dataset.live !== 'true') {
       // 第一次摆好之前不带过渡：打开时不从无到有淡一下。
-      requestAnimationFrame(() => {
+      liveFrame = requestAnimationFrame(() => {
         thumb.dataset.live = 'true'
       })
     }
     // 右栏整块换了内容（换了一个步骤）：选中项跟着内容一起换过来，不单独滑。
-    if (!changed || REDUCED?.matches === true || performance.now() - swappedAt < 80) return
+    if (
+      !changed ||
+      REDUCED?.matches === true ||
+      performance.now() - swappedAt < 80 ||
+      next.w <= 0 ||
+      next.h <= 0
+    ) {
+      return () => cancelAnimationFrame(liveFrame)
+    }
     if (!shown || from === null) {
       // 从没选中到选中：在新位置略放大、淡入（淡入是 CSS 的 opacity 过渡）。
       running.current = thumb.animate(
@@ -640,19 +651,27 @@ export function PickThumb(props: {
         { duration: PICK_MS, easing: EASE_OUT },
       )
       if (item !== null) popIn(item)
-      return
+      return () => cancelAnimationFrame(liveFrame)
     }
     const dx = from.x - next.x
     const dy = from.y - next.y
     const sx = from.w / next.w
     const sy = from.h / next.h
-    if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && Math.abs(sx - 1) < 0.01) return
+    if (
+      Math.abs(dx) < 0.5 &&
+      Math.abs(dy) < 0.5 &&
+      Math.abs(sx - 1) < 0.01 &&
+      Math.abs(sy - 1) < 0.01
+    ) {
+      return () => cancelAnimationFrame(liveFrame)
+    }
     // 滑块换格：弹簧（--wl-spring，读自视图根的令牌，老内核上是贝塞尔），到位略过冲再收住。
     running.current = thumb.animate(
       [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: 'none' }],
       { duration: SLIDE_MS, easing: springOf(thumb) },
     )
     if (item !== null) popIn(item)
+    return () => cancelAnimationFrame(liveFrame)
   }, [layout, part, match, resized, carry])
   const { tone } = props
   return (

@@ -37,7 +37,6 @@ import type {
 } from '../../../shared/types.ts'
 import { useStable } from '../../app/useStable.ts'
 import { rememberViewport } from '../../app/viewport.ts'
-import { reportZoomReadout, useCanvasAlive } from '../../app/zoomReadout.ts'
 import type { T } from '../../i18n.ts'
 import { linkAllowed } from '../../model/connect.ts'
 import { sameRouting } from '../../model/docShape.ts'
@@ -51,6 +50,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import { useCanvasReadiness } from '../motion/canvasSession.tsx'
 import { useCanvasExits } from '../motion/exits.tsx'
 import css from './canvas.module.css'
 import { InputCard } from './cards/InputCard.tsx'
@@ -445,11 +445,11 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   // 摆好之前整层藏着（见 canvas.module.css 的 `[data-view='pending']`）：先画出来的那帧是默认视口，
   // 卡片按名义尺寸摆在 100%，露出来就是「先小小一张、再跳成该有的样子」。
   const viewPlaced = useViewportRestore({ flow, docRef, props, viewKey })
-  useCanvasAlive()
+  const reportReadiness = useCanvasReadiness()
   // 告诉缩放条这份画布摆好了没有：没摆好时它保持上一份的数字，不跟着缺省视口闪一下 100%。
   useLayoutEffect(() => {
-    reportZoomReadout(viewPlaced, flow.getViewport().zoom)
-  }, [viewPlaced, flow])
+    reportReadiness(viewPlaced, flow.getViewport().zoom)
+  }, [viewPlaced, flow, reportReadiness])
 
   const { onDragOver, onDrop } = useStepDrop({ wrapRef, flow, onDropSource })
 
@@ -565,7 +565,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 onMoveEnd={(event, viewport) => {
                   setCanvasMoving(false)
                   publishZoom(wrapRef.current, viewport.zoom)
-                  reportZoomReadout(true, viewport.zoom)
+                  reportReadiness(true, viewport.zoom)
                   // 只记人动的视口；程序触发的移动（看全图、定位）事件参数是 null。
                   // 视口只记在浏览器里：浏览不改图，不会变成「待保存」。
                   if (event !== null && viewKey !== undefined) rememberViewport(viewKey, viewport)

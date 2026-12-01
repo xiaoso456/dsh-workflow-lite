@@ -16,7 +16,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/WorkflowSwitcher
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { WorkflowEntry } from '../../../shared/types.ts'
 import { useListDensity } from '../../app/listDensity.ts'
 import { useListView } from '../../app/listView.ts'
@@ -63,8 +63,9 @@ import { cx } from '../kit/cx.ts'
 import { EditActions } from '../kit/EditActions.tsx'
 import { Icon } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
-import { useCanvasSwitching } from '../motion/canvasSwitching.ts'
+import { useCanvasSwitching } from '../motion/canvasSession.tsx'
 import { useLineExit } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
 import { SwapIcon, SwapText } from '../motion/swapText.tsx'
@@ -115,7 +116,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   /** 用鼠标点过一行：指针真移出去才收（移开就消失是人的预期，换图期间不算移开，见 `frozen`）。 */
   const picked = useRef(false)
   /** 列表里那块选中底块：按下时直接把块挪过去，不等渲染（见 `motion/thumb.tsx` 的 `preview`）。 */
-  const thumb = useRef<ListThumbHandle | null>(null)
+  const thumb = useRef<ListThumbHandle>(null)
 
   /** 画布正在换：这段时间里指针位置不作数（幕布见 motion/canvasSwitching）。 */
   const switching = useCanvasSwitching()
@@ -191,21 +192,14 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
     choose(event)
   }
 
-  const [query, setQuery] = useState('')
-  /** 实例那一组展开到全部（默认只露最近几个）。 */
-  const [runsExpanded, setRunsExpanded] = useState(false)
   /** 顶栏上的名字正在改（只改正开着的这张）。 */
   const [renaming, setRenaming] = useState(false)
-  /** 下拉里正在改名的那一行（行的键：一张在几组里出现时只改点的那一行）。 */
-  const [editing, setEditing] = useState<string | null>(null)
-  /**
-   * 改过名的行沿用旧名字当 React 的键（新名字 → 旧键）：行是同一个元素，改完原地换回文字、顺着新排位滑过去，
-   * 不会被当成新挂上的一项重放「依次浮出」（那是名字一闪的来源）。
-   */
-  const rowKeys = useRef(new Map<string, string>())
-  /** 删除确认卡指着哪一张、挂在哪一行（行的键）的删除按钮上；下拉不收。 */
-  const [doomed, setDoomed] = useState<{ name: string; key: string } | null>(null)
-  const remove = useConfirm<HTMLButtonElement>()
+  /** 下拉里正有行内改名或删除确认卡开着：阻止失焦/移出收起。 */
+  const [menuHold, setMenuHold] = useState(false)
+  const menuHoldRef = useRef(false)
+  menuHoldRef.current = menuHold
+  /** 打开下拉那一刻各张的修改时间：开着时按它排（见 `holdTimes`），存盘、换图不让行在手底下挪。 */
+  const [seenTimes, setSeenTimes] = useState<ReadonlyMap<string, number> | null>(null)
   /** 刚点过「从磁盘重新加载」：图标换成对勾、字换成「已重新加载」，一会儿换回来（同实例顶栏的「复制路径」）。 */
   const [reloaded, setReloaded] = useState(false)
   const reloadedTimer = useRef(0)
@@ -218,85 +212,38 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
     setRenaming(true)
   }, [inRun, wf.fresh, state.name, wf.clearFresh])
 
-  const close = (): void => {
+  const close = useCallback((): void => {
     setOpen(false)
     picked.current = false
     setSeenTimes(null)
-    setQuery('')
-    setRunsExpanded(false)
-    setEditing(null)
-  }
-  const dismiss = () => close()
+  }, [])
+  const dismiss = close
 
   /**
    * 点中一行：用鼠标点的，下拉先留着，让人看到已经切过去，鼠标移出再收；键盘、触屏立刻收起。
    * 模板编辑和实例视图共用同一个顶栏，切过去下拉也还在。
    */
-  const choose = (event: React.MouseEvent): void => {
-    if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') {
-      /*
-       * 只记在 ref 里：按下这一下要是改了状态，那次渲染（实例里右栏整块都可能跟着动）几十毫秒起步，
-       * 底块的滑动排在它后面，就是"按下去没反应"。
-       */
-      picked.current = true
-    } else close()
-  }
+  const choose = useCallback(
+    (event: React.MouseEvent): void => {
+      if ((event.nativeEvent as PointerEvent).pointerType === 'mouse') {
+        /*
+         * 只记在 ref 里：按下这一下要是改了状态，那次渲染（实例里右栏整块都可能跟着动）几十毫秒起步，
+         * 底块的滑动排在它后面，就是"按下去没反应"。
+         */
+        picked.current = true
+      } else close()
+    },
+    [close],
+  )
 
   /**
    * 指针真的移出去了：鼠标点开过的才收（键盘、触屏点开的一开始就收）。
    * 只在"指针确实不在触发器和浮层里"时调用（见 Popover 的 leaveTo），换图重排不会误收。
    */
   const leaveMaybe = (): void => {
-    if (picked.current && editing === null && !remove.open) close()
+    if (picked.current && !menuHoldRef.current) close()
   }
 
-  /** 打开下拉那一刻各张的修改时间：开着时按它排（见 `holdTimes`），存盘、换图不让行在手底下挪。 */
-  const [seenTimes, setSeenTimes] = useState<ReadonlyMap<string, number> | null>(null)
-  const workflows = useMemo(
-    () => holdTimes(catalog?.workflows ?? [], seenTimes),
-    [catalog?.workflows, seenTimes],
-  )
-  const needle = normalizeNeedle(query)
-  const searching = needle !== ''
-  const [view, changeView] = useListView(WORKFLOW_SWITCHER_VIEW)
-  /** 按标签筛（多选）：只在这个下拉里，不记。 */
-  const [tagFilter, setTagFilter] = useState<string[]>([])
-  /** 收起的分组。 */
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
-  const standard = useListDensity() === 'standard'
-  const tagColors = catalog?.tagColors ?? {}
-  const matched = useMemo(() => filterWorkflows(workflows, needle), [workflows, needle])
-  const {
-    catalog: tagUses,
-    tags,
-    arranged,
-  } = useMemo(
-    () => arrangeWorkflows(workflows, matched, view, tagFilter),
-    [workflows, matched, view, tagFilter],
-  )
-  const rows = switchRows(arranged.groups, folded, rowKeys.current)
-  const fold = (id: string): void => {
-    setFolded((current) => {
-      const next = new Set(current)
-      if (!next.delete(id)) next.add(id)
-      return next
-    })
-  }
-  const now = Date.now()
-  const viewFiltered = view.show !== 'all' || tags.length > 0
-  /** 搜到了、但被筛选藏起来的工作流有几张（只在搜着的时候说）。 */
-  const hiddenByFilter = searching ? matched.length - arranged.shown : 0
-  const clearFilter = (): void => {
-    changeView({ show: 'all' })
-    setTagFilter([])
-  }
-  const matchedRuns = useMemo(
-    () =>
-      filterRuns(currentFirst(props.runs.list, props.runs.current), needle, (item) =>
-        runSearchTexts(t, item),
-      ),
-    [props.runs.list, props.runs.current, needle, t],
-  )
   /** 选中底块认的目标：点下去就是它，工作流与实例互斥，不等真状态跟上来。 */
   const { workflow: shownWorkflow, run: shownRun } = shownSwitchTargets(pending, current, activeRun)
   useEffect(() => {
@@ -320,30 +267,13 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
     thumb.current?.settle()
     setPending(null)
   }, [pending, inRun, activeRun, state.name, state.phase])
-  const { shown: shownRuns, hidden: hiddenRuns } = visibleRuns(matchedRuns, {
-    expanded: runsExpanded || searching,
-    active: shownRun,
-  })
-  /** 实例多到要折叠；搜索时全部摊开，不折。 */
-  const foldable = !searching && matchedRuns.length > RUNS_SHOWN + 1
-  /** 本会话有实例：两组各带一个标题；一个实例都没有就只有工作流，不加标题。 */
-  const grouped = props.runs.list.length > 0
-  const flip = useResizeFlip()
-  // 选中的是哪一项不在这里：换选中只挪底块（用上次量好的格子，见 motion/thumb.tsx），
-  // 不重量——量一次要逼整页重排，大图上一百多毫秒，底块的移动就排在那之后了。
-  const thumbLayout = [
-    shownRuns.map((item) => item.id).join(','),
-    rows.map((row) => row.key).join(','),
-    standard ? 'standard' : 'compact',
-  ].join('|')
-  const doomedEntry = workflows.find((entry) => entry.name === doomed?.name)
 
   return (
     <Popover
       keepMounted
       open={open}
       onClose={dismiss}
-      hold={editing !== null || remove.open}
+      hold={menuHold}
       onLeave={leaveMaybe}
       onFloatLeave={leaveMaybe}
       frozen={switching}
@@ -371,7 +301,9 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
               }
               picked.current = false
               setOpen(true)
-              setSeenTimes(new Map(workflows.map((entry) => [entry.name, entry.updatedAt])))
+              setSeenTimes(
+                new Map((catalog?.workflows ?? []).map((entry) => [entry.name, entry.updatedAt])),
+              )
               void wf.refreshCatalog()
               void props.runs.refresh()
               props.triggerMarks.refresh()
@@ -398,246 +330,427 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
         )
       }
     >
-      <HubSearch
+      <SwitcherMenu
         t={t}
-        value={query}
-        placeholder={t('wf.search')}
-        testId="wl-search"
-        autoFocus={open}
-        deferFocus={open}
-        flush
-        onChange={setQuery}
-      />
-      {/* 实例与工作流共用一个滚动区：直接子项是平铺的（选中底块、滑动、依次浮出都按直接子项算）。 */}
-      <div
-        className={cx(css.scroll, ui.scrollFade)}
-        /*
-         * 按在这里时不让浏览器把 \`:active\` 往祖先上传：宿主页面的样式里有一条 \`:active\` 规则，祖先一旦变成
-         * \`:active\`，整页（400 张卡时一万七千多个元素）都要重算样式——一次按下就是 100ms 以上，
-         * 排在底块动画前面，手感就没了。只挡鼠标：触屏还要靠默认行为滚列表。
-         */
-        onPointerDownCapture={(event) => {
-          if (event.pointerType === 'mouse') event.preventDefault()
+        open={open}
+        wf={wf}
+        runs={props.runs}
+        triggerMarks={props.triggerMarks}
+        inRun={inRun}
+        current={current}
+        workflowName={state.name}
+        seenTimes={seenTimes}
+        shownWorkflow={shownWorkflow}
+        shownRun={shownRun}
+        thumbRef={thumb}
+        press={press}
+        consumePress={consumePress}
+        choose={choose}
+        openWorkflow={openWorkflow}
+        openRun={openRun}
+        reloaded={reloaded}
+        onReload={(event) => {
+          choose(event)
+          if (inRun) props.onReloadRun()
+          else wf.reload()
+          setReloaded(true)
+          window.clearTimeout(reloadedTimer.current)
+          reloadedTimer.current = window.setTimeout(() => setReloaded(false), 1400)
         }}
-      >
+        onNewWorkflow={(event) => {
+          choose(event)
+          props.onNewWorkflow()
+        }}
+        onHoldChange={setMenuHold}
+      />
+    </Popover>
+  )
+}
+
+interface SwitcherMenuProps {
+  t: T
+  open: boolean
+  wf: Workflow
+  runs: Runs
+  triggerMarks: WorkflowTriggerMarks
+  inRun: boolean
+  current: string | null
+  workflowName: string | null
+  seenTimes: ReadonlyMap<string, number> | null
+  shownWorkflow: string | null
+  shownRun: string | null
+  thumbRef: React.RefObject<ListThumbHandle>
+  press(event: React.PointerEvent): void
+  consumePress(event: React.MouseEvent): boolean
+  choose(event: React.MouseEvent): void
+  openWorkflow(name: string): void
+  openRun(id: string): void
+  reloaded: boolean
+  onReload(event: React.MouseEvent): void
+  onNewWorkflow(event: React.MouseEvent): void
+  onHoldChange(holding: boolean): void
+}
+
+/**
+ * 下拉内部列表：`keepMounted` 常驻 DOM，但关着期间跳过过滤、分组排序与所有行的重渲染，
+ * 避免轮询、编辑保存时在后台做无用功。
+ */
+const SwitcherMenu = memo(
+  function SwitcherMenu(props: SwitcherMenuProps): React.JSX.Element {
+    const {
+      t,
+      open,
+      wf,
+      inRun,
+      current,
+      workflowName,
+      seenTimes,
+      shownWorkflow,
+      shownRun,
+      press,
+      consumePress,
+      choose,
+      openWorkflow,
+      openRun,
+      reloaded,
+      onHoldChange,
+    } = props
+    const { catalog } = wf
+    const [query, setQuery] = useState('')
+    /** 实例那一组展开到全部（默认只露最近几个）。 */
+    const [runsExpanded, setRunsExpanded] = useState(false)
+    /** 下拉里正在改名的那一行（行的键：一张在几组里出现时只改点的那一行）。 */
+    const [editing, setEditing] = useState<string | null>(null)
+    /**
+     * 改过名的行沿用旧名字当 React 的键（新名字 → 旧键）：行是同一个元素，改完原地换回文字、顺着新排位滑过去，
+     * 不会被当成新挂上的一项重放「依次浮出」（那是名字一闪的来源）。
+     */
+    const rowKeys = useRef(new Map<string, string>())
+    /** 删除确认卡指着哪一张、挂在哪一行（行的键）的删除按钮上；下拉不收。 */
+    const [doomed, setDoomed] = useState<{ name: string; key: string } | null>(null)
+    const remove = useConfirm<HTMLButtonElement>()
+    const scrollFade = useScrollFade()
+
+    useEffect(() => {
+      if (open) return
+      setQuery('')
+      setRunsExpanded(false)
+      setEditing(null)
+      setDoomed(null)
+      if (remove.open) remove.hide()
+    }, [open, remove.open, remove.hide])
+
+    const holding = editing !== null || remove.open
+    useEffect(() => {
+      onHoldChange(holding)
+    }, [holding, onHoldChange])
+
+    const workflows = useMemo(
+      () => holdTimes(catalog?.workflows ?? [], seenTimes),
+      [catalog?.workflows, seenTimes],
+    )
+    const needle = normalizeNeedle(query)
+    const searching = needle !== ''
+    const [view, changeView] = useListView(WORKFLOW_SWITCHER_VIEW)
+    /** 按标签筛（多选）：只在这个下拉里，不记。 */
+    const [tagFilter, setTagFilter] = useState<string[]>([])
+    /** 收起的分组。 */
+    const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+    const standard = useListDensity() === 'standard'
+    const tagColors = catalog?.tagColors ?? {}
+    const matched = useMemo(() => filterWorkflows(workflows, needle), [workflows, needle])
+    const {
+      catalog: tagUses,
+      tags,
+      arranged,
+    } = useMemo(
+      () => arrangeWorkflows(workflows, matched, view, tagFilter),
+      [workflows, matched, view, tagFilter],
+    )
+    const rows = switchRows(arranged.groups, folded, rowKeys.current)
+    const fold = (id: string): void => {
+      setFolded((prev) => {
+        const next = new Set(prev)
+        if (!next.delete(id)) next.add(id)
+        return next
+      })
+    }
+    const now = Date.now()
+    const viewFiltered = view.show !== 'all' || tags.length > 0
+    /** 搜到了、但被筛选藏起来的工作流有几张（只在搜着的时候说）。 */
+    const hiddenByFilter = searching ? matched.length - arranged.shown : 0
+    const clearFilter = (): void => {
+      changeView({ show: 'all' })
+      setTagFilter([])
+    }
+    const matchedRuns = useMemo(
+      () =>
+        filterRuns(currentFirst(props.runs.list, props.runs.current), needle, (item) =>
+          runSearchTexts(t, item),
+        ),
+      [props.runs.list, props.runs.current, needle, t],
+    )
+    const { shown: shownRuns, hidden: hiddenRuns } = visibleRuns(matchedRuns, {
+      expanded: runsExpanded || searching,
+      active: shownRun,
+    })
+    /** 实例多到要折叠；搜索时全部摊开，不折。 */
+    const foldable = !searching && matchedRuns.length > RUNS_SHOWN + 1
+    /** 本会话有实例：两组各带一个标题；一个实例都没有就只有工作流，不加标题。 */
+    const grouped = props.runs.list.length > 0
+    const flip = useResizeFlip()
+    // 选中的是哪一项不在这里：换选中只挪底块（用上次量好的格子，见 motion/thumb.tsx），
+    // 不重量——量一次要逼整页重排，大图上一百多毫秒，底块的移动就排在那之后了。
+    const thumbLayout = [
+      shownRuns.map((item) => item.id).join(','),
+      rows.map((row) => row.key).join(','),
+      standard ? 'standard' : 'compact',
+    ].join('|')
+    const doomedEntry = workflows.find((entry) => entry.name === doomed?.name)
+
+    return (
+      <>
+        <HubSearch
+          t={t}
+          value={query}
+          placeholder={t('wf.search')}
+          testId="wl-search"
+          autoFocus={open}
+          deferFocus={open}
+          flush
+          onChange={setQuery}
+        />
+        {/* 实例与工作流共用一个滚动区：直接子项是平铺的（选中底块、滑动、依次浮出都按直接子项算）。 */}
         <div
-          ref={flip}
-          className={cx(css.listBody, ui.stagger)}
-          data-density={standard ? 'standard' : 'compact'}
-          data-testid="wl-switch-list"
-        >
-          <ListThumb
-            ref={thumb}
-            layout={thumbLayout}
-            pick={`${shownWorkflow ?? ''}|${shownRun ?? ''}`}
-            carry="switcher"
-          />
-          {grouped && shownRuns.length > 0 && (
-            <p className={cx(ui.menuTitle, css.groupTitle)} data-testid="wl-run-head">
-              {t('run.thisSession')}
-              <span className={css.groupCount}>{matchedRuns.length}</span>
-            </p>
-          )}
-          {shownRuns.map((item) => (
-            <RunMenuRow
-              key={item.id}
-              t={t}
-              item={item}
-              active={item.id === shownRun}
-              current={item.id === props.runs.current}
-              needle={needle}
-              standard={standard}
-              onPress={(event) => {
-                if (event.button !== 0) return
-                press(event)
-                openRun(item.id)
-              }}
-              onOpen={(event) => {
-                if (consumePress(event)) return
-                choose(event)
-                openRun(item.id)
-              }}
-              onBind={() => void props.runs.bind(item.id)}
-            />
-          ))}
-          {foldable && (
-            <RunsMore
-              t={t}
-              hidden={hiddenRuns}
-              expanded={runsExpanded}
-              onToggle={() => setRunsExpanded(!runsExpanded)}
-            />
-          )}
-          {workflows.length > 0 && (arranged.shown > 0 || viewFiltered) && (
-            <div
-              className={cx(ui.menuTitle, css.groupTitle, css.wfHead)}
-              data-later={shownRuns.length > 0}
-              data-testid="wl-wf-head"
-            >
-              {t('run.workflows')}
-              <span className={css.groupCount}>{arranged.shown}</span>
-              <span className={css.headTools}>
-                {viewFiltered && (
-                  <FilterChip
-                    t={t}
-                    filter={{
-                      label: filterLabel(t, view.show, tags),
-                      count: arranged.shown,
-                      testId: 'wl-switch-showing',
-                      onClear: clearFilter,
-                    }}
-                  />
-                )}
-                <ViewMenu
-                  t={t}
-                  beside
-                  sections={workflowSections(t, view, arranged.counts, tagUses, tagColors, tags, {
-                    onView: changeView,
-                    onTag: (tag) => setTagFilter((list) => toggleTag(list, tag)),
-                  })}
-                  testId="wl-switch-view"
-                />
-              </span>
-            </div>
-          )}
-          {hiddenByFilter > 0 && (
-            <p className={css.hiddenNote} data-testid="wl-switch-hidden">
-              {t('wf.filterHidden').replace('{n}', String(hiddenByFilter))}
-              <button type="button" className={css.hiddenClear} onClick={clearFilter}>
-                {t('hub.clearShow')}
-              </button>
-            </p>
-          )}
-          {arranged.shown === 0 &&
-            hiddenByFilter === 0 &&
-            shownRuns.length === 0 &&
-            (workflows.length > 0 || grouped) && <p className={ui.menuEmpty}>{t('wf.none')}</p>}
-          {rows.map((row) => {
-            if (row.kind === 'head') {
-              const id = groupId(row.group)
-              return (
-                <GroupHead
-                  key={row.key}
-                  id={id}
-                  face={workflowGroupFace(t, row.group, tagColors)}
-                  count={row.group.entries.length}
-                  closed={row.closed}
-                  pinned={false}
-                  testId="wl-switch-group"
-                  onFold={() => fold(id)}
-                />
+          ref={scrollFade}
+          className={cx(css.scroll, ui.scrollFade)}
+          /*
+           * 按在这里时不让浏览器把 `:active` 往祖先上传：宿主页面的样式里有一条 `:active` 规则，祖先一旦变成
+           * `:active`，整页（400 张卡时一万七千多个元素）都要重算样式——一次按下就是 100ms 以上，
+           * 排在底块动画前面，手感就没了。只挡鼠标且放行表单控件（行内改名框需要定位光标和拖选）。
+           */
+          onPointerDownCapture={(event) => {
+            if (
+              event.pointerType === 'mouse' &&
+              !(
+                event.target instanceof Element &&
+                event.target.closest('input, textarea, select') !== null
               )
+            ) {
+              event.preventDefault()
             }
-            const { entry } = row
-            const face = workflowFace(t, entry, {
-              sort: view.sort,
-              standard,
-              colors: tagColors,
-              now,
-            })
-            return (
-              <WorkflowRow
-                key={row.key}
+          }}
+        >
+          <div
+            ref={flip}
+            className={cx(css.listBody, ui.stagger)}
+            data-density={standard ? 'standard' : 'compact'}
+            data-testid="wl-switch-list"
+          >
+            <ListThumb
+              ref={props.thumbRef}
+              layout={thumbLayout}
+              pick={`${shownWorkflow ?? ''}|${shownRun ?? ''}`}
+              carry="switcher"
+            />
+            {grouped && shownRuns.length > 0 && (
+              <p className={cx(ui.menuTitle, css.groupTitle)} data-testid="wl-run-head">
+                {t('run.thisSession')}
+                <span className={css.groupCount}>{matchedRuns.length}</span>
+              </p>
+            )}
+            {shownRuns.map((item) => (
+              <RunMenuRow
+                key={item.id}
                 t={t}
-                entry={entry}
-                active={row.first && entry.name === shownWorkflow}
-                editing={editing === row.key}
+                item={item}
+                active={item.id === shownRun}
+                current={item.id === props.runs.current}
                 needle={needle}
-                sub={face.sub}
-                end={face.end}
-                mark={triggerMark(t, props.triggerMarks.marks.get(entry.name))}
-                busy={remove.open && doomed?.key === row.key}
-                deleteRef={doomed?.key === row.key ? remove.anchorRef : undefined}
+                standard={standard}
                 onPress={(event) => {
                   if (event.button !== 0) return
                   press(event)
-                  openWorkflow(entry.name)
+                  openRun(item.id)
                 }}
                 onOpen={(event) => {
                   if (consumePress(event)) return
                   choose(event)
-                  openWorkflow(entry.name)
+                  openRun(item.id)
                 }}
-                onEdit={() => {
-                  if (remove.open) remove.hide()
-                  setEditing(row.key)
-                }}
-                onRename={async (value) => {
-                  // 先记下再等：目录一更新这一行就要拿新名字渲染，那时键已经得是旧的。
-                  const claimed = claimRowKey(
-                    rowKeys.current,
-                    workflows.map((w) => w.name),
-                    entry.name,
-                    value,
-                  )
-                  const ok = await wf.rename(entry.name, value)
-                  if (!ok && claimed) forgetRowKey(rowKeys.current, value)
-                  if (ok) setEditing(null)
-                  return ok
-                }}
-                onCancelEdit={() => setEditing(null)}
-                onDelete={() => {
-                  if (remove.open && doomed?.key === row.key) {
-                    remove.hide()
-                    return
-                  }
-                  setDoomed({ name: entry.name, key: row.key })
-                  remove.show()
-                }}
+                onBind={() => void props.runs.bind(item.id)}
               />
-            )
-          })}
+            ))}
+            {foldable && (
+              <RunsMore
+                t={t}
+                hidden={hiddenRuns}
+                expanded={runsExpanded}
+                onToggle={() => setRunsExpanded(!runsExpanded)}
+              />
+            )}
+            {workflows.length > 0 && (arranged.shown > 0 || viewFiltered) && (
+              <div
+                className={cx(ui.menuTitle, css.groupTitle, css.wfHead)}
+                data-later={shownRuns.length > 0}
+                data-testid="wl-wf-head"
+              >
+                {t('run.workflows')}
+                <span className={css.groupCount}>{arranged.shown}</span>
+                <span className={css.headTools}>
+                  {viewFiltered && (
+                    <FilterChip
+                      t={t}
+                      filter={{
+                        label: filterLabel(t, view.show, tags),
+                        count: arranged.shown,
+                        testId: 'wl-switch-showing',
+                        onClear: clearFilter,
+                      }}
+                    />
+                  )}
+                  <ViewMenu
+                    t={t}
+                    beside
+                    sections={workflowSections(t, view, arranged.counts, tagUses, tagColors, tags, {
+                      onView: changeView,
+                      onTag: (tag) => setTagFilter((list) => toggleTag(list, tag)),
+                    })}
+                    testId="wl-switch-view"
+                  />
+                </span>
+              </div>
+            )}
+            {hiddenByFilter > 0 && (
+              <p className={css.hiddenNote} data-testid="wl-switch-hidden">
+                {t('wf.filterHidden').replace('{n}', String(hiddenByFilter))}
+                <button type="button" className={css.hiddenClear} onClick={clearFilter}>
+                  {t('hub.clearShow')}
+                </button>
+              </p>
+            )}
+            {arranged.shown === 0 &&
+              hiddenByFilter === 0 &&
+              shownRuns.length === 0 &&
+              (workflows.length > 0 || grouped) && <p className={ui.menuEmpty}>{t('wf.none')}</p>}
+            {rows.map((row) => {
+              if (row.kind === 'head') {
+                const id = groupId(row.group)
+                return (
+                  <GroupHead
+                    key={row.key}
+                    id={id}
+                    face={workflowGroupFace(t, row.group, tagColors)}
+                    count={row.group.entries.length}
+                    closed={row.closed}
+                    pinned={false}
+                    testId="wl-switch-group"
+                    onFold={() => fold(id)}
+                  />
+                )
+              }
+              const { entry } = row
+              const face = workflowFace(t, entry, {
+                sort: view.sort,
+                standard,
+                colors: tagColors,
+                now,
+              })
+              return (
+                <WorkflowRow
+                  key={row.key}
+                  t={t}
+                  entry={entry}
+                  active={row.first && entry.name === shownWorkflow}
+                  editing={editing === row.key}
+                  needle={needle}
+                  sub={face.sub}
+                  end={face.end}
+                  mark={triggerMark(t, props.triggerMarks.marks.get(entry.name))}
+                  busy={remove.open && doomed?.key === row.key}
+                  deleteRef={doomed?.key === row.key ? remove.anchorRef : undefined}
+                  onPress={(event) => {
+                    if (event.button !== 0) return
+                    press(event)
+                    openWorkflow(entry.name)
+                  }}
+                  onOpen={(event) => {
+                    if (consumePress(event)) return
+                    choose(event)
+                    openWorkflow(entry.name)
+                  }}
+                  onEdit={() => {
+                    if (remove.open) remove.hide()
+                    setEditing(row.key)
+                  }}
+                  onRename={async (value) => {
+                    // 先记下再等：目录一更新这一行就要拿新名字渲染，那时键已经得是旧的。
+                    const claimed = claimRowKey(
+                      rowKeys.current,
+                      workflows.map((w) => w.name),
+                      entry.name,
+                      value,
+                    )
+                    const ok = await wf.rename(entry.name, value)
+                    if (!ok && claimed) forgetRowKey(rowKeys.current, value)
+                    if (ok) setEditing(null)
+                    return ok
+                  }}
+                  onCancelEdit={() => setEditing(null)}
+                  onDelete={() => {
+                    if (remove.open && doomed?.key === row.key) {
+                      remove.hide()
+                      return
+                    }
+                    setDoomed({ name: entry.name, key: row.key })
+                    remove.show()
+                  }}
+                />
+              )
+            })}
+          </div>
         </div>
-      </div>
-      {doomedEntry !== undefined &&
-        remove.render({
-          t,
-          title: t('wf.deleteTitle').replace('{name}', doomedEntry.name),
-          desc: deleteDesc(t, doomedEntry, doomedEntry.name === current),
-          confirmText: t('common.delete'),
-          testId: 'wl-delete-confirm',
-          onConfirm: () => void wf.remove(doomedEntry.name),
-        })}
+        {doomedEntry !== undefined &&
+          remove.render({
+            t,
+            title: t('wf.deleteTitle').replace('{name}', doomedEntry.name),
+            desc: deleteDesc(t, doomedEntry, doomedEntry.name === current),
+            confirmText: t('common.delete'),
+            testId: 'wl-delete-confirm',
+            onConfirm: () => void wf.remove(doomedEntry.name),
+          })}
 
-      <div className={ui.menuSep} />
-      {(inRun || state.name !== null) && (
+        <div className={ui.menuSep} />
+        {(inRun || workflowName !== null) && (
+          <button
+            type="button"
+            className={ui.menuItem}
+            data-testid="wl-reload"
+            onClick={props.onReload}
+          >
+            <SwapIcon name={reloaded ? 'check' : 'reload'} size={15} />
+            <span className={ui.menuLabel}>
+              <SwapText
+                text={reloaded ? t('wf.reloaded') : t('wf.reload')}
+                reserve={[t('wf.reloaded'), t('wf.reload')]}
+              />
+            </span>
+          </button>
+        )}
         <button
           type="button"
           className={ui.menuItem}
-          data-testid="wl-reload"
-          onClick={(event) => {
-            choose(event)
-            if (inRun) props.onReloadRun()
-            else wf.reload()
-            setReloaded(true)
-            window.clearTimeout(reloadedTimer.current)
-            reloadedTimer.current = window.setTimeout(() => setReloaded(false), 1400)
-          }}
+          data-testid="wl-new"
+          onClick={props.onNewWorkflow}
         >
-          <SwapIcon name={reloaded ? 'check' : 'reload'} size={15} />
-          <span className={ui.menuLabel}>
-            <SwapText
-              text={reloaded ? t('wf.reloaded') : t('wf.reload')}
-              reserve={[t('wf.reloaded'), t('wf.reload')]}
-            />
-          </span>
+          <Icon name="plus" size={15} />
+          <span className={ui.menuLabel}>{t('wf.new')}</span>
         </button>
-      )}
-      <button
-        type="button"
-        className={ui.menuItem}
-        data-testid="wl-new"
-        onClick={(event) => {
-          choose(event)
-          props.onNewWorkflow()
-        }}
-      >
-        <Icon name="plus" size={15} />
-        <span className={ui.menuLabel}>{t('wf.new')}</span>
-      </button>
-    </Popover>
-  )
-}
+      </>
+    )
+  },
+  (prev, next) => !prev.open && !next.open,
+)
 
 /** 下拉里工作流那一段的一项：分组标题，或一行工作流。 */
 type SwitchRow =

@@ -76,7 +76,16 @@ export function useViewportRestore({
         if (applied === null) continue
         await applied
         if (!live) return
-        // 摆进视口之后才挂上来的卡片要再量一遍（只挂视口附近的），没量完就再来一轮。
+        const currentNodes = store.getState().nodes
+        if (
+          currentNodes.length >= docRef.current.nodes.length &&
+          currentNodes.every((node) => sizes.has(node.id))
+        ) {
+          break
+        }
+        // 大图裁剪：视口刚写进去，等一帧让新进入视野的卡片挂上后再量。
+        await nextFrame()
+        if (!live) return
         if (store.getState().nodes.every((node) => sizes.has(node.id))) break
       }
       // 量完到连线画出来还差一帧（React Flow 要按量出来的连接点走线）：藏着多画一帧，露面时才是完整的。

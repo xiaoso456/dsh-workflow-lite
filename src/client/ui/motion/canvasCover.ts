@@ -1,17 +1,13 @@
 /**
- * dsh-workflow-lite — 换画布时盖住新画布还没摆好的那几帧：旧画布此刻的样子复制一份（静态 DOM，不归 React 管）
- * 原地盖着，新画布在底下摆好视口、量完卡片、重新走完线，再露出来。两种换法，揭开的方式不同：
+ * dsh-workflow-lite — 换画布时盖住新画布还没摆好的那几帧。
  *
- * - `mode`（切编辑 / 展示）：新卡片的起点就是旧画布上同一张卡的位置，新画布露出来的那一帧直接揭掉，接得上：
- *   进展示时由展示画布摆好视口、露出场景的那次提交里揭（ShowCanvas）；回编辑时由卡片开始飞回来的那一刻揭（flyBack.ts）。
- * - `switch`（切工作流、切实例）：两张图没有对应关系。新画布在副本底下整层藏着（画布上的点照常露着），
- *   摆完后副本淡出、略放大，新画布淡入、从略小长到原大，整张图只交叉淡一次；
- *   卡片、线自己的入场在藏着时已经放过，露出来时直接放完，不再各自淡入、放大。
- *   新的一份迟迟不来（大图）时，副本过一会儿压暗，表示还在读。
+ * 两种换法，盖和揭的方式不同：
+ * - `mode`（切编辑 / 展示）：把旧画布复制一份盖着（位置和新图对得上），新画布摆好后直接揭掉；
+ *   进展示时由展示画布露出场景那次提交里揭（`ShowCanvas`），回编辑时由卡片起飞那一刻揭（`flyBack.ts`）。
+ * - `switch`（切工作流、切实例）：只盖一层纯底色幕布（`.veil`），避免复制 400 卡画布带来的整棵布局重算；
+ *   新画布摆好、挂着的卡片量完连接点后，从当前透明度平滑淡出。
  *
- * 揭开的一方只管说「我摆好了」（{@link uncoverCanvas}），怎么揭由盖的时候定。
- * 副本不带画布底下的点（新画布自己的点在下面），iframe 换成空块（见 {@link ghostClone}）。
- * 一直没揭（新画布出错、没东西可摆）时自己撤掉。
+ * 这里只管 DOM 盖层的创建、定时兜底与揭除；多视图隔离与状态订阅由 `canvasSession.tsx` 统一管理。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/canvasCover
  */
@@ -23,160 +19,115 @@ import { finishCssAnimations, REDUCED } from './shared.ts'
 /** 编辑、展示两种画布的外层。 */
 const CANVAS = '[data-testid="wl-canvas"], [data-testid="wl-show"]'
 const COVER = 'data-canvas-cover'
-/** 揭开时正在淡出的副本：再换一次时不接着用它（它已经半透明了），另盖一张。 */
+/** 揭开时正在淡出的盖层：再换一次时不复用它，另盖一张。 */
 const LEAVING = 'data-canvas-leaving'
 
 export type CoverKind = 'mode' | 'switch'
 
-/** 新画布一直没露出来时最多盖多久（切工作流要等读文件、大图要排很久，等得长一些）。 */
+/** 盖层生命周期回调（由所属视图的 `CanvasSession` 订阅状态）。 */
+export interface CoverObserver {
+  onCovered(node: Element): void
+  onSettled(node: Element): void
+}
+
+/** 新画布一直没露出来时最多盖多久。 */
 const COVER_MAX_MS: Record<CoverKind, number> = { mode: 1500, switch: 6000 }
-/** 切换等了这么久新的还没摆好：副本压暗，表示还在读（平常切一次约半秒，不到这么久）。 */
-const DIM_AFTER_MS = 700
-const DIM_OPACITY = 0.45
 /** 等卡片量完连接点最多等多久，过了就不等了。 */
 const MEASURE_MAX_MS = 600
-/**
- * 交叉淡入淡出：旧的先走、很快淡掉（略放大），新的晚一点起、从略小长到原大。
- * 两张图都半透明叠在一起的那段很糊，所以错开：新的起来时旧的已经淡得差不多了。
- */
-const IN_MS = 260
-const IN_DELAY_MS = 70
-const OUT_MS = 140
-/**
- * 切换用的幕布：一层纯底色在开切时盖上来、新图铺好后淡掉。
- * 不复制旧画布——复制一份要把整棵画布的布局重做一遍（400 张卡约 500ms），
- * 那才是切换里最贵的一步；幕布只有一个元素。
- */
+/** 切换用的纯色幕布淡入 / 淡出时长。 */
 const VEIL_IN_MS = 110
 const VEIL_OUT_MS = 120
-const IN_SCALE = 0.985
-const OUT_SCALE = 1.01
 const EASE_OUT = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
 
 interface CoverState {
   kind: CoverKind
   timer: number
-  /** 压暗的那段动画（揭开时从它此刻的透明度接着淡出）。 */
-  dim: Animation | null
   /** 揭开前等卡片量完、等走线重算的那几帧。 */
   frame: number
+  /** 幕布淡入动画句柄（快切时按当前进度接着淡出，不跳到 1）。 */
+  veilIn: Animation | null
+  /** 淡出动画句柄（强制清理时取消）。 */
+  veilOut: Animation | null
+  observer: CoverObserver | undefined
 }
 
 const covers = new WeakMap<Element, CoverState>()
 
-/** 只登记本模块给 renderer 加的淡入；切换时直接取消，不再枚举页面上的动画。 */
-export interface RendererFade {
-  readonly finished: Promise<unknown>
-  cancel(): void
+/** 停止盖层上挂着的定时、帧回调与动画，但不移除 DOM（由调用方决定何时摘掉）。 */
+function stopCover(cover: Element, state: CoverState): void {
+  window.clearTimeout(state.timer)
+  window.cancelAnimationFrame(state.frame)
+  state.veilIn?.cancel()
+  state.veilOut?.cancel()
+  covers.delete(cover)
 }
 
-export class RendererFadeRegistry {
-  private readonly fades = new WeakMap<object, RendererFade>()
-
-  track(renderer: object | null, fade: RendererFade | null): void {
-    if (renderer === null) return
-    if (fade === null) {
-      this.cancel(renderer)
-      return
-    }
-    this.cancel(renderer)
-    this.fades.set(renderer, fade)
-    const clear = (): void => {
-      if (this.fades.get(renderer) === fade) this.fades.delete(renderer)
-    }
-    fade.finished.then(clear, clear)
-  }
-
-  cancel(renderer: object | null): void {
-    if (renderer === null) return
-    const fade = this.fades.get(renderer)
-    if (fade === undefined) return
-    this.fades.delete(renderer)
-    fade.cancel()
-  }
-}
-
-const rendererFades = new RendererFadeRegistry()
-
-/**
- * 正盖着的幕布（换图还没揭）：给别处读「画布这会儿不能算数」用。
- * 换图期间指针底下的东西会被整批换掉、页面短暂接不到点击，凡是靠指针位置做的判断都得先让开。
- */
-const liveCovers = new Set<Element>()
-const coverWatchers = new Set<() => void>()
-
-/** 画布还没换好（幕布还盖着）。 */
-export function canvasSwitching(): boolean {
-  return liveCovers.size > 0
-}
-
-/** 订阅「换好了 / 又换了」：返回退订。 */
-export function watchCanvasSwitching(watch: () => void): () => void {
-  coverWatchers.add(watch)
-  return () => {
-    coverWatchers.delete(watch)
-  }
-}
-
-function markCovered(node: Element): void {
-  if (liveCovers.has(node)) return
-  liveCovers.add(node)
-  for (const watch of coverWatchers) watch()
-}
-
-function markSettled(node: Element): void {
-  if (!liveCovers.delete(node)) return
-  for (const watch of coverWatchers) watch()
+/** 通知观察者该盖层已收尾。 */
+function settleCover(cover: Element, observer: CoverObserver | undefined): void {
+  observer?.onSettled(cover)
 }
 
 /**
  * 换画布之前调用，按换法盖住画布：
+ * - `mode`（切编辑 / 展示）：复制旧画布；
+ * - `switch`（切工作流、切实例）：盖纯底色幕布。
  *
- * - `mode`（切编辑 / 展示）：把现在的画布复制一份盖着，旧图的卡片位置和新图对得上，揭开时接得紧；
- * - `switch`（切工作流、切实例）：只盖一层纯底色。复制旧画布要把整棵画布的布局重做一遍（400 张卡约 500ms），
- *   而这两张图本来就没有对应关系，留旧图没有意义——幕布只花一个元素的代价。
- *
- * 上一次的盖层还盖着（新画布还没露出来就又换了）时留着它，只把盖法升到 `switch`。
+ * 若先前的 `mode` 副本还没揭开就被 `switch` 抢占，直接撤掉旧副本换上纯色幕布。
  */
-export function coverCanvas(root: HTMLElement | null, kind: CoverKind = 'mode'): void {
+export function coverCanvas(
+  root: HTMLElement | null,
+  kind: CoverKind = 'mode',
+  observer?: CoverObserver,
+): void {
   if (kind === 'switch' && REDUCED?.matches === true) return
   const canvas = root?.querySelector<HTMLElement>(CANVAS)
   const layer = canvas?.parentElement
   if (canvas === null || canvas === undefined || layer === null || layer === undefined) return
+
   let cover = layer.querySelector<HTMLElement>(`:scope > [${COVER}]:not([${LEAVING}])`)
-  if (cover === null) cover = kind === 'switch' ? placeVeil(layer) : placeGhost(layer, canvas)
-  const node = cover
-  const was = covers.get(node)
-  if (was !== undefined) {
-    window.clearTimeout(was.timer)
-    window.cancelAnimationFrame(was.frame)
+  const existing = cover === null ? undefined : covers.get(cover)
+  // mode 副本尚未揭开就被 switch 抢占：撤掉副本改铺单层幕布，不再留着半透明交叉淡出。
+  if (cover !== null && existing !== undefined && kind === 'switch' && existing.kind === 'mode') {
+    stopCover(cover, existing)
+    settleCover(cover, existing.observer)
+    cover.remove()
+    cover = null
   }
-  const next: CoverState = {
-    kind: was?.kind === 'switch' ? 'switch' : kind,
-    timer: 0,
-    dim: was?.dim ?? null,
-    frame: 0,
-  }
-  if (next.kind === 'switch') {
-    // 底下的画布换成新的一份之前就藏起来（正在淡入的那一份也停下、藏回去）。
-    rendererFades.cancel(liveRenderer(layer))
-    layer.classList.add(css.switching)
-    // 幕布是一整层底色，压暗没有意义；只有旧画布的副本才需要"还在读"的提示。
-    if (node.dataset.veil !== '1') {
-      next.dim ??= node.animate([{ opacity: 1 }, { opacity: DIM_OPACITY }], {
-        duration: 240,
-        delay: DIM_AFTER_MS,
-        easing: 'linear',
-        fill: 'forwards',
-      })
+
+  let veilIn: Animation | null = existing?.veilIn ?? null
+  if (cover === null) {
+    if (kind === 'switch') {
+      const placed = placeVeil(layer, observer)
+      cover = placed.node
+      veilIn = placed.veilIn
+    } else {
+      cover = placeGhost(layer, canvas, observer)
     }
+  } else if (existing !== undefined) {
+    window.clearTimeout(existing.timer)
+    window.cancelAnimationFrame(existing.frame)
   }
-  next.timer = window.setTimeout(() => reveal(layer, node, next), COVER_MAX_MS[next.kind])
-  covers.set(node, next)
+
+  const nextKind: CoverKind = existing?.kind === 'switch' ? 'switch' : kind
+  if (nextKind === 'switch') layer.classList.add(css.switching)
+
+  const state: CoverState = {
+    kind: nextKind,
+    timer: 0,
+    frame: 0,
+    veilIn,
+    veilOut: null,
+    observer: observer ?? existing?.observer,
+  }
+  state.timer = window.setTimeout(() => reveal(layer, cover, state), COVER_MAX_MS[nextKind])
+  covers.set(cover, state)
 }
 
 /** 纯底色幕布：铺满画布层，淡上来盖住换图的那一下。 */
-function placeVeil(layer: Element): HTMLElement {
+function placeVeil(
+  layer: Element,
+  observer: CoverObserver | undefined,
+): { node: HTMLElement; veilIn: Animation } {
   const node = document.createElement('div')
   node.className = css.veil
   node.dataset.veil = '1'
@@ -184,29 +135,33 @@ function placeVeil(layer: Element): HTMLElement {
   node.setAttribute('aria-hidden', 'true')
   node.style.opacity = '0'
   layer.appendChild(node)
-  markCovered(node)
-  node.animate([{ opacity: 0 }, { opacity: 1 }], {
+  observer?.onCovered(node)
+  const veilIn = node.animate([{ opacity: 0 }, { opacity: 1 }], {
     duration: VEIL_IN_MS,
     easing: 'linear',
     fill: 'forwards',
   })
-  return node
+  return { node, veilIn }
 }
 
 /** 旧画布的副本：切编辑 / 展示时用，旧图的卡片位置就是新图的起点。 */
-function placeGhost(layer: Element, canvas: HTMLElement): HTMLElement {
+function placeGhost(
+  layer: Element,
+  canvas: HTMLElement,
+  observer: CoverObserver | undefined,
+): HTMLElement {
   const ghost = ghostClone(canvas)
   ghost.node.querySelector('.react-flow__background')?.remove()
   ghost.node.setAttribute(COVER, '')
   ghost.node.style.zIndex = '1'
   ghost.place(layer)
-  markCovered(ghost.node)
+  observer?.onCovered(ghost.node)
   return ghost.node
 }
 
 /**
- * 新画布摆好了（视口定了）：揭掉 `root` 里盖着的副本。切编辑 / 展示的当场揭；
- * 切换的再等卡片量完连接点、线按量出来的尺寸重走一遍，然后交叉淡过去。
+ * 新画布摆好了（视口定了）：揭掉 `root` 里盖着的盖层。
+ * `mode` 当场揭；`switch` 等卡片量完连接点、线按量出来的尺寸重走两帧再淡掉幕布。
  */
 export function uncoverCanvas(root: Element | null | undefined): void {
   if (root === null || root === undefined) return
@@ -214,7 +169,6 @@ export function uncoverCanvas(root: Element | null | undefined): void {
     const state = covers.get(cover)
     const layer = cover.parentElement
     if (state === undefined || layer === null) {
-      markSettled(cover)
       cover.remove()
       continue
     }
@@ -235,6 +189,23 @@ export function uncoverCanvas(root: Element | null | undefined): void {
       })
     }
     check()
+  }
+}
+
+/**
+ * 取消并立刻摘掉 `root` 里所有未收完的盖层（视图/画布卸载或销毁时调用）。
+ */
+export function cancelCoversIn(root: Element | null | undefined): void {
+  if (root === null || root === undefined) return
+  for (const cover of root.querySelectorAll<HTMLElement>(`[${COVER}]`)) {
+    const layer = cover.parentElement
+    layer?.classList.remove(css.switching)
+    const state = covers.get(cover)
+    if (state !== undefined) {
+      stopCover(cover, state)
+      settleCover(cover, state.observer)
+    }
+    cover.remove()
   }
 }
 
@@ -262,63 +233,51 @@ function liveCanvas(layer: Element): HTMLElement | null {
   return null
 }
 
-function liveRenderer(layer: Element): HTMLElement | null {
-  return liveCanvas(layer)?.querySelector<HTMLElement>('.react-flow__renderer') ?? null
+/** 从淡入动画的时间进度估算当前透明度，避免快切时先跳回 `opacity: 1` 再淡出，也不触发样式重算。 */
+function currentVeilOpacity(veilIn: Animation | null): number {
+  if (veilIn === null || veilIn.playState !== 'running') return 1
+  const time = veilIn.currentTime
+  if (typeof time !== 'number') return 1
+  return Math.min(1, Math.max(0, time / VEIL_IN_MS))
 }
 
 function reveal(layer: Element, cover: HTMLElement, state: CoverState): void {
   window.clearTimeout(state.timer)
   window.cancelAnimationFrame(state.frame)
-  covers.delete(cover)
-  if (state.kind === 'mode' || REDUCED?.matches === true) {
-    layer.classList.remove(css.switching)
-    markSettled(cover)
-    cover.remove()
-    return
-  }
-  const canvas = liveCanvas(layer)
-  const renderer = liveRenderer(layer)
-  // 藏着时卡片、线自己的入场已经放过了一截：直接放完，整张图只随这一层淡入。
-  if (canvas !== null) finishCssAnimations((target) => canvas.contains(target))
-  // 幕布：新图已经铺满、静止，画布直接露出来、幕布淡掉就行——不再交叉，也就没有中途发空的那一段。
-  if (cover.dataset.veil === '1') {
-    state.dim?.cancel()
-    layer.classList.remove(css.switching)
-    cover.setAttribute(LEAVING, '')
-    const veil = cover.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: VEIL_OUT_MS,
-      easing: EASE_OUT,
-      fill: 'forwards',
-    })
-    const dropVeil = (): void => {
-      markSettled(cover)
-      cover.remove()
-    }
-    veil.finished.then(dropVeil, dropVeil)
-    return
-  }
-  const from = state.dim === null ? 1 : Number(getComputedStyle(cover).opacity)
-  state.dim?.cancel()
-  cover.setAttribute(LEAVING, '')
-  const out = cover.animate(
-    [
-      { opacity: from, transform: 'scale(1)' },
-      { opacity: 0, transform: `scale(${OUT_SCALE})` },
-    ],
-    { duration: OUT_MS, easing: EASE_OUT, fill: 'forwards' },
-  )
-  const drop = (): void => {
-    markSettled(cover)
-    cover.remove()
-  }
-  out.finished.then(drop, drop)
-  const fade = renderer?.animate(
-    [
-      { opacity: 0, transform: `scale(${IN_SCALE})` },
-      { opacity: 1, transform: 'scale(1)' },
-    ],
-    { duration: IN_MS, delay: IN_DELAY_MS, easing: EASE_OUT, fill: 'backwards' },
-  )
-  rendererFades.track(renderer, fade ?? null)
   layer.classList.remove(css.switching)
+
+  if (state.kind === 'mode' || REDUCED?.matches === true) {
+    stopCover(cover, state)
+    settleCover(cover, state.observer)
+    cover.remove()
+    return
+  }
+
+  const canvas = liveCanvas(layer)
+  // 藏着时卡片、线自己的入场已经放过了一截：直接放完，不随着露面再重播。
+  if (canvas !== null) finishCssAnimations((target) => canvas.contains(target))
+
+  const from = currentVeilOpacity(state.veilIn)
+  state.veilIn?.cancel()
+  state.veilIn = null
+  if (from <= 0.01) {
+    covers.delete(cover)
+    settleCover(cover, state.observer)
+    cover.remove()
+    return
+  }
+
+  cover.setAttribute(LEAVING, '')
+  const veilOut = cover.animate([{ opacity: from }, { opacity: 0 }], {
+    duration: Math.max(40, Math.round(VEIL_OUT_MS * from)),
+    easing: EASE_OUT,
+    fill: 'forwards',
+  })
+  state.veilOut = veilOut
+  const dropVeil = (): void => {
+    covers.delete(cover)
+    settleCover(cover, state.observer)
+    cover.remove()
+  }
+  veilOut.finished.then(dropVeil, dropVeil)
 }

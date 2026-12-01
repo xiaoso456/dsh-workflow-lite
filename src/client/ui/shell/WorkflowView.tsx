@@ -37,11 +37,10 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { ModalHostProvider } from '../kit/Modal.tsx'
 import { useScrollbarWidth } from '../kit/scrollbarWidth.ts'
-import { installScrollFade } from '../kit/scrollFade.ts'
 import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { CoverHost, useCoverCount, ViewCovered } from '../kit/viewCover.ts'
-import { coverCanvas, uncoverCanvas } from '../motion/canvasCover.ts'
+import { CanvasSession, CanvasSessionProvider, useCanvasSession } from '../motion/canvasSession.tsx'
 import { ExitSeat } from '../motion/exits.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { type RunStepFocus, RunView } from '../run/RunView.tsx'
@@ -94,13 +93,18 @@ export type WorkflowViewProps = PropsRuntime<'conversation.view'> &
   PropsLocale<typeof NS> &
   WorkflowViewInjected
 
-/** 模板编辑的画布层：卸掉时（切到实例视图）留影子淡出；切工作流时点不了（上面盖着旧图，见 useCanvasSwitch）；内容没来先透明。 */
+/** 模板编辑的画布层：切工作流时点不了（上面盖着幕布，见 useCanvasSwitch）；内容没来先透明；卸载时立刻收掉遗留盖层。 */
 function CanvasLayer(props: {
   hidden: boolean
   busy: boolean
   children: React.ReactNode
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
+  const session = useCanvasSession()
+  useEffect(() => {
+    const node = ref.current
+    return () => session.cancelCoversIn(node)
+  }, [session])
   return (
     <div
       ref={ref}
@@ -114,17 +118,21 @@ function CanvasLayer(props: {
 }
 
 export function WorkflowView(props: WorkflowViewProps): React.JSX.Element {
+  const [canvasSession] = useState(() => new CanvasSession())
+  useEffect(() => () => canvasSession.dispose(), [canvasSession])
   return (
     <ViewGuard t={props.t as T}>
       <ReactFlowProvider>
-        <Shell
-          rpc={props.rpc}
-          t={props.t as T}
-          session={props.sessionId}
-          openView={props.openView}
-          {...(props.sessions === undefined ? {} : { sessions: props.sessions })}
-          {...(props.desktop === undefined ? {} : { desktop: props.desktop })}
-        />
+        <CanvasSessionProvider value={canvasSession}>
+          <Shell
+            rpc={props.rpc}
+            t={props.t as T}
+            session={props.sessionId}
+            openView={props.openView}
+            {...(props.sessions === undefined ? {} : { sessions: props.sessions })}
+            {...(props.desktop === undefined ? {} : { desktop: props.desktop })}
+          />
+        </CanvasSessionProvider>
       </ReactFlowProvider>
     </ViewGuard>
   )
@@ -151,11 +159,7 @@ function Shell(props: {
   /** 正在看的工作流实例；`null` = 模板编辑。 */
   const [runId, setRunId] = useState<string | null>(null)
   const rootRef = useRef<HTMLDivElement>(null)
-  /* 滚动容器的上下渐隐：滚的时候算两个长度（见 ui/kit/scrollFade.ts，别让动画一直在跑）。 */
-  useLayoutEffect(() => {
-    const root = rootRef.current
-    return root === null ? undefined : installScrollFade(root)
-  }, [])
+  const canvasSession = useCanvasSession()
   /**
    * 挂在这张视图上时，把宿主会话页的输入框与列宽拖拽柄藏掉（样式在 shell.module.css）。
    *
@@ -403,7 +407,7 @@ function Shell(props: {
   const setCanvasMode = useCallback(
     (mode: CanvasMode): void => {
       // 新画布摆好之前盖着旧画布的样子（不然中间有几帧是空的）。
-      coverCanvas(rootRef.current)
+      canvasSession.cover(rootRef.current, 'mode')
       if (mode === 'show') {
         cancelLanding(rootRef.current)
         flyFrom.current = null
@@ -418,7 +422,7 @@ function Shell(props: {
       setShowMode(mode)
       keepCanvasFocus(rootRef.current)
     },
-    [flow, select, setFocus, setShowMode],
+    [canvasSession, flow, select, setFocus, setShowMode],
   )
 
   const { focusFile, onFocusFile, focusLibrary, freeStepName, freshTemplateLook, addToCanvas } =
@@ -582,8 +586,13 @@ function Shell(props: {
                             setTemplateSettled(true)
                             const rects = flyFrom.current
                             flyFrom.current = null
-                            if (rects !== null) landEdit(rootRef.current, rects)
-                            else uncoverCanvas(rootRef.current)
+                            if (rects !== null) {
+                              landEdit(rootRef.current, rects, (node) =>
+                                canvasSession.uncover(node),
+                              )
+                            } else {
+                              canvasSession.uncover(rootRef.current)
+                            }
                           }}
                           onStarter={() => {
                             wf.edit({ type: 'addGraph', ...starterGraph(t) })

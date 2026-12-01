@@ -5,7 +5,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { canvasSwitching, watchCanvasSwitching } from '../../motion/canvasCover.ts'
+import { useCanvasSession } from '../../motion/canvasSession.tsx'
 import css from '../display.module.css'
 
 /** 纯文本在卡片里最多排多少行：卡片是预览，一屏只看得到几十行；整份在「打开」里看。表格同理。 */
@@ -22,6 +22,7 @@ export const WRAP_LINES = 1000
 export function useOverflow(
   pin: boolean,
 ): [React.RefObject<HTMLDivElement>, { x: boolean; y: boolean }] {
+  const session = useCanvasSession()
   const clip = useRef<HTMLDivElement>(null)
   const [over, setOver] = useState({ x: false, y: false })
   const pinned = useRef(pin)
@@ -39,13 +40,13 @@ export function useOverflow(
     // 换完再量一次就行——幕布还盖着，谁也看不见「有没有超出」这一下晚没晚。
     let wait: (() => void) | null = null
     const measureSoon = (): void => {
-      if (!canvasSwitching()) {
+      if (!session.isSwitching()) {
         measure()
         return
       }
       if (wait !== null) return
-      wait = watchCanvasSwitching(() => {
-        if (canvasSwitching()) return
+      wait = session.subscribeSwitching(() => {
+        if (session.isSwitching()) return
         wait?.()
         wait = null
         measure()
@@ -60,7 +61,7 @@ export function useOverflow(
       wait?.()
       wait = null
     }
-  }, [])
+  }, [session])
   return [clip, over]
 }
 

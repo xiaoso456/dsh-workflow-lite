@@ -102,11 +102,12 @@ export function crossfade(
   apply: () => void,
   options: CrossfadeOptions = {},
 ): void {
-  if (target === null || !target.isConnected || REDUCED?.matches === true) {
-    apply()
-    return
-  }
-  if (viewTransitions() === null) {
+  if (
+    target === null ||
+    !target.isConnected ||
+    REDUCED?.matches === true ||
+    viewTransitions() === null
+  ) {
     apply()
     return
   }

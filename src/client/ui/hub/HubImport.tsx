@@ -45,6 +45,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { KIND_ICON } from '../kit/resourceUi.ts'
 import { Segmented } from '../kit/Segmented.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
 import { WarnMark } from '../kit/WarnMark.tsx'
 import { Presence } from '../motion/exits.tsx'
@@ -254,6 +255,7 @@ function Preview(props: {
   const [allAssets, setAllAssets] = useState(false)
   const [openSkill, setOpenSkill] = useState<string | null>(null)
   const confirm = useConfirm<HTMLButtonElement>()
+  const scrollFade = useScrollFade()
 
   const summary = importSummary(preview, choice)
   const trimmed = choice.name.trim()
@@ -273,7 +275,7 @@ function Preview(props: {
 
   return (
     <>
-      <div className={cx(pack.scroll, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
         <PackSection
           title={t('pack.versionsIn')}
           note={t('pack.meta')

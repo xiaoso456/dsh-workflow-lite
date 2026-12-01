@@ -29,11 +29,6 @@ export function recallViewport(workflow: string): Viewport | null {
   }
 }
 
-/** 两个视口算不算同一个（差半像素、千分之二以内）。 */
-export function sameViewport(a: Viewport, b: Viewport): boolean {
-  return Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.zoom - b.zoom) < 0.002
-}
-
 /** 记下这张图的视口（尽力而为）。 */
 export function rememberViewport(workflow: string, viewport: Viewport): void {
   try {
