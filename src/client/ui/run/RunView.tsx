@@ -574,7 +574,6 @@ export function RunView(props: RunViewProps): React.JSX.Element {
               }}
               onRequestAdd={requestAdd}
               onDropSource={(from, at) => void addStep(from, at)}
-              onStarter={() => {}}
               onSettled={() => {
                 props.onSettled?.()
                 const rects = flyFrom.current

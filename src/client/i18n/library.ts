@@ -61,6 +61,13 @@ export const zh = {
   'starter.contextSrc': '主要代码在这里，先看目录结构',
   'starter.contextReadme': '项目是做什么的、怎么跑起来',
   'starter.contextUrl': '提交信息按这个规范写',
+  'starter.example.default': '默认流程',
+  'starter.example.specrune': 'SpecRune 流程',
+  'starter.specrune.prd': '任务 PRD',
+  'starter.specrune.design': '设计文档',
+  'starter.specrune.implement': '实施计划',
+  'starter.specrune.review': '审查报告',
+  'starter.specrune.resourceNote': '相对路径占位：把 <task> 换成实际任务目录',
   'preset.report.label': '汇总',
   'preset.report.desc': '写给人看的结论',
   'preset.report.prompt':
@@ -187,6 +194,14 @@ export const en: Record<keyof typeof zh, string> = {
   'starter.contextSrc': 'Main code lives here; skim the layout first',
   'starter.contextReadme': 'What the project does and how to run it',
   'starter.contextUrl': 'Write commit messages to this spec',
+  'starter.example.default': 'Default flow',
+  'starter.example.specrune': 'SpecRune flow',
+  'starter.specrune.prd': 'Task PRD',
+  'starter.specrune.design': 'Design doc',
+  'starter.specrune.implement': 'Implementation plan',
+  'starter.specrune.review': 'Review report',
+  'starter.specrune.resourceNote':
+    'Relative-path placeholder: replace <task> with the real task folder',
   'preset.report.label': 'Summarise',
   'preset.report.desc': 'Write the conclusion for a human',
   'preset.report.prompt':

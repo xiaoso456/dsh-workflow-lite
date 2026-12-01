@@ -23,7 +23,7 @@ import { useWorkflow, type Workflow } from '../../app/useWorkflow.ts'
 import { useWorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
 import type { NS, T } from '../../i18n.ts'
 import { isDirty } from '../../model/editor.ts'
-import { starterGraph } from '../../model/library.ts'
+import { STARTERS } from '../../model/library.ts'
 import type { ShowLegendKey } from '../../model/showLegend.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { type AddRequest, Canvas } from '../canvas/Canvas.tsx'
@@ -565,8 +565,10 @@ function Shell(props: {
                             if (rects !== null) landEdit(rootRef.current, rects)
                             else uncoverCanvas(rootRef.current)
                           }}
-                          onStarter={() => {
-                            wf.edit({ type: 'addGraph', ...starterGraph(t) })
+                          onStarter={(id) => {
+                            const example = STARTERS.find((entry) => entry.id === id)
+                            if (example === undefined) return
+                            wf.edit({ type: 'addGraph', ...example.build(t) })
                             fitSoon()
                           }}
                           focusFile={focusFile}

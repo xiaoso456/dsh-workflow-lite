@@ -141,8 +141,31 @@ export const PRESETS: readonly StepPreset[] = [
   },
 ]
 
-/** 示例流程只摆这条主线（新增的预设不进示例，免得示例跟着步骤库变）。 */
+/** 默认示例只摆这条主线（新增的预设不进示例，免得示例跟着步骤库变）。 */
 const STARTER_STEPS: readonly string[] = ['scan', 'implement', 'review', 'fix', 'report']
+
+/** 一张示例流程的图数据（空态的「插入示例流程」按它建图）。 */
+export interface StarterGraph {
+  settings: WorkflowSettings
+  nodes: WorkflowNode[]
+  edges: {
+    source: string
+    target: string
+    when?: string
+    handoff?: Handoff | false
+    update?: boolean
+  }[]
+}
+
+/** 示例流程的 id：画布空态按它选一张。 */
+export type StarterId = 'default' | 'specrune'
+
+/** 空态「插入示例流程」菜单里的一项。 */
+export interface StarterExample {
+  id: StarterId
+  labelKey: LocaleKey
+  build(t: T): StarterGraph
+}
 
 /**
  * 右侧面板正在看步骤库里的哪一项（与画布上的选中互斥）。
@@ -210,17 +233,7 @@ export function presetData(preset: StepPreset, t: T): NodeData {
  *   「团队约定」是一段自定义提示词，一条线都不连 = 交给每一步；
  * - 设置：打开「记录运行状态」，执行后能在实例里看进度。
  */
-export function starterGraph(t: T): {
-  settings: WorkflowSettings
-  nodes: WorkflowNode[]
-  edges: {
-    source: string
-    target: string
-    when?: string
-    handoff?: Handoff | false
-    update?: boolean
-  }[]
-} {
+export function starterGraph(t: T): StarterGraph {
   const x = (column: number): number => 80 + column * COL_STEP
   // 第 0 列放执行前要问的、几步都要看的；步骤从第 1 列排起。
   const at: Record<string, [number, number]> = {
@@ -290,7 +303,7 @@ export function starterGraph(t: T): {
       },
     },
   ]
-  const edges: ReturnType<typeof starterGraph>['edges'] = []
+  const edges: StarterGraph['edges'] = []
   for (const preset of PRESETS) {
     if (!STARTER_STEPS.includes(preset.id)) continue
     const [px, py] = at[preset.id] ?? [0, 0]
@@ -333,6 +346,112 @@ export function starterGraph(t: T): {
   )
   return { settings: { runState: true }, nodes, edges }
 }
+
+/** SpecRune 步骤编号 → 步骤库预设（与派生图的映射一致）。 */
+const SPECRUNE_STARTER_STEPS: readonly (readonly [string, string])[] = [
+  ['1.0', 'create-task'],
+  ['1.1', 'scan'],
+  ['1.2', 'research'],
+  ['1.3', 'context'],
+  ['1.4', 'activate'],
+  ['1.5', 'criteria'],
+  ['2.1', 'implement'],
+  ['2.2', 'review'],
+  ['2.3', 'fix'],
+  ['2.4', 'rollback'],
+  ['3.1', 'retrospective'],
+  ['3.2', 'spec-update'],
+  ['3.3', 'commit'],
+  ['3.4', 'report'],
+]
+
+/** 任务目录里的四份产物（相对路径占位，用户按自己的任务改）。 */
+const SPECRUNE_STARTER_RESOURCES = [
+  { id: 'task-prd', labelKey: 'starter.specrune.prd', file: 'prd.md' },
+  { id: 'task-design', labelKey: 'starter.specrune.design', file: 'design.md' },
+  { id: 'task-implement', labelKey: 'starter.specrune.implement', file: 'implement.md' },
+  { id: 'task-review', labelKey: 'starter.specrune.review', file: 'review.md' },
+] as const
+
+/** 步骤一列、资源一列的起点与间距（与派生图一致）。 */
+const SPECRUNE_STEP_X = 80
+const SPECRUNE_STEP_Y = 80
+const SPECRUNE_STEP_GAP = 132
+const SPECRUNE_RESOURCE_X = 520
+const SPECRUNE_RESOURCE_Y = 80
+const SPECRUNE_RESOURCE_GAP = 256
+
+/**
+ * SpecRune 示例流程：workflow.md 的 14 个步骤排一列，任务产物排一列。
+ * 与派生图同一套顺序与布局，但这是一张普通的文件图——可以编辑、可以执行；
+ * 路径按自己的任务改（资源卡的说明里写着）。
+ */
+export function specruneStarterGraph(t: T): StarterGraph {
+  const nodes: WorkflowNode[] = []
+  for (const [index, [id, presetId]] of SPECRUNE_STARTER_STEPS.entries()) {
+    const preset = PRESETS.find((entry) => entry.id === presetId)
+    if (preset === undefined) continue
+    // 产出由资源卡承载（1.1 写三份计划文档、2.2 写审查报告），步骤自己不声明文件。
+    const { output: _output, ...data } = presetData(preset, t)
+    nodes.push({
+      id,
+      type: NODE_TYPE,
+      position: { x: SPECRUNE_STEP_X, y: SPECRUNE_STEP_Y + index * SPECRUNE_STEP_GAP },
+      data,
+    })
+  }
+  for (const [index, resource] of SPECRUNE_STARTER_RESOURCES.entries()) {
+    nodes.push({
+      id: resource.id,
+      type: RESOURCE_TYPE,
+      position: {
+        x: SPECRUNE_RESOURCE_X,
+        y: SPECRUNE_RESOURCE_Y + index * SPECRUNE_RESOURCE_GAP,
+      },
+      data: {
+        label: t(resource.labelKey),
+        items: [
+          {
+            kind: 'file',
+            value: `.specrune/tasks/<task>/${resource.file}`,
+            note: t('starter.specrune.resourceNote'),
+          },
+        ],
+      },
+    })
+  }
+  const edges: StarterGraph['edges'] = [
+    // 步骤链：2.2 之后按审查结论分流（未通过去修复，通过去更新规范）。
+    { source: '1.0', target: '1.1' },
+    { source: '1.1', target: '1.2' },
+    { source: '1.2', target: '1.3' },
+    { source: '1.3', target: '1.4' },
+    { source: '1.4', target: '1.5' },
+    { source: '1.5', target: '2.1' },
+    { source: '2.1', target: '2.2' },
+    { source: '2.2', target: '2.3', when: 'fail' },
+    { source: '2.2', target: '3.2', when: 'pass' },
+    { source: '2.3', target: '2.1' },
+    { source: '3.2', target: '3.3' },
+    { source: '3.3', target: '3.4' },
+    // 资源读写：1.1 写三份计划文档、2.1 读它们；2.2 写审查报告、2.3 按它修。
+    { source: '1.1', target: 'task-prd' },
+    { source: '1.1', target: 'task-design' },
+    { source: '1.1', target: 'task-implement' },
+    { source: 'task-prd', target: '2.1' },
+    { source: 'task-design', target: '2.1' },
+    { source: 'task-implement', target: '2.1' },
+    { source: '2.2', target: 'task-review' },
+    { source: 'task-review', target: '2.3' },
+  ]
+  return { settings: { runState: true }, nodes, edges }
+}
+
+/** 空态「插入示例流程」里可选的示例（顺序即菜单顺序）。 */
+export const STARTERS: readonly StarterExample[] = [
+  { id: 'default', labelKey: 'starter.example.default', build: starterGraph },
+  { id: 'specrune', labelKey: 'starter.example.specrune', build: specruneStarterGraph },
+]
 
 // ─────────────────────────────────────────────────────────────
 // 拖放载荷

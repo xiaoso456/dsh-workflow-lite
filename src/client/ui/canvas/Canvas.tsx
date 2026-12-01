@@ -34,13 +34,15 @@ import { linkAllowed } from '../../model/connect.ts'
 import { sameRouting } from '../../model/docShape.ts'
 import { type Edit, type FocusFile, freeFilePath, type Selection } from '../../model/editor.ts'
 import { NODE_H, NODE_W, nextTo, RES_H } from '../../model/layout.ts'
-import type { StepSource } from '../../model/library.ts'
+import { STARTERS, type StarterId, type StepSource } from '../../model/library.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { StreaksMode } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
+import { useRadioMenu } from '../kit/useRadioMenu.ts'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
 import { useCanvasExits } from '../motion/exits.tsx'
 import css from './canvas.module.css'
@@ -91,7 +93,7 @@ export interface CanvasProps {
   onSelect(selection: Selection): void
   onRequestAdd(request: AddRequest): void
   onDropSource(source: StepSource, flow: Point): void
-  onStarter(): void
+  onStarter?(id: StarterId): void
   /** 这一份刚载入的图摆好了视角、量好了卡片（头一回看全图 / 恢复视角之后）：之后才画得稳，线不会再挪。 */
   onSettled?(): void
   /** 正在悬停的资源卡 id：用到它的步骤标出角色，其余的淡下去。 */
@@ -570,15 +572,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
           <div className={cx(ui.panel, css.emptyCard, ui.rise)}>
             <p className={css.emptyTitle}>{t('canvas.emptyTitle')}</p>
             <p className={css.emptyBody}>{t('canvas.emptyBody')}</p>
-            <button
-              type="button"
-              className={cx(ui.btn, ui.soft)}
-              data-testid="wl-starter"
-              onClick={props.onStarter}
-            >
-              <Icon name="play" size={13} />
-              {t('canvas.starter')}
-            </button>
+            {props.onStarter !== undefined && <StarterMenu t={t} onPick={props.onStarter} />}
           </div>
         </div>
       )}
@@ -597,4 +591,57 @@ function markDragEnds(nodes: FlowNode[], from: string | null, to: string | null)
     const mark = node.id === from ? css.dragFrom : node.id === to ? css.dropOn : undefined
     return mark === undefined ? node : { ...node, className: mark }
   })
+}
+
+/** 空态的「插入示例流程」：一个按钮，点开选插哪张示例。 */
+function StarterMenu(props: { t: T; onPick(id: StarterId): void }): React.JSX.Element {
+  const { t } = props
+  const [open, setOpen] = useState(false)
+  const trigger = useRef<HTMLButtonElement>(null)
+  const list = useRef<HTMLDivElement>(null)
+  const onKeyDown = useRadioMenu(open, list)
+  const close = (): void => {
+    setOpen(false)
+    trigger.current?.focus()
+  }
+  return (
+    <Popover
+      open={open}
+      onClose={close}
+      label={t('canvas.starter')}
+      trigger={
+        <button
+          ref={trigger}
+          type="button"
+          className={cx(ui.btn, ui.soft)}
+          data-testid="wl-starter"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
+          <Icon name="play" size={13} />
+          {t('canvas.starter')}
+          <Icon name="chevronDown" size={12} />
+        </button>
+      }
+    >
+      <div ref={list} role="menu" aria-label={t('canvas.starter')} onKeyDown={onKeyDown}>
+        {STARTERS.map((example) => (
+          <button
+            key={example.id}
+            type="button"
+            role="menuitem"
+            className={ui.menuItem}
+            data-testid={`wl-starter-${example.id}`}
+            onClick={() => {
+              close()
+              props.onPick(example.id)
+            }}
+          >
+            <span className={ui.menuLabel}>{t(example.labelKey)}</span>
+          </button>
+        ))}
+      </div>
+    </Popover>
+  )
 }
