@@ -36,6 +36,9 @@ import { type FireDetail, newFireId, type TriggerStore } from './store.ts'
 /** 跳过时记的原因：上一次触发发起的执行还没结束（卡片据此提示「视为已结束」）。 */
 export const SKIP_UNFINISHED = '上次执行未结束（运行状态尚未改为结束）'
 
+/** 跳过时记的原因：派生图不可执行（防线④——触发器走 `SessionPort.send`，不经 `run/start`）。 */
+export const SKIP_FOLLOW = '这是跟随 SpecRune 任务的派生图，触发器不投递'
+
 export interface FireInput {
   workflow: string
   trigger: WorkflowTrigger
@@ -73,11 +76,33 @@ export class Launcher {
   private readonly sessions: SessionPort
   private readonly store: TriggerStore
   private readonly ends: RunEnds
+  /** 这个名字是不是跟随 SpecRune 任务的派生图（服务不在时不拦）。 */
+  private readonly isFollow: ((name: string) => Promise<boolean>) | undefined
 
-  constructor(sessions: SessionPort, store: TriggerStore, ends: RunEnds) {
+  constructor(
+    sessions: SessionPort,
+    store: TriggerStore,
+    ends: RunEnds,
+    isFollow?: (name: string) => Promise<boolean>,
+  ) {
     this.sessions = sessions
     this.store = store
     this.ends = ends
+    this.isFollow = isFollow
+  }
+
+  /**
+   * 派生图不投递。查询失败按「不是」处理（fail-open）：跟随扫描内部大多已 catch，
+   * 这里再抛说明是环境问题；把普通触发器一起挡住比漏一次派生图更糟——派生图本来也
+   * 没有触发卡片（`graph/create` / `rename` 不让文件图撞派生图名）。取舍写在桥规范里。
+   */
+  private async followed(name: string): Promise<boolean> {
+    if (this.isFollow === undefined) return false
+    try {
+      return await this.isFollow(name)
+    } catch {
+      return false
+    }
   }
 
   private detail(input: FireInput): FireDetail & { record: { workflowId: string } } {
@@ -126,6 +151,7 @@ export class Launcher {
   /** 发起一次：上一次还没跑完时按「保护」跳过或排队，否则选会话、发消息；记下结果。 */
   async fire(input: FireInput): Promise<FireRecord> {
     const detail = this.detail(input)
+    if (await this.followed(input.workflow)) return this.skip(input, SKIP_FOLLOW)
     const launch = launchOf(input.trigger.data)
     if (input.channel !== 'now' && launch.overlap !== 'parallel') {
       const problem = endProblem(input.trigger.data, input.trigger.runState)
@@ -190,6 +216,9 @@ export class Launcher {
     run: TriggerRun,
     launch: LaunchSettings,
   ): Promise<Delivery> {
+    if (await this.followed(detail.record.workflow)) {
+      return { outcome: 'failed', reason: SKIP_FOLLOW }
+    }
     const unavailable = this.sessions.unavailable()
     if (unavailable !== null) return { outcome: 'failed', reason: unavailable }
     const target = targetOf(launch, run)

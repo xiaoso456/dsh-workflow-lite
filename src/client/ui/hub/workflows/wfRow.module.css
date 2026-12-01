@@ -23,3 +23,36 @@
   font-size: var(--wl-fs-meta);
   font-weight: 600;
 }
+
+/* 跟随 SpecRune 任务的派生图：行尾的暂停 / 继续按钮（HubRow 整行是 <button>，按钮只能放外层）。 */
+.followRow {
+  position: relative;
+}
+
+.followActions {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  display: flex;
+  gap: 4px;
+  transform: translateY(-50%);
+  z-index: 1;
+}
+
+.followButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: 1px solid var(--wl-line);
+  border-radius: calc(5px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+  cursor: pointer;
+}
+
+.followButton:hover {
+  background: var(--wl-fill-strong);
+  color: var(--wl-text);
+}

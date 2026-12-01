@@ -81,6 +81,8 @@ export interface EditorState {
   phase: Phase
   name: string | null
   doc: WorkflowDocument | null
+  /** 派生图（跟随 SpecRune 任务）：只读，编辑动作一律忽略、不写盘。 */
+  readOnly: boolean
   /** 本地文档所基于的磁盘内容哈希（保存时提交它做写前比对）。 */
   baseHash: string | null
   /** host 给的全部校验问题（四级）。 */
@@ -110,10 +112,14 @@ export interface EditorState {
 /** 撤销栈上限。 */
 export const HISTORY_LIMIT = 60
 
+/** 这张图能不能改：打开了、而且不是派生图（派生图只读）。 */
+export const canEdit = (state: EditorState): boolean => state.phase === 'ready' && !state.readOnly
+
 export const initialState: EditorState = {
   phase: 'idle',
   name: null,
   doc: null,
+  readOnly: false,
   baseHash: null,
   problems: [],
   broken: null,
@@ -228,6 +234,8 @@ export type Action =
       doc: WorkflowDocument
       baseHash: string
       problems: ValidationProblem[]
+      /** 派生图：画布只读（缺省 = 可编辑）。 */
+      readOnly?: boolean
     }
   | {
       type: 'broken'
@@ -828,6 +836,7 @@ export function reduce(state: EditorState, action: Action): EditorState {
         phase: 'ready',
         name: action.name,
         doc: action.doc,
+        readOnly: action.readOnly === true,
         baseHash: action.baseHash,
         problems: action.problems,
         loadSeq: state.loadSeq + 1,

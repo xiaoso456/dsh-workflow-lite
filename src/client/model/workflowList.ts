@@ -13,11 +13,17 @@ import { sameTag } from '../../shared/tags.ts'
 import type { WorkflowEntry } from '../../shared/types.ts'
 import { fixedOrder, type ListSpec, type StoredView } from './listView.ts'
 
-export type WorkflowGroupBy = 'tag' | 'trigger' | 'updated' | 'none'
+export type WorkflowGroupBy = 'source' | 'tag' | 'trigger' | 'updated' | 'none'
 export type WorkflowSortBy = 'recent' | 'name'
 export type WorkflowShow = 'all' | 'triggers' | 'versions' | 'invalid'
 
-export const WORKFLOW_GROUPS: readonly WorkflowGroupBy[] = ['tag', 'trigger', 'updated', 'none']
+export const WORKFLOW_GROUPS: readonly WorkflowGroupBy[] = [
+  'source',
+  'tag',
+  'trigger',
+  'updated',
+  'none',
+]
 export const WORKFLOW_SORTS: readonly WorkflowSortBy[] = ['recent', 'name']
 export const WORKFLOW_SHOWS: readonly WorkflowShow[] = ['all', 'triggers', 'versions', 'invalid']
 
@@ -49,6 +55,9 @@ export const UPDATED_BUCKETS: readonly UpdatedBucket[] = ['today', 'week', 'olde
 /** 按触发分的两组。 */
 export type TriggerBucket = 'with' | 'without'
 
+/** 按来源分的两组：我的工作流（文件图）/ 跟随任务（SpecRune 派生图）。 */
+export type SourceBucket = 'mine' | 'follow'
+
 const tagsOf = (entry: WorkflowEntry): readonly string[] => entry.tags ?? []
 const byName = (a: WorkflowEntry, b: WorkflowEntry): number => a.name.localeCompare(b.name)
 const byRecent = (a: WorkflowEntry, b: WorkflowEntry): number =>
@@ -77,11 +86,13 @@ export function workflowListSpec(
     },
     sort: { recent: byRecent, name: byName },
     keys: {
+      source: (entry) => [entry.source === 'specrune' ? 'follow' : 'mine'],
       tag: (entry) => (tagsOf(entry).length === 0 ? [NO_TAG] : tagsOf(entry)),
       trigger: (entry) => [(entry.triggers ?? 0) > 0 ? 'with' : 'without'],
       updated: (entry) => [updatedBucket(entry.updatedAt, now)],
     },
     order: {
+      source: fixedOrder(['mine', 'follow']),
       tag: (keys) =>
         [...keys].sort((a, b) => Number(a === NO_TAG) - Number(b === NO_TAG) || a.localeCompare(b)),
       trigger: fixedOrder(['with', 'without']),

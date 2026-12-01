@@ -90,7 +90,10 @@ export async function dispatchRun(
       const input = asRecord(payload)
       const session = optionalString(input, 'session')
       const all = input.all === true || session === undefined
-      const instances = await deps.runs.list(session, all)
+      const instances = [
+        ...(await deps.runs.list(session, all)),
+        ...deps.derived.list(session, all),
+      ]
       const current = session === undefined ? undefined : await deps.runs.currentOf(session)
       return ok({ instances, ...(current === undefined ? {} : { current }) })
     }
@@ -98,6 +101,9 @@ export async function dispatchRun(
     case 'run/load': {
       const input = asRecord(payload)
       const id = requireString(input, 'id')
+      // 派生实例只在内存里：先查它，再走磁盘上的实例。
+      const derived = deps.derived.view(id)
+      if (derived !== undefined) return ok(derived)
       const since = typeof input.since === 'number' ? input.since : undefined
       const outcome = await deps.runs.view(id, optionalString(input, 'session'), since)
       if (!outcome.ok) return failFrom(outcome.error)
@@ -117,6 +123,10 @@ export async function dispatchRun(
     case 'run/save': {
       const input = asRecord(payload)
       const id = requireString(input, 'id')
+      // 派生实例只读：没有文件可写，也不接受画布上的状态改动。
+      if (deps.derived.has(id)) {
+        return fail('blocked', '这是跟随 SpecRune 任务的派生实例，只读；进度由任务推进')
+      }
       if (!Array.isArray(input.edits)) throw new Error('edits must be an array')
       const edits = input.edits.map(readEdit)
       const note = optionalString(input, 'note')
@@ -151,7 +161,11 @@ export async function dispatchRun(
 
     case 'run/delete': {
       const input = asRecord(payload)
-      const outcome = await deps.runs.remove(requireString(input, 'id'), input.withState === true)
+      const id = requireString(input, 'id')
+      if (deps.derived.has(id)) {
+        return fail('blocked', '这是跟随 SpecRune 任务的派生实例，没有可删的文件')
+      }
+      const outcome = await deps.runs.remove(id, input.withState === true)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }
@@ -176,7 +190,16 @@ export async function dispatchRun(
       const session = requireString(input, 'session')
       const cwd = optionalString(input, 'cwd')
       const load = await deps.repository.load(workflow)
-      if (!load.exists) return failFrom({ code: 'not_found', message: `图 ${workflow} 不存在` })
+      if (!load.exists) {
+        // 派生图不可执行（防线③）：执行会新建会话、重新开任务，正是要防的事。
+        if ((await deps.follow.index()).byName.has(workflow)) {
+          return fail(
+            'blocked',
+            `图 ${workflow} 是跟随 SpecRune 任务的派生图，不能执行；请在对话里继续任务`,
+          )
+        }
+        return failFrom({ code: 'not_found', message: `图 ${workflow} 不存在` })
+      }
       if (!load.loadable || load.document === null) {
         return failFrom({
           code: 'blocked',

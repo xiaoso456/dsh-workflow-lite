@@ -23,6 +23,7 @@ import {
   type WorkflowLiteEndpoint,
 } from '../shared/wire.ts'
 import { dispatchConfig } from './rpc/config.ts'
+import { dispatchFollow } from './rpc/follow.ts'
 import { dispatchGraph } from './rpc/graph.ts'
 import { dispatchHost } from './rpc/hostAccess.ts'
 import { dispatchMemory } from './rpc/memory.ts'
@@ -109,6 +110,7 @@ async function dispatch(
   payload: unknown,
 ): Promise<RpcResult<unknown>> {
   if (inGroup(endpoint, 'graph')) return dispatchGraph(deps, endpoint, payload)
+  if (inGroup(endpoint, 'follow')) return dispatchFollow(deps, endpoint, payload)
   if (inGroup(endpoint, 'plan')) return dispatchPlan(deps, endpoint, payload)
   if (inGroup(endpoint, 'run')) return dispatchRun(deps, endpoint, payload)
   if (inGroup(endpoint, 'trigger')) return dispatchTrigger(deps, endpoint, payload)

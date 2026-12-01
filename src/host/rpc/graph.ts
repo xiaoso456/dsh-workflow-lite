@@ -11,6 +11,8 @@ import { memoryRefs } from '../../shared/presets.ts'
 import type { NodeData } from '../../shared/types.ts'
 import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
+import { deriveDocument } from '../deriveGraph.ts'
+import { followEntry } from '../followTasks.ts'
 import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
 import { problemsToWarnings } from '../store/repoResult.ts'
@@ -68,14 +70,34 @@ export async function dispatchGraph(
   switch (endpoint) {
     case 'graph/list': {
       const list = await deps.repository.list()
-      return ok({ ...list, tagColors: await deps.repository.tagColors(), limits: deps.limits() })
+      // 派生图是**追加**，不是替换：文件图的代码路径一行不改。
+      const follow = await deps.follow.index(list.workflows.map((entry) => entry.name))
+      return ok({
+        ...list,
+        workflows: [...list.workflows, ...follow.tasks.map(followEntry)],
+        tagColors: await deps.repository.tagColors(),
+        limits: deps.limits(),
+      })
     }
 
     case 'graph/load': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
       const load: LoadResult = await deps.repository.load(name)
-      if (!load.exists) return fail('not_found', `图 ${name} 不存在`)
+      if (!load.exists) {
+        // 派生图：现场生成，不读任何图文件、不落盘。
+        const follow = await deps.follow.index()
+        const task = follow.byName.get(name)
+        if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
+        return ok({
+          name,
+          document: deriveDocument({ task: task.fact, steps: task.steps }),
+          hash: '',
+          problems: [],
+          warnings: [],
+          source: 'specrune',
+        })
+      }
       const response: GraphLoadResponse = {
         name: load.name,
         // 保存级破损时给空壳文档——画布据此进只读错误态；原文一并回给模型/用户去修。
@@ -91,6 +113,13 @@ export async function dispatchGraph(
     case 'graph/save': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
+      // 派生图只读（防线①）。文件图先走原路径：只有盘上没这张时才去认派生图，
+      // 文件图的保存不为跟随功能付扫描成本。
+      if (!(await deps.repository.load(name)).exists) {
+        if ((await deps.follow.index()).byName.has(name)) {
+          return fail('blocked', `图 ${name} 是跟随 SpecRune 任务的派生图，不能保存`)
+        }
+      }
       const parsed = normalizeDocument(input.document)
       if (parsed.document === null) {
         return fail(
@@ -115,6 +144,9 @@ export async function dispatchGraph(
     case 'graph/create': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('conflict', `图 ${name} 是跟随 SpecRune 任务的派生图，换一个名字`)
+      }
       const outcome = await deps.repository.create(name)
       if (!outcome.ok) return failFrom(outcome.error)
       // 撞名加序号时，实际生成的名字在 changed 里。
@@ -126,6 +158,9 @@ export async function dispatchGraph(
       const input = asRecord(payload)
       const name = requireString(input, 'name')
       const to = requireString(input, 'to')
+      if ((await deps.follow.index()).byName.has(to)) {
+        return fail('conflict', `图 ${to} 是跟随 SpecRune 任务的派生图，换一个名字`)
+      }
       const outcome = await deps.repository.rename(name, to)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok({ name: to, warnings: outcome.result.warnings })
@@ -134,6 +169,12 @@ export async function dispatchGraph(
     case 'graph/delete': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
+      // 派生图没有文件可删（防线①）；文件图先走原路径。
+      if (!(await deps.repository.load(name)).exists) {
+        if ((await deps.follow.index()).byName.has(name)) {
+          return fail('blocked', `图 ${name} 是跟随 SpecRune 任务的派生图，没有可删的文件`)
+        }
+      }
       const outcome = await deps.repository.remove(name)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok({ warnings: outcome.result.warnings })
@@ -142,7 +183,12 @@ export async function dispatchGraph(
     case 'graph/tags': {
       const input = asRecord(payload)
       if (!Array.isArray(input.tags)) return fail('invalid_args', 'tags 要是一组字符串')
-      const outcome = await deps.repository.setTags(requireString(input, 'name'), input.tags)
+      const name = requireString(input, 'name')
+      // 标签存在 tags.json 里、按图名归属：派生图没有文件，不给它挂孤儿标签。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '跟随 SpecRune 任务的派生图不能打标签')
+      }
+      const outcome = await deps.repository.setTags(name, input.tags)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok({ tags: outcome.result })
     }
@@ -173,7 +219,10 @@ export async function dispatchGraph(
 
     case 'graph/versions': {
       const input = asRecord(payload)
-      const outcome = await deps.repository.listVersions(requireString(input, 'name'))
+      const name = requireString(input, 'name')
+      // 派生图没有版本；右栏打开它时给空表，不报「不存在」。
+      if ((await deps.follow.index()).byName.has(name)) return ok({ versions: [] })
+      const outcome = await deps.repository.listVersions(name)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok({ versions: outcome.result })
     }

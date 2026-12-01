@@ -233,6 +233,7 @@ function Shell(props: {
     sessionRows,
     starting,
     launchBlocked,
+    follow,
     sessionCwd,
     host,
     canCreate,
@@ -711,6 +712,7 @@ function Shell(props: {
                     newChoice,
                     agents,
                     onRun: launch,
+                    follow,
                   }}
                   onSettings={() => setSettingsOpen(true)}
                   onVersions={() => setVersionsOpen(true)}

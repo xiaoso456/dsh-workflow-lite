@@ -24,6 +24,7 @@ import { recordSaved } from '../model/catalog.ts'
 import { sameStructure } from '../model/docShape.ts'
 import {
   type Action,
+  canEdit,
   type Edit,
   type EditorState,
   initialState,
@@ -189,6 +190,8 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
     async (force = false): Promise<void> => {
       const current = stateRef.current
       if (current.phase !== 'ready' || current.name === null || current.doc === null) return
+      // 派生图只读：host 也会拒，这里不发起写。
+      if (!canEdit(current)) return
       if (current.saving) return
       // 到点再判一次：防抖期间改动可能已经被撤回去了，别空写。
       if (!force && !isDirty(current)) return
@@ -276,6 +279,8 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
 
   const edit = useCallback(
     (action: Edit): void => {
+      // 派生图只读：编辑动作一律忽略（画布上点不动）。
+      if (!canEdit(stateRef.current)) return
       const before = stateRef.current
       apply(action)
       if (stateRef.current !== before) schedule()
@@ -284,12 +289,14 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
   )
 
   const undo = useCallback((): void => {
+    if (!canEdit(stateRef.current)) return
     const before = stateRef.current
     apply({ type: 'undo' })
     if (stateRef.current !== before) schedule()
   }, [apply, schedule])
 
   const redo = useCallback((): void => {
+    if (!canEdit(stateRef.current)) return
     const before = stateRef.current
     apply({ type: 'redo' })
     if (stateRef.current !== before) schedule()
@@ -448,6 +455,7 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
           doc: loaded.document,
           baseHash: loaded.hash,
           problems: loaded.problems,
+          readOnly: loaded.source === 'specrune',
         })
       })
       .catch(fail)

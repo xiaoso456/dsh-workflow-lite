@@ -1,0 +1,245 @@
+/**
+ * dsh-workflow-lite — 扫描工作区里的 SpecRune 任务，生成「跟随任务」的派生图条目。
+ *
+ * 派生图没有文件，列表来源是**任务目录本身**：`.specrune/tasks/` 与 `.specrune/tasks/archive/`。
+ * 归档任务一样扫得到（「归档后还能看」天然成立），任务删了图自然消失（不存在孤儿）。
+ *
+ * 跨项目靠 `ctx.workspaceRegistry.list()` 枚举工作区；服务不在且没给 `fallbackCwd` 时**不列**
+ * （不拿宿主进程的 cwd 冒充会话工作区，不崩）。
+ *
+ * @module @xiaoso/dsh-workflow-lite/host/followTasks
+ */
+
+import type { Dirent } from 'node:fs'
+import { readdir, readFile, stat } from 'node:fs/promises'
+import { join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import type { WorkflowEntry } from '../shared/types.ts'
+import { FOLLOW_SOURCE, type TaskFact, workflowNameFor } from './deriveGraph.ts'
+import { readWorkflowSteps, type WorkflowStep } from './workflowSteps.ts'
+
+/** 一个被跟随的任务：图名 + 任务事实 + 步骤表。 */
+export interface FollowTask {
+  /** 派生图的图名（标题清洗后，冲突加目录名后缀）。 */
+  name: string
+  fact: TaskFact
+  /** `workflow.md` 的步骤（空 = 任务工作流没有步骤）。 */
+  steps: WorkflowStep[]
+  nodeCount: number
+  /** `task.json` 的修改时间（列表「最近修改」用）。 */
+  updatedAt: number
+  archived: boolean
+  /** 任务所在工作区（绝对路径）。 */
+  workspace: string
+}
+
+export interface FollowIndex {
+  tasks: FollowTask[]
+  byName: Map<string, FollowTask>
+}
+
+/** 派生图的读取面：每次现场扫（派生数据不缓存，任务数上百时再按 mtime 优化）。 */
+export interface FollowPort {
+  /** 扫一遍派生图；`reserved` 给定时用它当已占用的文件图名（省一次目录读）。 */
+  index(reserved?: Iterable<string>): Promise<FollowIndex>
+}
+
+/** 读取面的装配选项。 */
+export interface FollowPortOptions {
+  /** `workspaceRegistry` 不在时用哪个目录（不给 = 不列，不拿宿主 cwd 冒充会话工作区）。 */
+  fallbackCwd?: () => string | undefined
+  /** 已有文件图的名字：派生图名要避开它们（否则同名条目互相遮蔽）。 */
+  reserved?: () => Promise<Iterable<string>>
+}
+
+/** 造一个读取面。 */
+export function createFollowPort(ctx: Context, options: FollowPortOptions = {}): FollowPort {
+  return {
+    index: async (reserved) => {
+      const names =
+        reserved ?? (options.reserved === undefined ? undefined : await options.reserved())
+      return listFollowTasks(ctx, options.fallbackCwd?.(), {
+        ...(names === undefined ? {} : { reserved: names }),
+      })
+    },
+  }
+}
+
+/** `workspaceRegistry` 的最小面（服务不在时返回 `undefined`）。 */
+interface WorkspaceRegistryLike {
+  list(): readonly { path?: unknown }[]
+}
+
+const isDirectoryEntry = (entry: { isDirectory(): boolean }): boolean => entry.isDirectory()
+
+/** 一个任务目录：读 task.json 与 mtime；读不出 title 时退回目录名。 */
+async function readTask(
+  workspace: string,
+  taskRef: string,
+  fallbackTitle: string,
+): Promise<{ title: string; status: string; updatedAt: number } | null> {
+  const taskDir = join(workspace, ...taskRef.split('/'))
+  try {
+    const [raw, info] = await Promise.all([
+      readFile(join(taskDir, 'task.json'), 'utf8'),
+      stat(join(taskDir, 'task.json')),
+    ])
+    const data = JSON.parse(raw) as Record<string, unknown>
+    const title =
+      typeof data.title === 'string' && data.title.trim() !== '' ? data.title : fallbackTitle
+    const status = typeof data.status === 'string' ? data.status : ''
+    return { title, status, updatedAt: info.mtimeMs }
+  } catch {
+    // 任务目录在、task.json 坏了：仍然列出来（标题用目录名），修好之前也能看。
+    try {
+      const info = await stat(taskDir)
+      return { title: fallbackTitle, status: '', updatedAt: info.mtimeMs }
+    } catch {
+      return null
+    }
+  }
+}
+
+const PHASES: Record<string, TaskFact['phase']> = {
+  planning: 'plan',
+  in_progress: 'execute',
+  completed: 'finish',
+}
+
+/** 工作区里的任务目录：活跃的 `tasks/*` + 归档的 `tasks/archive/<YYYY-MM>/*`。 */
+async function scanWorkspace(workspace: string): Promise<
+  {
+    dir: string
+    taskRef: string
+    archived: boolean
+    title: string
+    status: string
+    updatedAt: number
+  }[]
+> {
+  const found: {
+    dir: string
+    taskRef: string
+    archived: boolean
+    title: string
+    status: string
+    updatedAt: number
+  }[] = []
+  const tasksRoot = join(workspace, '.specrune', 'tasks')
+  let entries: Dirent[]
+  try {
+    entries = await readdir(tasksRoot, { withFileTypes: true })
+  } catch {
+    return found
+  }
+  for (const entry of entries) {
+    if (!isDirectoryEntry(entry)) continue
+    if (entry.name === 'archive') {
+      const archiveRoot = join(tasksRoot, 'archive')
+      let months: Dirent[]
+      try {
+        months = await readdir(archiveRoot, { withFileTypes: true })
+      } catch {
+        continue
+      }
+      for (const month of months) {
+        if (!isDirectoryEntry(month)) continue
+        let archivedEntries: Dirent[]
+        try {
+          archivedEntries = await readdir(join(archiveRoot, month.name), { withFileTypes: true })
+        } catch {
+          continue
+        }
+        for (const task of archivedEntries) {
+          if (!isDirectoryEntry(task)) continue
+          const taskRef = `.specrune/tasks/archive/${month.name}/${task.name}`
+          const meta = await readTask(workspace, taskRef, task.name)
+          if (meta === null) continue
+          found.push({ dir: task.name, taskRef, archived: true, ...meta })
+        }
+      }
+      continue
+    }
+    const taskRef = `.specrune/tasks/${entry.name}`
+    const meta = await readTask(workspace, taskRef, entry.name)
+    if (meta === null) continue
+    found.push({ dir: entry.name, taskRef, archived: false, ...meta })
+  }
+  return found
+}
+
+/** 工作区列表：registry 在就用它；不在时用调用方给的 fallback，没有就不列。 */
+function workspacePaths(ctx: Context, fallbackCwd: string | undefined): string[] {
+  const registry = ctx.get('workspaceRegistry') as WorkspaceRegistryLike | undefined
+  const paths: string[] = []
+  if (registry !== undefined && typeof registry.list === 'function') {
+    try {
+      for (const workspace of registry.list()) {
+        if (typeof workspace?.path === 'string' && workspace.path !== '') paths.push(workspace.path)
+      }
+    } catch {
+      /* 服务坏了就退回当前工作区 */
+    }
+  }
+  if (paths.length === 0 && fallbackCwd !== undefined && fallbackCwd !== '') {
+    paths.push(fallbackCwd)
+  }
+  return [...new Set(paths)]
+}
+
+/**
+ * 扫描全部工作区的任务，按标题分配图名（同标题加任务目录名后缀）。
+ *
+ * @param ctx - 插件上下文（读 `workspaceRegistry`）。
+ * @param fallbackCwd - registry 不在时用哪个目录（通常是当前会话的工作区）。
+ */
+export async function listFollowTasks(
+  ctx: Context,
+  fallbackCwd?: string,
+  options: { reserved?: Iterable<string> } = {},
+): Promise<FollowIndex> {
+  const tasks: FollowTask[] = []
+  // 文件图的名字先占住：派生图名与文件图同名会让 `graph/load` 被文件图遮蔽。
+  const taken = new Set([...(options.reserved ?? [])].map((name) => name.toLowerCase()))
+  for (const workspace of workspacePaths(ctx, fallbackCwd)) {
+    const steps = await readWorkflowSteps(workspace)
+    const found = await scanWorkspace(workspace)
+    // 活跃在前、归档在后；同一类按目录名。
+    found.sort((a, b) => Number(a.archived) - Number(b.archived) || a.dir.localeCompare(b.dir))
+    for (const item of found) {
+      const fact: TaskFact = {
+        taskRef: item.taskRef,
+        taskDir: join(workspace, ...item.taskRef.split('/')),
+        repoRoot: workspace,
+        title: item.title,
+        status: item.status,
+        phase: PHASES[item.status] ?? 'plan',
+        stale: false,
+      }
+      const name = workflowNameFor(fact, taken)
+      taken.add(name)
+      tasks.push({
+        name,
+        fact,
+        steps,
+        nodeCount: steps.length,
+        updatedAt: item.updatedAt,
+        archived: item.archived,
+        workspace,
+      })
+    }
+  }
+  return { tasks, byName: new Map(tasks.map((task) => [task.name, task])) }
+}
+
+/** 派生图条目 → 列表线格式（`source` / `workspace` 是新增的两个字段）。 */
+export function followEntry(task: FollowTask): WorkflowEntry {
+  return {
+    name: task.name,
+    nodeCount: task.nodeCount,
+    updatedAt: task.updatedAt,
+    runState: true,
+    source: FOLLOW_SOURCE,
+    workspace: task.workspace,
+  }
+}

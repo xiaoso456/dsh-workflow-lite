@@ -31,13 +31,16 @@ import {
   WORKFLOW_LITE_ROW_ID,
   type WorkflowLiteSettings,
 } from './host/config.ts'
+import { createFollowPort } from './host/followTasks.ts'
 import type { SkillLister } from './host/hostFs.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
 import { registerWorkflowLiteRpc } from './host/rpc.ts'
+import { DerivedRuns } from './host/runs/derived.ts'
 import { createNotify } from './host/runs/notice.ts'
 import { RunService } from './host/runs/service.ts'
 import { registerRunStateSkill } from './host/runs/skill.ts'
 import { createSkillViewer } from './host/skillView.ts'
+import { registerSpecruneFollow } from './host/specruneTask.ts'
 import { DATABASE_FILE, PluginDatabase } from './host/store/database.ts'
 import { upgradeWorkflowIdentity } from './host/store/migrations/workflowIdentity.ts'
 import { memoryMetaFile } from './host/store/paths.ts'
@@ -51,6 +54,7 @@ import { TriggerService } from './host/triggers/service.ts'
 import { createSessionPort } from './host/triggers/sessions.ts'
 import { TriggerStore } from './host/triggers/store.ts'
 import { pluginVersion } from './host/version.ts'
+import type { SessionQueryLike } from './host/workflowSteps.ts'
 import type { WorkflowDocument } from './shared/types.ts'
 import { validateDocument } from './shared/validate.ts'
 
@@ -116,6 +120,17 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     origins: createFireClaims(triggerStore),
   })
 
+  // 跟随 SpecRune 任务的派生图：现场扫任务目录（不落盘）。触发器投递前也用它拒绝派生图。
+  // `workspaceRegistry` 不在时**不列**（不拿宿主进程的 cwd 冒充会话工作区）。
+  const follow = createFollowPort(ctx, {
+    // 派生图名避开存量文件图（同名会让 graph/load 被文件图遮蔽）。
+    reserved: async () => (await repository.list()).workflows.map((entry) => entry.name),
+  })
+  // 派生实例只在内存里：不写图副本、不写状态文件、不占 index.current。
+  const derived = new DerivedRuns()
+  const sessionQuery = (): SessionQueryLike | undefined =>
+    ctx.get('sessionQuery' as never) as SessionQueryLike | undefined
+
   // 触发卡片：到点、条件满足、收到通知时在会话里发起一次执行。
   // 同一个数据目录只有一个 DSH 进程负责（命令、端口都在它那里），它退出后别的接手。
   // 进会话（新建、发消息、预设与模型）：触发器和画布「执行」共用这一个。
@@ -130,6 +145,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     outputLines: () => config.triggerOutputLines.get(),
     runs,
     lock: new OwnerLock({ database }),
+    isFollow: async (name) => (await follow.index()).byName.has(name),
     warn: (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
   })
   ctx.effect(() => triggers.start(), 'workflow-lite: triggers')
@@ -208,6 +224,14 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     triggerOutputLines: config.triggerOutputLines.get(),
   })
 
+  // 跟随任务：`specrune-task` 服务出现时订阅（可选依赖，对方不在就什么都不做）。
+  registerSpecruneFollow(ctx, {
+    derived,
+    follow,
+    sessionQuery,
+    warn: (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
+  })
+
   // 画布 RPC：只在 connection 可用时挂。
   ctx.inject(['connection'], (connectionCtx) => {
     registerWorkflowLiteRpc(connectionCtx, {
@@ -218,8 +242,11 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         saveDebounceMs: config.saveDebounceMs.get(),
       }),
       runs,
+      derived,
       triggers,
       sessions,
+      follow,
+      sessionQuery,
       skills: createSkillViewer(ctx, () => skills),
       config: { port: () => settings, live: liveConfig },
       // 导入的 skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。

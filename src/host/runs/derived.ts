@@ -1,0 +1,199 @@
+/**
+ * dsh-workflow-lite — 派生实例：跟随 SpecRune 任务的运行状态，**只存在进程内存里**。
+ *
+ * 派生图是任务的投影，实例也只是「这个任务推进到哪一步」的投影：图能由 `deriveDocument`
+ * 现场生成，状态能由会话事件与任务阶段重建。所以它不写 `runs/<id>/graph.json`（图副本）、
+ * 不写 `state.yaml`（`.workflow-lite/.gitignore` 也就不会被创建），也不进 `instances.json`——
+ * 重启后由 `host/specruneTask.ts` 重新 ensure、按当前 step/phase 重建
+ * （req:plugins/dsh-plugin-conventions#derived-not-persisted）。
+ *
+ * 实例 id 由图名确定性推导：重启后同一个任务还是同一个 id，画布记住的实例 id 仍能命中。
+ * 派生实例**不占** `index.current[session]`：工具的 `resume` / `state` 不给实例 id 时
+ * 永远落不到它上面（派生图不可执行）。
+ *
+ * @module @xiaoso/dsh-workflow-lite/host/runs/derived
+ */
+
+import { createHash } from 'node:crypto'
+import { statSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
+import { isResource, isStep } from '../../shared/model.ts'
+import {
+  type InstanceSummary,
+  type InstanceView,
+  initialRunState,
+  isoNow,
+  type NodeRunState,
+  progressOf,
+  type RunState,
+} from '../../shared/runState.ts'
+import type { WorkflowDocument } from '../../shared/types.ts'
+import type { StatePatch } from './runProgress.ts'
+
+/** 一个派生实例：图、状态、归属会话都在内存里。 */
+export interface DerivedInstance {
+  id: string
+  workflow: string
+  /** 第一次跟随它的会话（暂停 / 继续落在这里）。 */
+  session?: string
+  cwd?: string
+  createdAt: number
+  document: WorkflowDocument
+  state: RunState
+}
+
+/** 图名 → 稳定 id（重启后同一个任务还是同一个 id）。 */
+export function derivedId(workflow: string): string {
+  return `derived-${createHash('sha256').update(workflow).digest('hex').slice(0, 8)}`
+}
+
+/** 派生实例表：进程内，不落盘。 */
+export class DerivedRuns {
+  private readonly instances = new Map<string, DerivedInstance>()
+
+  /** 确保这个图有一个实例（同图复用；重启后重新建，状态按接下来的 patch 重建）。 */
+  ensure(input: {
+    workflow: string
+    document: WorkflowDocument
+    session?: string
+    cwd?: string
+  }): DerivedInstance {
+    const id = derivedId(input.workflow)
+    const existing = this.instances.get(id)
+    if (existing !== undefined) {
+      // 图结构只随任务与 workflow.md 变；每次 ensure 用最新生成结果（内存里，不算副本）。
+      existing.document = input.document
+      if (existing.session === undefined && input.session !== undefined) {
+        existing.session = input.session
+      }
+      return existing
+    }
+    const steps = input.document.nodes.filter(isStep).map((node) => node.id)
+    const instance: DerivedInstance = {
+      id,
+      workflow: input.workflow,
+      ...(input.session === undefined ? {} : { session: input.session }),
+      ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+      createdAt: Date.now(),
+      document: input.document,
+      state: initialRunState({
+        instance: id,
+        workflow: input.workflow,
+        plan: '',
+        graph: '',
+        mode: 'auto',
+        now: isoNow(),
+        steps,
+      }),
+    }
+    this.instances.set(id, instance)
+    return instance
+  }
+
+  /** 按图名应用一次状态改动（内存）。实例不存在回 `false`。 */
+  apply(workflow: string, patch: StatePatch): boolean {
+    const instance = this.byWorkflow(workflow)
+    if (instance === undefined) return false
+    const now = isoNow()
+    if (patch.status !== undefined) instance.state.status = patch.status
+    if (patch.note !== undefined) {
+      if (patch.note === '') delete instance.state.note
+      else instance.state.note = patch.note
+    }
+    for (const [id, nodePatch] of Object.entries(patch.nodes ?? {})) {
+      const current = instance.state.nodes[id] ?? { status: 'pending' as const }
+      const next: NodeRunState = { ...current, ...nodePatch }
+      if (nodePatch.status === 'running' && current.status !== 'running') {
+        next.round = (current.round ?? 0) + 1
+        next.startedAt = now
+      }
+      if (nodePatch.status === 'done' || nodePatch.status === 'failed') next.finishedAt = now
+      instance.state.nodes[id] = next
+    }
+    instance.state.updatedAt = now
+    return true
+  }
+
+  /** 实例详情（画布 `run/load` 用）；不在时 `undefined`。 */
+  view(id: string): InstanceView | undefined {
+    const instance = this.instances.get(id)
+    if (instance === undefined) return undefined
+    const progress = progressOf(instance.state)
+    const summary: InstanceSummary = {
+      id: instance.id,
+      workflow: instance.workflow,
+      planId: '',
+      mode: 'auto',
+      ...(instance.cwd === undefined ? {} : { cwd: instance.cwd }),
+      ...(instance.session === undefined ? {} : { session: instance.session }),
+      createdAt: instance.createdAt,
+      current: false,
+      status: instance.state.status,
+      done: progress.done,
+      total: progress.total,
+      updatedAt: instance.state.updatedAt,
+    }
+    return {
+      summary,
+      document: instance.document,
+      state: instance.state,
+      issues: [],
+      mtime: Date.now(),
+      files: this.files(instance),
+      answers: {},
+    }
+  }
+
+  /** 实例列表（`run/list` 追加）；`all` 为假时只列这个会话的。 */
+  list(session: string | undefined, all: boolean): InstanceSummary[] {
+    const rows: InstanceSummary[] = []
+    for (const instance of this.instances.values()) {
+      if (!all && session !== undefined && instance.session !== session) continue
+      const view = this.view(instance.id)
+      if (view !== undefined) rows.push(view.summary)
+    }
+    return rows
+  }
+
+  /** 这张图的实例属于哪个会话（暂停 / 继续落在它上面）。 */
+  sessionOf(workflow: string): string | undefined {
+    return this.byWorkflow(workflow)?.session
+  }
+
+  /** 这个 id 是不是派生实例（`run/save` / `run/delete` 拒绝用）。 */
+  has(id: string): boolean {
+    return this.instances.has(id)
+  }
+
+  /** 任务没了：实例跟着消失（内存里删掉即可）。 */
+  remove(workflow: string): void {
+    const instance = this.byWorkflow(workflow)
+    if (instance !== undefined) this.instances.delete(instance.id)
+  }
+
+  private byWorkflow(workflow: string): DerivedInstance | undefined {
+    return this.instances.get(derivedId(workflow))
+  }
+
+  /** 资源里的文件 / 文件夹在不在（派生图没有磁盘路径映射，绝对路径直接用）。 */
+  private files(instance: DerivedInstance): Record<string, (boolean | null)[]> {
+    const files: Record<string, (boolean | null)[]> = {}
+    for (const node of instance.document.nodes) {
+      if (!isResource(node)) continue
+      files[node.id] = node.data.items.map((item) => {
+        if (item.kind !== 'file' && item.kind !== 'folder') return null
+        const full =
+          isAbsolute(item.value) || instance.cwd === undefined
+            ? item.value
+            : join(instance.cwd, item.value)
+        try {
+          const info = statSync(full)
+          return item.kind === 'folder' ? info.isDirectory() : info.isFile()
+        } catch {
+          return false
+        }
+      })
+    }
+    return files
+  }
+}

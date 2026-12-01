@@ -8,13 +8,16 @@
  */
 
 import type { ConnectionRpcResult } from '@deepseek-ai/dsh-client-connection'
+import type { FollowPort } from '../followTasks.ts'
 import type { SkillViewer } from '../hostFs.ts'
 import type { LiveValues, SettingsPort } from '../pluginConfig.ts'
+import type { DerivedRuns } from '../runs/derived.ts'
 import type { RunService } from '../runs/service.ts'
 import type { DocumentValidator } from '../store/repoCore.ts'
 import type { Repository } from '../store/repository.ts'
 import type { TriggerService } from '../triggers/service.ts'
 import type { SessionPort } from '../triggers/sessions.ts'
+import type { SessionQueryLike } from '../workflowSteps.ts'
 
 /** 路由需要的活依赖。 */
 export interface RpcDeps {
@@ -24,8 +27,14 @@ export interface RpcDeps {
   limits: () => { maxNodes: number; saveDebounceMs: number }
   /** 工作流实例（`run/*`）。 */
   runs: RunService
+  /** 跟随 SpecRune 任务的派生实例（进程内，不落盘；`run/load` 等只读）。 */
+  derived: DerivedRuns
   /** 触发卡片（`trigger/*`）。 */
   triggers: TriggerService
+  /** 跟随 SpecRune 任务的派生图（现场扫任务目录，不落盘）。 */
+  follow: FollowPort
+  /** 会话事件查询（可选）：派生图「继续」时读 `--step`。 */
+  sessionQuery?: () => SessionQueryLike | undefined
   /** 进会话：能选的预设与模型、给新建的会话装模型（`host/agents`、`host/prepareSession`）。 */
   sessions: SessionPort
   /** 看 DSH 的 skill（选 Skill、预览 SKILL.md 用）；没给就当没装 skill 服务。 */

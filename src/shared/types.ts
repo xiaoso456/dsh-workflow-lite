@@ -793,6 +793,10 @@ export interface WorkflowEntry {
   runState?: true
   /** 本机给它打的标签（有才给；存在 `tags.json`，不在工作流文件里，见 `shared/tags.ts`）。 */
   tags?: string[]
+  /** 图的来源：缺省 = 磁盘上的文件图；`'specrune'` = 跟随任务现场生成的派生图。 */
+  source?: 'specrune'
+  /** 派生图来自哪个工作区（列表分组用；文件图没有）。 */
+  workspace?: string
 }
 
 /** 工作流的一个版本（`versions/<图名>/<序号>.json`）。 */

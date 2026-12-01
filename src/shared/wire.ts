@@ -36,6 +36,7 @@ import type {
   SkillPreviewResponse,
 } from './skillPack.ts'
 import type { PluginConfigView, PluginConfigWrite } from './wire/config.ts'
+import type { FollowControlRequest, FollowControlResponse } from './wire/follow.ts'
 import type {
   GraphCreateRequest,
   GraphCreateResponse,
@@ -214,6 +215,7 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'graph/nodeTemplateDraft',
   'graph/nodeTemplateSave',
   'graph/nodeTemplateDelete',
+  'follow/control',
   'plan/build',
   'run/list',
   'run/load',
@@ -347,6 +349,7 @@ export interface WorkflowLiteRpcMap {
     args: GraphNodeTemplateDeleteRequest
     result: GraphNodeTemplateDeleteResponse
   }
+  'follow/control': { args: FollowControlRequest; result: FollowControlResponse }
   'plan/build': { args: PlanBuildRequest; result: PlanBuildResponse }
   'run/list': { args: RunListRequest; result: RunListResponse }
   'run/load': { args: RunLoadRequest; result: RunLoadResponse }

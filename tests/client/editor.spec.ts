@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   type Action,
+  canEdit,
   type EditorState,
   initialState,
   isDirty,
@@ -602,5 +603,46 @@ describe('记忆', () => {
       items: [{ kind: 'folder', value: '{memory}/g-a' }],
     })
     expect(plain.doc?.edges[0]?.data).toEqual({ update: true })
+  })
+})
+
+describe('派生图只读（R1-7）', () => {
+  const doc: WorkflowDocument = {
+    nodes: [node('a')],
+    edges: [],
+    viewport: { x: 0, y: 0, zoom: 1 },
+  }
+
+  it('loaded 带 readOnly：画布进只读态，canEdit 为假', () => {
+    const state = reduce(initialState, {
+      type: 'loaded',
+      name: '跟随图',
+      doc,
+      baseHash: '',
+      problems: [],
+      readOnly: true,
+    })
+    expect(state.readOnly).toBe(true)
+    expect(canEdit(state)).toBe(false)
+  })
+
+  it('文件图（不带 readOnly）仍可编辑；切回文件图恢复可编辑', () => {
+    const follow = reduce(initialState, {
+      type: 'loaded',
+      name: '跟随图',
+      doc,
+      baseHash: '',
+      problems: [],
+      readOnly: true,
+    })
+    const file = reduce(follow, {
+      type: 'loaded',
+      name: '我的图',
+      doc,
+      baseHash: '',
+      problems: [],
+    })
+    expect(file.readOnly).toBe(false)
+    expect(canEdit(file)).toBe(true)
   })
 })

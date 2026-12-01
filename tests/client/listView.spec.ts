@@ -7,6 +7,7 @@ import {
   NO_TAG,
   tagCatalog,
   updatedBucket,
+  WORKFLOW_GROUPS,
   WORKFLOW_SWITCHER_VIEW,
   WORKFLOW_VIEW,
   withTags,
@@ -168,5 +169,43 @@ describe('工作流页与画布快搜', () => {
     ])
     expect(withTags(mixed, ['daily', '写作']).map((w) => w.name)).toEqual(['周报', '日报'])
     expect(withTags(mixed, [])).toHaveLength(4)
+  })
+})
+
+describe('按来源分组（我的工作流 / 跟随任务）', () => {
+  const mine: WorkflowEntry = { name: '我的图', nodeCount: 1, updatedAt: 1 }
+  const follow: WorkflowEntry = {
+    name: '跟随图',
+    nodeCount: 2,
+    updatedAt: 2,
+    source: 'specrune',
+    workspace: '/repo',
+  }
+
+  it('分组维度里有「按来源」', () => {
+    expect(WORKFLOW_GROUPS).toContain('source')
+  })
+
+  it('文件图归「我的工作流」、派生图归「跟随任务」，我的在前', () => {
+    const spec = workflowListSpec(1)
+    expect(spec.keys.source(mine)).toEqual(['mine'])
+    expect(spec.keys.source(follow)).toEqual(['follow'])
+    const arranged = arrangeList(
+      [follow, mine],
+      { group: 'source', sort: 'name', show: 'all' },
+      spec,
+    )
+    expect(
+      arranged.groups.map((group) => [group.key, group.entries.map((entry) => entry.name)]),
+    ).toEqual([
+      ['mine', ['我的图']],
+      ['follow', ['跟随图']],
+    ])
+  })
+
+  it('没有 source 字段的一律算「我的工作流」', () => {
+    expect(workflowListSpec(1).keys.source({ name: 'x', nodeCount: 0, updatedAt: 0 })).toEqual([
+      'mine',
+    ])
   })
 })

@@ -34,6 +34,7 @@ import type { TagColors } from './TagMark.tsx'
 export type WorkflowGroupKey = Exclude<WorkflowGroupBy, 'none'>
 
 const GROUP: Record<WorkflowGroupBy, { label: LocaleKey; icon: IconName }> = {
+  source: { label: 'hub.wfGroup.source', icon: 'overview' },
   tag: { label: 'hub.wfGroup.tag', icon: 'tag' },
   trigger: { label: 'hub.wfGroup.trigger', icon: 'bolt' },
   updated: { label: 'hub.wfGroup.updated', icon: 'clock' },
@@ -172,6 +173,9 @@ export function workflowGroupFace(
   group: ListGroup<WorkflowEntry, WorkflowGroupKey>,
   colors: TagColors,
 ): GroupFace {
+  if (group.by === 'source') {
+    return { label: t(group.key === 'follow' ? 'hub.wfSource.follow' : 'hub.wfSource.mine') }
+  }
   if (group.by === 'trigger') {
     return {
       label: t(group.key === 'with' ? 'hub.wfBucket.withTrigger' : 'hub.wfBucket.noTrigger'),

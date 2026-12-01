@@ -61,6 +61,7 @@ import type { TagColors } from './TagMark.tsx'
 import { TagRow } from './Tags.tsx'
 import { WorkflowHead } from './WorkflowHead.tsx'
 import { WorkflowList } from './WorkflowList.tsx'
+import type { FollowAction } from './WorkflowRow.tsx'
 import detail from './workflowDetail.module.css'
 import { WORKFLOW_GLYPH } from './workflowGlyphs.ts'
 import { arrangeWorkflows, filterLabel, toggleTag, workflowSections } from './workflowView.tsx'
@@ -219,6 +220,31 @@ export function HubWorkflows(props: {
   // 换了一张：几样数字换了长短，后面那几样滑过去。
   const factRow = useRowSlide()
 
+  /** 派生图上的暂停 / 继续：交给 host 落在这个会话上（暂停 = agent.cancel，继续 = 发消息）。 */
+  const onFollow = useCallback(
+    (entry: WorkflowEntry, action: FollowAction): void => {
+      const session = props.scope.session
+      if (session === undefined) {
+        props.onNotice(t('hub.followNoSession'), 'error')
+        return
+      }
+      void (async () => {
+        try {
+          const result = await rpc.call('follow/control', {
+            action,
+            workflow: entry.name,
+            session,
+          })
+          props.onNotice(result.message)
+          await load(entry.name)
+        } catch (error) {
+          props.onNotice(errorMessage(error), 'error')
+        }
+      })()
+    },
+    [rpc, props.scope.session, props.onNotice, load, t],
+  )
+
   if (workflows === null) {
     return <Skeleton label={t('hub.loading')} />
   }
@@ -372,6 +398,7 @@ export function HubWorkflows(props: {
           colors={tagColors}
           renameTag={renameTag}
           deleteTag={deleteTag}
+          onFollow={onFollow}
           onPick={(name, group) => {
             // 先把那张的版本读好再换：右栏不先空一下（最多等一小会儿）。
             const revision = ++pickRevision.current

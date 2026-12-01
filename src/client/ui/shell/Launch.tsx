@@ -47,6 +47,8 @@ export interface LaunchProps {
   onPreview(): void
   /** `null` = 新建会话执行。 */
   onRun(session: string | null): void
+  /** 派生图（跟随 SpecRune 任务）：执行换成暂停 / 继续（`blocked === 'launch.followOnly'` 时用）。 */
+  follow?: { onPause(): void; onResume(): void }
 }
 
 export function Launch(props: LaunchProps): React.JSX.Element {
@@ -71,6 +73,8 @@ export function Launch(props: LaunchProps): React.JSX.Element {
         ? t('launch.runNew')
         : t('launch.runHere')
   const runDisabled = props.empty || props.blocked !== null || props.starting
+  /** 派生图：执行不可用，顶栏给暂停 / 继续（R1-8）。 */
+  const followMode = props.blocked === 'launch.followOnly' && props.follow !== undefined
   const chosen = hasSessionChoice(props.newChoice)
   const catalog = useAgentCatalog(open && chosen ? props.agents : undefined)
   const summary = chosen ? choiceSummary(t, catalog, props.newChoice) : ''
@@ -93,114 +97,139 @@ export function Launch(props: LaunchProps): React.JSX.Element {
         <Icon name="eye" size={16} />
       </button>
       <span className={ui.divider} />
-      <Popover
-        open={open}
-        onClose={close}
-        align="end"
-        label={t('launch.pick')}
-        className={css.picker}
-        trigger={
-          <div className={css.run} data-disabled={runDisabled} data-opened={open}>
-            <button
-              type="button"
-              className={css.runMain}
-              data-wl-tip={runTip}
-              aria-label={runTip}
-              data-testid="wl-run-start"
-              data-busy={props.starting}
-              // 不能点时也要看得到原因：灰掉但保留悬停提示。
-              aria-disabled={runDisabled}
-              onClick={() => {
-                if (runDisabled) return
-                if (props.canCreate) run(null)
-                else if (props.session !== undefined) run(props.session)
-              }}
-            >
-              <SwapIcon name={props.starting ? 'reload' : 'play'} size={13} />
-              <span className={css.runText}>{t('launch.run')}</span>
-            </button>
-            <button
-              type="button"
-              className={css.runMore}
-              data-wl-tip={t('launch.pick')}
-              aria-label={t('launch.pick')}
-              aria-expanded={open}
-              aria-haspopup="dialog"
-              data-testid="wl-run-more"
-              aria-disabled={runDisabled}
-              onClick={() => {
-                if (runDisabled) return
-                if (open) close()
-                else setOpen(true)
-              }}
-            >
-              <Icon name="chevronDown" size={14} />
-            </button>
+      {followMode ? (
+        <div className={css.run} data-testid="wl-follow-controls">
+          <button
+            type="button"
+            className={css.runMain}
+            data-wl-tip={t('hub.followPause')}
+            data-testid="wl-follow-pause"
+            onClick={() => props.follow?.onPause()}
+          >
+            <Icon name="pause" size={13} />
+            <span className={css.runText}>{t('hub.followPause')}</span>
+          </button>
+          <button
+            type="button"
+            className={css.runMore}
+            data-wl-tip={t('hub.followResume')}
+            aria-label={t('hub.followResume')}
+            data-testid="wl-follow-resume"
+            onClick={() => props.follow?.onResume()}
+          >
+            <Icon name="play" size={14} />
+          </button>
+        </div>
+      ) : (
+        <Popover
+          open={open}
+          onClose={close}
+          align="end"
+          label={t('launch.pick')}
+          className={css.picker}
+          trigger={
+            <div className={css.run} data-disabled={runDisabled} data-opened={open}>
+              <button
+                type="button"
+                className={css.runMain}
+                data-wl-tip={runTip}
+                aria-label={runTip}
+                data-testid="wl-run-start"
+                data-busy={props.starting}
+                // 不能点时也要看得到原因：灰掉但保留悬停提示。
+                aria-disabled={runDisabled}
+                onClick={() => {
+                  if (runDisabled) return
+                  if (props.canCreate) run(null)
+                  else if (props.session !== undefined) run(props.session)
+                }}
+              >
+                <SwapIcon name={props.starting ? 'reload' : 'play'} size={13} />
+                <span className={css.runText}>{t('launch.run')}</span>
+              </button>
+              <button
+                type="button"
+                className={css.runMore}
+                data-wl-tip={t('launch.pick')}
+                aria-label={t('launch.pick')}
+                aria-expanded={open}
+                aria-haspopup="dialog"
+                data-testid="wl-run-more"
+                aria-disabled={runDisabled}
+                onClick={() => {
+                  if (runDisabled) return
+                  if (open) close()
+                  else setOpen(true)
+                }}
+              >
+                <Icon name="chevronDown" size={14} />
+              </button>
+            </div>
+          }
+        >
+          {props.canCreate && (
+            <>
+              <button
+                type="button"
+                className={cx(ui.menuItem, css.newSession)}
+                data-testid="wl-run-new"
+                onClick={() => run(null)}
+              >
+                <Icon name="plus" size={15} />
+                <span className={css.newText}>
+                  <span className={ui.menuLabel}>{t('launch.newSession')}</span>
+                  {summary !== '' && (
+                    <span className={css.newChoice} data-testid="wl-run-new-choice">
+                      {summary}
+                    </span>
+                  )}
+                </span>
+                <span className={ui.menuMeta}>{t('launch.default')}</span>
+              </button>
+              <div className={ui.menuSep} />
+            </>
+          )}
+          <div className={ui.menuSearch}>
+            <Icon name="search" size={14} />
+            <input
+              className={ui.menuSearchInput}
+              value={query}
+              placeholder={t('launch.search')}
+              aria-label={t('launch.search')}
+              data-testid="wl-run-search"
+              // biome-ignore lint/a11y/noAutofocus: 打开就是为了找一个会话
+              autoFocus
+              onChange={(event) => setQuery(event.currentTarget.value)}
+            />
           </div>
-        }
-      >
-        {props.canCreate && (
-          <>
-            <button
-              type="button"
-              className={cx(ui.menuItem, css.newSession)}
-              data-testid="wl-run-new"
-              onClick={() => run(null)}
-            >
-              <Icon name="plus" size={15} />
-              <span className={css.newText}>
-                <span className={ui.menuLabel}>{t('launch.newSession')}</span>
-                {summary !== '' && (
-                  <span className={css.newChoice} data-testid="wl-run-new-choice">
-                    {summary}
-                  </span>
-                )}
-              </span>
-              <span className={ui.menuMeta}>{t('launch.default')}</span>
-            </button>
-            <div className={ui.menuSep} />
-          </>
-        )}
-        <div className={ui.menuSearch}>
-          <Icon name="search" size={14} />
-          <input
-            className={ui.menuSearchInput}
-            value={query}
-            placeholder={t('launch.search')}
-            aria-label={t('launch.search')}
-            data-testid="wl-run-search"
-            // biome-ignore lint/a11y/noAutofocus: 打开就是为了找一个会话
-            autoFocus
-            onChange={(event) => setQuery(event.currentTarget.value)}
-          />
-        </div>
-        {chosen && <p className={css.keepNote}>{t('session.launchNote')}</p>}
-        <div className={css.list} role="listbox" aria-label={t('launch.pick')}>
-          {filtered.length === 0 && <p className={ui.menuEmpty}>{t('launch.none')}</p>}
-          {filtered.map((row) => (
-            <button
-              key={row.id}
-              type="button"
-              role="option"
-              aria-selected={row.id === props.session}
-              className={ui.menuItem}
-              data-value={row.id}
-              data-testid="wl-run-session"
-              onClick={() => run(row.id)}
-            >
-              <span className={css.sessionDot} data-running={row.running} />
-              <span className={ui.menuLabel}>{row.title}</span>
-              <span className={ui.menuMeta}>
-                {row.id === props.session
-                  ? t('launch.here')
-                  : row.running
-                    ? t('launch.running')
-                    : shortTime(row.updatedAt)}
-              </span>
-            </button>
-          ))}
-        </div>
-      </Popover>
+          {chosen && <p className={css.keepNote}>{t('session.launchNote')}</p>}
+          <div className={css.list} role="listbox" aria-label={t('launch.pick')}>
+            {filtered.length === 0 && <p className={ui.menuEmpty}>{t('launch.none')}</p>}
+            {filtered.map((row) => (
+              <button
+                key={row.id}
+                type="button"
+                role="option"
+                aria-selected={row.id === props.session}
+                className={ui.menuItem}
+                data-value={row.id}
+                data-testid="wl-run-session"
+                onClick={() => run(row.id)}
+              >
+                <span className={css.sessionDot} data-running={row.running} />
+                <span className={ui.menuLabel}>{row.title}</span>
+                <span className={ui.menuMeta}>
+                  {row.id === props.session
+                    ? t('launch.here')
+                    : row.running
+                      ? t('launch.running')
+                      : shortTime(row.updatedAt)}
+                </span>
+              </button>
+            ))}
+          </div>
+        </Popover>
+      )}
     </div>
   )
 }

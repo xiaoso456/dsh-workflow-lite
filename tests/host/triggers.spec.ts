@@ -29,6 +29,7 @@ import {
   followWorkflows,
   wakeOnGraphWrites,
 } from '../../src/host/triggers/graphs.ts'
+import { SKIP_FOLLOW } from '../../src/host/triggers/launcher.ts'
 import { OwnerLock } from '../../src/host/triggers/owner.ts'
 import type { LiveRuntime, LiveSpec, RuntimeEvents } from '../../src/host/triggers/runtime.ts'
 import { LATE_MS, TriggerService } from '../../src/host/triggers/service.ts'
@@ -84,6 +85,7 @@ const sessions: SessionPort = {
     if (gone.has(session)) throw new Error('会话不存在')
     sent.push({ session, text })
   },
+  stop: async () => {},
   prepare: async () => [],
   catalog: async () => ({ presets: [], providers: [], failures: [], modelSelectable: null }),
 }
@@ -111,8 +113,13 @@ async function claim(
   states.set(instance, status === undefined ? {} : { status, at: clock })
 }
 
-function service(pid = 100, alive: (pid: number) => boolean = () => true): TriggerService {
+function service(
+  pid = 100,
+  alive: (pid: number) => boolean = () => true,
+  extra: { isFollow?: (name: string) => Promise<boolean> } = {},
+): TriggerService {
   return new TriggerService({
+    ...(extra.isFollow === undefined ? {} : { isFollow: extra.isFollow }),
     dataDir: () => dataDir,
     store,
     graphs: createTriggerGraphs(repository),
@@ -1291,6 +1298,21 @@ describe('常驻触发源', () => {
       },
     })
     expect((await triggers.list('patrol')).triggers[0]).toMatchObject({ state: 'restarting', line })
+  })
+
+  it('跟随任务的派生图不投递：TriggerService 把 isFollow 交给 launcher（R1-5）', async () => {
+    await saveGraph('patrol', listen())
+    const triggers = service(100, () => true, { isFollow: async (name) => name === 'patrol' })
+    const on = await set(triggers, { workspace, enabled: true })
+    expect(on.ok).toBe(true)
+    await own(triggers)
+    live.events?.deliver(ref(), { info: 'x', count: 1 })
+    await triggers.settled()
+    expect(sent).toHaveLength(0)
+    expect((await triggers.history('patrol'))[0]).toMatchObject({
+      outcome: 'skipped',
+      reason: SKIP_FOLLOW,
+    })
   })
 
   it('进来的内容发进会话：带上背景信息、合并了几次；记录的渠道是监听程序', async () => {
