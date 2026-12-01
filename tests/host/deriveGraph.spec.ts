@@ -1,6 +1,6 @@
 /**
- * `deriveGraph`：从任务事实现场生成派生图（只画已触发步骤、预设映射、资源读写边、位置、
- * 图名清洗与冲突）。
+ * `deriveGraph`：从任务事实现场生成派生图（只画已触发或按阶段补全的步骤、预设映射、
+ * 资源读写边、位置、图名清洗与冲突）。
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -15,6 +15,7 @@ import {
   type TaskFact,
   workflowNameFor,
 } from '../../src/host/deriveGraph.ts'
+import type { WorkflowStep } from '../../src/host/workflowSteps.ts'
 import { presetAppearance } from '../../src/shared/appearance.ts'
 import { NODE_TYPE, RESOURCE_TYPE, type StepNode } from '../../src/shared/types.ts'
 
@@ -58,25 +59,149 @@ describe('shownSteps', () => {
     { id: '2.2', title: 'Review' },
     { id: '3.4', title: 'Wrap-up' },
   ]
+  const ids = (steps: readonly WorkflowStep[]): string[] => steps.map((step) => step.id)
 
-  it('只留已触发的步骤，按 workflow.md 顺序（不按触发顺序）', () => {
-    expect(shownSteps(workflow, ['2.2', '1.1'], 'execute').map((step) => step.id)).toEqual([
-      '1.1',
-      '2.2',
-    ])
-    expect(shownSteps(workflow, ['9.9'], 'execute').map((step) => step.id)).toEqual(['2.1'])
+  it('有已触发的步骤：只画它们，按 workflow.md 顺序（不按触发顺序）', () => {
+    expect(ids(shownSteps(workflow, ['2.2', '1.1'], 'execute'))).toEqual(['1.1', '2.2'])
+    // 任务完成也一样：有触发集合就不按阶段补全（验收 4）。
+    expect(ids(shownSteps(workflow, ['2.2', '1.1'], 'finish'))).toEqual(['1.1', '2.2'])
   })
 
-  it('一步都没触发：按当前阶段回退第一步（plan→1.1、execute→2.1、finish→3.4）', () => {
-    expect(shownSteps(workflow, [], 'plan').map((step) => step.id)).toEqual(['1.1'])
-    expect(shownSteps(workflow, [], 'execute').map((step) => step.id)).toEqual(['2.1'])
-    expect(shownSteps(workflow, [], 'finish').map((step) => step.id)).toEqual(['3.4'])
+  it('触发集合里全是步骤表外的编号：按「一步都没触发」处理', () => {
+    expect(ids(shownSteps(workflow, ['9.9'], 'execute'))).toEqual(['1.0', '1.1', '1.2', '2.1'])
+  })
+
+  it('plan + 空触发：规划阶段（`1.` 前缀）的全部步骤', () => {
+    expect(ids(shownSteps(workflow, [], 'plan'))).toEqual(['1.0', '1.1', '1.2'])
+  })
+
+  it('execute + 空触发：从 1.0 到 execute 的第一个步骤（2.1），不预绘之后的步骤', () => {
+    expect(ids(shownSteps(workflow, [], 'execute'))).toEqual(['1.0', '1.1', '1.2', '2.1'])
+  })
+
+  it('finish + 空触发：全部步骤（任务完成，流程图完整）', () => {
+    expect(ids(shownSteps(workflow, [], 'finish'))).toEqual([
+      '1.0',
+      '1.1',
+      '1.2',
+      '2.1',
+      '2.2',
+      '3.4',
+    ])
   })
 
   it('阶段第一步不在表里时按同阶段前缀回落；没有步骤时回空', () => {
     const withoutFirst = [{ id: '2.3', title: 'Fix' }]
-    expect(shownSteps(withoutFirst, [], 'execute').map((step) => step.id)).toEqual(['2.3'])
+    expect(ids(shownSteps(withoutFirst, [], 'execute'))).toEqual(['2.3'])
     expect(shownSteps([], [], 'plan')).toEqual([])
+    expect(shownSteps([], [], 'finish')).toEqual([])
+  })
+})
+
+describe('任务完成（finish + 空触发）：补全完整流程', () => {
+  /** 真实的 14 个 SpecRune 步骤（`.specrune/workflow.md` 的顺序）。 */
+  const fullWorkflow: WorkflowStep[] = [
+    { id: '1.0', title: 'Create task' },
+    { id: '1.1', title: 'Requirement exploration' },
+    { id: '1.2', title: 'Research' },
+    { id: '1.3', title: 'Configure context' },
+    { id: '1.4', title: 'Activate task' },
+    { id: '1.5', title: 'Completion criteria' },
+    { id: '2.1', title: 'Implement' },
+    { id: '2.2', title: 'Review — fresh check' },
+    { id: '2.3', title: 'Fix findings and re-review' },
+    { id: '2.4', title: 'Rollback' },
+    { id: '3.1', title: 'Debug retrospective' },
+    { id: '3.2', title: 'Spec update' },
+    { id: '3.3', title: 'Commit changes' },
+    { id: '3.4', title: 'Wrap-up reminder' },
+  ]
+
+  it('14 步 + 4 个资源 + 完整边（链 / 分支 / 回环 / 读写）', async () => {
+    await write('prd.md', 'design.md', 'implement.md', 'review.md')
+    const finished = task({ phase: 'finish', status: 'completed' })
+    const document = deriveDocument({
+      task: finished,
+      steps: shownSteps(fullWorkflow, [], finished.phase),
+    })
+
+    expect(document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)).toEqual(
+      fullWorkflow.map((step) => step.id),
+    )
+    expect(
+      document.nodes.filter((node) => node.type === RESOURCE_TYPE).map((node) => node.id),
+    ).toEqual(['task-prd', 'task-design', 'task-implement', 'task-review'])
+    expect(document.edges.map((edge) => edge.id)).toEqual([
+      // 相邻步骤连成链；2.2→2.3 带 fail 条件。
+      '1.0->1.1',
+      '1.1->1.2',
+      '1.2->1.3',
+      '1.3->1.4',
+      '1.4->1.5',
+      '1.5->2.1',
+      '2.1->2.2',
+      '2.2->2.3#fail',
+      '2.3->2.4',
+      '2.4->3.1',
+      '3.1->3.2',
+      '3.2->3.3',
+      '3.3->3.4',
+      // 回环与通过分支。
+      '2.3->2.1',
+      '2.2->3.2#pass',
+      // 资源读写：1.1 写三份、2.1 读它们、2.2 写 review、2.3 读。
+      '1.1->task-prd',
+      '1.1->task-design',
+      '1.1->task-implement',
+      'task-prd->2.1',
+      'task-design->2.1',
+      'task-implement->2.1',
+      '2.2->task-review',
+      'task-review->2.3',
+    ])
+    expect(document.edges.find((edge) => edge.id === '2.2->2.3#fail')?.data).toEqual({
+      when: 'fail',
+    })
+    expect(document.edges.find((edge) => edge.id === '2.2->3.2#pass')?.data).toEqual({
+      when: 'pass',
+    })
+  })
+
+  it('execute + 空触发：只到 2.1，2.2 及之后不画', () => {
+    const running = task({ phase: 'execute' })
+    const document = deriveDocument({
+      task: running,
+      steps: shownSteps(fullWorkflow, [], running.phase),
+    })
+    const shown = document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)
+    expect(shown).toEqual(['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '2.1'])
+    expect(shown).not.toContain('2.2')
+    expect(document.edges.map((edge) => edge.id)).toEqual([
+      '1.0->1.1',
+      '1.1->1.2',
+      '1.2->1.3',
+      '1.3->1.4',
+      '1.4->1.5',
+      '1.5->2.1',
+    ])
+  })
+
+  it('plan + 空触发：只画规划阶段的 6 步', () => {
+    const planning = task({ phase: 'plan', status: 'planning' })
+    const document = deriveDocument({
+      task: planning,
+      steps: shownSteps(fullWorkflow, [], planning.phase),
+    })
+    expect(document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)).toEqual(
+      ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'],
+    )
+    expect(document.edges.map((edge) => edge.id)).toEqual([
+      '1.0->1.1',
+      '1.1->1.2',
+      '1.2->1.3',
+      '1.3->1.4',
+      '1.4->1.5',
+    ])
   })
 })
 

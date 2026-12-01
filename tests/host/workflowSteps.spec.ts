@@ -314,10 +314,15 @@ describe('readTriggeredSteps', () => {
     readSession: async () => events,
   })
 
-  const call = (command: string, name = 'bash'): unknown => ({
+  const call = (command: string, name = 'bash', time?: number): unknown => ({
     type: 'tool/call',
+    ...(time === undefined ? {} : { time }),
     data: { name, arguments: JSON.stringify({ command }) },
   })
+
+  /** 带时间戳的 `--step` 调用（子代理的任务归属按事件 `time` 判，见 R1-1）。 */
+  const stepCall = (step: string, time: number): unknown =>
+    call(`specrune context --mode phase --step ${step}`, 'bash', time)
 
   it('收集全部已触发的步骤：去重、按发生顺序', async () => {
     const events = [
@@ -404,5 +409,220 @@ describe('readTriggeredSteps', () => {
     }
     expect(await readTriggeredSteps(broken, 's')).toEqual([])
     expect(await readTriggeredSteps({ readSession: async () => undefined }, 's')).toEqual([])
+  })
+
+  /** 血缘节点（`SessionLineageNode`）：`{ session: { header: { id } }, descendants }`。 */
+  const node = (id: string, descendants: unknown[] = [], createdAt?: number): unknown => ({
+    session: { header: createdAt === undefined ? { id } : { id, createdAt } },
+    descendants,
+  })
+
+  /** 会话 → 它的事件；没给这个会话的 `readSession` 会抛（模拟会话读不到）。 */
+  const traced = (
+    sessions: Record<string, unknown[]>,
+    descendants: unknown[],
+    options: { traceError?: boolean } = {},
+  ): SessionQueryLike => ({
+    readSession: async (id) => {
+      const events = sessions[id]
+      if (events === undefined) throw new Error('会话不在')
+      return events
+    },
+    traceSession: async () => {
+      if (options.traceError === true) throw new Error('血缘成环')
+      return { descendants }
+    },
+  })
+
+  it('子代理会话的 --step 并进主会话：取并集、去重', async () => {
+    const query = traced(
+      {
+        'session-a': [
+          call('specrune task create --title 演示任务'),
+          call('specrune context --mode phase --step 1.1'),
+        ],
+        'session-child': [
+          call('specrune context --mode phase --step 1.1'),
+          call('specrune context --mode phase --step 2.1'),
+        ],
+      },
+      [node('session-child')],
+    )
+    expect(await readTriggeredSteps(query, 'session-a')).toEqual(['1.1', '2.1'])
+  })
+
+  it('主会话一步都没跑：子代理跑的步骤也画得出来（验收 5）', async () => {
+    const query = traced(
+      {
+        'session-a': [
+          call('specrune task create --title 演示任务'),
+          call('specrune task start 12-01-demo'),
+        ],
+        'session-child': [call('specrune context --mode phase --step 2.1')],
+      },
+      [node('session-child')],
+    )
+    expect(await readTriggeredSteps(query, 'session-a')).toEqual(['2.1'])
+  })
+
+  it('子代理再派子代理：整棵 descendants 树都聚合', async () => {
+    const query = traced(
+      {
+        'session-a': [call('specrune task create --title 演示任务')],
+        'session-child': [call('specrune context --mode phase --step 2.1')],
+        'session-grandchild': [call('specrune context --mode phase --step 2.2')],
+      },
+      [node('session-child', [node('session-grandchild')])],
+    )
+    expect(await readTriggeredSteps(query, 'session-a')).toEqual(['2.1', '2.2'])
+  })
+
+  it('子会话读不到：跳过它，主会话的步骤照常', async () => {
+    const query = traced(
+      {
+        'session-a': [
+          call('specrune task create --title 演示任务'),
+          call('specrune context --mode phase --step 1.1'),
+        ],
+      },
+      [node('session-missing')],
+    )
+    expect(await readTriggeredSteps(query, 'session-a')).toEqual(['1.1'])
+  })
+
+  it('追踪失败 / 没有 traceSession / 节点形状不对：只读主会话，不抛', async () => {
+    const sessions = {
+      'session-a': [
+        call('specrune task create --title 演示任务'),
+        call('specrune context --mode phase --step 1.1'),
+      ],
+    }
+    const withTrace = (traceSession: SessionQueryLike['traceSession']): SessionQueryLike => ({
+      readSession: async () => sessions['session-a'],
+      ...(traceSession === undefined ? {} : { traceSession }),
+    })
+    expect(
+      await readTriggeredSteps(
+        traced(sessions, [node('session-child')], { traceError: true }),
+        'session-a',
+      ),
+    ).toEqual(['1.1'])
+    // 旧适配器没有 traceSession：只读主会话。
+    expect(await readTriggeredSteps(withTrace(undefined), 'session-a')).toEqual(['1.1'])
+    // descendants 不是数组、节点没有会话 id、返回形状不对：都不影响主会话。
+    expect(
+      await readTriggeredSteps(
+        withTrace(async () => ({ descendants: [{ session: {} }, null] })),
+        'session-a',
+      ),
+    ).toEqual(['1.1'])
+    expect(
+      await readTriggeredSteps(
+        withTrace(async () => undefined),
+        'session-a',
+      ),
+    ).toEqual(['1.1'])
+    expect(
+      await readTriggeredSteps(
+        withTrace(async () => ({ descendants: 'nope' })),
+        'session-a',
+      ),
+    ).toEqual(['1.1'])
+  })
+
+  // 子代理没有自己的 `task create`：只有主会话最近一次任务命令的 `time` 能证明它的 `--step`
+  // 属于本任务（R1-1）。`traceSession` 返回的是**有史以来**的全部 descendants，不按任务过滤。
+  describe('子代理的任务归属（R1-1）', () => {
+    it('主会话换了任务：旧子会话的 --step 不并入', async () => {
+      const query = traced(
+        {
+          'session-a': [
+            call('specrune task create --title 新任务', 'bash', 1000),
+            stepCall('2.1', 1100),
+          ],
+          // 旧任务的子代理：跑过 2.3 / 1.4，都早于本任务起点。
+          'session-old': [stepCall('2.3', 500), stepCall('1.4', 600)],
+          // 本任务的子代理：建任务之后派出去，跑了 2.2。
+          'session-new': [stepCall('2.2', 1200)],
+        },
+        [node('session-old', [], 500), node('session-new', [], 1050)],
+      )
+      expect(await readTriggeredSteps(query, 'session-a')).toEqual(['2.1', '2.2'])
+    })
+
+    it('创建时间挡不住时按事件时间判：旧任务的 --step 仍不并入', async () => {
+      const query = traced(
+        {
+          'session-a': [
+            call('specrune task create --title 新任务', 'bash', 1000),
+            stepCall('2.1', 1100),
+          ],
+          // 同一个子会话里既有旧任务（500）也有本任务（1200）的 --step。
+          'session-child': [stepCall('2.3', 500), stepCall('2.2', 1200)],
+        },
+        // 没有 createdAt：预过滤放行，交给事件时间。
+        [node('session-child')],
+      )
+      expect(await readTriggeredSteps(query, 'session-a')).toEqual(['2.1', '2.2'])
+    })
+
+    it('子会话自己的 task create 更晚：只收它自己的边界之后', async () => {
+      const query = traced(
+        {
+          'session-a': [call('specrune task create --title 新任务', 'bash', 1000)],
+          'session-child': [
+            stepCall('1.1', 1100),
+            call('specrune task create --title 子任务', 'bash', 1200),
+            stepCall('2.2', 1300),
+          ],
+        },
+        [node('session-child', [], 1050)],
+      )
+      expect(await readTriggeredSteps(query, 'session-a')).toEqual(['2.2'])
+    })
+
+    it('子会话自己的 task create 更早：仍按本任务起点过滤', async () => {
+      const query = traced(
+        {
+          'session-a': [call('specrune task create --title 新任务', 'bash', 1000)],
+          'session-child': [
+            call('specrune task create --title 旧任务', 'bash', 500),
+            stepCall('2.3', 600),
+            stepCall('2.2', 1200),
+          ],
+        },
+        // 没有 createdAt：预过滤放行，验证事件级起点取 max(子会话边界, 本任务起点)。
+        [node('session-child')],
+      )
+      expect(await readTriggeredSteps(query, 'session-a')).toEqual(['2.2'])
+    })
+
+    it('创建时间早于本任务起点的子会话：不读它的日志', async () => {
+      const reads: string[] = []
+      const query: SessionQueryLike = {
+        readSession: async (id) => {
+          reads.push(id)
+          return id === 'session-a'
+            ? [call('specrune task create --title 新任务', 'bash', 1000)]
+            : []
+        },
+        traceSession: async () => ({
+          descendants: [node('session-old', [], 500), node('session-new', [], 1500)],
+        }),
+      }
+      expect(await readTriggeredSteps(query, 'session-a')).toEqual([])
+      expect(reads).toEqual(['session-a', 'session-new'])
+    })
+
+    it('没有 time 的事件证明不了归属：不并入', async () => {
+      const query = traced(
+        {
+          'session-a': [call('specrune task create --title 新任务', 'bash', 1000)],
+          'session-child': [call('specrune context --mode phase --step 2.2')],
+        },
+        [node('session-child')],
+      )
+      expect(await readTriggeredSteps(query, 'session-a')).toEqual([])
+    })
   })
 })

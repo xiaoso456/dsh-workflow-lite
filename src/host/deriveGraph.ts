@@ -5,9 +5,9 @@
  * 资源来自任务目录里的产物文件，位置按顺序算。所以派生图没有文件，也不该有文件
  * （req:plugins/dsh-plugin-conventions#derived-not-persisted 是 SpecRune 侧的同一判据）。
  *
- * **图只画已触发的步骤，状态是动态的**：步骤集合随对话推进而增长，但当前步骤不进图结构
- * （进了图内容就随每一步变，实例的 planId 跟着变，等于每次推进都重建实例）。当前步骤由实例
- * 状态表达，见 `host/specruneTask.ts`。
+ * **图只画已触发（或按阶段补全）的步骤，状态是动态的**：步骤集合随对话推进而增长，但当前步骤
+ * 不进图结构（进了图内容就随每一步变，实例的 planId 跟着变，等于每次推进都重建实例）。当前
+ * 步骤由实例状态表达，见 `host/specruneTask.ts`。
  *
  * @module @xiaoso/dsh-workflow-lite/host/deriveGraph
  */
@@ -102,16 +102,29 @@ export const SPECRUNE_STEP_PRESETS: Readonly<Record<string, SpecruneStepPreset>>
   '3.4': { preset: 'report', label: '汇总', description: '写给人看的结论' },
 }
 
-/** 一步都还没触发时，按当前阶段显示的第一步（任务刚建立时避免空图）。 */
-const PHASE_FIRST_STEP: Record<TaskFact['phase'], string> = {
-  plan: '1.1',
-  execute: '2.1',
-  finish: '3.4',
+/** `execute` 阶段的第一个步骤：没有当前步骤时，图补到这里为止。 */
+const EXECUTE_FIRST_STEP = '2.1'
+
+/**
+ * 一步都没触发时，按阶段补全**已完成**的步骤：`finish` 是全部（任务完成，流程图完整）、
+ * `execute` 从 1.0 到该阶段第一个步骤（2.1）、`plan` 是规划阶段（`1.` 前缀）的全部。
+ * 进行中只补到能确定的进度，**不预绘未来步骤**。
+ *
+ * `execute` **不读当前步骤**：读得到当前步骤就说明会话里有 `--step`，触发集合非空、这张图只画
+ * 已触发的步骤——「到当前步骤」在这条分支上永远不可达（R1-2）。
+ */
+function completedSteps(steps: readonly WorkflowStep[], phase: TaskFact['phase']): WorkflowStep[] {
+  if (phase === 'finish') return [...steps]
+  if (phase === 'plan') return steps.filter((step) => step.id.startsWith('1.'))
+  const exact = steps.findIndex((step) => step.id === EXECUTE_FIRST_STEP)
+  // `workflow.md` 里没有 2.1 时退回该阶段的第一个步骤。
+  const end = exact >= 0 ? exact : steps.findIndex((step) => step.id.startsWith('2.'))
+  return end < 0 ? [] : steps.slice(0, end + 1)
 }
 
 /**
- * 派生图要显示的步骤：已触发的按 `workflow.md` 顺序过滤；一步都没触发时回退当前阶段的第一步，
- * **不预绘后续步骤**。
+ * 派生图要显示的步骤：有已触发的步骤时按 `workflow.md` 顺序只画它们（不回归）；一步都没触发时
+ * 按阶段补全已完成的步骤（见 {@link completedSteps}）。
  */
 export function shownSteps(
   steps: readonly WorkflowStep[],
@@ -121,13 +134,7 @@ export function shownSteps(
   const fired = new Set(triggered)
   const shown = steps.filter((step) => fired.has(step.id))
   if (shown.length > 0) return shown
-  const first = PHASE_FIRST_STEP[phase]
-  const exact = steps.find((step) => step.id === first)
-  if (exact !== undefined) return [exact]
-  const prefix = first.slice(0, first.indexOf('.') + 1)
-  const samePhase = steps.find((step) => step.id.startsWith(prefix))
-  const fallback = samePhase ?? steps[0]
-  return fallback === undefined ? [] : [fallback]
+  return completedSteps(steps, phase)
 }
 
 /** 特殊出边：审查未通过去修复、通过去更新规范。 */
@@ -248,11 +255,11 @@ function artifactNodes(task: TaskFact): { nodes: WorkflowNode[]; ids: Map<string
 }
 
 /**
- * 生成派生图：已触发的步骤排一列（`x=80`、间隔 132），任务产物排一列（`x=520`、间隔 256），
+ * 生成派生图：要画的步骤排一列（`x=80`、间隔 132），任务产物排一列（`x=520`、间隔 256），
  * 步骤链与资源读写边只在两端都存在时生成。
  *
  * @param input.task - 任务事实。
- * @param input.steps - 已触发（或按阶段回退）的步骤；空 = 只放一个「任务」节点，仍可打开看。
+ * @param input.steps - 已触发（或按阶段补全）的步骤；空 = 只放一个「任务」节点，仍可打开看。
  */
 export function deriveDocument(input: {
   task: TaskFact

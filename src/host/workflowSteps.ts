@@ -64,9 +64,13 @@ export function stepFromText(text: string): string | null {
  *
  * `readSession` 的真实返回是 `SessionLogSnapshot`（`{ session, inheritedEventCount, events }`），
  * 早先的实现假设是数组；这里按 `unknown` 收，两种形状都认（见 {@link sessionEvents}）。
+ *
+ * `traceSession` 可选：真实服务有（返回 `SessionLineageTrace`，`descendants` 是
+ * `{ session: { header: { id } }, descendants: [...] }` 的树），旧适配器没有就只读主会话。
  */
 export interface SessionQueryLike {
   readSession(id: string): Promise<unknown>
+  traceSession?(id: string): Promise<unknown>
 }
 
 /**
@@ -186,12 +190,113 @@ export async function readCurrentStep(
   }
 }
 
+/** 一个会话的事件与它自己的任务边界（`taskBoundary` 的下标，`-1` = 没有任务命令）。 */
+interface SessionLog {
+  events: readonly unknown[]
+  boundary: number
+}
+
+/** 读一个会话的事件与边界；读不到（服务不在、会话不在、格式变了）回 `null`。 */
+async function readSessionLog(
+  query: SessionQueryLike,
+  sessionId: string,
+): Promise<SessionLog | null> {
+  try {
+    const events = sessionEvents(await query.readSession(sessionId))
+    return events === null ? null : { events, boundary: taskBoundary(events) }
+  } catch {
+    return null
+  }
+}
+
+/** 事件的毫秒时间戳（`SessionEvent.time`）；没有就回 `null`。 */
+function eventTime(event: unknown): number | null {
+  if (typeof event !== 'object' || event === null) return null
+  const time = (event as { time?: unknown }).time
+  return typeof time === 'number' ? time : null
+}
+
 /**
- * 从会话事件里收集**已触发过的步骤**（去重、按首次触发顺序），只扫**本任务**范围内的事件。
+ * 日志里**本任务**范围内的 `--step`（去重、按首次触发顺序）。
  *
- * 边界是**最近一次 `specrune task create`（1.0）**；会话里没有 create 时退回最近一次
- * `specrune task start`（恢复已有任务）。**不能只认 `task start`**：1.4 的 `task start`
- * 晚于 1.1/1.3，只认它会把这两步排除，图从 3 步缩回 2 步（R1-1）。
+ * 起点取两者中较晚的：会话自己的任务边界（`task create` / `task start`）与本任务的起点时间
+ * `since`。**子代理会话一般没有自己的边界**（它不 `task create`），只有 `since` 能证明它的
+ * `--step` 属于本任务；没有 `time` 的事件证明不了，一律不收。
+ */
+function stepsFrom(log: SessionLog, since: number | null): string[] {
+  const own = log.boundary < 0 ? null : eventTime(log.events[log.boundary])
+  const floor = own === null ? since : since === null ? own : Math.max(own, since)
+  const seen = new Set<string>()
+  const steps: string[] = []
+  for (let index = log.boundary + 1; index < log.events.length; index += 1) {
+    const event = log.events[index] as { type?: unknown; data?: unknown }
+    if (event?.type !== 'tool/call') continue
+    const time = eventTime(event)
+    if (floor !== null && (time === null || time < floor)) continue
+    const text = commandText(event.data)
+    if (text === null) continue
+    const step = stepFromText(text)
+    if (step === null || seen.has(step)) continue
+    seen.add(step)
+    steps.push(step)
+  }
+  return steps
+}
+
+/** 血缘节点里的会话：`SessionRecord.header` 的 `id` 与 `createdAt`。 */
+function lineageSession(session: unknown): { id: string; createdAt: number | null } | null {
+  if (typeof session !== 'object' || session === null) return null
+  const header = (session as { header?: unknown }).header
+  if (typeof header !== 'object' || header === null) return null
+  const { id, createdAt } = header as { id?: unknown; createdAt?: unknown }
+  if (typeof id !== 'string' || id === '') return null
+  return { id, createdAt: typeof createdAt === 'number' ? createdAt : null }
+}
+
+/** `traceSession` 返回的 descendants 树里的全部会话（深度优先、按 id 去重）。 */
+function descendantSessions(trace: unknown): { id: string; createdAt: number | null }[] {
+  const found = new Map<string, { id: string; createdAt: number | null }>()
+  const walk = (nodes: unknown): void => {
+    if (!Array.isArray(nodes)) return
+    for (const node of nodes as ({ session?: unknown; descendants?: unknown } | null)[]) {
+      const session = lineageSession(node?.session)
+      if (session !== null && !found.has(session.id)) found.set(session.id, session)
+      walk(node?.descendants)
+    }
+  }
+  walk((trace as { descendants?: unknown } | null)?.descendants)
+  return [...found.values()]
+}
+
+/**
+ * 本任务派出去的子代理会话 id。
+ *
+ * `traceSession` 返回的是该会话**有史以来**的全部 descendants，所以先用创建时间挡掉早于本任务
+ * 起点的（它们只可能属于上一个任务）；挡不掉的再由 {@link stepsFrom} 按事件时间判一次。
+ * 服务不在、追踪失败（会话不在、血缘成环）回空数组——主会话的步骤照常可用。
+ */
+async function childSessionIds(
+  query: SessionQueryLike,
+  sessionId: string,
+  since: number | null,
+): Promise<string[]> {
+  if (query.traceSession === undefined) return []
+  try {
+    return descendantSessions(await query.traceSession(sessionId))
+      .filter((child) => since === null || child.createdAt === null || child.createdAt >= since)
+      .map((child) => child.id)
+  } catch {
+    return []
+  }
+}
+
+/**
+ * 从会话事件里收集**已触发过的步骤**（去重），只收**本任务**范围内的。
+ *
+ * 步骤分散在多个会话里：`specrune-implement` / `specrune-check` / `specrune-research` 是独立
+ * 子会话，它们的 `--step` 不在主会话事件里。所以主会话之外再并上 `traceSession` 追到的
+ * descendants——但只收主会话最近一次 `task create`（没有则 `task start`）之后的事件：子代理
+ * 没有自己的任务边界，不按时间认领就会把上一个任务的步骤画进来（R1-1）。
  *
  * 派生图按这个集合决定画哪些步骤（对话进行到哪画到哪）；顺序由调用方按 `workflow.md` 排。
  * 读不到（服务不在、会话不在、格式变了）回空数组。
@@ -201,24 +306,18 @@ export async function readTriggeredSteps(
   sessionId: string | undefined,
 ): Promise<string[]> {
   if (query === undefined || sessionId === undefined || sessionId === '') return []
-  try {
-    const events = sessionEvents(await query.readSession(sessionId))
-    if (events === null) return []
-    const begin = taskBoundary(events) + 1
-    const seen = new Set<string>()
-    const steps: string[] = []
-    for (let index = begin; index < events.length; index += 1) {
-      const event = events[index] as { type?: unknown; data?: unknown }
-      if (event?.type !== 'tool/call') continue
-      const text = commandText(event.data)
-      if (text === null) continue
-      const step = stepFromText(text)
-      if (step === null || seen.has(step)) continue
-      seen.add(step)
-      steps.push(step)
+  const main = await readSessionLog(query, sessionId)
+  if (main === null) return []
+  const since = main.boundary < 0 ? null : eventTime(main.events[main.boundary])
+  const steps = stepsFrom(main, since)
+  const children = await childSessionIds(query, sessionId, since)
+  // 子会话互不依赖：一起读，别串行等（67 个 descendants 时串行是几百毫秒）。
+  const logs = await Promise.all(children.map((child) => readSessionLog(query, child)))
+  for (const log of logs) {
+    if (log === null) continue
+    for (const step of stepsFrom(log, since)) {
+      if (!steps.includes(step)) steps.push(step)
     }
-    return steps
-  } catch {
-    return []
   }
+  return steps
 }

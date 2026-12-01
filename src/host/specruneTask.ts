@@ -1,15 +1,16 @@
 /**
  * dsh-workflow-lite — 消费 SpecRune 的 `specrune-task` 服务：任务出现时建**一次**派生实例，
- * 之后每次收到通知都重新读会话里已触发的步骤：图只画已触发的步骤、状态跟着推进
- * （图结构只随已触发步骤变，当前步骤由状态表达）。
+ * 之后每次收到通知都重新读会话里已触发的步骤：图只画已触发（或按阶段补全）的步骤、状态跟着
+ * 推进（图结构只随这些步骤变，当前步骤由状态表达）。
  *
  * 依赖方向：SpecRune provide、这里 inject（可选依赖）。对方不在时这段不执行，插件照常工作。
  * 派生实例只在内存里（见 `host/runs/derived.ts`）：不写图副本、不写状态文件、不占
  * `index.current[session]`。
  *
  * 图结构来自会话事件里的 `--step`（以本任务的 `task create` 为边界；没有 create 时退回
- * `task start`）；一步都没触发时回退任务事实的 `phase` 第一步。状态高亮另读最后一次
- * `--step`（`readCurrentStep`），两者互不替代：重复触发同一步、回环时「最后一次」与
+ * `task start`；子代理会话里的 `--step` 也算，见 `readTriggeredSteps`）；一步都没触发时按任务
+ * 事实的 `phase` 补全已完成的步骤（finish 全部、execute 到 2.1）。状态高亮另读主会话最后
+ * 一次 `--step`（`readCurrentStep`），两者互不替代：重复触发同一步、回环时「最后一次」与
  * 「首次触发顺序的最后一项」不是同一个步骤（R2-1）。
  *
  * @module @xiaoso/dsh-workflow-lite/host/specruneTask
@@ -107,8 +108,8 @@ export function followPatch(
  * 接线：`ctx.inject(['specrune-task'])` 订阅所有会话的任务变化。
  *
  * 每次通知都重新读已触发的步骤（SpecRune 每轮 assemble 都会推一次最新事实）：
- * `readSession` 是低频调用，换来的是同 phase 内步骤推进也能跟上。同一个图只 ensure 一次
- * 实例（内存里复用），图结构变了才换 document，状态只在 patch 变化时写。
+ * `readSession` 是低频调用（每轮每个相关会话一次），换来的是同 phase 内步骤推进也能跟上。
+ * 同一个图只 ensure 一次实例（内存里复用），图结构变了才换 document，状态只在 patch 变化时写。
  */
 export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
   /** 图名 → 上次写过的状态签名。 */
@@ -147,7 +148,8 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
     followedBySession.set(sessionId, found.name)
     // 用这次送来的最新事实（phase 可能已经变了），扫描结果只提供图名与步骤表。
     const follow: FollowTask = { ...found, fact: task }
-    // 派生图只画已触发的步骤；一步都没触发时按阶段回退（避免任务刚建立时是空图）。
+    // 派生图只画已触发的步骤；一步都没触发时按阶段补全已完成的步骤（finish 全部、execute 到
+    // 2.1），避免任务完成时只剩一个汇总节点。
     const triggered = await readTriggeredSteps(deps.sessionQuery?.(), sessionId)
     const steps = shownSteps(follow.steps, triggered, task.phase)
     const document = deriveDocument({ task, steps })

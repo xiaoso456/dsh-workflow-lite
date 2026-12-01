@@ -130,8 +130,8 @@ describe('graph/list', () => {
       source: 'specrune',
       workspace: taskDir,
       runState: true,
-      // 没有实例：按 execute 回退第一步（2.1），不是 workflow.md 的步骤总数。
-      nodeCount: 1,
+      // 没有实例：按 execute 补全到第一个执行步骤（1.1 + 2.1），不是 workflow.md 的步骤总数。
+      nodeCount: 2,
     })
   })
 
@@ -161,16 +161,20 @@ describe('graph/list', () => {
 })
 
 describe('graph/load', () => {
-  it('派生图现场生成：只画已触发（或按阶段回退）的步骤、资源、产出根目录', async () => {
+  it('派生图现场生成：按阶段补全的步骤、资源、产出根目录', async () => {
     const result = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument; hash: string } })
       .value
     expect(value.hash).toBe('')
-    // 没有实例、也拿不到会话：按 execute 回退第一步（2.1），不预绘后续步骤。
-    expect(value.document.nodes.map((node) => node.id)).toEqual(['2.1', 'task-prd'])
+    // 没有实例、也拿不到会话：按 execute 补全到 2.1（1.1 + 2.1），不预绘 2.1 之后的步骤。
+    expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', '2.1', 'task-prd'])
     expect(value.document.settings?.outputRoot).toBe('.specrune/tasks/12-01-demo')
-    expect(value.document.edges.map((edge) => edge.id)).toEqual(['task-prd->2.1'])
+    expect(value.document.edges.map((edge) => edge.id)).toEqual([
+      '1.1->2.1',
+      '1.1->task-prd',
+      'task-prd->2.1',
+    ])
   })
 
   it('跟随实例已存在：用实例里最新的图（打开图看到进度）', async () => {
