@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest'
 import {
   parseWorkflowSteps,
   readCurrentStep,
+  readTriggeredSteps,
   readWorkflowSteps,
   type SessionQueryLike,
   stepFromText,
@@ -255,6 +256,45 @@ describe('readCurrentStep', () => {
     ).toBe('3.2')
   })
 
+  it('task create 边界：激活窗口（--step 1.4 在 task start 之前）仍读到最后一次 --step（R3-1）', async () => {
+    const events = [
+      {
+        type: 'tool/call',
+        data: {
+          name: 'bash',
+          arguments: '{"command":"specrune task create --title 演示任务"}',
+        },
+      },
+      {
+        type: 'tool/call',
+        data: {
+          name: 'bash',
+          arguments: '{"command":"specrune context --mode phase --step 1.1"}',
+        },
+      },
+      {
+        type: 'tool/call',
+        data: {
+          name: 'bash',
+          arguments: '{"command":"specrune context --mode phase --step 1.3"}',
+        },
+      },
+      {
+        type: 'tool/call',
+        data: {
+          name: 'bash',
+          arguments: '{"command":"specrune context --mode phase --step 1.4"}',
+        },
+      },
+      {
+        type: 'tool/call',
+        data: { name: 'bash', arguments: '{"command":"specrune task start 12-01-demo"}' },
+      },
+    ]
+    // task start 之后没有下一个 --step：不能返回 null（否则高亮退回已触发子集的第一项）。
+    expect(await readCurrentStep(query(events), 's')).toBe('1.4')
+  })
+
   it('服务不在 / 会话不在 / 读失败都回 null，不抛', async () => {
     expect(await readCurrentStep(undefined, 's')).toBeNull()
     expect(await readCurrentStep(query([]), undefined)).toBeNull()
@@ -266,5 +306,103 @@ describe('readCurrentStep', () => {
     expect(await readCurrentStep(broken, 's')).toBeNull()
     const notArray: SessionQueryLike = { readSession: async () => undefined }
     expect(await readCurrentStep(notArray, 's')).toBeNull()
+  })
+})
+
+describe('readTriggeredSteps', () => {
+  const query = (events: unknown[]): SessionQueryLike => ({
+    readSession: async () => events,
+  })
+
+  const call = (command: string, name = 'bash'): unknown => ({
+    type: 'tool/call',
+    data: { name, arguments: JSON.stringify({ command }) },
+  })
+
+  it('收集全部已触发的步骤：去重、按发生顺序', async () => {
+    const events = [
+      call('specrune context --mode phase --step 1.1'),
+      { type: 'tool/result', data: {} },
+      call('specrune context --mode phase --step 1.3'),
+      call('specrune context --mode phase --step 1.1'),
+      call('specrune context --mode phase --step 2.1'),
+      call('specrune context --mode phase --step 2.1'),
+    ]
+    expect(await readTriggeredSteps(query(events), 's')).toEqual(['1.1', '1.3', '2.1'])
+  })
+
+  it('真实顺序：task create → 1.1 → 1.3 → task start → 1.4 → 2.1，四步都在（R1-1）', async () => {
+    const events = [
+      call('specrune task create --title 演示任务'),
+      call('specrune context --mode phase --step 1.1'),
+      call('specrune context --mode phase --step 1.3'),
+      call('specrune task start 12-01-demo'),
+      call('specrune context --mode phase --step 1.4'),
+      call('specrune context --mode phase --step 2.1'),
+    ]
+    // 1.4 的 task start 晚于 1.1/1.3：不能把边界放在它上面。
+    expect(await readTriggeredSteps(query(events), 's')).toEqual(['1.1', '1.3', '1.4', '2.1'])
+  })
+
+  it('以最近一次 task create 为边界：旧任务的步骤不算', async () => {
+    const events = [
+      call('specrune task create --title 旧任务'),
+      call('specrune context --mode phase --step 2.3'),
+      call('specrune task create --title 新任务'),
+      call('specrune context --mode phase --step 1.1'),
+      call('specrune context --mode phase --step 2.1'),
+    ]
+    expect(await readTriggeredSteps(query(events), 's')).toEqual(['1.1', '2.1'])
+    // 边界之后没有 step：空数组（派生图按阶段回退）。
+    expect(
+      await readTriggeredSteps(
+        query([
+          call('specrune context --mode phase --step 2.3'),
+          call('specrune task create --title 新任务'),
+        ]),
+        's',
+      ),
+    ).toEqual([])
+  })
+
+  it('没有 task create 时退回最近一次 task start（恢复已有任务）', async () => {
+    const events = [
+      call('specrune context --mode phase --step 2.3'),
+      call('specrune task start 12-01-old'),
+      call('specrune context --mode phase --step 1.1'),
+    ]
+    expect(await readTriggeredSteps(query(events), 's')).toEqual(['1.1'])
+  })
+
+  it('消息类工具里的完整 specrune 命令不误判（工具过滤的独立防线）', async () => {
+    const events = [
+      call('specrune context --mode phase --step 2.1'),
+      // 消息类工具携带完整命令：去掉工具过滤时这条会让用例变红。
+      call('specrune context --mode phase --step 9.9', 'send_message'),
+      call('specrune context --mode phase --step 8.8', 'subagent'),
+      call('请按 --step 2.3 处理', 'send_message'),
+      call('specrune context --step 1.2'),
+      call('echo "--step 1.4"'),
+      { type: 'tool/call', data: { name: 'bash', arguments: '{"command":"ls"}' } },
+    ]
+    expect(await readTriggeredSteps(query(events), 's')).toEqual(['2.1'])
+  })
+
+  it('SessionLogSnapshot（{ events }）也能读；读不到回空数组，不抛', async () => {
+    const snapshot = {
+      session: { id: 'session-a' },
+      inheritedEventCount: 0,
+      events: [call('specrune context --mode phase --step 1.2')],
+    }
+    expect(await readTriggeredSteps({ readSession: async () => snapshot }, 's')).toEqual(['1.2'])
+    expect(await readTriggeredSteps(undefined, 's')).toEqual([])
+    expect(await readTriggeredSteps(query([]), undefined)).toEqual([])
+    const broken: SessionQueryLike = {
+      readSession: async () => {
+        throw new Error('会话不在')
+      },
+    }
+    expect(await readTriggeredSteps(broken, 's')).toEqual([])
+    expect(await readTriggeredSteps({ readSession: async () => undefined }, 's')).toEqual([])
   })
 })

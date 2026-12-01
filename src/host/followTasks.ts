@@ -232,11 +232,16 @@ export async function listFollowTasks(
   return { tasks, byName: new Map(tasks.map((task) => [task.name, task])) }
 }
 
-/** 派生图条目 → 列表线格式（`source` / `workspace` 是新增的两个字段）。 */
-export function followEntry(task: FollowTask): WorkflowEntry {
+/**
+ * 派生图条目 → 列表线格式（`source` / `workspace` 是新增的两个字段）。
+ *
+ * `nodeCount` 是**图里实际画出来的步骤数**（由调用方按派生实例或阶段回退算），
+ * 不是 `workflow.md` 的步骤总数：派生图只画已触发的步骤（R1-2）。
+ */
+export function followEntry(task: FollowTask, nodeCount: number = task.nodeCount): WorkflowEntry {
   return {
     name: task.name,
-    nodeCount: task.nodeCount,
+    nodeCount,
     updatedAt: task.updatedAt,
     runState: true,
     source: FOLLOW_SOURCE,

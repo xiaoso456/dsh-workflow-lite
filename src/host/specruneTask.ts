@@ -1,24 +1,27 @@
 /**
  * dsh-workflow-lite — 消费 SpecRune 的 `specrune-task` 服务：任务出现时建**一次**派生实例，
- * 之后每次收到通知都重新读当前步骤并推进状态（图是静态的，状态是动态的）。
+ * 之后每次收到通知都重新读会话里已触发的步骤：图只画已触发的步骤、状态跟着推进
+ * （图结构只随已触发步骤变，当前步骤由状态表达）。
  *
  * 依赖方向：SpecRune provide、这里 inject（可选依赖）。对方不在时这段不执行，插件照常工作。
  * 派生实例只在内存里（见 `host/runs/derived.ts`）：不写图副本、不写状态文件、不占
  * `index.current[session]`。
  *
- * 当前步骤三层降级：会话事件里的 `--step`（以本任务的 `task start` 为边界）→ 任务事实的
- * `phase` → 不标（只画）。
+ * 图结构来自会话事件里的 `--step`（以本任务的 `task create` 为边界；没有 create 时退回
+ * `task start`）；一步都没触发时回退任务事实的 `phase` 第一步。状态高亮另读最后一次
+ * `--step`（`readCurrentStep`），两者互不替代：重复触发同一步、回环时「最后一次」与
+ * 「首次触发顺序的最后一项」不是同一个步骤（R2-1）。
  *
  * @module @xiaoso/dsh-workflow-lite/host/specruneTask
  */
 
 import { realpathSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
-import { deriveDocument, type TaskFact } from './deriveGraph.ts'
+import { deriveDocument, shownSteps, type TaskFact } from './deriveGraph.ts'
 import type { FollowPort, FollowTask } from './followTasks.ts'
 import type { DerivedRuns } from './runs/derived.ts'
 import type { NodePatch, StatePatch } from './runs/runProgress.ts'
-import { readCurrentStep, type SessionQueryLike } from './workflowSteps.ts'
+import { readCurrentStep, readTriggeredSteps, type SessionQueryLike } from './workflowSteps.ts'
 
 /** `specrune-task` 服务的最小面（同进程服务，不是 import 对方的代码）。 */
 export interface SpecruneTaskServiceLike {
@@ -103,9 +106,9 @@ export function followPatch(
 /**
  * 接线：`ctx.inject(['specrune-task'])` 订阅所有会话的任务变化。
  *
- * 每次通知都重新读当前步骤（SpecRune 每轮 assemble 都会推一次最新事实）：
+ * 每次通知都重新读已触发的步骤（SpecRune 每轮 assemble 都会推一次最新事实）：
  * `readSession` 是低频调用，换来的是同 phase 内步骤推进也能跟上。同一个图只 ensure 一次
- * 实例（内存里复用），状态只在 patch 变化时写。
+ * 实例（内存里复用），图结构变了才换 document，状态只在 patch 变化时写。
  */
 export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
   /** 图名 → 上次写过的状态签名。 */
@@ -122,9 +125,8 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
     deps.derived.remove(name)
   }
 
-  const advance = async (follow: FollowTask, sessionId: string): Promise<void> => {
+  const advance = (follow: FollowTask, step: string | null): void => {
     const task = follow.fact
-    const step = await readCurrentStep(deps.sessionQuery?.(), sessionId)
     const patch = followPatch(follow, task, step)
     if (patch === null) return
     const signature = JSON.stringify(patch)
@@ -145,13 +147,24 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
     followedBySession.set(sessionId, found.name)
     // 用这次送来的最新事实（phase 可能已经变了），扫描结果只提供图名与步骤表。
     const follow: FollowTask = { ...found, fact: task }
-    deps.derived.ensure({
-      workflow: follow.name,
-      document: deriveDocument({ task, steps: follow.steps }),
-      session: sessionId,
-      cwd: task.repoRoot,
-    })
-    await advance(follow, sessionId)
+    // 派生图只画已触发的步骤；一步都没触发时按阶段回退（避免任务刚建立时是空图）。
+    const triggered = await readTriggeredSteps(deps.sessionQuery?.(), sessionId)
+    const steps = shownSteps(follow.steps, triggered, task.phase)
+    const document = deriveDocument({ task, steps })
+    // 图结构只随已触发步骤变：同一份图不重复写实例（画布不用重排）。
+    const current = deps.derived.documentOf(follow.name)
+    if (current === undefined || JSON.stringify(current) !== JSON.stringify(document)) {
+      deps.derived.ensure({
+        workflow: follow.name,
+        document,
+        session: sessionId,
+        cwd: task.repoRoot,
+      })
+    }
+    // 状态高亮用「最后一次 --step」，不是触发集合的最后一项：重复触发同一步（2.2 → 2.3 →
+    // 2.2）与回环（2.3 → 2.1）时两者不同（R2-1）。图结构仍用 `triggered`。
+    const step = await readCurrentStep(deps.sessionQuery?.(), sessionId)
+    advance({ ...follow, steps }, step)
   }
 
   // `specrune-task` 不在 DSH 的服务类型表里（它是 SpecRune 自己的服务名），

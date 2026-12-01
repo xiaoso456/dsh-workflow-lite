@@ -80,6 +80,16 @@ const KIND_LOOK: Readonly<Record<string, Appearance>> = {
   review: { icon: 'review', color: 'amber' },
   fix: { icon: 'fix', color: 'coral' },
   report: { icon: 'report', color: 'teal' },
+  // SpecRune 步骤映射到的预设（派生图用；见 `host/deriveGraph.ts` 的 `SPECRUNE_STEP_PRESETS`）。
+  'create-task': { icon: 'clipboard', color: 'blue' },
+  research: { icon: 'book', color: 'violet' },
+  context: { icon: 'layers', color: 'green' },
+  activate: { icon: 'rocket', color: 'amber' },
+  criteria: { icon: 'checklist', color: 'teal' },
+  rollback: { icon: 'branch', color: 'pink' },
+  retrospective: { icon: 'bug', color: 'slate' },
+  'spec-update': { icon: 'book', color: 'violet' },
+  commit: { icon: 'package', color: 'olive' },
 }
 
 const BLANK_LOOK: Appearance = { icon: 'blank', color: 'slate' }

@@ -90,6 +90,11 @@ export class DerivedRuns {
     return instance
   }
 
+  /** 这个图当前的图结构（没有实例回 `undefined`）；用来判断图有没有变，不必重算整份实例。 */
+  documentOf(workflow: string): WorkflowDocument | undefined {
+    return this.byWorkflow(workflow)?.document
+  }
+
   /** 按图名应用一次状态改动（内存）。实例不存在回 `false`。 */
   apply(workflow: string, patch: StatePatch): boolean {
     const instance = this.byWorkflow(workflow)

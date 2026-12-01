@@ -1,5 +1,6 @@
 /**
- * `deriveGraph`：从任务事实现场生成派生图（步骤、资源、边、位置、图名清洗与冲突）。
+ * `deriveGraph`：从任务事实现场生成派生图（只画已触发步骤、预设映射、资源读写边、位置、
+ * 图名清洗与冲突）。
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -9,9 +10,12 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   cleanWorkflowName,
   deriveDocument,
+  SPECRUNE_STEP_PRESETS,
+  shownSteps,
   type TaskFact,
   workflowNameFor,
 } from '../../src/host/deriveGraph.ts'
+import { presetAppearance } from '../../src/shared/appearance.ts'
 import { NODE_TYPE, RESOURCE_TYPE, type StepNode } from '../../src/shared/types.ts'
 
 let root: string
@@ -37,23 +41,113 @@ const task = (overrides: Partial<TaskFact> = {}): TaskFact => ({
 })
 
 const steps = [
-  { id: '1.1', title: '需求探索' },
-  { id: '1.2', title: '研究' },
-  { id: '2.1', title: '实施' },
+  { id: '1.1', title: 'Requirement exploration' },
+  { id: '1.2', title: 'Research' },
+  { id: '2.1', title: 'Implement' },
 ]
 
+const write = (...files: string[]): Promise<unknown[]> =>
+  Promise.all(files.map((file) => writeFile(join(root, file), `# ${file}\n`)))
+
+describe('shownSteps', () => {
+  const workflow = [
+    { id: '1.0', title: 'Create task' },
+    { id: '1.1', title: 'Requirement exploration' },
+    { id: '1.2', title: 'Research' },
+    { id: '2.1', title: 'Implement' },
+    { id: '2.2', title: 'Review' },
+    { id: '3.4', title: 'Wrap-up' },
+  ]
+
+  it('只留已触发的步骤，按 workflow.md 顺序（不按触发顺序）', () => {
+    expect(shownSteps(workflow, ['2.2', '1.1'], 'execute').map((step) => step.id)).toEqual([
+      '1.1',
+      '2.2',
+    ])
+    expect(shownSteps(workflow, ['9.9'], 'execute').map((step) => step.id)).toEqual(['2.1'])
+  })
+
+  it('一步都没触发：按当前阶段回退第一步（plan→1.1、execute→2.1、finish→3.4）', () => {
+    expect(shownSteps(workflow, [], 'plan').map((step) => step.id)).toEqual(['1.1'])
+    expect(shownSteps(workflow, [], 'execute').map((step) => step.id)).toEqual(['2.1'])
+    expect(shownSteps(workflow, [], 'finish').map((step) => step.id)).toEqual(['3.4'])
+  })
+
+  it('阶段第一步不在表里时按同阶段前缀回落；没有步骤时回空', () => {
+    const withoutFirst = [{ id: '2.3', title: 'Fix' }]
+    expect(shownSteps(withoutFirst, [], 'execute').map((step) => step.id)).toEqual(['2.3'])
+    expect(shownSteps([], [], 'plan')).toEqual([])
+  })
+})
+
 describe('deriveDocument', () => {
-  it('步骤节点按顺序排一列，边连成链', () => {
+  it('步骤节点按顺序排一列（x=80、间隔 132），边连成链', () => {
     const document = deriveDocument({ task: task(), steps })
     const stepNodes = document.nodes.filter((node) => node.type === NODE_TYPE)
     expect(stepNodes.map((node) => node.id)).toEqual(['1.1', '1.2', '2.1'])
     expect(stepNodes.map((node) => node.position)).toEqual([
-      { x: 0, y: 0 },
-      { x: 0, y: 132 },
-      { x: 0, y: 264 },
+      { x: 80, y: 80 },
+      { x: 80, y: 212 },
+      { x: 80, y: 344 },
     ])
     expect(document.edges.map((edge) => edge.id)).toEqual(['1.1->1.2', '1.2->2.1'])
     expect(document.edges.every((edge) => edge.sourceHandle === null)).toBe(true)
+  })
+
+  it('步骤节点用预设的中文名 / icon / color；未知步骤回退标题且不带头像颜色', () => {
+    const document = deriveDocument({
+      task: task(),
+      steps: [...steps, { id: '9.9', title: '自定义步骤' }],
+    })
+    const node = (id: string): StepNode | undefined =>
+      document.nodes.find((entry) => entry.id === id) as StepNode | undefined
+    expect(node('1.1')?.data).toMatchObject({
+      label: '侦察',
+      icon: presetAppearance('scan').icon,
+      color: presetAppearance('scan').color,
+    })
+    expect(node('1.2')?.data).toMatchObject({
+      label: '调研',
+      icon: 'book',
+      color: 'violet',
+    })
+    expect(node('2.1')?.data).toMatchObject({
+      label: '实现',
+      icon: presetAppearance('implement').icon,
+      color: presetAppearance('implement').color,
+    })
+    expect(node('9.9')?.data.label).toBe('自定义步骤')
+    expect(node('9.9')?.data.icon).toBeUndefined()
+    expect(node('9.9')?.data.color).toBeUndefined()
+  })
+
+  it('14 步逐条锁定 design.md 的预设、中文名与 icon/color', () => {
+    const expected: Record<string, { preset: string; label: string; icon: string; color: string }> =
+      {
+        '1.0': { preset: 'create-task', label: '创建任务', icon: 'clipboard', color: 'blue' },
+        '1.1': { preset: 'scan', label: '侦察', icon: 'scan', color: 'blue' },
+        '1.2': { preset: 'research', label: '调研', icon: 'book', color: 'violet' },
+        '1.3': { preset: 'context', label: '配置上下文', icon: 'layers', color: 'green' },
+        '1.4': { preset: 'activate', label: '激活任务', icon: 'rocket', color: 'amber' },
+        '1.5': { preset: 'criteria', label: '完成标准', icon: 'checklist', color: 'teal' },
+        '2.1': { preset: 'implement', label: '实现', icon: 'implement', color: 'green' },
+        '2.2': { preset: 'review', label: '审查', icon: 'review', color: 'amber' },
+        '2.3': { preset: 'fix', label: '修复', icon: 'fix', color: 'coral' },
+        '2.4': { preset: 'rollback', label: '回滚', icon: 'branch', color: 'pink' },
+        '3.1': { preset: 'retrospective', label: '调试复盘', icon: 'bug', color: 'slate' },
+        '3.2': { preset: 'spec-update', label: '更新规范', icon: 'book', color: 'violet' },
+        '3.3': { preset: 'commit', label: '提交', icon: 'package', color: 'olive' },
+        '3.4': { preset: 'report', label: '汇总', icon: 'report', color: 'teal' },
+      }
+    expect(Object.keys(SPECRUNE_STEP_PRESETS).sort()).toEqual(Object.keys(expected).sort())
+    for (const [id, want] of Object.entries(expected)) {
+      const preset = SPECRUNE_STEP_PRESETS[id]
+      if (preset === undefined) throw new Error(`缺少步骤 ${id} 的映射`)
+      expect(preset.preset).toBe(want.preset)
+      expect(preset.label).toBe(want.label)
+      expect(preset.description).not.toBe('')
+      expect(presetAppearance(preset.preset)).toEqual({ icon: want.icon, color: want.color })
+    }
   })
 
   it('步骤提示词带任务坐标与步骤标题', () => {
@@ -61,16 +155,21 @@ describe('deriveDocument', () => {
     const node = document.nodes.find((entry) => entry.id === '2.1') as StepNode | undefined
     expect(node?.data.prompt).toContain('.specrune/tasks/12-01-demo')
     expect(node?.data.prompt).toContain('2.1')
-    expect(node?.data.prompt).toContain('实施')
-    expect(node?.data.label).toBe('实施')
+    expect(node?.data.prompt).toContain('Implement')
+    expect(node?.data.label).toBe('实现')
   })
 
-  it('任务目录里存在的产物才做成资源节点（不连线 = 交给整个工作流）', async () => {
-    await writeFile(join(root, 'prd.md'), '# prd\n')
-    await writeFile(join(root, 'implement.md'), '# implement\n')
+  it('资源节点用中文名，排一列（x=520、间隔 256）', async () => {
+    await write('prd.md', 'implement.md')
     const document = deriveDocument({ task: task(), steps })
     const resources = document.nodes.filter((node) => node.type === RESOURCE_TYPE)
     expect(resources.map((node) => node.id)).toEqual(['task-prd', 'task-implement'])
+    expect(resources.map((node) => node.data.label)).toEqual(['任务 PRD', '实施计划'])
+    // 只排存在的产物：相邻资源间隔 256（不留缺失产物的空槽位）。
+    expect(resources.map((node) => node.position)).toEqual([
+      { x: 520, y: 80 },
+      { x: 520, y: 336 },
+    ])
     expect(resources[0]?.data.items).toEqual([
       {
         kind: 'file',
@@ -78,8 +177,107 @@ describe('deriveDocument', () => {
         note: 'SpecRune 任务 .specrune/tasks/12-01-demo 的 prd.md，只读。',
       },
     ])
-    // 资源不连线：没有边指向它。
-    expect(document.edges.some((edge) => edge.target.startsWith('task-'))).toBe(false)
+  })
+
+  it('资源读写边：1.1 写三份文档、2.1 读它们；两端都在才画', async () => {
+    await write('prd.md', 'design.md', 'implement.md')
+    const both = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '1.1', title: 'a' },
+        { id: '2.1', title: 'b' },
+      ],
+    })
+    expect(both.edges.map((edge) => edge.id)).toEqual([
+      '1.1->2.1',
+      '1.1->task-prd',
+      '1.1->task-design',
+      '1.1->task-implement',
+      'task-prd->2.1',
+      'task-design->2.1',
+      'task-implement->2.1',
+    ])
+    // 2.1 没触发：不画读边；1.1 没触发：不画写边。
+    const readOnly = deriveDocument({ task: task(), steps: [{ id: '2.1', title: 'b' }] })
+    expect(readOnly.edges.map((edge) => edge.id)).toEqual([
+      'task-prd->2.1',
+      'task-design->2.1',
+      'task-implement->2.1',
+    ])
+    const writeOnly = deriveDocument({ task: task(), steps: [{ id: '1.1', title: 'a' }] })
+    expect(writeOnly.edges.map((edge) => edge.id)).toEqual([
+      '1.1->task-prd',
+      '1.1->task-design',
+      '1.1->task-implement',
+    ])
+    // 产物不存在：不画。
+    await rm(join(root, 'prd.md'))
+    const missing = deriveDocument({ task: task(), steps: [{ id: '2.1', title: 'b' }] })
+    expect(missing.edges.map((edge) => edge.id)).toEqual([
+      'task-design->2.1',
+      'task-implement->2.1',
+    ])
+  })
+
+  it('审查报告：2.2 写、2.3 读', async () => {
+    await write('review.md')
+    const written = deriveDocument({ task: task(), steps: [{ id: '2.2', title: 'r' }] })
+    expect(written.edges.map((edge) => edge.id)).toEqual(['2.2->task-review'])
+    const read = deriveDocument({ task: task(), steps: [{ id: '2.3', title: 'f' }] })
+    expect(read.edges.map((edge) => edge.id)).toEqual(['task-review->2.3'])
+  })
+
+  it('步骤链带分支：2.2→2.3 未通过、2.2→3.2 通过、2.3→2.1 回环', () => {
+    const branch = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.2', title: 'r' },
+        { id: '2.3', title: 'f' },
+        { id: '3.2', title: 's' },
+      ],
+    })
+    expect(branch.edges.map((edge) => edge.id)).toEqual([
+      '2.1->2.2',
+      '2.2->2.3#fail',
+      '2.3->3.2',
+      '2.3->2.1',
+      '2.2->3.2#pass',
+    ])
+    expect(branch.edges.find((edge) => edge.id === '2.2->2.3#fail')?.data).toEqual({ when: 'fail' })
+    expect(branch.edges.find((edge) => edge.id === '2.2->3.2#pass')?.data).toEqual({ when: 'pass' })
+    // 只有 2.2 与 3.2（中间步骤没触发）：直接画通过分支。
+    const direct = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.2', title: 'r' },
+        { id: '3.2', title: 's' },
+      ],
+    })
+    expect(direct.edges.map((edge) => edge.id)).toEqual(['2.2->3.2#pass'])
+    // 只有 2.3、2.1：回环照样画。
+    const loop = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.3', title: 'f' },
+      ],
+    })
+    expect(loop.edges.map((edge) => edge.id)).toEqual(['2.1->2.3', '2.3->2.1'])
+  })
+
+  it('1.0 触发时排第一（不再用 workflow.md 的全局 index 定位）', () => {
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '1.0', title: 'Create task' },
+        { id: '1.1', title: 'Requirement exploration' },
+      ],
+    })
+    const first = document.nodes.find((node) => node.id === '1.0') as StepNode | undefined
+    expect(first?.position).toEqual({ x: 80, y: 80 })
+    expect(first?.data.label).toBe('创建任务')
+    expect(document.nodes.find((node) => node.id === '1.1')?.position).toEqual({ x: 80, y: 212 })
   })
 
   it('产出根目录 = taskRef；没有步骤时放一个「任务」节点', () => {
@@ -89,6 +287,7 @@ describe('deriveDocument', () => {
 
     const empty = deriveDocument({ task: task(), steps: [] })
     expect(empty.nodes.map((node) => node.id)).toEqual(['task'])
+    expect(empty.nodes[0]?.position).toEqual({ x: 80, y: 80 })
     expect(empty.edges).toEqual([])
   })
 

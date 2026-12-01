@@ -91,6 +91,45 @@ describe('内置步骤', () => {
     expect(guessAppearance('something')).toEqual({ icon: 'blank', color: 'slate' })
   })
 
+  it('SpecRune 流程的 9 个预设都在，中英文案齐全、样子认得出', () => {
+    const ids = [
+      'create-task',
+      'research',
+      'context',
+      'activate',
+      'criteria',
+      'rollback',
+      'retrospective',
+      'spec-update',
+      'commit',
+    ]
+    for (const id of ids) {
+      const preset = PRESETS.find((entry) => entry.id === id)
+      if (preset === undefined) throw new Error(`缺少预设 ${id}`)
+      const data = presetData(preset, t)
+      expect(data.label).not.toBe('')
+      expect(data.description).not.toBe('')
+      expect(data.prompt).not.toBe('')
+      // 映射表用的预设 id 都要在 `KIND_LOOK` 里认得出（不是通用的空白样子）。
+      expect(guessAppearance(id)).not.toEqual({ icon: 'blank', color: 'slate' })
+      expect(en[preset.labelKey]).not.toBe('')
+      expect(en[preset.descKey]).not.toBe('')
+      expect(en[preset.promptKey]).not.toBe('')
+      if (preset.ruleKey !== undefined) expect(en[preset.ruleKey]).not.toBe('')
+    }
+  })
+
+  it('示例流程只摆主线：新增的 SpecRune 预设不进示例', () => {
+    const { nodes } = starterGraph(t)
+    expect(nodes.filter(isStep).map((node) => node.id)).toEqual([
+      'scan',
+      'implement',
+      'review',
+      'fix',
+      'report',
+    ])
+  })
+
   it('示例流程的每条线都连着真实存在的步骤', () => {
     const { nodes, edges } = starterGraph(t)
     const ids = new Set(nodes.map((node) => node.id))

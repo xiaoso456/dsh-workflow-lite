@@ -70,18 +70,46 @@ export interface SessionQueryLike {
 }
 
 /**
- * 这条工具调用是不是一次任务切换（`specrune task start`）。
+ * 这条工具调用是不是一次任务激活 / 切换（`specrune task start`，工作流 1.4）。
  *
- * **不按任务名匹配**：同一会话里任务切换只能通过 `task start`（工作流 1.4），最近一次就是
- * 当前任务。名字匹配在两种真实场景里不可靠：
- * - 裸名：`task start specrune-workflow-bridge` 对目录 `12-01-specrune-workflow-bridge`；
- * - `task rename`：目录名会变、`title` 不变。
- *
- * 所以「任意 `task start`」就是边界：它之后没有 step 时宁可回 `null`，也不把上一个任务的
- * `--step` 标到新任务上。
+ * **不按任务名匹配**：名字匹配在两种真实场景里不可靠——裸名
+ * （`task start specrune-workflow-bridge` 对目录 `12-01-specrune-workflow-bridge`）与
+ * `task rename`（目录名会变、`title` 不变）。所以只认「有 `task start` 这个动作」。
  */
 function isTaskStart(text: string): boolean {
   return /specrune\s+task\s+start\b[^\n]*/u.test(text)
+}
+
+/**
+ * 建任务：`specrune task create`（工作流 1.0）。派生图的触发集合以它为边界——
+ * `task start` 是 1.4「激活任务」，晚于 1.1/1.3，不能当边界（R1-1）。
+ */
+function isTaskCreate(text: string): boolean {
+  return /specrune\s+task\s+create\b[^\n]*/u.test(text)
+}
+
+/**
+ * 本任务的边界事件下标：最近一次 `specrune task create`（1.0）；没有 create 时退回最近一次
+ * `specrune task start`（恢复已有任务）。`-1` = 从会话开头算（没有任何任务命令）。
+ *
+ * **不能只认 `task start`**：1.4 的 `task start` 晚于 1.1/1.3/1.4 的 `--step`，只认它会把
+ * 激活前的步骤整段排除（R1-1），也会让激活窗口的当前步骤退回 `null`（R3-1）。
+ */
+function taskBoundary(events: readonly unknown[]): number {
+  let create = -1
+  let start = -1
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index] as { type?: unknown; data?: unknown }
+    if (event?.type !== 'tool/call') continue
+    const text = commandText(event.data)
+    if (text === null) continue
+    if (isTaskCreate(text)) {
+      create = index
+      break
+    }
+    if (start < 0 && isTaskStart(text)) start = index
+  }
+  return create >= 0 ? create : start
 }
 
 /** 执行命令的工具名：只有它们的 `arguments.command` 才可能是 specrune 命令。 */
@@ -124,12 +152,16 @@ function sessionEvents(log: unknown): readonly unknown[] | null {
 }
 
 /**
- * 从会话事件里找最后一次 `specrune context --mode phase --step N.N`，**以最近一次
- * `specrune task start` 为边界**（只扫边界之后的事件；边界之后没有 step 就回 `null`）。
+ * 从会话事件里找**本任务**最后一次 `specrune context --mode phase --step N.N`。
+ *
+ * 边界与 {@link readTriggeredSteps} 同一套（{@link taskBoundary}）：`task create` 优先，
+ * 没有 create 时退回 `task start`。**不能只认 `task start`**：1.4 的 `task start` 之后、
+ * 下一个 `--step`（2.1）之前，只认它会返回 `null`，高亮退回 `phase` 的已触发子集，
+ * 把 1.1 标成当前（R3-1）。边界之后没有 step 就回 `null`，调用方退回 `phase` 级高亮。
  *
  * 只认 `tool/call` 事件（形状 `{ type: 'tool/call', data: { name, arguments } }`），且只解析
  * 命令执行工具（`bash` / `shell` / `exec`）的 `arguments.command`；消息类工具一律忽略。
- * 读不到（服务不在、会话不在、格式变了）回 `null`，调用方退回 `phase` 级高亮。
+ * 读不到（服务不在、会话不在、格式变了）回 `null`。
  */
 export async function readCurrentStep(
   query: SessionQueryLike | undefined,
@@ -139,18 +171,54 @@ export async function readCurrentStep(
   try {
     const events = sessionEvents(await query.readSession(sessionId))
     if (events === null) return null
-    for (let index = events.length - 1; index >= 0; index -= 1) {
+    const begin = taskBoundary(events) + 1
+    for (let index = events.length - 1; index >= begin; index -= 1) {
       const event = events[index] as { type?: unknown; data?: unknown }
       if (event?.type !== 'tool/call') continue
       const text = commandText(event.data)
       if (text === null) continue
       const step = stepFromText(text)
       if (step !== null) return step
-      // 走到最近一次任务切换还没见到 step：之前的 step 属于别的任务。
-      if (isTaskStart(text)) return null
     }
     return null
   } catch {
     return null
+  }
+}
+
+/**
+ * 从会话事件里收集**已触发过的步骤**（去重、按首次触发顺序），只扫**本任务**范围内的事件。
+ *
+ * 边界是**最近一次 `specrune task create`（1.0）**；会话里没有 create 时退回最近一次
+ * `specrune task start`（恢复已有任务）。**不能只认 `task start`**：1.4 的 `task start`
+ * 晚于 1.1/1.3，只认它会把这两步排除，图从 3 步缩回 2 步（R1-1）。
+ *
+ * 派生图按这个集合决定画哪些步骤（对话进行到哪画到哪）；顺序由调用方按 `workflow.md` 排。
+ * 读不到（服务不在、会话不在、格式变了）回空数组。
+ */
+export async function readTriggeredSteps(
+  query: SessionQueryLike | undefined,
+  sessionId: string | undefined,
+): Promise<string[]> {
+  if (query === undefined || sessionId === undefined || sessionId === '') return []
+  try {
+    const events = sessionEvents(await query.readSession(sessionId))
+    if (events === null) return []
+    const begin = taskBoundary(events) + 1
+    const seen = new Set<string>()
+    const steps: string[] = []
+    for (let index = begin; index < events.length; index += 1) {
+      const event = events[index] as { type?: unknown; data?: unknown }
+      if (event?.type !== 'tool/call') continue
+      const text = commandText(event.data)
+      if (text === null) continue
+      const step = stepFromText(text)
+      if (step === null || seen.has(step)) continue
+      seen.add(step)
+      steps.push(step)
+    }
+    return steps
+  } catch {
+    return []
   }
 }

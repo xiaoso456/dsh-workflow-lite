@@ -73,7 +73,76 @@ export const PRESETS: readonly StepPreset[] = [
     promptKey: 'preset.report.prompt',
     output: false,
   },
+  // SpecRune 流程的步骤：派生图按步骤编号映射到它们（见 `host/deriveGraph.ts`），
+  // 也可以直接拖到自己的图里用。
+  {
+    id: 'create-task',
+    labelKey: 'preset.create-task.label',
+    descKey: 'preset.create-task.desc',
+    promptKey: 'preset.create-task.prompt',
+    output: false,
+  },
+  {
+    id: 'research',
+    labelKey: 'preset.research.label',
+    descKey: 'preset.research.desc',
+    promptKey: 'preset.research.prompt',
+    ruleKey: 'preset.research.rule',
+    output: 'research-notes.md',
+  },
+  {
+    id: 'context',
+    labelKey: 'preset.context.label',
+    descKey: 'preset.context.desc',
+    promptKey: 'preset.context.prompt',
+    output: false,
+  },
+  {
+    id: 'activate',
+    labelKey: 'preset.activate.label',
+    descKey: 'preset.activate.desc',
+    promptKey: 'preset.activate.prompt',
+    output: false,
+  },
+  {
+    id: 'criteria',
+    labelKey: 'preset.criteria.label',
+    descKey: 'preset.criteria.desc',
+    promptKey: 'preset.criteria.prompt',
+    output: false,
+  },
+  {
+    id: 'rollback',
+    labelKey: 'preset.rollback.label',
+    descKey: 'preset.rollback.desc',
+    promptKey: 'preset.rollback.prompt',
+    output: false,
+  },
+  {
+    id: 'retrospective',
+    labelKey: 'preset.retrospective.label',
+    descKey: 'preset.retrospective.desc',
+    promptKey: 'preset.retrospective.prompt',
+    output: false,
+  },
+  {
+    id: 'spec-update',
+    labelKey: 'preset.spec-update.label',
+    descKey: 'preset.spec-update.desc',
+    promptKey: 'preset.spec-update.prompt',
+    output: false,
+  },
+  {
+    id: 'commit',
+    labelKey: 'preset.commit.label',
+    descKey: 'preset.commit.desc',
+    promptKey: 'preset.commit.prompt',
+    output: false,
+  },
 ]
+
+/** 示例流程只摆这条主线（新增的预设不进示例，免得示例跟着步骤库变）。 */
+const STARTER_STEPS: readonly string[] = ['scan', 'implement', 'review', 'fix', 'report']
 
 /**
  * 右侧面板正在看步骤库里的哪一项（与画布上的选中互斥）。
@@ -223,6 +292,7 @@ export function starterGraph(t: T): {
   ]
   const edges: ReturnType<typeof starterGraph>['edges'] = []
   for (const preset of PRESETS) {
+    if (!STARTER_STEPS.includes(preset.id)) continue
     const [px, py] = at[preset.id] ?? [0, 0]
     const { output: _template, ...data } = presetData(preset, t)
     nodes.push({ id: preset.id, type: NODE_TYPE, position: { x: px, y: py }, data })

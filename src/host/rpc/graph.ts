@@ -6,12 +6,12 @@
 
 import { isStepColor } from '../../shared/appearance.ts'
 import type { MemoryVersionEntry } from '../../shared/memoryLib.ts'
-import { normalizeDocument, readNodeData as readDataFields } from '../../shared/model.ts'
+import { isStep, normalizeDocument, readNodeData as readDataFields } from '../../shared/model.ts'
 import { memoryRefs } from '../../shared/presets.ts'
 import type { NodeData } from '../../shared/types.ts'
 import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument } from '../deriveGraph.ts'
+import { deriveDocument, shownSteps } from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
 import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
@@ -74,7 +74,19 @@ export async function dispatchGraph(
       const follow = await deps.follow.index(list.workflows.map((entry) => entry.name))
       return ok({
         ...list,
-        workflows: [...list.workflows, ...follow.tasks.map(followEntry)],
+        // 派生图的步数按**实际画出来的图**给（有实例用实例的图，否则按阶段回退），
+        // 不用 workflow.md 的步骤总数——否则列表显示 14 步、打开只有 4 步（R1-2）。
+        workflows: [
+          ...list.workflows,
+          ...follow.tasks.map((task) => {
+            const document = deps.derived.documentOf(task.name)
+            const nodeCount =
+              document === undefined
+                ? shownSteps(task.steps, [], task.fact.phase).length
+                : document.nodes.filter(isStep).length
+            return followEntry(task, nodeCount)
+          }),
+        ],
         tagColors: await deps.repository.tagColors(),
         limits: deps.limits(),
       })
@@ -89,9 +101,19 @@ export async function dispatchGraph(
         const follow = await deps.follow.index()
         const task = follow.byName.get(name)
         if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
+        // 跟随中的实例已按会话里已触发的步骤生成、并随通知持续更新：优先用它，
+        // 打开图看到的就是进度。实例还没建（重启后首次打开）时没有会话可读，
+        // 现场生成只放阶段回退的第一步（`shownSteps` 的空集合分支）。
+        const current = deps.derived.documentOf(name)
+        const document =
+          current ??
+          deriveDocument({
+            task: task.fact,
+            steps: shownSteps(task.steps, [], task.fact.phase),
+          })
         return ok({
           name,
-          document: deriveDocument({ task: task.fact, steps: task.steps }),
+          document,
           hash: '',
           problems: [],
           warnings: [],

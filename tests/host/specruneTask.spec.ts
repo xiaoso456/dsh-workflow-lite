@@ -16,6 +16,7 @@ import {
   registerSpecruneFollow,
   type SpecruneTaskServiceLike,
 } from '../../src/host/specruneTask.ts'
+import { isStep } from '../../src/shared/model.ts'
 
 const taskFact = (overrides: Partial<TaskFact> = {}): TaskFact => ({
   taskRef: '.specrune/tasks/12-01-demo',
@@ -108,20 +109,31 @@ describe('followPatch', () => {
 })
 
 describe('registerSpecruneFollow', () => {
-  const make = (options: { taskDir?: string; followTaskDir?: string } = {}) => {
+  const make = (
+    options: {
+      taskDir?: string
+      followTaskDir?: string
+      fired?: string[]
+      steps?: FollowTask['steps']
+      /** `task start` 插在哪个步骤之后（默认插在 1.4 之前；没有 1.4 时插在最前）。 */
+      startAfter?: string
+    } = {},
+  ) => {
     const derived = new DerivedRuns()
     const applySpy = vi.spyOn(derived, 'apply')
-    const task = followTask(
-      options.followTaskDir === undefined
+    const ensureSpy = vi.spyOn(derived, 'ensure')
+    const task = followTask({
+      ...(options.steps === undefined ? {} : { steps: options.steps }),
+      ...(options.followTaskDir === undefined
         ? {}
-        : { fact: taskFact({ taskDir: options.followTaskDir }) },
-    )
+        : { fact: taskFact({ taskDir: options.followTaskDir }) }),
+    })
     const port = {
       index: async () => ({ tasks: [task], byName: new Map([[task.name, task]]) }),
     }
     const warnings: string[] = []
-    /** 每次 `readSession` 返回的 `--step`（可变：模拟同 phase 内推进）。 */
-    let step: string | null = '1.1'
+    /** 会话里已经触发过的步骤（追加式：模拟同 phase 内推进）。 */
+    const fired: string[] = [...(options.fired ?? ['1.1'])]
     const reads: number[] = []
     let injectNames: string[] = []
     let handler: ((inner: Context) => void) | undefined
@@ -151,22 +163,23 @@ describe('registerSpecruneFollow', () => {
       sessionQuery: () => ({
         readSession: async () => {
           reads.push(1)
-          if (step === null) return []
+          const call = (command: string): unknown => ({
+            type: 'tool/call',
+            data: { name: 'bash', arguments: JSON.stringify({ command }) },
+          })
+          // 真实工作流顺序（R1-1）：1.0 task create → 1.1/1.3 → 1.4 task start → 1.4/2.1 的 --step。
+          // 没触发 1.4 时，执行阶段的步骤都在 task start 之后（task start 紧跟在 create 后面）。
+          const at =
+            options.startAfter === undefined
+              ? fired.indexOf('1.4')
+              : fired.indexOf(options.startAfter) + 1
+          const before = at < 0 ? [] : fired.slice(0, at)
+          const after = at < 0 ? fired : fired.slice(at)
           return [
-            {
-              type: 'tool/call',
-              data: {
-                name: 'bash',
-                arguments: `{"command":"specrune task start 12-01-demo"}`,
-              },
-            },
-            {
-              type: 'tool/call',
-              data: {
-                name: 'bash',
-                arguments: `{"command":"specrune context --mode phase --step ${step}"}`,
-              },
-            },
+            call('specrune task create --title 演示任务'),
+            ...before.map((step) => call(`specrune context --mode phase --step ${step}`)),
+            call('specrune task start 12-01-demo'),
+            ...after.map((step) => call(`specrune context --mode phase --step ${step}`)),
           ]
         },
       }),
@@ -181,6 +194,7 @@ describe('registerSpecruneFollow', () => {
     return {
       derived,
       applySpy,
+      ensureSpy,
       service,
       port,
       warnings,
@@ -188,7 +202,7 @@ describe('registerSpecruneFollow', () => {
       injectNames,
       effects,
       setStep: (next: string | null) => {
-        step = next
+        if (next !== null) fired.push(next)
       },
     }
   }
@@ -212,7 +226,143 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     expect(env.applySpy).toHaveBeenCalledTimes(1)
-    expect(env.reads.length).toBe(2)
+    // 每轮读两次会话：触发集合（图结构）+ 当前步骤（状态高亮）。
+    expect(env.reads.length).toBe(4)
+  })
+
+  it('图只画已触发的步骤：触发集合变化时更新 document，实例复用', async () => {
+    const env = make()
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const before = env.derived.view(derivedId('演示任务'))
+    expect(before?.document.nodes.map((node) => node.id)).toEqual(['1.1'])
+    expect(env.ensureSpy).toHaveBeenCalledTimes(1)
+
+    env.setStep('2.1')
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const after = env.derived.view(derivedId('演示任务'))
+    expect(after?.document.nodes.map((node) => node.id)).toEqual(['1.1', '2.1'])
+    // 同一个实例：id 与创建时间都不变（只换 document）。
+    expect(after?.summary.id).toBe(before?.summary.id)
+    expect(after?.summary.createdAt).toBe(before?.summary.createdAt)
+    expect(env.ensureSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it('只触发 1.1/1.3/1.4/2.1 时只画这 4 步；触发 2.2 后实时出现（验收 1）', async () => {
+    const env = make({
+      fired: ['1.1', '1.3', '1.4', '2.1'],
+      steps: [
+        { id: '1.1', title: 'Requirement exploration' },
+        { id: '1.3', title: 'Configure context' },
+        { id: '1.4', title: 'Activate task' },
+        { id: '2.1', title: 'Implement' },
+        { id: '2.2', title: 'Review — fresh check' },
+      ],
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const shown = (): string[] =>
+      (env.derived.view(derivedId('演示任务'))?.document.nodes ?? [])
+        .filter(isStep)
+        .map((node) => node.id)
+    expect(shown()).toEqual(['1.1', '1.3', '1.4', '2.1'])
+
+    env.setStep('2.2')
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    expect(shown()).toEqual(['1.1', '1.3', '1.4', '2.1', '2.2'])
+  })
+
+  it('重复触发同一步：高亮最后一次 --step（2.2 → 2.3 → 2.2）（R2-1）', async () => {
+    const env = make({
+      fired: ['2.1', '2.2', '2.3', '2.2'],
+      steps: [
+        { id: '2.1', title: 'Implement' },
+        { id: '2.2', title: 'Review — fresh check' },
+        { id: '2.3', title: 'Fix findings and re-review' },
+      ],
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const nodes = nodesOf(env.derived, '演示任务')
+    expect(nodes['2.1']).toBe('done')
+    expect(nodes['2.2']).toBe('running')
+    // 2.3 排在 2.2 之后：不是当前步骤，保持 pending。
+    expect(nodes['2.3']).toBe('pending')
+  })
+
+  it('激活窗口（--step 1.4 在 task start 之前，之后没有 step）：高亮 1.4，不是 1.1（R3-1）', async () => {
+    const env = make({
+      fired: ['1.1', '1.3', '1.4'],
+      startAfter: '1.4',
+      steps: [
+        { id: '1.1', title: 'Requirement exploration' },
+        { id: '1.3', title: 'Configure context' },
+        { id: '1.4', title: 'Activate task' },
+      ],
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const nodes = nodesOf(env.derived, '演示任务')
+    expect(nodes['1.1']).toBe('done')
+    expect(nodes['1.3']).toBe('done')
+    // 不是 1.1 running：当前步骤读到最后一次 --step（1.4），不靠已触发子集的 phase 回退。
+    expect(nodes['1.4']).toBe('running')
+  })
+
+  it('2.3→2.1 回环：高亮回到 2.1（R2-1）', async () => {
+    const env = make({
+      fired: ['2.1', '2.2', '2.3', '2.1'],
+      steps: [
+        { id: '2.1', title: 'Implement' },
+        { id: '2.2', title: 'Review — fresh check' },
+        { id: '2.3', title: 'Fix findings and re-review' },
+      ],
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const nodes = nodesOf(env.derived, '演示任务')
+    expect(nodes['2.1']).toBe('running')
+    expect(nodes['2.2']).toBe('pending')
+    expect(nodes['2.3']).toBe('pending')
+  })
+
+  it('图没变时不重写实例 document（重复通知只推进状态）', async () => {
+    const env = make()
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    expect(env.ensureSpy).toHaveBeenCalledTimes(1)
+    expect(env.applySpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('会话里没有 --step：按 phase 回退第一步，不预绘后续步骤', async () => {
+    const execute = make({ fired: [] })
+    fire(execute, taskFact())
+    await flush()
+    await flush()
+    const running = execute.derived.view(derivedId('演示任务'))
+    expect(running?.document.nodes.map((node) => node.id)).toEqual(['2.1'])
+    expect(running?.state?.nodes['2.1']?.status).toBe('running')
+
+    const plan = make({ fired: [] })
+    fire(plan, taskFact({ phase: 'plan', status: 'planning' }))
+    await flush()
+    await flush()
+    const planning = plan.derived.view(derivedId('演示任务'))
+    expect(planning?.document.nodes.map((node) => node.id)).toEqual(['1.1'])
+    expect(planning?.state?.nodes['1.1']?.status).toBe('running')
   })
 
   it('同 phase 内步骤推进也跟上（R1-1）', async () => {
@@ -227,10 +377,11 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     const nodes = nodesOf(env.derived, '演示任务')
-    expect(nodes['1.0']).toBe('done')
     expect(nodes['1.1']).toBe('done')
-    expect(nodes['1.2']).toBe('done')
     expect(nodes['2.1']).toBe('running')
+    // 没触发过的步骤不生成节点，也就没有状态。
+    expect(nodes['1.0']).toBeUndefined()
+    expect(nodes['1.2']).toBeUndefined()
     expect(env.applySpy).toHaveBeenCalledTimes(2)
   })
 
@@ -239,7 +390,6 @@ describe('registerSpecruneFollow', () => {
     fire(env, taskFact())
     await flush()
     await flush()
-    env.setStep(null)
     fire(env, taskFact({ phase: 'finish', status: 'completed' }))
     await flush()
     await flush()

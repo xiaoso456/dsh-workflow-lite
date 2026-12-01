@@ -3,11 +3,13 @@
  */
 
 import { describe, expect, it } from 'vitest'
+import { PRESETS } from '../../src/client/model/library.ts'
 import {
   appearanceOf,
   pickAppearance,
   pickTemplateAppearance,
   presetAppearance,
+  STEP_COLORS,
 } from '../../src/shared/appearance.ts'
 import { buildFullText, buildPlan, buildTaskTexts } from '../../src/shared/compile.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
@@ -468,7 +470,9 @@ describe('步骤的图标与颜色', () => {
   })
 
   it('新建的我的步骤避开内置步骤和已有的我的步骤，接连新建也不重样', () => {
-    const builtin = ['scan', 'plan', 'implement', 'review', 'fix', 'report'].map(presetAppearance)
+    // 内置步骤是步骤库里的全部预设（含 SpecRune 流程新增的 9 个）。
+    const builtin = PRESETS.map((preset) => presetAppearance(preset.id))
+    const builtinColors = new Set(builtin.map((other) => other.color))
     const templates: { name: string; icon?: string; color?: string }[] = [
       // 没存样子的老模板在库里是书签，不算占用。
       { name: 'legacy' },
@@ -479,7 +483,10 @@ describe('步骤的图标与颜色', () => {
       picked.push(`${look.icon}/${look.color}`)
       templates.push({ name: `my-step-${index}`, icon: look.icon, color: look.color })
       expect(builtin.map((other) => other.icon)).not.toContain(look.icon)
-      expect(builtin.map((other) => other.color)).not.toContain(look.color)
+      // 色板只有 9 种，内置步骤占满之后颜色必然复用：占满前要求避开，占满后选的是用得最少的。
+      if (builtinColors.size < STEP_COLORS.length) {
+        expect(builtin.map((other) => other.color)).not.toContain(look.color)
+      }
     }
     expect(new Set(picked).size).toBe(3)
     expect(new Set(picked.map((item) => item.split('/')[1])).size).toBe(3)
