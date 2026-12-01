@@ -35,6 +35,13 @@ import {
   RUNS_SHOWN,
   visibleRuns,
 } from '../../model/switcherSearch.ts'
+import {
+  type SwitchTarget,
+  sameSwitchTarget,
+  shouldSettleSwitch,
+  shownSwitchTargets,
+  switchDeferMs,
+} from '../../model/switchTarget.ts'
 import { WORKFLOW_SWITCHER_VIEW } from '../../model/workflowList.ts'
 import type { WorkflowTriggerMark as TriggerMark } from '../../model/workflowTriggerMarks.ts'
 import shared from '../chrome/topbar.module.css'
@@ -91,12 +98,19 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   const inRun = props.run !== undefined
   /** 正开着的这张模板；在实例视图里没有「正开着的」。 */
   const current = inRun ? null : state.name
+  const activeRun = props.run?.id ?? null
+  /** 已落定的真实目标（工作流和实例互斥）。 */
+  const committed: SwitchTarget | null =
+    activeRun !== null
+      ? { kind: 'run', id: activeRun }
+      : current !== null
+        ? { kind: 'workflow', name: current }
+        : null
   /**
-   * 刚点中、还没到的那一条：行和底块先认它，不等图读完。读图要几百毫秒，这期间要是还停在旧的那行，
-   * 看着就像没点中；到货、或者明确失败再交还给真状态。
+   * 刚点中、还没到的那一条（工作流与实例共用一个互斥目标）：行和底块先认它，不等图读完。
+   * 读图要几百毫秒，这期间要是还停在旧的那行，看着就像没点中；到货、或者明确失败再交还给真状态。
    */
-  const [pendingWorkflow, setPendingWorkflow] = useState<string | null>(null)
-  const [pendingRun, setPendingRun] = useState<string | null>(null)
+  const [pending, setPending] = useState<SwitchTarget | null>(null)
   const [open, setOpen] = useState(false)
   /** 用鼠标点过一行：指针真移出去才收（移开就消失是人的预期，换图期间不算移开，见 `frozen`）。 */
   const picked = useRef(false)
@@ -105,43 +119,75 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
 
   /** 画布正在换：这段时间里指针位置不作数（幕布见 motion/canvasSwitching）。 */
   const switching = useCanvasSwitching()
-  /** 刚在按下时开过：跟着来的那次 click 不再重复开（键盘回车没有 pointerdown，仍然走 click）。 */
-  const pressedAt = useRef(0)
-  const byPress = (): boolean => performance.now() - pressedAt.current < 600
-  const afterPaint = (run: () => void): void => {
-    /*
-     * 等两帧：一帧是「底块挪过去的那次提交」画出来，再一帧才轮到换图。
-     * 只等一帧时，换图那次提交会和底块的提交挤进同一帧，底块的滑动要等整页重算完才开始动。
-     */
-    window.requestAnimationFrame(() => {
-      window.requestAnimationFrame(() => {
-        window.setTimeout(run, 0)
-      })
-    })
+  /** 刚在按下时处理过的按钮：紧随其后的 click 不重复触发（键盘回车 / 程序化 click 的 detail 为 0，仍走 click）。 */
+  const pressedTarget = useRef<EventTarget | null>(null)
+  const consumePress = (event: React.MouseEvent): boolean => {
+    const matched = event.detail > 0 && pressedTarget.current === event.currentTarget
+    pressedTarget.current = null
+    return matched
   }
+  /** 排在帧队里的下一次切图：连点时立刻取消上一次，避免旧回调把底块拉回旧行或白读中间的大图。 */
+  const queued = useRef<{ target: SwitchTarget; cancel: () => void } | null>(null)
+  /** 上一次点选时间戳：判断是不是连点。 */
+  const lastPickAt = useRef(0)
+  /** 曾通过 `wf.cancelOpen()` 作废过当前在途读图：就算又点回同名工作流，也要重新发一次 `open`。 */
+  const cancelledLoad = useRef(false)
+  /** 当前 `pending` 工作流是否已进入过 `loading` 阶段（区分「还没开始读」和「读到 not_found 回到 idle」）。 */
+  const sawLoading = useRef(false)
+  /** 始终拿到最新的打开回调，避免延迟执行时读到旧闭包里的 `state.name`。 */
+  const openCallbacks = useRef({
+    workflow: props.onOpenWorkflow,
+    run: props.onOpenRun,
+  })
+  openCallbacks.current = { workflow: props.onOpenWorkflow, run: props.onOpenRun }
+  const cancelQueued = (): void => {
+    queued.current?.cancel()
+    queued.current = null
+  }
+  useEffect(() => () => cancelQueued(), [])
 
   /**
-   * 选中一行：底块先挪过去（直接写样式），换图等两帧——换图那几百毫秒占住主线程，
-   * 同一拍里开始的话，块的滑动要等它过去才动得起来。
+   * 选中一行：底块先挪过去（直接写样式），换图等两帧让底块先上合成器；
+   * 连点或正加载大图时略多并一拍（{@link switchDeferMs}），并立刻作废在途读图，
+   * 避免中间图把主线程卡死、把高亮条过渡吞掉或拉回旧行。
    */
-  const openWorkflow = (name: string): void => {
-    if (name === shownWorkflow) return
-    afterPaint(() => {
-      setPendingWorkflow(name)
-      props.onOpenWorkflow(name)
+  const selectTarget = (target: SwitchTarget): void => {
+    const now = performance.now()
+    const busy = pending !== null || switching || state.phase === 'loading'
+    const delayMs = switchDeferMs({ now, lastPickAt: lastPickAt.current, busy })
+    lastPickAt.current = now
+
+    cancelQueued()
+    if (
+      state.phase === 'loading' &&
+      !(target.kind === 'workflow' && target.name === state.name && !cancelledLoad.current)
+    ) {
+      wf.cancelOpen()
+      cancelledLoad.current = true
+    }
+
+    const active = pending ?? committed
+    if (sameSwitchTarget(target, active) && !cancelledLoad.current) {
+      thumb.current?.settle()
+      return
+    }
+
+    const cancel = scheduleDeferred(delayMs, () => {
+      queued.current = null
+      cancelledLoad.current = false
+      sawLoading.current = false
+      setPending(target)
+      if (target.kind === 'workflow') openCallbacks.current.workflow(target.name)
+      else openCallbacks.current.run(target.id)
     })
+    queued.current = { target, cancel }
   }
-  const openRun = (id: string): void => {
-    const skip = (globalThis as { __skipPick?: boolean }).__skipPick === true
-    afterPaint(() => {
-      if (!skip) setPendingRun(id)
-      props.onOpenRun(id)
-    })
-  }
+  const openWorkflow = (name: string): void => selectTarget({ kind: 'workflow', name })
+  const openRun = (id: string): void => selectTarget({ kind: 'run', id })
   /** 按下这一下：鼠标先把块挪过去；触屏收起下拉（默认行为还要用来滚列表）。 */
   const press = (event: React.PointerEvent): void => {
     if (event.pointerType === 'mouse') thumb.current?.preview(event.currentTarget)
-    pressedAt.current = performance.now()
+    pressedTarget.current = event.currentTarget
     choose(event)
   }
 
@@ -251,26 +297,29 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
       ),
     [props.runs.list, props.runs.current, needle, t],
   )
-  const activeRun = props.run?.id ?? null
-  /** 选中底块认的目标：点下去就是它，不等真状态跟上来。 */
-  const shownWorkflow = pendingWorkflow ?? current
-  const shownRun = pendingRun ?? activeRun
+  /** 选中底块认的目标：点下去就是它，工作流与实例互斥，不等真状态跟上来。 */
+  const { workflow: shownWorkflow, run: shownRun } = shownSwitchTargets(pending, current, activeRun)
   useEffect(() => {
-    if (pendingWorkflow === null) return
-    // 按下时块已经挪过去了：换成了没换成，都让块按真选中落定（没换成就是摆回去）。
-    if (state.name === pendingWorkflow && state.phase !== 'loading') {
-      thumb.current?.settle()
-      setPendingWorkflow(null)
-    } else if (state.phase === 'idle' || state.phase === 'broken') {
-      thumb.current?.settle()
-      setPendingWorkflow(null)
+    if (pending?.kind === 'workflow' && state.phase === 'loading' && state.name === pending.name) {
+      sawLoading.current = true
     }
-  }, [pendingWorkflow, state.name, state.phase])
-  useEffect(() => {
-    if (pendingRun === null || props.run?.id !== pendingRun) return
+    if (
+      !shouldSettleSwitch({
+        pending,
+        hasQueued: queued.current !== null,
+        inRun,
+        activeRun,
+        workflowName: state.name,
+        workflowPhase: state.phase,
+        sawLoading: sawLoading.current,
+      })
+    ) {
+      return
+    }
+    // 按下时块已经挪过去了：换成了没换成，都让块按真选中落定（没换成就是摆回去）。
     thumb.current?.settle()
-    setPendingRun(null)
-  }, [pendingRun, props.run?.id])
+    setPending(null)
+  }, [pending, inRun, activeRun, state.name, state.phase])
   const { shown: shownRuns, hidden: hiddenRuns } = visibleRuns(matchedRuns, {
     expanded: runsExpanded || searching,
     active: shownRun,
@@ -404,7 +453,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                 openRun(item.id)
               }}
               onOpen={(event) => {
-                if (byPress()) return
+                if (consumePress(event)) return
                 choose(event)
                 openRun(item.id)
               }}
@@ -505,7 +554,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                   openWorkflow(entry.name)
                 }}
                 onOpen={(event) => {
-                  if (byPress()) return
+                  if (consumePress(event)) return
                   choose(event)
                   openWorkflow(entry.name)
                 }}
@@ -710,6 +759,43 @@ function NameInput(props: {
       />
     </span>
   )
+}
+
+/**
+ * 可取消的延迟执行：先可选等待 `delayMs`（连点合并窗口），再等两帧让底块提交给合成器后执行 `run`。
+ * 返回取消函数，连点或卸载时立即清理所有计时器与帧回调。
+ */
+function scheduleDeferred(delayMs: number, run: () => void): () => void {
+  let delayTimer = 0
+  let frame1 = 0
+  let frame2 = 0
+  let taskTimer = 0
+  let dead = false
+  const afterFrames = (): void => {
+    if (dead) return
+    /*
+     * 等两帧：一帧是「底块挪过去的那次提交」画出来，再一帧才轮到换图。
+     * 只等一帧时，换图那次提交会和底块的提交挤进同一帧，底块的滑动要等整页重算完才开始动。
+     */
+    frame1 = window.requestAnimationFrame(() => {
+      if (dead) return
+      frame2 = window.requestAnimationFrame(() => {
+        if (dead) return
+        taskTimer = window.setTimeout(() => {
+          if (!dead) run()
+        }, 0)
+      })
+    })
+  }
+  if (delayMs > 0) delayTimer = window.setTimeout(afterFrames, delayMs)
+  else afterFrames()
+  return () => {
+    dead = true
+    window.clearTimeout(delayTimer)
+    window.cancelAnimationFrame(frame1)
+    window.cancelAnimationFrame(frame2)
+    window.clearTimeout(taskTimer)
+  }
 }
 
 /** 名字后面的小闪电；不用标是 `undefined`。 */

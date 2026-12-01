@@ -227,9 +227,9 @@ function Shell(props: {
   const openTemplate = useCallback(
     (name: string): void => {
       setRunId(null)
-      if (state.name !== name) void wf.open(name)
+      if (state.name !== name || state.phase === 'loading') void wf.open(name)
     },
-    [state.name, wf],
+    [state.name, state.phase, wf],
   )
   /** 实例视图把「重新读这个实例」挂在这里（顶栏的下拉里「从磁盘重新加载」要用）。 */
   const reloadRun = useRef<(() => void) | null>(null)

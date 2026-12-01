@@ -12,13 +12,240 @@ import { afterPaint, EASE_OUT, REDUCED } from './shared.ts'
 import { swappedAt } from './swap.tsx'
 import css from './thumb.module.css'
 
-interface Place {
+export interface Place {
   top: number
   left: number
   width: number
   height: number
   /** 选中的项暂时不在（比如正在改名换成了输入框行）：底块原地淡掉，回来时再从这里滑。 */
   hidden: boolean
+}
+
+/** `ListThumb` 驱动底块 DOM 所需的最小宿主能力（方便纯单测模拟时序，不依赖 jsdom）。 */
+export interface ThumbHost<TNode = HTMLElement> {
+  isConnected(node: TNode): boolean
+  contains(node: TNode): boolean
+  isLaidOut(node: TNode): boolean
+  isListLaidOut(): boolean
+  selected(): TNode | null
+  closestRow(item: unknown): TNode | null
+  placeOf(node: TNode): Place
+  spots(): WeakMap<object, Place>
+  paint(box: Place | null): void
+  setLive(): void
+  scheduleFrame(run: () => void): () => void
+  afterPaint(run: () => void): () => void
+  reducedMotion(): boolean
+}
+
+/**
+ * `ListThumb` 的唯一状态机：统一掌管底块位置、行几何缓存与「按下预览」所有权。
+ *
+ * 为什么不把位置同时放在 React state 和命令式 `paint()` 里：
+ * 两者并存时，任何一次列表重渲染、ResizeObserver 或画后重测都可能把 React 里的旧位置写回 DOM，
+ * 冲掉刚按下时的预览位移（看起来就是乱跳或瞬间闪回旧行）。这里由同一份 `applied` 记录唯一真相，
+ * 位置相同时零写入，绝不打断正在合成器上运行的 `transform` 过渡。
+ */
+export class ListThumbController<TNode extends object = HTMLElement> {
+  private previewRow: TNode | null = null
+  private applied: Place | null = null
+  private live = false
+  private cancelLive: (() => void) | null = null
+  private glideTo: Place | null = null
+  private spots: WeakMap<object, Place> | null = null
+  private measured: string | null = null
+  private arranged: string | null = null
+  private cancelMeasure: (() => void) | null = null
+
+  constructor(
+    private readonly host: ThumbHost<TNode>,
+    private readonly carryStore: Map<string, Place> = thumbCarry,
+  ) {}
+
+  dispose(): void {
+    this.cancelLive?.()
+    this.cancelLive = null
+    this.cancelMeasure?.()
+    this.cancelMeasure = null
+  }
+
+  private apply(next: Place | null): void {
+    if (next === null) {
+      if (this.applied === null) {
+        this.host.paint(null)
+        return
+      }
+      this.applied = null
+      this.host.paint(null)
+      return
+    }
+    if (this.applied !== null && samePlace(this.applied, next)) return
+    this.applied = next
+    this.host.paint(next)
+    if (!next.hidden && !this.live && this.cancelLive === null) {
+      this.cancelLive = this.host.scheduleFrame(() => {
+        this.cancelLive = null
+        this.live = true
+        this.host.setLive()
+        if (this.glideTo !== null) {
+          const target = this.glideTo
+          this.glideTo = null
+          this.apply(target)
+        }
+      })
+    }
+  }
+
+  private hide(): void {
+    this.glideTo = null
+    this.apply(this.applied === null ? null : { ...this.applied, hidden: true })
+  }
+
+  private activeTarget(): TNode | null {
+    if (this.previewRow !== null) {
+      if (this.host.isConnected(this.previewRow) && this.host.contains(this.previewRow)) {
+        return this.previewRow
+      }
+      this.previewRow = null
+    }
+    return this.host.selected()
+  }
+
+  private spotOf(node: TNode): Place | null {
+    const cached = this.spots?.get(node)
+    if (cached !== undefined && (cached.width > 0 || cached.height > 0)) return cached
+    if (!this.host.isLaidOut(node)) return null
+    const fresh = this.host.placeOf(node)
+    if (this.spots !== null && (fresh.width > 0 || fresh.height > 0)) this.spots.set(node, fresh)
+    return fresh
+  }
+
+  private scheduleRemeasure(carry: string | undefined): void {
+    this.cancelMeasure?.()
+    this.cancelMeasure = this.host.afterPaint(() => {
+      this.cancelMeasure = null
+      if (!this.host.isListLaidOut()) return
+      this.spots = this.host.spots()
+      // 现取此刻的目标（预览中认预览行，否则认选中行），不沿用排期时闭包里的旧行。
+      const active = this.activeTarget()
+      if (active === null) return
+      const real = this.spots.get(active)
+      if (real === undefined || (real.width === 0 && real.height === 0)) return
+      if (carry !== undefined) this.carryStore.set(carry, real)
+      if (this.applied !== null && !this.applied.hidden) this.apply(real)
+    })
+  }
+
+  syncLayout(params: {
+    layout: string
+    resized: number
+    carry: string | undefined
+    hasPick: boolean
+  }): void {
+    const { layout, resized, carry, hasPick } = params
+    const shape = `${layout}|${String(resized)}|${carry ?? ''}`
+    const arrangement = `${layout}|${carry ?? ''}`
+    const reflowed = this.measured !== shape
+    /*
+     * 只有列表变宽变窄（出了滚动条、窗口缩放）时不作废量好的格子：先用上次的摆着，画完再量一遍。
+     * 当场作废就要在提交里量（几十个 offsetWidth），大图上一百多毫秒，全卡在按下去那一下。
+     */
+    if (this.arranged !== arrangement) this.spots = null
+    this.arranged = arrangement
+    this.measured = shape
+    // 常驻浮层（keepMounted）收起时是 display: none：绝不把 0×0 写进缓存、carry 或当前位置。
+    if (!this.host.isListLaidOut()) {
+      this.cancelMeasure?.()
+      this.cancelMeasure = null
+      return
+    }
+    const target = this.activeTarget()
+    if (target === null) {
+      this.hide()
+      if (this.spots === null && hasPick) this.scheduleRemeasure(carry)
+      return
+    }
+    const cached = this.spots?.get(target)
+    const validCached =
+      cached !== undefined && (cached.width > 0 || cached.height > 0) ? cached : undefined
+    const from = carry === undefined ? undefined : this.carryStore.get(carry)
+    // carry 重开时先用上次位置；真实几何画后再量，不在提交期逼整页重排。预览中直接认预览行，不借旧 carry。
+    const next =
+      validCached ?? (this.previewRow === null ? from : undefined) ?? this.host.placeOf(target)
+    if (carry !== undefined && (next.width > 0 || next.height > 0)) {
+      this.carryStore.set(carry, next)
+    }
+    if (this.applied === null) {
+      if (from === undefined || from.top === next.top || this.host.reducedMotion()) {
+        this.apply(next)
+      } else {
+        this.glideTo = next
+        this.apply({ ...next, top: from.top })
+      }
+    } else {
+      this.glideTo = null
+      this.apply(next)
+    }
+    const remeasure =
+      (validCached === undefined && (hasPick || from !== undefined)) ||
+      (reflowed && validCached !== undefined)
+    if (remeasure) this.scheduleRemeasure(carry)
+  }
+
+  syncPick(carry: string | undefined): void {
+    if (!this.host.isListLaidOut()) return
+    const item = this.host.selected()
+    if (item === null) {
+      if (this.previewRow === null) this.hide()
+      return
+    }
+    if (this.previewRow !== null) {
+      if (this.previewRow === item) {
+        // 真选中追上了按下预览的那一行：无缝交接，位置不变，不打断过渡。
+        this.previewRow = null
+      } else if (this.host.isConnected(this.previewRow) && this.host.contains(this.previewRow)) {
+        // 手快又点了更新的一行、真选中还在反映上一次结果：留住新的预览，别拉回去。
+        return
+      } else {
+        this.previewRow = null
+      }
+    }
+    const hadSpots = this.spots !== null
+    const known = this.spotOf(item)
+    if (known === null) return
+    if (carry !== undefined) this.carryStore.set(carry, known)
+    this.glideTo = null
+    this.apply(known)
+    if (!hadSpots) this.scheduleRemeasure(carry)
+  }
+
+  preview(item: unknown, carry: string | undefined): void {
+    if (!this.host.isListLaidOut()) return
+    const row = this.host.closestRow(item)
+    if (row === null || !this.host.contains(row)) return
+    const box = this.spotOf(row)
+    if (box === null) return
+    this.previewRow = row
+    this.glideTo = null
+    if (carry !== undefined) this.carryStore.set(carry, box)
+    this.apply(box)
+  }
+
+  settle(carry: string | undefined): void {
+    if (this.previewRow === null) return
+    this.previewRow = null
+    if (!this.host.isListLaidOut()) return
+    const item = this.host.selected()
+    if (item === null) {
+      this.hide()
+      return
+    }
+    const box = this.spotOf(item)
+    if (box === null) return
+    if (carry !== undefined) this.carryStore.set(carry, box)
+    this.glideTo = null
+    this.apply(box)
+  }
 }
 
 /**
@@ -66,16 +293,14 @@ export interface ListThumbHandle {
 export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
   function ListThumb(props, handle): React.JSX.Element {
     const ref = useRef<HTMLSpanElement>(null)
-    /** 真选中停在哪（预览之后要能摆回来）。 */
-    const settled = useRef<Place | null>(null)
-    /** 现在的样子是「按下预览」摆的：等真选中那一份接过去（见 `preview`）。 */
-    const previewing = useRef(false)
-    const [place, setPlace] = useState<Place | null>(null)
-    /** 第一次摆在上次停的地方、下一帧再滑去的终点。 */
-    const glideTo = useRef<Place | null>(null)
-    /** 第一次摆好之前不带过渡：打开时不从顶上滑下来。 */
-    const [live, setLive] = useState(false)
-    /** 列表本身变宽变窄（窗口缩放、出了滚动条）：项的宽度跟着变，重新量。 */
+    const carryRef = useRef(props.carry)
+    carryRef.current = props.carry
+    const controllerRef = useRef<ListThumbController | null>(null)
+    if (controllerRef.current === null) {
+      controllerRef.current = new ListThumbController(createDomThumbHost(ref))
+    }
+    const controller = controllerRef.current
+    /** 列表本身变宽变窄（窗口缩放、出了滚动条、常驻浮层重开）：项的位置/宽度可能变化，重新对齐。 */
     const [resized, setResized] = useState(0)
     useLayoutEffect(() => {
       const list = ref.current?.parentElement
@@ -84,154 +309,100 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
       observer.observe(list)
       return () => observer.disconnect()
     }, [])
-    /** 画完之后记下的各项位置（{@link spotsOf}）；`null` = 排法变了，还没重记。 */
-    const spots = useRef<WeakMap<Element, Place> | null>(null)
-    /** 上一次量的时候各项怎么排（只有选中变了时不当场量）。 */
-    const measured = useRef<string | null>(null)
-    /** 上一次量的时候「排法」（各项的键、带的记号）：它变了才作废格子，尺寸变了只重摆。 */
-    const arranged = useRef<string | null>(null)
-    // layout / pick / resized 变了才量。
+    useLayoutEffect(() => () => controller.dispose(), [controller])
+    // layout / resized / carry 变了才同步布局。
+    const hasPick = props.pick !== undefined
     useLayoutEffect(() => {
-      const list = ref.current?.parentElement
-      if (list == null) return
-      const shape = `${props.layout}|${String(resized)}|${props.carry ?? ''}`
-      const arrangement = `${props.layout}|${props.carry ?? ''}`
-      const reflowed = measured.current !== shape
-      /*
-       * 只有列表变宽变窄（出了滚动条、窗口缩放）时不作废量好的格子：先用上次的摆着，画完再量一遍。
-       * 当场作废就要在提交里量（几十个 offsetWidth），大图上一百多毫秒，全卡在按下去那一下。
-       */
-      if (arranged.current !== arrangement) spots.current = null
-      arranged.current = arrangement
-      measured.current = shape
-      const item = list.querySelector<HTMLElement>(SELECTED)
-      if (item === null) {
-        setPlace((was) => (was === null ? null : { ...was, hidden: true }))
-        return
-      }
-      const cached = spots.current?.get(item)
-      const from = props.carry === undefined ? undefined : thumbCarry.get(props.carry)
-      // carry 重开时先用上次位置；真实几何画后再量，不在提交期逼整页重排。
-      const next = cached ?? from ?? placeOf(item)
-      if (props.carry !== undefined) thumbCarry.set(props.carry, next)
-      setPlace((was) => {
-        if (was === null) {
-          if (from === undefined || from.top === next.top || REDUCED?.matches === true) return next
-          glideTo.current = next
-          return { ...next, top: from.top }
-        }
-        glideTo.current = null
-        return samePlace(was, next) ? was : next
+      controller.syncLayout({
+        layout: props.layout,
+        resized,
+        carry: props.carry,
+        hasPick,
       })
-      const remeasure =
-        (cached === undefined && (props.pick !== undefined || from !== undefined)) ||
-        (reflowed && cached !== undefined)
-      if (!remeasure) return
-      // 画完再记一遍各项的位置（下次换选中用），顺便对一下这次摆的对不对。
-      return afterPaint(() => {
-        if (!item.isConnected) return
-        spots.current = spotsOf(list)
-        const real = spots.current.get(item)
-        if (real === undefined) return
-        if (props.carry !== undefined) thumbCarry.set(props.carry, real)
-        setPlace((was) => (was === null || was.hidden || samePlace(was, real) ? was : real))
-      })
-    }, [props.layout, resized, props.carry])
+    }, [controller, props.layout, resized, props.carry, hasPick])
     /*
-     * 换选中：直接用上一次量好的格子挪过去，不再量。
-     *
-     * 量一次要读 offsetTop/offsetWidth，会逼浏览器先把整页样式和排版算完——400 张卡时一百多毫秒，
-     * 而底块的移动就排在这一下之后：点下去像没反应，然后一下跳过去。列表没挪位时格子就是上次那些。
+     * 换选中：优先用上一次量好的格子挪过去，不逼重排；若还没量过则现量这一行并补记全表。
      */
     useLayoutEffect(() => {
-      const list = ref.current?.parentElement
-      if (list === null || list === undefined || spots.current === null) return
-      const item = list.querySelector<HTMLElement>(SELECTED)
-      if (item === null) return
-      const known = spots.current.get(item)
-      /*
-       * 按下预览过的那一块：真选中这一份接过去（换成时是点的那一行，没换成时还是原来那行）。
-       * 直接摆过去，让过渡从这里接着滑，不用等这次渲染的样式写下去。
-       */
-      if (previewing.current && known !== undefined) {
-        previewing.current = false
-        paint(ref.current, known)
-      }
-      // 没量过的（新加进来的行）：交给上面那一份，它量完会摆好。
-      if (known === undefined) return
-      if (props.carry !== undefined) thumbCarry.set(props.carry, known)
-      setPlace((was) => (was === null || was.hidden || samePlace(was, known) ? was : known))
-    }, [props.pick, props.carry])
-    useLayoutEffect(() => {
-      settled.current = place
-    }, [place])
+      if (props.pick === undefined) return
+      controller.syncPick(props.carry)
+    }, [controller, props.pick, props.carry])
     useImperativeHandle(
       handle,
       () => ({
         preview(item: Element | null): void {
-          const list = ref.current?.parentElement
-          if (list === null || list === undefined) return
-          /*
-           * 按下来的可能是行里面的按钮：量的是行（`data-selected` 那一层），不是按钮——
-           * 按钮的 offsetTop 是相对行算的，照它摆会跑到列表顶上去。
-           */
-          const row = item?.closest('[data-selected]') ?? null
-          if (!(row instanceof HTMLElement) || !list.contains(row)) return
-          // 版面是干净的（这会儿没排着样式改动），读这几下不逼重排。
-          const box = placeOf(row)
-          previewing.current = true
-          paint(ref.current, box)
+          controller.preview(item, carryRef.current)
         },
         settle(): void {
-          // 真选中那一份已经接过去了（见上面按 `pick` 摆位置的那段）：不用管。
-          if (!previewing.current) return
-          previewing.current = false
-          paint(ref.current, settled.current)
+          controller.settle(carryRef.current)
         },
       }),
-      [],
+      [controller],
     )
-    useLayoutEffect(() => {
-      if (place === null || live) return
-      const frame = requestAnimationFrame(() => {
-        setLive(true)
-        // 同一次渲染里开过渡、挪到终点：从上次停的地方滑过去。
-        if (glideTo.current !== null) {
-          setPlace(glideTo.current)
-          glideTo.current = null
-        }
-      })
-      return () => cancelAnimationFrame(frame)
-    }, [place, live])
     return (
       <span
         ref={ref}
         aria-hidden="true"
         className={cx(shared.listThumb, props.className)}
-        data-live={live}
-        data-hidden={place === null || place.hidden}
         // 自己管位置（行内 transform），不参与列表的滑动：藏起来（display: none）时 offsetTop 会变，会被当成"挪了"。
         data-no-flip=""
         data-testid="wl-list-thumb"
         /*
-         * 位置一律走 transform（横竖都在里面）：`left` 是会排版的位置属性，换一行改一次 `left` 就要重排一次——
-         * 400 张卡的页面上这一下就是一百多毫秒，正好卡在「按下去、块该动」的那一刻。transform 只走合成，不掉帧。
+         * 位置一律走 transform（横竖都在里面），且宽度、高度、transform、opacity、data-hidden、data-live
+         * 全由 ListThumbController 单一维护，不通过 JSX style 反复回写，避免重渲染冲掉按下时的预览位移。
          */
-        style={{
-          left: 0,
-          width: place?.width ?? 0,
-          height: place?.height ?? 0,
-          transform: `translate(${place?.left ?? 0}px, ${place?.top ?? 0}px)`,
-          opacity: place === null || place.hidden ? 0 : 1,
-        }}
+        style={{ left: 0 }}
       />
     )
   },
 )
 
-/** 把底块摆到 {@link Place}：和渲染里那份行内样式同一套（按下预览时直接写，不等渲染）。 */
+function createDomThumbHost(ref: React.RefObject<HTMLSpanElement | null>): ThumbHost<HTMLElement> {
+  const listOf = (): HTMLElement | null => ref.current?.parentElement ?? null
+  return {
+    isConnected: (node) => node.isConnected,
+    contains: (node) => listOf()?.contains(node) === true,
+    isLaidOut: (node) => node.offsetWidth > 0 || node.offsetHeight > 0,
+    isListLaidOut: () => {
+      const list = listOf()
+      return list !== null && (list.offsetWidth > 0 || list.offsetHeight > 0)
+    },
+    selected: () => listOf()?.querySelector<HTMLElement>(SELECTED) ?? null,
+    closestRow: (item) => {
+      /*
+       * 按下来的可能是行里面的按钮：量的是行（`data-selected` 那一层），不是按钮——
+       * 按钮的 offsetTop 是相对行算的，照它摆会跑到列表顶上去。
+       */
+      const row = item instanceof Element ? item.closest('[data-selected]') : null
+      return row instanceof HTMLElement ? row : null
+    },
+    placeOf,
+    spots: () => {
+      const list = listOf()
+      return list === null ? new WeakMap() : spotsOf(list)
+    },
+    paint: (box) => paint(ref.current, box),
+    setLive: () => {
+      if (ref.current !== null) ref.current.dataset.live = 'true'
+    },
+    scheduleFrame: (run) => {
+      const frame = requestAnimationFrame(run)
+      return () => cancelAnimationFrame(frame)
+    },
+    afterPaint,
+    reducedMotion: () => REDUCED?.matches === true,
+  }
+}
+
+/** 把底块摆到 {@link Place}：唯一写入口（布局同步、换选中与按下预览都走这里）。 */
 function paint(node: HTMLSpanElement | null, box: Place | null): void {
-  if (node === null || box === null) return
+  if (node === null) return
+  if (box === null) {
+    node.dataset.hidden = 'true'
+    node.style.opacity = '0'
+    return
+  }
+  node.dataset.hidden = box.hidden ? 'true' : 'false'
   node.style.width = `${box.width}px`
   node.style.height = `${box.height}px`
   node.style.transform = `translate(${box.left}px, ${box.top}px)`
