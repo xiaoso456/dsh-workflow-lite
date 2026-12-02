@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { T } from '../../src/client/i18n.ts'
 import { diffCounts, diffLines, foldDiff, splitLines } from '../../src/client/model/lineDiff.ts'
-import { dotIndex, historyLine, roundMarks } from '../../src/client/model/outputHistory.ts'
+import {
+  dotIndex,
+  filterHistoryIndices,
+  historyLine,
+  roundMarks,
+} from '../../src/client/model/outputHistory.ts'
+import { searchWords } from '../../src/client/model/search.ts'
 import type { RunVersion } from '../../src/shared/wire/run.ts'
 
 const t = ((key: string): string => key) as T
@@ -45,6 +51,27 @@ describe('outputHistory（点位与轮次标记）', () => {
     ])
     expect(changed.dropped).toBe(2)
 
+    const missingLive = historyLine(
+      {
+        versions: [
+          version(1, { verdicts: [{ step: 'review', value: 'fail', again: true }] }),
+          version(2, { verdicts: [{ step: 'review', value: 'pass', again: false }] }),
+          version(3),
+        ],
+        dropped: 0,
+      },
+      { exists: false, size: 0, mtime: 0 },
+    )
+    expect(missingLive.dots.map((d) => [d.v, d.tone])).toEqual([
+      [1, 'again'],
+      [2, 'pass'],
+      [3, null],
+    ])
+    expect(dotIndex(missingLive, null)).toBe(2)
+    expect(
+      historyLine({ versions: [version(1)], dropped: 0 }, undefined).dots.map((d) => d.v),
+    ).toEqual([1])
+
     const tones = historyLine(
       {
         versions: [
@@ -54,12 +81,12 @@ describe('outputHistory（点位与轮次标记）', () => {
         ],
         dropped: 0,
       },
-      undefined,
+      { exists: true, size: 99, mtime: 9000 },
     )
     expect(tones.dots.map((d) => d.tone)).toEqual(['again', 'pass', null, null])
   })
 
-  it('roundMarks：每轮首版写轮次、before 写初始、末版即现行文件时不重复标轮次', () => {
+  it('roundMarks：每轮首版写轮次、before 写初始、末版即现行文件时不重复标轮次，缺现行文件标末轮', () => {
     const multi = historyLine(
       {
         versions: [
@@ -87,6 +114,12 @@ describe('outputHistory（点位与轮次标记）', () => {
       { exists: true, size: 20, mtime: 2000 },
     )
     expect(roundMarks(t, sameLive)).toEqual(['history.markRound', 'history.live'])
+
+    const noLive = historyLine(
+      { versions: [version(1, { round: 1 }), version(2, { round: 2 })], dropped: 0 },
+      { exists: false, size: 0, mtime: 0 },
+    )
+    expect(roundMarks(t, noLive)).toEqual(['history.markRound', 'history.markRound'])
   })
 })
 
@@ -135,5 +168,26 @@ describe('lineDiff & foldDiff', () => {
     expect(chunks[2]?.kind === 'fold' && chunks[2].at).toBe(14)
     expect(foldDiff(lines('...+...')).map((c) => c.kind)).toEqual(['lines'])
     expect(foldDiff(lines('.....')).map((c) => c.kind)).toEqual(['fold'])
+  })
+
+  it('filterHistoryIndices：按轮次、步骤、时间、判定多词过滤并保持倒序', () => {
+    const order = [4, 3, 2, 1, 0]
+    const labels = [
+      '第 1 轮 · 独立评估后',
+      '第 2 轮 · 独立评估后',
+      '第 10 轮 · 复测后',
+      '第 17 轮 · 独立评估后',
+      '最新',
+    ]
+    const times = ['11-30 00:29', '11-30 00:46', '11-30 02:57', '11-30 09:26', '']
+    const tones = ['打回', '通过', '打回', '打回', '']
+    const parts = (index: number) => [labels[index], times[index], tones[index]]
+
+    expect(filterHistoryIndices(order, searchWords(''), parts)).toEqual(order)
+    expect(filterHistoryIndices(order, searchWords('17'), parts)).toEqual([3])
+    expect(filterHistoryIndices(order, searchWords('独立评估 打回'), parts)).toEqual([3, 0])
+    expect(filterHistoryIndices(order, searchWords('02:57'), parts)).toEqual([2])
+    expect(filterHistoryIndices(order, searchWords('最新'), parts)).toEqual([4])
+    expect(filterHistoryIndices(order, searchWords('不存在'), parts)).toEqual([])
   })
 })

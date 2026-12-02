@@ -515,7 +515,10 @@ describe('展示布局：Z 字折行', () => {
     expect(pinned.perRow).toBe(3)
     expect(pinned.wide?.x).toBe(0)
     expect(pinned.triggers[0]?.x).toBe(pitch)
-    expect(pinned.steps.find((s) => s.id === 'a')?.x).toBe(2 * pitch)
+    expect(pinned.triggers[0]?.w).toBe(SHOW_GEO.triggerW)
+    expect(pinned.steps.find((s) => s.id === 'a')?.x).toBe(
+      pitch + SHOW_GEO.triggerW + SHOW_GEO.colGap,
+    )
   })
 
   it('换排断线与跨排回边：head/tail/grow/retract 首尾相接，中段从两排之间穿过', () => {

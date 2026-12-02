@@ -553,9 +553,50 @@ path.line[data-lit="true"] {
 .trigger {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   justify-content: center;
-  padding: 0 8px;
+  padding: 7px 10px;
+}
+
+.triggerHead {
+  flex: none;
+  gap: 6px;
+}
+
+.triggerBrief {
+  flex: none;
+  margin: 0;
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerFoot {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 16px;
+  min-width: 0;
+}
+
+.triggerNote {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.trigger[data-state="invalid"] .triggerNote,
+.trigger[data-state="error"] .triggerNote,
+.trigger[data-state="stopped"] .triggerNote {
+  color: var(--wl-danger);
 }
 
 /* ── 看板 ───────────────────────────────────────────────── */
@@ -569,6 +610,13 @@ path.line[data-lit="true"] {
   pointer-events: auto;
   transition: transform 420ms var(--wl-ease-out);
   animation: boxIn 320ms var(--wl-ease-out) backwards;
+}
+
+/* 悬停、交互或聚焦刻度盘时把看板抬到兄弟看板与悬停虚线（z-index: 1）之上，底边外挂的时间线不被遮住。 */
+.board:hover,
+.board[data-live],
+.board:focus-within {
+  z-index: 2;
 }
 
 /* 看板的卡面是编辑画布的展示卡（paper + display 的 .card）：这里只补编辑画布上由节点外壳给的版式。 */

@@ -542,9 +542,18 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   const rows = starts.length
   const widest = Math.max(...starts.map((from, row) => (starts[row + 1] ?? sk.slots.length) - from))
   const gaps = columnGaps(sk, starts, widest)
+  const slotW = (slot: number): number =>
+    sk.slots[slot]?.kind === 'trigger' ? G.triggerW : G.stepW
+  const colW = (pos: number): number =>
+    Math.max(
+      ...starts.map((from, row) => {
+        const end = starts[row + 1] ?? sk.slots.length
+        return from + pos < end ? slotW(from + pos) : G.stepW
+      }),
+    )
   const colX: number[] = [0]
   for (let pos = 1; pos < widest; pos += 1) {
-    colX.push((colX[pos - 1] as number) + G.stepW + (gaps[pos] as number))
+    colX.push((colX[pos - 1] as number) + colW(pos - 1) + (gaps[pos] as number))
   }
   const xOf = (slot: number): number => colX[posOf(slot)] ?? 0
   /** 这个位置左边那道空隙的一半（竖段走在空隙正中）。 */
@@ -569,7 +578,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   /** 某一排里左右和 [x1, x2] 重叠的位置的最高处（都不重叠就是整排的最高处）。 */
   const rowTopOver = (row: number, x1: number, x2: number): number => {
     const all = slotsOfRow(row)
-    const hit = all.filter((i) => xOf(i) < x2 && xOf(i) + G.stepW > x1)
+    const hit = all.filter((i) => xOf(i) < x2 && xOf(i) + slotW(i) > x1)
     return Math.min(
       ...(hit.length > 0 ? hit : all).flatMap((i) => sk.spans[i]?.map((s) => s[0]) ?? []),
       ...(stubs[row] ?? []).filter((s) => s.x1 < x2 && s.x2 > x1).map((s) => s.top),
@@ -581,7 +590,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     for (const slot of slotsOfRow(row)) {
       if (sk.slots[slot]?.kind === 'column') continue
       for (const [top, bottom] of sk.spans[slot] ?? []) {
-        out.push({ x: xOf(slot), y: top, w: G.stepW, h: bottom - top })
+        out.push({ x: xOf(slot), y: top, w: slotW(slot), h: bottom - top })
       }
     }
     for (const id of sk.order) {
@@ -882,18 +891,18 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     ids.forEach((id, i) => {
       const y = top + i * (G.triggerH + G.triggerGap)
       const cy = y + G.triggerH / 2
-      const mx = x + G.stepW + 12
+      const mx = x + G.triggerW + 12
       const feed =
         into === undefined
           ? ''
           : orthPath([
-              [x + G.stepW, cy],
+              [x + G.triggerW, cy],
               [mx, cy],
               [mx, into.y],
               [into.x - 5, into.y],
             ])
-      triggers.push({ id, x, y, w: G.stepW, h: G.triggerH, feed })
-      extent.add(x, y, G.stepW, G.triggerH)
+      triggers.push({ id, x, y, w: G.triggerW, h: G.triggerH, feed })
+      extent.add(x, y, G.triggerW, G.triggerH)
     })
   }
 
@@ -1018,7 +1027,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   }
 
   // 6. 展台：流程下面，一排不超过流程宽。
-  const flowW = (colX[widest - 1] ?? 0) + G.stepW
+  const flowW = (colX[widest - 1] ?? 0) + colW(widest - 1)
   const boards = placeStage(
     [...sk.sorted.boards].sort(
       (a, b) =>

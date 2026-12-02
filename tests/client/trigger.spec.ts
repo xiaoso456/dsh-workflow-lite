@@ -1,3 +1,5 @@
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import { addFromSource, addOrigin, duplicateEdit } from '../../src/client/app/addStep.ts'
 import { en as enText, type LocaleKey, zh } from '../../src/client/i18n.ts'
@@ -13,8 +15,10 @@ import {
   sourceIssueText,
 } from '../../src/client/model/triggerText.ts'
 import { workflowTriggerMarks } from '../../src/client/model/workflowTriggerMarks.ts'
+import { ShowTrigger } from '../../src/client/ui/show/ShowTrigger.tsx'
 import { parseKeywords } from '../../src/client/ui/trigger/FilterField.tsx'
 import { switchSource } from '../../src/client/ui/trigger/source/kinds.ts'
+import { TriggerContext, type TriggerEnv } from '../../src/client/ui/trigger/triggerEnv.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import { isTrigger } from '../../src/shared/model.ts'
 import { scheduleIssue } from '../../src/shared/schedule.ts'
@@ -438,5 +442,108 @@ describe('试运行断行、速览、问题提示与下拉标记', () => {
     const seen = workflowTriggerMarks(pausedWithFail, { '巡检\na': 100, '发版\na': 50 })
     expect(seen.get('巡检')).toEqual({ on: 1, paused: true, unseen: false })
     expect(seen.has('发版')).toBe(false)
+  })
+
+  it('ShowTrigger：展示模式按本机现场呈现全部触发状态、说明与排队，实例视图回退开关快照', () => {
+    const box = { id: 'watch', x: 0, y: 0, w: 168, h: 72, feed: '' }
+    const listenNode = trigger('watch', {
+      enabled: true,
+      label: 'ONES 新问题',
+      source: { kind: 'listen', command: 'node watch.mjs' },
+    })
+    const checkNode = trigger('watch', {
+      enabled: true,
+      label: '巡检',
+      source: {
+        kind: 'schedule',
+        schedule: { kind: 'every', seconds: 60 },
+        check: { command: 'git status', when: 'change' },
+      },
+    })
+    const renderShow = (
+      node: TriggerNode,
+      view: TriggerView | undefined,
+      withEnv = true,
+    ): string => {
+      const env = withEnv
+        ? ({
+            workflow: '巡检',
+            triggers: { view: () => view },
+          } as unknown as TriggerEnv)
+        : null
+      return renderToStaticMarkup(
+        createElement(
+          TriggerContext.Provider,
+          { value: env },
+          createElement(ShowTrigger, { t, box, node, workflows: undefined, from: undefined }),
+        ),
+      )
+    }
+
+    const stoppedHtml = renderShow(listenNode, {
+      node: 'watch',
+      enabled: true,
+      state: 'stopped',
+      problem: '连续 3 次失败：监视程序已退出 (1)',
+      lastFailure: 1_700_000_000_000,
+    })
+    expect(stoppedHtml).toContain('data-state="stopped"')
+    expect(stoppedHtml).toContain('data-tone="bad"')
+    expect(stoppedHtml).toContain('已自动停用')
+    expect(stoppedHtml).toContain('连续 3 次失败：监视程序已退出 (1)')
+    expect(stoppedHtml).toContain('data-testid="wl-trigger-unseen" data-on="true"')
+
+    const cases: Array<[TriggerNode, TriggerView, string, string]> = [
+      [listenNode, { node: 'watch', enabled: false, state: 'off' }, 'off', '已停用'],
+      [
+        { ...listenNode, data: { ...listenNode.data, source: SOURCE_SEED.schedule } },
+        { node: 'watch', enabled: true, state: 'waiting' },
+        'armed',
+        '等待中',
+      ],
+      [checkNode, { node: 'watch', enabled: true, state: 'waiting' }, 'live', '检查中'],
+      [listenNode, { node: 'watch', enabled: true, state: 'listening' }, 'live', '接收中'],
+      [listenNode, { node: 'watch', enabled: true, state: 'restarting' }, 'warn', '重启中'],
+      [
+        listenNode,
+        { node: 'watch', enabled: true, state: 'error', problem: '端口被占' },
+        'bad',
+        '出错',
+      ],
+      [
+        listenNode,
+        { node: 'watch', enabled: true, state: 'invalid', problem: '缺少命令' },
+        'bad',
+        '设置不对',
+      ],
+      [listenNode, { node: 'watch', enabled: true, state: 'elsewhere' }, 'other', '别处负责'],
+      [listenNode, { node: 'watch', enabled: true, state: 'unavailable' }, 'warn', '无法触发'],
+      [listenNode, { node: 'watch', enabled: true, state: 'paused' }, 'warn', '已暂停'],
+    ]
+    for (const [node, view, expectedTone, expectedLabel] of cases) {
+      const html = renderShow(node, view)
+      expect(html).toContain(`data-tone="${expectedTone}"`)
+      expect(html).toContain(expectedLabel)
+    }
+
+    const queuedHtml = renderShow(listenNode, {
+      node: 'watch',
+      enabled: true,
+      state: 'listening',
+      queued: 3,
+      problem: '不应盖住排队',
+    })
+    expect(queuedHtml).toContain('排队 3 个')
+
+    const snapshotOn = renderShow(listenNode, undefined, false)
+    expect(snapshotOn).toContain('data-tone="armed"')
+    expect(snapshotOn).toContain('开着')
+    const snapshotOff = renderShow(
+      { ...listenNode, data: { source: listenNode.data.source, label: listenNode.data.label } },
+      undefined,
+      false,
+    )
+    expect(snapshotOff).toContain('data-tone="off"')
+    expect(snapshotOff).toContain('关着')
   })
 })

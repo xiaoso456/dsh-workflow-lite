@@ -22,17 +22,12 @@ import type {
 import type { T } from '../../i18n.ts'
 import { markParts } from '../../model/showLanes.ts'
 import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
-import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
-import face from '../faces/card.module.css'
 import { FlowArrowDefs } from '../faces/FlowArrows.tsx'
 import { FlowStreaks } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
-import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { lookOf } from '../kit/StepMark.tsx'
-import tone from '../trigger/stateTone.module.css'
-import { TriggerMark } from '../trigger/TriggerMark.tsx'
 import { type LinePaint, linePaint, tintedBy } from './linePaint.ts'
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
@@ -41,9 +36,10 @@ import { ShowFlowLine } from './ShowFlowLine.tsx'
 import { ShowLineMark } from './ShowLineMark.tsx'
 import { ShowLink } from './ShowLink.tsx'
 import { ShowStep } from './ShowStep.tsx'
+import { ShowTrigger } from './ShowTrigger.tsx'
 import css from './show.module.css'
-import { NO_HOVER, placed, type ShowHover } from './showHover.ts'
-import { chipText, nodeTitle } from './showText.ts'
+import { NO_HOVER, type ShowHover } from './showHover.ts'
+import { chipText } from './showText.ts'
 import type { LineFx } from './useLineStages.ts'
 
 export { NO_HOVER, type ShowHover } from './showHover.ts'
@@ -372,38 +368,15 @@ const Scene = memo(function Scene(
       {layout.triggers.map((box) => {
         const node = byId.get(box.id)
         if (node === undefined || !isTrigger(node)) return null
-        const brief = sourceText(t, presentTriggerSource(node.data.source, props.workflows))
-        const on = node.data.enabled === true
         return (
-          <div
+          <ShowTrigger
             key={`trigger-${triggerSlots.get(box.id) ?? box.id}`}
-            className={cx(css.box, face.card, css.trigger)}
-            style={placed(box, props.enter?.get(box.id))}
-            data-on={on}
-            data-glide={props.enter?.has(box.id) ? '' : undefined}
-            data-testid="wl-show-trigger"
-            data-box={box.id}
-          >
-            {/* 和编辑画布的触发卡同一副样子：触发源的图标块、名字、开关状态的小标，下面一行是怎么触发。 */}
-            <div className={face.head}>
-              <TriggerMark kind={node.data.source.kind} />
-              <span
-                className={face.title}
-                onPointerOverCapture={(event) =>
-                  tipWhenCut(event.currentTarget, event.currentTarget, nodeTitle(node, null))
-                }
-              >
-                {nodeTitle(node, null)}
-              </span>
-              <span className={cx(tone.pill, tone.tone)} data-tone={on ? 'armed' : 'off'}>
-                <span className={tone.dot} aria-hidden="true" />
-                {on ? t('show.trigger.on') : t('show.trigger.off')}
-              </span>
-            </div>
-            <p className={cx(face.body, css.stepDesc)} data-wl-tip={brief}>
-              {brief}
-            </p>
-          </div>
+            t={t}
+            box={box}
+            node={node}
+            workflows={props.workflows}
+            from={props.enter?.get(box.id)}
+          />
         )
       })}
 
