@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useCulling
  */
 
-import { useStoreApi } from '@xyflow/react'
+import { useReactFlowStoreApi } from '@xyflow/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { idKey } from '../../../../shared/model.ts'
 import type { Point, Viewport, WorkflowDocument } from '../../../../shared/types.ts'
@@ -41,7 +41,7 @@ export function useCullRegion(
   enabled: boolean,
   initialView?: InitialCullView | null,
 ): Viewbox | null {
-  const store = useStoreApi()
+  const { viewportStore } = useReactFlowStoreApi()
   const initialRegion = (() => {
     if (!enabled || initialView == null) return null
     const { viewport, size } = initialView
@@ -59,7 +59,7 @@ export function useCullRegion(
     let alive = true
     let waiting = false
     const current = (): Viewbox | null => {
-      const { transform, width, height } = store.getState()
+      const { transform, width, height } = viewportStore.getState()
       return width === 0 || height === 0 ? null : viewOf(transform, width, height)
     }
     const apply = (view: Viewbox): void => {
@@ -83,12 +83,12 @@ export function useCullRegion(
       }
     }
     check()
-    const unsubscribe = store.subscribe(check)
+    const unsubscribe = viewportStore.subscribe(check)
     return () => {
       alive = false
       unsubscribe()
     }
-  }, [enabled, store])
+  }, [enabled, viewportStore])
   return enabled ? region : null
 }
 

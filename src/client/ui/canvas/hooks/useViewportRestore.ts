@@ -92,12 +92,12 @@ export function useViewportRestore({
         await nextFrame()
         if (!live) return
         // 只等这一刻真挂着的卡片：大图只挂视口附近的那几张，没挂的永远量不到。
-        if (store.getState().nodes.some((node) => !sizes.has(node.id))) continue
+        if (store.nodesStore.getState().nodes.some((node) => !sizes.has(node.id))) continue
         const applied = fitDoc(docRef.current, { ...AUTO_FIT, padding: fitPadding(insets.current) })
         if (applied === null) continue
         await applied
         if (!live) return
-        const currentNodes = store.getState().nodes
+        const currentNodes = store.nodesStore.getState().nodes
         if (
           currentNodes.length >= docRef.current.nodes.length &&
           currentNodes.every((node) => sizes.has(node.id))
@@ -107,7 +107,7 @@ export function useViewportRestore({
         // 大图裁剪：视口刚写进去，等一帧让新进入视野的卡片挂上后再量。
         await nextFrame()
         if (!live) return
-        if (store.getState().nodes.every((node) => sizes.has(node.id))) break
+        if (store.nodesStore.getState().nodes.every((node) => sizes.has(node.id))) break
       }
       // 量完到连线画出来还差一帧（React Flow 要按量出来的连接点走线）：藏着多画一帧，露面时才是完整的。
       await nextFrame()

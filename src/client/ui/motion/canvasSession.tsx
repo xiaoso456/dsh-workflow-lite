@@ -10,7 +10,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/canvasSession
  */
 
-import { useReactFlow, useStoreApi } from '@xyflow/react'
+import { useReactFlow, useReactFlowStoreApi } from '@xyflow/react'
 import {
   createContext,
   useCallback,
@@ -244,7 +244,7 @@ export function useLiveZoom(): number | null {
 export function useCanvasZoomBridge(active: boolean): void {
   const session = useCanvasSession()
   const flow = useReactFlow()
-  const store = useStoreApi()
+  const { viewportStore } = useReactFlowStoreApi()
   const [id] = useState(() => Symbol('zoom'))
 
   useLayoutEffect(() => {
@@ -254,15 +254,15 @@ export function useCanvasZoomBridge(active: boolean): void {
       zoomOut: () => void flow.zoomOut({ duration: 200 }),
     })
     session.setPrimaryCanvas(id)
-    session.reportLiveZoom(id, store.getState().transform[2])
-    const unsubscribe = store.subscribe((state) => {
+    session.reportLiveZoom(id, viewportStore.getState().transform[2])
+    const unsubscribe = viewportStore.subscribe((state) => {
       session.reportLiveZoom(id, state.transform[2])
     })
     return () => {
       unsubscribe()
       session.unregisterZoomControl(id)
     }
-  }, [session, id, flow, store, active])
+  }, [session, id, flow, viewportStore, active])
 }
 
 /**

@@ -85,9 +85,23 @@ function readPackage(name, version) {
     try {
       const manifest = JSON.parse(readFileSync(join(base, 'package.json'), 'utf8'))
       const file = readdirSync(base).find((entry) => /^licen[cs]e/i.test(entry))
+      let text = file === undefined ? undefined : readFileSync(join(base, file), 'utf8')
+      if (text === undefined && typeof manifest.main === 'string') {
+        const head = readFileSync(join(base, manifest.main), 'utf8').match(/^\/\*[\s\S]*?\*\//u)?.[0]
+        if (head !== undefined && /Copyright/u.test(head)) {
+          text = head
+            .replace(/^\/\*\*?\s*/u, '')
+            .replace(/\s*\*\/$/u, '')
+            .replace(/^\s*\*\s?/gmu, '')
+            .split('\n')
+            .filter((line) => !line.startsWith('@'))
+            .join('\n')
+            .trim()
+        }
+      }
       return {
         license: manifest.license,
-        text: file === undefined ? undefined : readFileSync(join(base, file), 'utf8'),
+        text,
       }
     } catch {
       /* 换个候选目录继续找 */

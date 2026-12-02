@@ -17,8 +17,8 @@ import {
   BackgroundVariant,
   getViewportForBounds,
   ReactFlow,
+  useOptionsStore,
   useReactFlow,
-  useStore,
 } from '@xyflow/react'
 import {
   memo,
@@ -211,7 +211,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
   const flow = useReactFlow<FlowNode, FlowEdge>()
   const wrapRef = useRef<HTMLDivElement>(null)
   /** 连线标签层：找一次发给各条线（见 LabelLayer.tsx）。 */
-  const flowRoot = useStore((store) => store.domNode)
+  const flowRoot = useOptionsStore((store) => store.domNode)
   const labelLayer = useMemo(
     () => flowRoot?.querySelector<HTMLElement>('.react-flow__edgelabel-renderer') ?? null,
     [flowRoot],
@@ -574,7 +574,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
                 zoomOnScroll={false}
                 elevateNodesOnSelect={false}
                 nodeDragThreshold={2}
-                paneClickDistance={CLICK_SLOP}
+                paneDragThreshold={CLICK_SLOP}
                 connectionRadius={28}
                 connectionLineComponent={ConnectionLine}
                 proOptions={{ hideAttribution: true }}

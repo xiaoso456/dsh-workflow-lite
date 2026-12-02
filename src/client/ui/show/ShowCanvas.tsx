@@ -16,8 +16,8 @@ import {
   getViewportForBounds,
   ReactFlow,
   ReactFlowProvider,
+  useOptionsStore,
   useReactFlow,
-  useStore,
   ViewportPortal,
 } from '@xyflow/react'
 import {
@@ -370,7 +370,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
   const onReadyRef = useRef(props.onReady)
   onReadyRef.current = props.onReady
   const notifiedReady = useRef(false)
-  const portalReady = useStore((state) => state.domNode !== null)
+  const portalReady = useOptionsStore((state) => state.domNode !== null)
   useLayoutEffect(() => {
     if (!ready || !portalReady) return
     canvasSession.uncover(wrapRef.current?.parentElement)
@@ -657,7 +657,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
           disableKeyboardA11y
           zoomOnDoubleClick={false}
           zoomOnScroll={false}
-          paneClickDistance={CLICK_SLOP}
+          paneDragThreshold={CLICK_SLOP}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
