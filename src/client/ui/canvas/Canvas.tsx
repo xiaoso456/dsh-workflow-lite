@@ -573,6 +573,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
                 zoomOnDoubleClick={false}
                 zoomOnScroll={false}
                 elevateNodesOnSelect={false}
+                elevateEdgesOnSelect={false}
                 nodeDragThreshold={2}
                 paneDragThreshold={CLICK_SLOP}
                 connectionRadius={28}

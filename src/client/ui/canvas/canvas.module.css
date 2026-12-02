@@ -19,6 +19,7 @@
 }
 
 .wrap :global(.react-flow) {
+  color-scheme: inherit;
   --xy-background-color: transparent;
   background: transparent;
 }
