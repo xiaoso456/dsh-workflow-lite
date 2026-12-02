@@ -101,7 +101,7 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 `model/canvasGeometry.ts`（卡片矩形、整图外框）+ `ui/canvas/hooks/useCanvasGeometry.ts`。
 
 - **尺寸表**：React Flow 量出来的卡片尺寸记在一张按画布（`ReactFlowProvider` 的 store）区分的表里，卡片摘下后也留着；挂回来时带回给 React Flow，不用重新量、走线也不跳。
-  - 按 store 的 `getState` 认表，不按 `useStoreApi()` 的返回值：后者每处调用各包一层新对象，按它认的话画布、整理排版、看全图各拿一张表，画布外面读到的是空表、全按标称尺寸算。`tests/client/cardSizes.spec.ts` 钉着。
+  - 按 store 的 `getState` 认表，不按 `useStoreApi()` 的返回值：后者每处调用各包一层新对象，按它认的话画布、整理排版、看全图各拿一张表，画布外面读到的是空表、全按标称尺寸算。`tests/client/cull.spec.ts` 钉着。
   - 画布换了文档（`loadKey` 变了）先清空：模板和实例共用一个画布，不同工作流的卡片 id 也会重名，别的文档量的尺寸不能拿来排版、看全图。
 - **看全图**：`fitDoc` 按文档里的坐标和尺寸表求外框，用 `getViewportForBounds` 算视口，不调 `fitView`（它只认挂着的节点）。留空统一走 `fitPadding`、自动看全图的缩放范围是 `AUTO_FIT`。
 - **整理排版**：`sizeOf` 从尺寸表取，不问 `getInternalNode`。
@@ -169,9 +169,7 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 
 | 文件 | 管什么 |
 |---|---|
-| `tests/client/cull.spec.ts` | 视口换算、区域、三种时机；区域里挂哪些、钉住、长线、走廊、量过的尺寸；大图上逐个视口核对「挂着的线两头都挂着」 |
-| `tests/client/canvasGeometry.spec.ts` | 卡片矩形、整图外框 |
-| `tests/client/cardSizes.spec.ts` | 尺寸表同一画布各处共用一张、换文档清空 |
+| `tests/client/cull.spec.ts` | 视口换算、区域、三种时机；区域里挂哪些、钉住、长线、走廊、量过的尺寸；大图逐视口核对「挂着的线两头都挂着」；卡片矩形与整图外框；尺寸表同一画布共用与换文档清空 |
 | `tests/client/docShape.spec.ts` | 判成一样的，图分析、步骤事实、全图走线真的一样；动了相关输入的判成不同 |
 | `tests/client/samePlain.spec.ts` | 逐项比较与 JSON 口径一致；结构共享 |
 | `tests/client/readCache.spec.ts` | 目标 + 信号命中、条数 / 大小上限、最近用过的优先留 |

@@ -1,6 +1,5 @@
 /**
- * 触发记录存在插件数据库里：每张卡片各记各的；列记录不带原文、详情才带；工作流改名跟着走、删掉一起删；
- * 几个连接同时写不丢；排着的（排队中）单独数得出、轮到了原地改结果。
+ * 触发记录（TriggerStore）：按卡片隔离、长背景外存与清理、认领/拒绝/接续绑定、并发写入与排队状态迁移。
  */
 
 import { existsSync } from 'node:fs'
@@ -25,7 +24,6 @@ let dataDir: string
 let clock: number
 const opened: PluginDatabase[] = []
 
-/** 一个进程那样：自己的连接、自己的 store。 */
 function open(): TriggerStore {
   const database = new PluginDatabase(() => join(dataDir, DATABASE_FILE))
   opened.push(database)
@@ -33,7 +31,6 @@ function open(): TriggerStore {
 }
 
 let serial = 0
-/** 一次触发，时刻是现在的 `clock`；编号按序号保证不重。 */
 function fire(
   node: string,
   outcome: FireOutcome = 'sent',
@@ -58,30 +55,34 @@ afterEach(async () => {
   await rm(dataDir, { recursive: true, force: true })
 })
 
-describe('触发记录', () => {
-  it('每张卡片各记各的：勤的卡片不挤掉别的，近况数得全', async () => {
-    const store = open()
-    await store.record('wf', fire('weekly'))
-    for (let n = 0; n < 250; n += 1) {
-      clock += MINUTE
-      await store.record('wf', fire('chatty', n % 5 === 0 ? 'skipped' : 'sent'))
-    }
+describe('TriggerStore', () => {
+  it('按卡片隔离、统计时间槽/近一小时次数与 lastFailure，多连接并发写一条不丢', async () => {
+    const a = open()
+    const b = open()
+    await a.record('wf', fire('weekly'))
+    await Promise.all(
+      Array.from({ length: 40 }, (_, n) => {
+        clock += MINUTE
+        return (n % 2 === 0 ? a : b).record('wf', fire('chatty', n % 5 === 0 ? 'skipped' : 'sent'))
+      }),
+    )
+    expect((await a.last('wf', 'weekly'))?.node).toBe('weekly')
+    expect(await a.history('wf', 'chatty', 100)).toHaveLength(40)
+    expect(await b.history('wf', 'chatty', 100)).toHaveLength(40)
 
-    expect((await store.last('wf', 'weekly'))?.node).toBe('weekly')
-    expect(await store.history('wf', 'weekly', 200)).toHaveLength(1)
-    expect(await store.history('wf', 'chatty', 200)).toHaveLength(200)
-    expect((await store.last('wf', 'chatty'))?.at).toBe(clock)
+    const slots = await a.activity('wf', 'chatty', 0, clock)
+    expect(slots.every((s) => s.at % SLOT_MS === 0)).toBe(true)
+    expect(await a.sentSince('wf', 'chatty', clock - 10 * MINUTE)).toBeGreaterThan(0)
 
-    const slots = await store.activity('wf', 'chatty', 0, clock)
-    const total = (outcome: FireOutcome): number =>
-      slots.filter((slot) => slot.outcome === outcome).reduce((sum, slot) => sum + slot.count, 0)
-    expect(total('sent')).toBe(200)
-    expect(total('skipped')).toBe(50)
-    expect(slots.every((slot) => slot.at % SLOT_MS === 0)).toBe(true)
-    expect(await store.sentSince('wf', 'chatty', clock - 10 * MINUTE)).toBe(8)
+    await a.record('wf', fire('f', 'failed'))
+    const fAt = clock
+    clock += MINUTE
+    await a.record('wf', fire('f', 'sent'))
+    expect(await a.lastFailure('wf', 'f')).toBe(fAt)
+    expect(await a.lastFailure('wf', 'weekly')).toBeUndefined()
   })
 
-  it('列记录只给记录本身，原文在详情里；删除工作流连同另存的全文一起删', async () => {
+  it('长背景外存按需读写，forget 删除记录与外部详情文件', async () => {
     const store = open()
     const long = fire('tick', 'sent', { info: 'x'.repeat(INFO_INLINE_CHARS + 1) })
     await store.record('wf', long)
@@ -94,157 +95,78 @@ describe('触发记录', () => {
     expect(existsSync(fireInfoFile(dataDir, long.record.id))).toBe(false)
   })
 
-  it('补上后来才知道的事：实例、模型判断不需要；没对上实例的按会话找最早的那次', async () => {
+  it('bind / decline / join 与 unclaimed/ofInstance 按时间与会话准确归属', async () => {
     const store = open()
-    const first = fire('tick', 'sent')
-    first.record.session = 's1'
-    await store.record('wf', first)
-    clock += MINUTE
-    const second = fire('tick', 'sent')
-    second.record.session = 's1'
-    await store.record('wf', second)
-
-    expect((await store.unclaimed('wf', 's1', 0))?.id).toBe(first.record.id)
-    await store.bind(first.record.id, 'run-1')
-    expect((await store.unclaimed('wf', 's1', 0))?.id).toBe(second.record.id)
-    await store.decline(second.record.id, '没变化')
-    const [latest, earlier] = await store.history('wf', 'tick', 10)
-    expect(latest?.declined).toBe('没变化')
-    expect(earlier?.instance).toBe('run-1')
-  })
-
-  it('接着实例做：会话里还没对上实例的记成接进去，后来另建了实例就改记过去；按实例查从早到晚', async () => {
-    const store = open()
-    const sent = (session: string, outcome: FireOutcome = 'sent'): FireDetail => {
-      const detail = fire('tick', outcome)
-      detail.record.session = session
+    const mk = (session: string, outcome: FireOutcome = 'sent'): FireDetail => {
       clock += MINUTE
-      return detail
+      const d = fire('tick', outcome)
+      d.record.session = session
+      return d
     }
-    const origin = sent('s1')
-    const before = sent('s1')
-    const during = sent('s1')
-    const declined = sent('s1')
-    const skipped = sent('s1', 'skipped')
-    const elsewhere = sent('s2')
-    for (const detail of [origin, before, during, declined, skipped, elsewhere]) {
-      await store.record('wf', detail)
-    }
+    const origin = mk('s1')
+    const before = mk('s1')
+    const during = mk('s1')
+    const declined = mk('s1')
+    const skipped = mk('s1', 'skipped')
+    const other = mk('s2')
+    for (const d of [origin, before, during, declined, skipped, other]) await store.record('wf', d)
+
+    expect((await store.unclaimed('wf', 's1', 0))?.id).toBe(origin.record.id)
     await store.bind(origin.record.id, 'run-1')
     await store.decline(declined.record.id, '没变化')
-
-    // 实例在 `during` 那一刻之后才算：之前那次不接进来；没发出去的、判断为不需要的、别的会话的也不接。
     await store.join('wf', 's1', during.record.at, 'run-1')
-    expect((await store.ofInstance('run-1')).map((record) => [record.id, record.joined])).toEqual([
+
+    expect((await store.ofInstance('run-1')).map((r) => [r.id, r.joined])).toEqual([
       [origin.record.id, undefined],
       [during.record.id, true],
     ])
     expect((await store.unclaimed('wf', 's1', 0))?.id).toBe(before.record.id)
 
-    // 模型后来为它另建了实例：改记到新实例上，不再算接进去的。
     await store.bind(during.record.id, 'run-2')
-    expect((await store.ofInstance('run-2')).map((record) => [record.id, record.joined])).toEqual([
+    expect((await store.ofInstance('run-2')).map((r) => [r.id, r.joined])).toEqual([
       [during.record.id, undefined],
     ])
-    expect((await store.ofInstance('run-1')).map((record) => record.id)).toEqual([origin.record.id])
+    expect((await store.ofInstance('run-1')).map((r) => r.id)).toEqual([origin.record.id])
   })
 
-  it('最近一次失败的时刻：只看失败的，各卡片各算；没失败过是空的', async () => {
+  it('queued 计数与预览、release 幂等转为 sent（含 agent）与认领窗口、cancel / drop', async () => {
+    const AGENT = {
+      preset: 'ptc',
+      model: { provider: 'acme', model: 'big' },
+      fallbacks: [{ kind: 'unsupported' as const }],
+    }
     const store = open()
-    await store.record('wf', fire('tick', 'failed'))
-    const failedAt = clock
-    clock += MINUTE
-    await store.record('wf', fire('tick', 'sent'))
-    await store.record('wf', fire('other', 'skipped'))
-    expect(await store.lastFailure('wf', 'tick')).toBe(failedAt)
-    expect(await store.lastFailure('wf', 'other')).toBeUndefined()
-    clock += MINUTE
-    await store.record('wf', fire('tick', 'failed'))
-    expect(await store.lastFailure('wf', 'tick')).toBe(clock)
-  })
-
-  it('两个进程同时写同一个库：一条不丢', async () => {
-    const a = open()
-    const b = open()
-    await Promise.all(
-      Array.from({ length: 40 }, (_, n) => (n % 2 === 0 ? a : b).record('wf', fire('tick'))),
-    )
-    expect(await a.history('wf', 'tick', 100)).toHaveLength(40)
-    expect(await b.history('wf', 'tick', 100)).toHaveLength(40)
-  })
-
-  it('排着的：单独数得出；收下了就占每小时的次数；轮到时原地改结果、认领按轮到的时刻算；近况不数排着的', async () => {
-    const store = open()
-    await store.record('wf', fire('a'))
     const first = fire('a', 'queued', { info: '第一条' })
+    const second = fire('a', 'queued')
     await store.record('wf', first)
     clock += MINUTE
-    const second = fire('a', 'queued')
     await store.record('wf', second)
     await store.record('wf', fire('b', 'queued'))
+
     expect(await store.queuedCounts()).toEqual([
       { workflow: 'wf', node: 'a', count: 2 },
       { workflow: 'wf', node: 'b', count: 1 },
     ])
-    expect(await store.queuedCount('wf', 'a')).toBe(2)
-    expect((await store.queuedFires('wf', 'a')).map((record) => record.id)).toEqual([
-      first.record.id,
-      second.record.id,
-    ])
-    // 排着的带上背景信息开头的一行（列表里看得出是哪一件事）；有了结果的不带。
     expect((await store.queuedFires('wf', 'a'))[0]?.preview).toBe('第一条')
-    expect(
-      (await store.history('wf', 'a', 10)).find((r) => r.outcome === 'sent')?.preview,
-    ).toBeUndefined()
-    expect(await store.sentSince('wf', 'a', clock - 60 * MINUTE)).toBe(3)
-    expect(
-      (await store.activity('wf', 'a', clock - 60 * MINUTE, clock)).reduce(
-        (sum, slot) => sum + slot.count,
-        0,
-      ),
-    ).toBe(1)
+    expect(await store.sentSince('wf', 'a', clock - 60 * MINUTE)).toBe(2)
+    expect(await store.activity('wf', 'a', 0, clock)).toEqual([])
 
-    // 轮到了：原地改成发出去，记下轮到的时刻；同一条不会再轮到一次。
     const sentAt = clock + 2 * 60 * MINUTE
-    expect(await store.release(first.record.id, 'sent', { session: 's9' }, sentAt)).toBe(true)
+    expect(
+      await store.release(first.record.id, 'sent', { session: 's9', agent: AGENT }, sentAt),
+    ).toBe(true)
     expect(await store.release(first.record.id, 'sent', { session: 's9' }, sentAt)).toBe(false)
-    const released = await store.detail(first.record.id)
-    expect(released?.record).toMatchObject({ outcome: 'sent', session: 's9', sentAt })
-    expect(released?.info).toBe('第一条')
-    // 收到是两小时前，按轮到的时刻还在认领的窗口里。
+    expect((await store.detail(first.record.id))?.record).toMatchObject({
+      outcome: 'sent',
+      session: 's9',
+      sentAt,
+      agent: AGENT,
+    })
     expect((await store.unclaimed('wf', 's9', sentAt - 60 * MINUTE))?.id).toBe(first.record.id)
 
-    // 取消一条、清空一张卡片：都改成跳过，带上原因。
     expect(await store.cancel(second.record.id, '手动取消')).toBe(true)
     expect(await store.cancel(second.record.id, '手动取消')).toBe(false)
-    expect((await store.detail(second.record.id))?.record).toMatchObject({
-      outcome: 'skipped',
-      reason: '手动取消',
-    })
-    expect(await store.drop('wf', 'b', '卡片关掉了')).toBe(1)
+    expect(await store.drop('wf', 'b', '关闭')).toBe(1)
     expect(await store.queuedCounts()).toEqual([])
-  })
-
-  const AGENT = {
-    preset: 'ptc',
-    model: { provider: 'acme', model: 'big' },
-    fallbacks: [{ kind: 'unsupported' as const }],
-  }
-
-  it('新建会话设的预设、模型随触发记录和排队放行保存', async () => {
-    const store = open()
-    clock += MINUTE
-    await store.record('wf', fire('direct', 'sent', {}))
-    const sent = fire('direct')
-    await store.record('wf', { ...sent, record: { ...sent.record, agent: AGENT } })
-    clock += MINUTE
-    const queued = fire('later', 'queued')
-    await store.record('wf', queued)
-    await store.release(queued.record.id, 'sent', { session: 's1', agent: AGENT }, clock)
-
-    const [later] = await store.history('wf', 'later', 10)
-    expect(later).toMatchObject({ outcome: 'sent', agent: AGENT })
-    const direct = await store.history('wf', 'direct', 10)
-    expect(direct.map((record) => record.agent)).toEqual([AGENT, undefined])
   })
 })

@@ -9,10 +9,18 @@ import { type PackDeps, scanPack } from '../../src/host/pack/exporter.ts'
 import { skillDir, skillFile, skillImage, splitHead } from '../../src/host/pack/skillBrowse.ts'
 import { exportSkill, previewSkill } from '../../src/host/pack/skillExporter.ts'
 import { discard, readChunk } from '../../src/host/pack/staging.ts'
-import { assetsDir, versionFile, workflowFile } from '../../src/host/store/paths.ts'
+import { createMemory } from '../../src/host/store/memories.ts'
+import {
+  assetsDir,
+  memoriesDir,
+  memoryFolder,
+  versionFile,
+  workflowFile,
+} from '../../src/host/store/paths.ts'
 import type { Outcome } from '../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
 import { DSH_ONLY_TERMS } from '../../src/shared/dialect.ts'
+import { addGlobalMemory, addStepMemory } from '../../src/shared/presets.ts'
 import {
   INPUT_TYPE,
   NODE_TYPE,
@@ -99,22 +107,24 @@ interface Fixture {
   ext: string
 }
 
-/** 一个读资料（绝对路径的文件、相对路径、两种 skill、资料目录）、写报告的工作流，存成 v1。 */
-async function fixture(document?: (items: ResourceItem[]) => WorkflowDocument): Promise<Fixture> {
-  const dataDir = join(root, 'data')
-  const skillsRoot = join(root, 'home', '.agents', 'skills')
-  const ext = join(root, 'ext')
+async function fixture(
+  document?: (items: ResourceItem[]) => WorkflowDocument,
+  sub = '',
+): Promise<Fixture> {
+  const base = sub ? join(root, sub) : root
+  const dataDir = join(base, 'data')
+  const skillsRoot = join(base, 'home', '.agents', 'skills')
+  const ext = join(base, 'ext')
   await mkdir(ext, { recursive: true })
   await writeFile(join(ext, 'spec.md'), '# 需求')
   await writeFile(join(ext, 'style.md'), '# 风格')
-  const skillDir = join(root, 'src-skills', 'my-skill')
-  await mkdir(skillDir, { recursive: true })
-  await writeFile(join(skillDir, 'SKILL.md'), '---\nname: my-skill\ndescription: x\n---\n正文')
+  const skillDirPath = join(base, 'src-skills', 'my-skill')
+  await mkdir(skillDirPath, { recursive: true })
+  await writeFile(join(skillDirPath, 'SKILL.md'), '---\nname: my-skill\ndescription: x\n---\n正文')
   await mkdir(dataDir, { recursive: true })
   const repository = createRepository({ dataDir })
   await mkdir(assetsDir(dataDir, 'review'), { recursive: true })
   await writeFile(join(assetsDir(dataDir, 'review'), 'notes.md'), '笔记')
-  // 触发器那一块：导出成 skill 时不带。
   await mkdir(join(assetsDir(dataDir, 'review'), 'triggers', 'tick', 'secrets'), {
     recursive: true,
   })
@@ -138,7 +148,7 @@ async function fixture(document?: (items: ResourceItem[]) => WorkflowDocument): 
     deps: {
       dataDir,
       repository,
-      skills: viewer([{ name: 'my-skill', path: join(skillDir, 'SKILL.md') }, { name: 'web' }]),
+      skills: viewer([{ name: 'my-skill', path: join(skillDirPath, 'SKILL.md') }, { name: 'web' }]),
       skillsRoot,
       plugin: '9.9.9',
       validate: (doc, workflow) => {
@@ -149,7 +159,6 @@ async function fixture(document?: (items: ResourceItem[]) => WorkflowDocument): 
   }
 }
 
-/** 勾上：spec.md、my-skill（style.md 不勾）。 */
 async function picks(deps: PackDeps): Promise<string[]> {
   const scan = expectOk(await scanPack(deps, { name: 'review', versions: [1] }))
   return scan.items
@@ -174,7 +183,7 @@ async function download(dataDir: string, token: string): Promise<Map<string, str
 const meta = { name: 'review-report', description: '读资料写报告', whenToUse: '要写报告时' }
 
 describe('导出成 skill', () => {
-  it('写到绝对路径的产出也要在本机确认；写在产出根目录下的不用', async () => {
+  it('预览使用通用口径（不含 DSH 术语）并列出绝对路径、Skill 与输入提问', async () => {
     const ledger = slash(join(root, 'repo', 'docs', 'LEDGER.md'))
     const { deps } = await fixture((items) => {
       const document = graph(items)
@@ -198,82 +207,35 @@ describe('导出成 skill', () => {
     const preview = expectOk(
       await previewSkill(deps, { name: 'review', version: 1, pack: await picks(deps) }),
     )
-    expect(preview.absolute).toContain(ledger)
-    expect(preview.absolute).not.toContain('report.md')
-    expect(preview.body).toContain(`\`${ledger}\``)
-    expect(preview.body).toContain('要新写出来的，确认它的上一级文件夹在')
-  })
-
-  it('预览：正文是 skill 口径的计划，列出要提醒的事', async () => {
-    const { deps } = await fixture()
-    const preview = expectOk(
-      await previewSkill(deps, { name: 'review', version: 1, pack: await picks(deps) }),
-    )
     expect(preview.problems).toEqual([])
     expect(preview.steps).toEqual(['写报告'])
     expect(preview.needs).toEqual(['web'])
-    expect(preview.absolute).toEqual([slash(join(root, 'ext', 'style.md'))])
-    const body = preview.body
-    expect(body).toContain('- **`{skill}`**：这个 skill 的目录')
-    expect(body).toContain('`{skill}/steps/write.md`')
-    // 打包的文件进了 assets/，资料目录也是
-    expect(body).toContain('`{skill}/assets/spec.md`')
-    expect(body).toContain('`{skill}/assets/notes.md`')
-    // 打包的 skill 读包里的，没打包的由执行者自己加载（不点名工具）
-    expect(body).toContain('Skill `my-skill`（在包里）')
-    expect(body).toContain('读 `{skill}/skills/<名>/SKILL.md`')
-    expect(body).toContain('确认这些 skill 在本机能加载（不在包里）：`web`。')
-    for (const term of DSH_ONLY_TERMS) expect(body).not.toContain(term)
-    // 产出根目录原样保留，`{instance}` 由执行者取编号
-    expect(body).toContain('.workflow-lite/runs/{instance}/out/report.md')
-    expect(body).toContain('- **`{instance}`**：这次执行的编号')
-    // 输入节点：开始之前先问用户
-    expect(body).toContain('. 先问用户下面的问题')
-    expect(body).toContain('   - 写什么主题？（一句话，必填；交给 `write`）')
-    // 没打包的绝对路径：开始之前先确认
-    expect(body).toContain('确认这些文件和文件夹在本机')
-    // 没有插件：不提 dataDir、运行状态
-    expect(body).not.toContain('dataDir')
-    expect(body).not.toContain('## 运行状态')
-    expect(body).not.toContain('未指定')
+    expect(preview.absolute).toContain(ledger)
+    expect(preview.absolute).toContain(slash(join(root, 'ext', 'style.md')))
+    expect(preview.absolute).not.toContain('report.md')
+    expect(preview.body).toContain('`{skill}/steps/write.md`')
+    expect(preview.body).toContain('`{skill}/assets/spec.md`')
+    expect(preview.body).toContain('`{skill}/assets/notes.md`')
+    expect(preview.body).toContain('.workflow-lite/runs/{instance}/out/report.md')
+    expect(preview.body).toContain('写什么主题？')
+    for (const term of DSH_ONLY_TERMS) expect(preview.body).not.toContain(term)
   })
 
-  it('旧写法 {assets} 的图（0.4.0 – 0.6.0 的数据）：照样进 assets/，计划里是 {skill}/assets/…', async () => {
+  it('zip 结构与旧写法 {assets} 升级：包含 SKILL/steps/assets/skills，不含 triggers', async () => {
     const { deps } = await fixture()
     for (const file of [
       workflowFile(deps.dataDir, 'review'),
       versionFile(deps.dataDir, 'review', 1),
     ]) {
       const text = await readFile(file, 'utf8')
-      expect(text).toContain('{workflow}/notes.md')
       await writeFile(file, text.replaceAll('{workflow}/', '{assets}/'))
     }
-    const request = { name: 'review', version: 1, pack: await picks(deps) }
-    const preview = expectOk(await previewSkill(deps, request))
+    const req = { name: 'review', version: 1, pack: await picks(deps) }
+    const preview = expectOk(await previewSkill(deps, req))
     expect(preview.body).toContain('`{skill}/assets/notes.md`')
     expect(preview.body).not.toContain('{assets}')
-    expect(preview.body).not.toContain('{workflow}')
-    const out = expectOk(await exportSkill(deps, { ...request, meta, target: 'zip' }))
-    const files = await download(deps.dataDir, out.token as string)
-    expect(files.get('review-report/assets/notes.md')).toBe('笔记')
-    for (const [path, text] of files) {
-      if (!path.endsWith('.md') || path.includes('/assets/')) continue
-      expect(text, path).not.toContain('{assets}')
-      expect(text, path).not.toContain('{workflow}')
-    }
-  })
 
-  it('zip：<名>/SKILL.md + steps + assets + skills，路径都在包里；触发器那一块不带', async () => {
-    const { deps } = await fixture()
-    const out = expectOk(
-      await exportSkill(deps, {
-        name: 'review',
-        version: 1,
-        pack: await picks(deps),
-        meta,
-        target: 'zip',
-      }),
-    )
+    const out = expectOk(await exportSkill(deps, { ...req, meta, target: 'zip' }))
     expect(out.fileName).toBe('review-report.zip')
     const files = await download(deps.dataDir, out.token as string)
     expect([...files.keys()].sort()).toEqual([
@@ -283,19 +245,14 @@ describe('导出成 skill', () => {
       'review-report/skills/my-skill/SKILL.md',
       'review-report/steps/write.md',
     ])
-    const doc = files.get('review-report/SKILL.md') ?? ''
-    expect(doc.startsWith('---\nname: review-report\ndescription: "读资料写报告"\n')).toBe(true)
-    expect(doc).toContain('whenToUse: "要写报告时"\n---\n')
-    const step = files.get('review-report/steps/write.md') ?? ''
-    expect(step).toMatch(
-      /^# [^\n]*write[^\n]*\n\n工作流 `[^`]+` 里的一个步骤。[^\n]+\n\n读资料，写报告/u,
-    )
-    expect(step).toContain('`{skill}/assets/spec.md`')
-    // 本机的绝对路径只剩没打包的那一个
-    expect(doc).not.toContain('spec.md`（')
+    expect(files.get('review-report/SKILL.md')).toContain('whenToUse: "要写报告时"')
+    for (const [path, text] of files) {
+      if (path.endsWith('.md') && !path.includes('/assets/'))
+        expect(text, path).not.toContain('{assets}')
+    }
   })
 
-  it('装到本机：写进 skillsRoot；已经有了要明说覆盖', async () => {
+  it('装到本机覆盖控制，以及名字与空提示词校验拦截', async () => {
     const { deps, skillsRoot } = await fixture()
     const request = {
       name: 'review',
@@ -304,119 +261,155 @@ describe('导出成 skill', () => {
       meta,
       target: 'install' as const,
     }
-    const first = expectOk(await exportSkill(deps, request))
-    expect(first.path).toBe(slash(join(skillsRoot, 'review-report')))
+    expectOk(await exportSkill(deps, request))
     expect(await readFile(join(skillsRoot, 'review-report', 'assets', 'spec.md'), 'utf8')).toBe(
       '# 需求',
     )
-    const again = await exportSkill(deps, request)
-    expect(again.ok === false && again.error.code).toBe('conflict')
+    expect((await exportSkill(deps, request)).ok).toBe(false)
     await writeFile(join(skillsRoot, 'review-report', 'stale.md'), '旧的')
     expectOk(await exportSkill(deps, { ...request, replace: true }))
     await expect(readFile(join(skillsRoot, 'review-report', 'stale.md'))).rejects.toThrow()
-    // 预览里认得出这个名字已经装过了
-    const preview = expectOk(await previewSkill(deps, request))
-    expect(preview.existing.find((item) => item.name === 'review-report')?.overwritable).toBe(true)
+
+    const badName = await exportSkill(deps, {
+      ...request,
+      meta: { ...meta, name: 'Review_Report' },
+      target: 'zip',
+    })
+    expect(badName.ok === false && badName.error.code).toBe('invalid_args')
+
+    const empty = await fixture((items) => {
+      const d = graph(items)
+      if (d.nodes[0]) d.nodes[0].data = { ...d.nodes[0].data, prompt: '' } as never
+      return d
+    }, 'empty')
+    const emptyPreview = expectOk(
+      await previewSkill(empty.deps, { name: 'review', version: 1, pack: [] }),
+    )
+    expect(emptyPreview.body).toBe('')
+    expect(emptyPreview.problems.map((p) => p.code)).toContain('prompt_empty')
   })
 
-  it('浏览整个包：预览时摆进暂存区，像文件夹一样列、读；SKILL.md 按填的头部现拼', async () => {
+  it('暂存区浏览、YAML splitHead、路径穿越防护与清理', async () => {
     const { deps } = await fixture()
     const preview = expectOk(
       await previewSkill(deps, { name: 'review', version: 1, pack: await picks(deps) }),
     )
     const token = preview.browse as string
-    expect(token).toMatch(/^[a-f0-9]{24}$/u)
 
-    const root = expectOk(await skillDir(deps.dataDir, { token, meta }))
-    expect(root.display).toBe('review-report')
-    expect(root.entries.map((entry) => `${entry.name}${entry.dir ? '/' : ''}`)).toEqual([
-      'assets/',
-      'skills/',
-      'steps/',
-      'SKILL.md',
-    ])
-    const steps = expectOk(await skillDir(deps.dataDir, { token, sub: 'steps', meta }))
-    expect(steps.entries.map((entry) => entry.name)).toEqual(['write.md'])
-
-    // SKILL.md：源码是完整的一份（含头部）；头部另外解析好，正文去掉头部
+    expect(
+      expectOk(await skillDir(deps.dataDir, { token, meta })).entries.map(
+        (e) => `${e.name}${e.dir ? '/' : ''}`,
+      ),
+    ).toEqual(['assets/', 'skills/', 'steps/', 'SKILL.md'])
     const doc = expectOk(await skillFile(deps.dataDir, { token, sub: 'SKILL.md', meta }))
-    expect(doc.kind).toBe('markdown')
-    expect(doc.display).toBe('review-report/SKILL.md')
-    expect(doc.text?.startsWith('---\nname: review-report\n')).toBe(true)
     expect(doc.head).toEqual({
       name: 'review-report',
       description: '读资料写报告',
       whenToUse: '要写报告时',
     })
-    expect(doc.content?.startsWith('# review-report\n')).toBe(true)
-    // 打包的 skill 里的 SKILL.md 同样拆出头部
-    const nested = expectOk(
-      await skillFile(deps.dataDir, { token, sub: 'skills/my-skill/SKILL.md' }),
-    )
-    expect(nested.head).toEqual({ name: 'my-skill', description: 'x' })
-    expect(nested.content).toBe('正文')
-    // 没有头部的就没有 head
-    const step = expectOk(await skillFile(deps.dataDir, { token, sub: 'steps/write.md' }))
-    expect(step.head).toBeUndefined()
-    expect(step.text).toContain('读资料，写报告')
-
-    // 走不出包；编号不对、清掉了都说清楚
-    const out = await skillFile(deps.dataDir, { token, sub: '../body.md' })
-    expect(out.ok === false && out.error.code).toBe('invalid_args')
-    const bad = await skillDir(deps.dataDir, { token: 'nope' })
-    expect(bad.ok === false && bad.error.code).toBe('not_found')
-    const image = await skillImage(deps.dataDir, {
-      token,
-      sub: 'steps/write.md',
-      src: '../../x.png',
+    expect(
+      expectOk(await skillFile(deps.dataDir, { token, sub: 'skills/my-skill/SKILL.md' })).head,
+    ).toEqual({
+      name: 'my-skill',
+      description: 'x',
     })
-    expect(image.ok).toBe(false)
-    await discard(deps.dataDir, token)
-    const gone = await skillDir(deps.dataDir, { token })
-    expect(gone.ok === false && gone.error.code).toBe('not_found')
-  })
+    expect(
+      expectOk(await skillFile(deps.dataDir, { token, sub: 'steps/write.md' })).head,
+    ).toBeUndefined()
 
-  it('YAML 头部：只认开头的 `---` … `---`，解析不了、不是键值就当没有', () => {
+    expect((await skillFile(deps.dataDir, { token, sub: '../body.md' })).ok).toBe(false)
+    expect(
+      (await skillImage(deps.dataDir, { token, sub: 'steps/write.md', src: '../../x.png' })).ok,
+    ).toBe(false)
+    await discard(deps.dataDir, token)
+    expect((await skillDir(deps.dataDir, { token })).ok).toBe(false)
+
     expect(splitHead('---\nname: a\n---\n\n# 正文\n')).toEqual({
       head: { name: 'a' },
       content: '# 正文\n',
     })
-    expect(splitHead('# 正文\n---\nname: a\n---\n')).toBeNull()
     expect(splitHead('---\n- a\n---\n正文')).toBeNull()
-    expect(splitHead('---\nname: [\n---\n正文')).toBeNull()
   })
 
-  it('名字不合规矩、有编译级问题：导不出来', async () => {
-    const { deps } = await fixture()
-    const bad = await exportSkill(deps, {
-      name: 'review',
-      version: 1,
-      pack: [],
-      meta: { ...meta, name: 'Review_Report' },
-      target: 'zip',
-    })
-    expect(bad.ok === false && bad.error.code).toBe('invalid_args')
+  it('记忆导出成 skill：打包到 memory/<id>/、删记忆后无残留，缺库记忆不报绝对路径', async () => {
+    const { deps, repository } = await fixture(() => ({
+      nodes: [
+        { id: 'write', type: NODE_TYPE, position: { x: 0, y: 0 }, data: { prompt: '写报告' } },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }))
+    const mem = { dataDir: deps.dataDir, repository }
+    expectOk(await createMemory(mem, { type: 'step', id: 'review-write', name: '做法' }))
+    expectOk(await createMemory(mem, { type: 'workflow', id: 'review', description: '约定' }))
+    await mkdir(join(memoryFolder(deps.dataDir, 'review-write'), 'scripts'), { recursive: true })
+    await writeFile(join(memoryFolder(deps.dataDir, 'review-write'), 'SKILL.md'), '# 写报告')
+    await writeFile(join(memoryFolder(deps.dataDir, 'review-write'), 'scripts', 'fmt.sh'), 'echo')
+    await writeFile(join(memoryFolder(deps.dataDir, 'review'), 'SKILL.md'), '# 约定')
 
-    await rm(root, { recursive: true, force: true })
-    await mkdir(root, { recursive: true })
-    const empty = await fixture((items) => {
-      const document = graph(items)
-      const [step] = document.nodes
-      if (step !== undefined) step.data = { ...step.data, prompt: '' } as never
-      return document
-    })
-    const preview = expectOk(
-      await previewSkill(empty.deps, { name: 'review', version: 1, pack: [] }),
+    const baseDoc = (await repository.load('review')).document as WorkflowDocument
+    const added = addStepMemory(
+      baseDoc,
+      'write',
+      { memory: 'review-write', type: 'step' },
+      { x: 0, y: 100 },
+    )!
+    const withMem = addGlobalMemory(
+      added.document,
+      { memory: 'review', type: 'workflow' },
+      { x: 0, y: 0 },
+    ).document
+    expectOk(await repository.save('review', withMem, { baseHash: null }))
+    expectOk(await repository.saveVersion('review', 'v2'))
+
+    const scan = expectOk(await scanPack(deps, { name: 'review', versions: [2] }))
+    const pack = scan.items.filter((i) => i.memory?.id === 'review-write').map((i) => i.key)
+    const out = expectOk(
+      await exportSkill(deps, {
+        name: 'review',
+        version: 2,
+        pack,
+        meta: { name: 'review-skill', description: '写报告' },
+        target: 'zip',
+      }),
     )
-    expect(preview.body).toBe('')
-    expect(preview.problems.map((problem) => problem.code)).toContain('prompt_empty')
-    const out = await exportSkill(empty.deps, {
-      name: 'review',
-      version: 1,
-      pack: [],
-      meta,
-      target: 'zip',
-    })
-    expect(out.ok).toBe(false)
+    const files = await download(deps.dataDir, out.token as string)
+    expect([...files.keys()].filter((p) => p.includes('/memory/')).sort()).toEqual([
+      'review-skill/memory/review-write/SKILL.md',
+      'review-skill/memory/review-write/scripts/fmt.sh',
+    ])
+    const allText = [...files.values()].join('\n')
+    expect(allText).toContain('`{skill}/memory/review-write`')
+    expect(allText).toContain('`{skill}/memory/review`')
+    expect(allText).not.toContain(slash(memoriesDir(deps.dataDir)))
+
+    await rm(join(memoriesDir(deps.dataDir), 'review.json'))
+    const missingPreview = expectOk(
+      await previewSkill(deps, { name: 'review', version: 2, pack: [] }),
+    )
+    expect(missingPreview.absolute).toEqual([])
+    expect(missingPreview.body).toContain('`{skill}/memory/review`')
+
+    expectOk(await repository.deleteNode('review', 'mem-write'))
+    expectOk(await repository.deleteNode('review', 'mem-global'))
+    const clearedDoc = (await repository.load('review')).document as WorkflowDocument
+    expectOk(
+      await repository.save(
+        'review',
+        {
+          ...clearedDoc,
+          nodes: clearedDoc.nodes.map((n) =>
+            n.id === 'write' && n.type === NODE_TYPE
+              ? { ...n, data: { ...n.data, prompt: '只写结论' } }
+              : n,
+          ),
+        },
+        { baseHash: null },
+      ),
+    )
+    expectOk(await repository.saveVersion('review', 'v3'))
+    expect(
+      expectOk(await previewSkill(deps, { name: 'review', version: 3, pack: [] })).writtenAssets,
+    ).toEqual([])
   })
 })

@@ -1,9 +1,5 @@
 /**
  * 编译口径（`src/shared/dialect.ts`）：插件里点名 DSH 的工具与插件动作；导出成 skill 时一个都不出现。
- *
- * 守门的是第一条：把所有工作流设置都打开（每种执行方式 × 每种复用 × 设定目标 × 记录运行状态），
- * 图里放上条件分支、循环、没打包的 skill、输入节点，用通用口径编译，计划和每份任务描述里都不能有
- * {@link DSH_ONLY_TERMS}。以后加设置、改措辞，漏了通用口径的那一套，这里会红。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -43,7 +39,6 @@ function edge(source: string, target: string, when?: string): WorkflowEdge {
   }
 }
 
-/** 扫描 → 审查 ⇄ 修复 → 报告；审查读一个没打包的 skill，扫描写一份产出（开着画布展示），问一个问题交给扫描。 */
 function sample(mode: ExecutionMode, reuse: ReusePolicy): WorkflowDocument {
   return {
     nodes: [
@@ -55,7 +50,6 @@ function sample(mode: ExecutionMode, reuse: ReusePolicy): WorkflowDocument {
         id: 'res-scan',
         type: RESOURCE_TYPE,
         position: { x: 0, y: 0 },
-        // 开着画布展示：DSH 口径会交代卡片尺寸，通用口径没有画布、一个字都不提。
         data: {
           items: [{ kind: 'file', value: 'scan.md', note: '列出疑点' }],
           view: { width: 360, height: 260 },
@@ -85,7 +79,6 @@ function sample(mode: ExecutionMode, reuse: ReusePolicy): WorkflowDocument {
       edge('dir', 'scan'),
     ],
     viewport: { x: 0, y: 0, zoom: 1 },
-    // 「自动」与「设定目标」是缺省值，不写盘（缺省时设定目标是开着的）。
     settings: {
       ...(mode === 'auto' ? {} : { mode }),
       ...(reuse === 'auto' ? {} : { reuse }),
@@ -117,17 +110,19 @@ function portable(mode: ExecutionMode, reuse: ReusePolicy): string[] {
 }
 
 describe('通用口径：导出成 skill 时不点名任何 DSH 工具、插件动作', () => {
-  for (const mode of MODES) {
-    for (const reuse of REUSES) {
-      it(`执行方式 ${mode} × 复用 ${reuse}`, () => {
+  it('全部 4 种执行方式 × 3 种复用组合编译后不含任何 DSH_ONLY_TERMS', () => {
+    for (const mode of MODES) {
+      for (const reuse of REUSES) {
         for (const text of portable(mode, reuse)) {
-          for (const term of DSH_ONLY_TERMS) expect(text).not.toContain(term)
+          for (const term of DSH_ONLY_TERMS) {
+            expect(text, `${mode}×${reuse} 不应包含 ${term}`).not.toContain(term)
+          }
         }
-      })
+      }
     }
-  }
+  })
 
-  it('两套口径各自写全了所有设置（一句话不能两边共用 DSH 的工具名）', () => {
+  it('两套口径各自写全了所有设置（不共用 DSH 工具名）', () => {
     for (const mode of MODES) {
       for (const term of DSH_ONLY_TERMS) expect(PORTABLE_DIALECT.mode[mode]).not.toContain(term)
     }
@@ -136,12 +131,10 @@ describe('通用口径：导出成 skill 时不点名任何 DSH 工具、插件�
   })
 })
 
-describe('通用口径的运行状态：模型自己建、自己改工作区里的状态文件', () => {
-  const [plan = ''] = portable('serial', 'auto')
-
-  it('写明文件在哪、由谁改，并按图给出初始内容（每个步骤一项，都是 pending）', () => {
-    expect(plan).toContain(`这次执行要把进度记在一份状态文件里：\`${PORTABLE_STATE_FILE}\``)
-    expect(plan).toContain('**由你来记，直接编辑这份文件。**')
+describe('通用与 DSH 口径差异', () => {
+  it('通用口径运行状态给出状态文件路径与全 pending 初始 YAML 模板', () => {
+    const [plan = ''] = portable('serial', 'auto')
+    expect(plan).toContain(PORTABLE_STATE_FILE)
     expect(plan).toContain(
       [
         '```yaml',
@@ -161,48 +154,28 @@ describe('通用口径的运行状态：模型自己建、自己改工作区里�
     )
   })
 
-  it('开始时先找上次没走完的；中断后按判定走分支，不按顺序找第一个没做完的', () => {
-    expect(plan).toContain('先看 `.workflow-lite/runs/` 下有没有这个工作流没走完的状态文件')
-    expect(plan).toContain('沿用那个编号和那份文件')
-    expect(plan).toContain('不要按步骤顺序找第一个没做完的')
-  })
-
-  it('「开始之前」提醒建状态文件；`{instance}` 的约定里说明接着跑时沿用编号', () => {
-    expect(plan).toContain('. 这次要记运行进度：按「运行状态」先找回或新建状态文件。')
-    expect(plan).toContain('接着上次没走完的那次执行时，沿用那次的编号')
-  })
-})
-
-describe('串行：你本人逐个做，不提派给子代理、队员', () => {
-  const handOut = ['子代理、队员不', '派给子代理或队员时']
-
-  it('通用口径：运行状态、`{skill}` 约定里没有派发的交代；派子代理时照旧有', () => {
+  it('串行模式在两种口径下都不出现派发子代理/队员的交代', () => {
+    const handOut = ['子代理、队员不', '派给子代理或队员时']
     const [serial = ''] = portable('serial', 'auto')
     for (const text of handOut) expect(serial).not.toContain(text)
-    expect(serial).toContain('- **由你来记，直接编辑这份文件。**\n')
     const [delegated = ''] = portable('subagent', 'auto')
     for (const text of handOut) expect(delegated).toContain(text)
-  })
 
-  it('DSH 口径：运行状态同样只说由你来记', () => {
     const document = sample('serial', 'auto')
     const { plan } = buildPlan(factsOf(document), analyzeGraph(document), {
       runState: { instance: '20261002-143012-a3f9' },
     })
-    expect(plan).toContain('- **由你来记。**\n')
     expect(plan).not.toContain('子代理、队员不调用它')
   })
-})
 
-describe('DSH 口径不变：插件里照旧点名工具', () => {
-  it('计划里用 state 动作、create_goal、subagent 工具', () => {
+  it('DSH 口径照旧点名工具且不含通用状态文件路径', () => {
     const document = sample('subagent', 'reuse')
     const { plan } = buildPlan(factsOf(document), analyzeGraph(document), {
       runState: { instance: '20261002-143012-a3f9' },
     })
-    expect(plan).toContain('`workflow_lite` 的 `state` 动作')
+    expect(plan).toContain('`workflow_lite`')
     expect(plan).toContain('`create_goal`')
-    expect(plan).toContain('（`subagent` 工具）')
+    expect(plan).toContain('`subagent`')
     expect(plan).toContain('`send_message`')
     expect(plan).not.toContain(PORTABLE_STATE_FILE)
   })

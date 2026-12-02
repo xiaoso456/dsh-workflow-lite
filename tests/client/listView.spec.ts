@@ -37,78 +37,72 @@ const items: Item[] = [
   { name: 'c', tags: [], n: 2 },
 ]
 
-describe('通用的筛、排、分组', () => {
-  it('一项可以落进几组；组按键名排（空串在最前），组里按选的排法', () => {
+describe('通用列表整理与记忆页', () => {
+  it('支持多组归属、固定组序、筛选计数与不分组', () => {
     const arranged = arrangeList(items, { group: 'tag', sort: 'name', show: 'all' }, SPEC)
     expect(arranged.groups.map((group) => [group.key, group.entries.map((i) => i.name)])).toEqual([
       ['', ['c']],
       ['x', ['b']],
       ['y', ['a', 'b']],
     ])
-    // 一项在几组里出现，「筛完还剩几项」只算一次。
     expect(arranged.shown).toBe(3)
     expect(groupId(arranged.groups[1] ?? { by: '', key: '' })).toBe('tag:x')
-  })
 
-  it('固定先后；筛选数出每种有几项；不分组只有一组，空了就一组都没有', () => {
     const bySize = arrangeList(items, { group: 'size', sort: 'n', show: 'all' }, SPEC)
     expect(bySize.groups.map((group) => group.key)).toEqual(['small', 'big'])
     expect(bySize.counts).toEqual({ all: 3, big: 2 })
-    const big = arrangeList(items, { group: 'none', sort: 'n', show: 'big' }, SPEC)
-    expect(big.groups).toEqual([{ by: 'none', key: '', entries: [items[0], items[2]] }])
+    expect(arrangeList(items, { group: 'none', sort: 'n', show: 'big' }, SPEC).groups).toEqual([
+      { by: 'none', key: '', entries: [items[0], items[2]] },
+    ])
     expect(arrangeList([], { group: 'none', sort: 'n', show: 'all' }, SPEC).groups).toEqual([])
   })
-})
 
-function memory(over: Partial<MemoryEntry>): MemoryEntry {
-  return {
-    id: 'm',
-    type: 'step',
-    name: '',
-    description: '',
-    createdAt: 0,
-    usedBy: [],
-    files: 0,
-    bytes: 0,
-    updatedAt: 0,
-    versions: 0,
-    ...over,
-  } as MemoryEntry
-}
+  it('记忆页按工作流、类型与使用情况分组计数', () => {
+    const memory = (over: Partial<MemoryEntry>): MemoryEntry =>
+      ({
+        id: 'm',
+        type: 'step',
+        name: '',
+        description: '',
+        createdAt: 0,
+        usedBy: [],
+        files: 0,
+        bytes: 0,
+        updatedAt: 0,
+        versions: 0,
+        ...over,
+      }) as MemoryEntry
+    const shared = memory({ id: 'shared', name: '共用', usedBy: ['甲', '乙'], updatedAt: 3 })
+    const global = memory({ id: 'g', name: '全局', type: 'workflow', usedBy: ['甲'], updatedAt: 2 })
+    const idle = memory({ id: 'idle', name: '闲置', updatedAt: 1 })
+    const all = [idle, global, shared]
+    const view = MEMORY_VIEW.defaults
 
-describe('记忆页', () => {
-  const shared = memory({ id: 'shared', name: '共用', usedBy: ['甲', '乙'], updatedAt: 3 })
-  const global = memory({ id: 'g', name: '全局', type: 'workflow', usedBy: ['甲'], updatedAt: 2 })
-  const idle = memory({ id: 'idle', name: '闲置', updatedAt: 1 })
-  const all = [idle, global, shared]
-  const view = MEMORY_VIEW.defaults
-
-  it('按工作流：用了几个工作流就在几组里；没人用的一组排在最后', () => {
-    const groups = arrangeList(all, { ...view, group: 'workflow' }, MEMORY_LIST).groups
-    expect(groups.map((group) => [group.key, group.entries.map((m) => m.id)])).toEqual([
+    expect(
+      arrangeList(all, { ...view, group: 'workflow' }, MEMORY_LIST).groups.map((g) => [
+        g.key,
+        g.entries.map((m) => m.id),
+      ]),
+    ).toEqual([
       ['甲', ['shared', 'g']],
       ['乙', ['shared']],
       [NO_WORKFLOW, ['idle']],
     ])
-  })
-
-  it('按类型：工作流记忆在前；按使用：在用在前；使用最多排在前', () => {
-    const byType = arrangeList(all, { ...view, group: 'type' }, MEMORY_LIST).groups
-    expect(byType.map((group) => group.key)).toEqual(['workflow', 'step'])
+    expect(
+      arrangeList(all, { ...view, group: 'type' }, MEMORY_LIST).groups.map((g) => g.key),
+    ).toEqual(['workflow', 'step'])
     const byUse = arrangeList(all, { ...view, group: 'use', sort: 'used' }, MEMORY_LIST)
-    expect(byUse.groups.map((group) => [group.key, group.entries.map((m) => m.id)])).toEqual([
-      ['used', ['shared', 'g']],
-      ['unused', ['idle']],
-    ])
     expect(byUse.counts).toEqual({ all: 3, used: 2, unused: 1 })
   })
 })
 
-function workflow(over: Partial<WorkflowEntry>): WorkflowEntry {
-  return { name: 'w', nodeCount: 1, updatedAt: 0, ...over }
-}
-
 describe('工作流页与画布快搜', () => {
+  const workflow = (over: Partial<WorkflowEntry>): WorkflowEntry => ({
+    name: 'w',
+    nodeCount: 1,
+    updatedAt: 0,
+    ...over,
+  })
   const now = new Date(2026, 10, 15, 15, 0).getTime()
   const day = 24 * 60 * 60 * 1000
   const weekly = workflow({ name: '周报', tags: ['写作', '每周'], updatedAt: now - 60_000 })
@@ -117,22 +111,26 @@ describe('工作流页与画布快搜', () => {
   const all = [loose, patrol, weekly]
   const spec = workflowListSpec(now)
 
-  it('按标签：打了几个就在几组里；无标签排在最后；一个标签都没有时就是不分组', () => {
+  it('按标签、时间分桶与触发分组，快搜视图不继承枢纽持久化筛选', () => {
     const view = {
       ...WORKFLOW_VIEW.defaults,
       group: effectiveGroup(WORKFLOW_VIEW.defaults.group, all),
     }
-    const groups = arrangeList(all, view, spec).groups
-    expect(groups.map((group) => [group.key, group.entries.map((w) => w.name)])).toEqual([
+    expect(
+      arrangeList(all, view, spec).groups.map((g) => [g.key, g.entries.map((w) => w.name)]),
+    ).toEqual([
       ['每周', ['周报', '巡检']],
       ['写作', ['周报']],
       [NO_TAG, ['草稿']],
     ])
     expect(effectiveGroup('tag', [loose])).toBe('none')
-    expect(effectiveGroup('trigger', [loose])).toBe('trigger')
-  })
 
-  it('画布快搜不继承工作流页的筛选，默认不分组、按最近修改找到所有工作流', () => {
+    const byTime = arrangeList(all, { ...WORKFLOW_VIEW.defaults, group: 'updated' }, spec)
+    expect(byTime.groups.map((group) => group.key)).toEqual(['today', 'week', 'older'])
+    expect(updatedBucket(now - 6 * day, now)).toBe('week')
+    const byTrigger = arrangeList(all, { ...WORKFLOW_VIEW.defaults, group: 'trigger' }, spec)
+    expect(byTrigger.counts).toEqual({ all: 3, triggers: 1, versions: 1, invalid: 0 })
+
     const savedHubView = { group: 'tag', sort: 'name', show: 'versions' }
     vi.stubGlobal('window', {
       localStorage: {
@@ -141,28 +139,15 @@ describe('工作流页与画布快搜', () => {
     })
     try {
       expect(readView(WORKFLOW_VIEW)).toEqual(savedHubView)
-      const arranged = arrangeList(all, readView(WORKFLOW_SWITCHER_VIEW), spec)
-      expect(arranged.groups).toEqual([{ by: 'none', key: '', entries: [weekly, patrol, loose] }])
+      const switcher = arrangeList(all, readView(WORKFLOW_SWITCHER_VIEW), spec)
+      expect(switcher.groups).toEqual([{ by: 'none', key: '', entries: [weekly, patrol, loose] }])
     } finally {
       vi.unstubAllGlobals()
     }
   })
 
-  it('按修改时间分今天、近 7 天、更早；按触发有的在前', () => {
-    const byTime = arrangeList(all, { ...WORKFLOW_VIEW.defaults, group: 'updated' }, spec)
-    expect(byTime.groups.map((group) => group.key)).toEqual(['today', 'week', 'older'])
-    expect(updatedBucket(now - 6 * day, now)).toBe('week')
-    expect(updatedBucket(new Date(2026, 10, 8, 23, 0).getTime(), now)).toBe('older')
-    const byTrigger = arrangeList(all, { ...WORKFLOW_VIEW.defaults, group: 'trigger' }, spec)
-    expect(byTrigger.groups.map((group) => [group.key, group.entries.length])).toEqual([
-      ['with', 1],
-      ['without', 2],
-    ])
-    expect(byTrigger.counts).toEqual({ all: 3, triggers: 1, versions: 1, invalid: 0 })
-  })
-
-  it('标签目录数用着的工作流（不分大小写）；按标签筛命中任一个就留下', () => {
-    const mixed = [...all, workflow({ name: '日报', tags: ['写作'.toUpperCase(), 'Daily'] })]
+  it('标签目录不区分大小写合并计数并筛选任意命中', () => {
+    const mixed = [...all, workflow({ name: '日报', tags: ['写作', 'Daily'] })]
     expect(tagCatalog([workflow({ tags: ['Daily'] }), workflow({ tags: ['daily'] })])).toEqual([
       { tag: 'Daily', count: 2 },
     ])

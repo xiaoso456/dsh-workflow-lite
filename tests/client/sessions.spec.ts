@@ -1,5 +1,5 @@
 /**
- * 「执行」的会话选择：本会话在最前，其余是同一工作区里说过话的主会话。
+ * 「执行」的会话选择：本会话在最前，其余是同一工作区里说过话的主会话；新建会话归入工作区或按目录建。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -24,8 +24,8 @@ function row(id: string, patch: Partial<SessionRow> = {}): SessionRow {
   }
 }
 
-describe('pickable', () => {
-  it('本会话在最前；同工作区（大小写、分隔符不同也算）按最近排；子代理、空白会话、别的工作区不列', () => {
+describe('sessions', () => {
+  it('pickable 置顶本会话、过滤子代理/空白/异工作区，无 cwd 时不过滤工作区', () => {
     const rows = [
       row('old', { updatedAt: 1 }),
       row('self', { updatedAt: 0, blank: true }),
@@ -35,16 +35,15 @@ describe('pickable', () => {
       row('elsewhere', { cwd: 'D:\\code\\other', updatedAt: 8 }),
     ]
     expect(pickable(rows, 'self').map((item) => item.id)).toEqual(['self', 'new', 'old'])
+    expect(
+      pickable([row('self', { cwd: undefined }), row('a', { cwd: 'X:\\y' })], 'self').map(
+        (item) => item.id,
+      ),
+    ).toEqual(['self', 'a'])
   })
 
-  it('不知道本会话的工作区时不按工作区筛', () => {
-    const rows = [row('self', { cwd: undefined }), row('a', { cwd: 'X:\\y' })]
-    expect(pickable(rows, 'self').map((item) => item.id)).toEqual(['self', 'a'])
-  })
-})
-
-describe('新建会话执行', () => {
-  function bridgeWith(created: { workspaceId?: string; cwd?: string }[]) {
+  it('createSessionBridge 优先按工作区建会话，无工作区信息时按 cwd 建并转发打开', async () => {
+    const created: { workspaceId?: string; cwd?: string }[] = []
     const list = { ids: [], byId: {} }
     const sessions: SessionsService = {
       list: { getSnapshot: () => list, subscribe: () => () => {} },
@@ -65,12 +64,7 @@ describe('新建会话执行', () => {
     }
     const bridge = createSessionBridge()
     bridge.attach(sessions, conversation)
-    return bridge
-  }
 
-  it('新会话建在本会话所在的工作区里（归同一组）；找不到工作区就按目录建', async () => {
-    const created: { workspaceId?: string; cwd?: string }[] = []
-    const bridge = bridgeWith(created)
     const opened: string[] = []
     bridge.attachWorkspaces(
       {

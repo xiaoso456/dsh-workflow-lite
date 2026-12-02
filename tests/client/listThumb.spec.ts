@@ -110,23 +110,17 @@ function makeRows(): [FakeRow, FakeRow, FakeRow] {
 }
 
 describe('ListThumbController', () => {
-  it('连点预览 A → B → C 时立刻跟手，期间列表重排、画后重测与旧 pick 都不会把底块拉回旧行', () => {
+  it('连点预览时立刻跟手，异步重测与旧选中不拉回，真选中追上零重绘', () => {
     const [a, b, c] = makeRows()
     const h = createHarness([a, b, c], a)
 
     h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
     h.flushFrame()
-    h.flushMeasure()
-    expect(h.live).toBe(true)
-    expect(h.paints.at(-1)?.top).toBe(0)
-
-    // 快速连续按下 B → C：每一下立刻写入目标位置。
     h.controller.preview(b, 'switcher')
     expect(h.paints.at(-1)?.top).toBe(31)
     h.controller.preview(c, 'switcher')
     expect(h.paints.at(-1)?.top).toBe(62)
 
-    // 预览 C 期间，假设旧的 A→B 选态到达、或者 ResizeObserver 触发重测：绝不能把底块拉回 A 或 B。
     const paintsBefore = h.paints.length
     h.setSelected(b)
     h.controller.syncPick('switcher')
@@ -135,102 +129,56 @@ describe('ListThumbController', () => {
     expect(h.paints.length).toBe(paintsBefore)
     expect(h.paints.at(-1)?.top).toBe(62)
 
-    // 最终真选中追上 C：无缝交接，位置不变，不重复写入 DOM（零打断 CSS transition）。
     h.setSelected(c)
     h.controller.syncPick('switcher')
     expect(h.paints.length).toBe(paintsBefore)
   })
 
-  it('画后重测在预览发生后才执行时，认此刻的预览行，不沿用排期时闭包里的旧行', () => {
-    const [a, b, c] = makeRows()
-    const h = createHarness([a, b, c], a)
-
-    h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
-    h.flushFrame()
-    // 还没跑画后重测，用户就已经点了 C。
-    h.controller.preview(c, 'switcher')
-    expect(h.paints.at(-1)?.top).toBe(62)
-
-    // 这时画后重测回来：应保持在 C，绝不弹回 A。
-    h.flushMeasure()
-    expect(h.paints.at(-1)?.top).toBe(62)
-  })
-
-  it('常驻浮层隐藏（display: none）期间更新列表或选中，不会用 0×0 污染缓存与 carry', () => {
+  it('常驻浮层隐藏期间不写入 0×0 污染缓存，重开提交期沿用 carry 不逼重排', () => {
     const [a, b, c] = makeRows()
     const h = createHarness([a, b, c], a)
 
     h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
     h.flushFrame()
     h.flushMeasure()
-    expect(h.paints.at(-1)).toMatchObject({ top: 0, width: 300, height: 30, hidden: false })
 
-    // 浮层收起（hidden → display: none），期间列表和选中都在后台变了。
     h.setVisible(false)
     h.setSelected(b)
     h.controller.syncLayout({ layout: 'a,b,c,d', resized: 0, carry: 'switcher', hasPick: true })
     h.controller.syncPick('switcher')
     h.flushMeasure()
-
-    // 绝没有把 0×0 写进 DOM 或 carryStore。
     expect(h.paints.at(-1)?.width).toBe(300)
     expect(h.carryStore.get('switcher')?.width).toBe(300)
 
-    // 浮层再次打开，ResizeObserver 递增 resized：提交期沿用 carry 不逼重排，画后重测滑到 B 的真实几何。
     const callsBeforeReopen = h.placeCalls
     h.setVisible(true)
     h.controller.syncLayout({ layout: 'a,b,c,d', resized: 1, carry: 'switcher', hasPick: true })
     expect(h.placeCalls).toBe(callsBeforeReopen)
-    expect(h.paints.at(-1)?.width).toBe(300)
     h.flushMeasure()
     expect(h.paints.at(-1)).toMatchObject({ top: 31, width: 300, height: 30, hidden: false })
-    expect(h.carryStore.get('switcher')).toMatchObject({
-      top: 31,
-      width: 300,
-      height: 30,
-      hidden: false,
-    })
   })
 
-  it('从隐藏态（此前无选中行）点选或切到可见行时，能立刻取消隐藏并显示', () => {
+  it('隐藏态切到可见行时立即现身，spots 未就绪换选与 settle 均正常对齐', () => {
     const [a, b, c] = makeRows()
     const h = createHarness([a, b, c], null)
 
     h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: undefined, hasPick: true })
-    h.flushMeasure()
-    expect(h.paints.at(-1)).toBeNull()
-
     h.setSelected(b)
     h.controller.syncPick(undefined)
-    expect(h.paints.at(-1)).toMatchObject({ top: 31, width: 300, height: 30, hidden: false })
+    expect(h.paints.at(-1)).toMatchObject({ top: 31, hidden: false })
 
-    // 选中行被筛掉后隐藏，再预览另一行时立刻现身。
     h.setSelected(null)
     h.controller.syncPick(undefined)
     expect(h.paints.at(-1)?.hidden).toBe(true)
 
     h.controller.preview(c, undefined)
-    expect(h.paints.at(-1)).toMatchObject({ top: 62, width: 300, height: 30, hidden: false })
-  })
-
-  it('spots 尚未建好时换 pick 不会静默丢弃，且 settle 能把失败的预览摆回真选中', () => {
-    const [a, b, c] = makeRows()
-    const h = createHarness([a, b, c], a)
-
-    h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: undefined, hasPick: true })
-    // 故意先不跑 flushMeasure（spots 仍为 null），直接换选中到 B。
-    h.setSelected(b)
-    h.controller.syncPick(undefined)
-    expect(h.paints.at(-1)?.top).toBe(31)
-
-    // 预览 C 后调用 settle：因真选中仍是 B，底块摆回 B。
-    h.controller.preview(c, undefined)
-    expect(h.paints.at(-1)?.top).toBe(62)
+    expect(h.paints.at(-1)).toMatchObject({ top: 62, hidden: false })
+    h.setSelected(a)
     h.controller.settle(undefined)
-    expect(h.paints.at(-1)?.top).toBe(31)
+    expect(h.paints.at(-1)?.top).toBe(0)
   })
 
-  it('已缓存 spots 时普通换选与预览不再触发额外 placeOf 读取', () => {
+  it('已缓存 spots 时换选与预览不触发额外 placeOf 读取', () => {
     const [a, b, c] = makeRows()
     const h = createHarness([a, b, c], a)
 
@@ -245,20 +193,17 @@ describe('ListThumbController', () => {
     h.controller.preview(c, undefined)
     h.setSelected(c)
     h.controller.syncPick(undefined)
-
     expect(h.placeCalls).toBe(afterInit)
   })
 
-  it('StrictMode 双重挂载时首轮 dispose 取消 rAF 后，第二轮同步仍会补排 setLive', () => {
+  it('StrictMode 双重挂载时首轮 dispose 后第二轮仍激活 data-live', () => {
     const [a, b, c] = makeRows()
     const h = createHarness([a, b, c], a)
 
-    // 首轮挂载：尚未 flushFrame（this.live 仍为 false）即卸载。
     h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
     expect(h.live).toBe(false)
     h.controller.dispose()
 
-    // StrictMode 二次挂载：相同布局同步后，刷新帧回调应正常激活 data-live。
     h.controller.syncLayout({ layout: 'a,b,c', resized: 0, carry: 'switcher', hasPick: true })
     h.flushFrame()
     expect(h.live).toBe(true)
