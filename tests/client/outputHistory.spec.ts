@@ -1,13 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { T } from '../../src/client/i18n.ts'
 import { diffCounts, diffLines, foldDiff, splitLines } from '../../src/client/model/lineDiff.ts'
-import {
-  dotIndex,
-  filterHistoryIndices,
-  historyLine,
-  roundMarks,
-} from '../../src/client/model/outputHistory.ts'
-import { searchWords } from '../../src/client/model/search.ts'
+import { dotIndex, historyLine, roundMarks } from '../../src/client/model/outputHistory.ts'
 import type { RunVersion } from '../../src/shared/wire/run.ts'
 
 const t = ((key: string): string => key) as T
@@ -168,26 +162,5 @@ describe('lineDiff & foldDiff', () => {
     expect(chunks[2]?.kind === 'fold' && chunks[2].at).toBe(14)
     expect(foldDiff(lines('...+...')).map((c) => c.kind)).toEqual(['lines'])
     expect(foldDiff(lines('.....')).map((c) => c.kind)).toEqual(['fold'])
-  })
-
-  it('filterHistoryIndices：按轮次、步骤、时间、判定多词过滤并保持倒序', () => {
-    const order = [4, 3, 2, 1, 0]
-    const labels = [
-      '第 1 轮 · 独立评估后',
-      '第 2 轮 · 独立评估后',
-      '第 10 轮 · 复测后',
-      '第 17 轮 · 独立评估后',
-      '最新',
-    ]
-    const times = ['11-30 00:29', '11-30 00:46', '11-30 02:57', '11-30 09:26', '']
-    const tones = ['打回', '通过', '打回', '打回', '']
-    const parts = (index: number) => [labels[index], times[index], tones[index]]
-
-    expect(filterHistoryIndices(order, searchWords(''), parts)).toEqual(order)
-    expect(filterHistoryIndices(order, searchWords('17'), parts)).toEqual([3])
-    expect(filterHistoryIndices(order, searchWords('独立评估 打回'), parts)).toEqual([3, 0])
-    expect(filterHistoryIndices(order, searchWords('02:57'), parts)).toEqual([2])
-    expect(filterHistoryIndices(order, searchWords('最新'), parts)).toEqual([4])
-    expect(filterHistoryIndices(order, searchWords('不存在'), parts)).toEqual([])
   })
 })

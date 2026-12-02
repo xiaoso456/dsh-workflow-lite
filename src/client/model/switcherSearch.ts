@@ -20,6 +20,29 @@ export function matchRange(text: string, needle: string): readonly [number, numb
   return at < 0 ? null : [at, at + needle.length]
 }
 
+/** 多个搜索词（已归一）在 `text` 里各自第一次命中的区间，按起止排序并合并重叠区间。 */
+export function matchRanges(
+  text: string,
+  needles: readonly string[],
+): readonly (readonly [number, number])[] {
+  const lower = text.toLowerCase()
+  const raw: [number, number][] = []
+  for (const needle of needles) {
+    if (needle === '') continue
+    const at = lower.indexOf(needle)
+    if (at >= 0) raw.push([at, at + needle.length])
+  }
+  if (raw.length <= 1) return raw
+  raw.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  const merged: [number, number][] = [raw[0] as [number, number]]
+  for (const [from, to] of raw.slice(1)) {
+    const prev = merged[merged.length - 1] as [number, number]
+    if (from <= prev[1]) prev[1] = Math.max(prev[1], to)
+    else merged.push([from, to])
+  }
+  return merged
+}
+
 /**
  * 开着的下拉里，各张的修改时间按打开那一刻的算（打开之后才有的照实）：开着时存盘、换图（换之前先存上一张）
  * 改了修改时间，按最近修改排的列表也不在用户手底下挪，选中块不追着跑；收起再打开才按新的排。

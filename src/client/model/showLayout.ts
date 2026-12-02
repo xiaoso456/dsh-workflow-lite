@@ -214,8 +214,11 @@ export type DockWidth = (dock: Pick<ShowDock, 'node' | 'item'>) => number
 // 骨架：和折不折行无关的部分
 // ─────────────────────────────────────────────────────────────
 
-/** 一个位置：「全流程」框、触发卡、一列步骤。 */
-type Slot = { kind: 'wide' } | { kind: 'trigger' } | { kind: 'column'; column: number }
+/** 一个位置：「全流程」框、触发卡、一列步骤，各自带着画布宽度。 */
+type Slot =
+  | { kind: 'wide'; width: number }
+  | { kind: 'trigger'; width: number }
+  | { kind: 'column'; column: number; width: number }
 
 interface FlowLine {
   edge: WorkflowEdge
@@ -359,19 +362,19 @@ function skeleton(
   const slots: Slot[] = []
   const spans: (readonly [number, number])[][] = []
   if (wide !== null) {
-    slots.push({ kind: 'wide' })
+    slots.push({ kind: 'wide', width: G.stepW })
     const h = wide.height + G.groupPad
     spans.push([[headTop + tileH - h, headTop + tileH]])
   }
   if (sorted.triggers.length > 0) {
-    slots.push({ kind: 'trigger' })
+    slots.push({ kind: 'trigger', width: G.triggerW })
     const total = triggerStackH(sorted.triggers.length)
     const mid = headTop + tileH / 2
     spans.push([[mid - total / 2, mid + total / 2]])
   }
   const lead = slots.length
   columns.forEach((ids, c) => {
-    slots.push({ kind: 'column', column: c })
+    slots.push({ kind: 'column', column: c, width: G.stepW })
     spans.push(
       ids.map((id) => {
         const y = top.get(id) ?? 0
@@ -542,8 +545,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   const rows = starts.length
   const widest = Math.max(...starts.map((from, row) => (starts[row + 1] ?? sk.slots.length) - from))
   const gaps = columnGaps(sk, starts, widest)
-  const slotW = (slot: number): number =>
-    sk.slots[slot]?.kind === 'trigger' ? G.triggerW : G.stepW
+  const slotW = (slot: number): number => sk.slots[slot]?.width ?? G.stepW
   const colW = (pos: number): number =>
     Math.max(
       ...starts.map((from, row) => {
@@ -562,12 +564,15 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     sk.slots.map((_, i) => i).filter((i) => rowOf(i) === row)
 
   /** 骨架坐标里的步骤卡（x 已经是最终的）。 */
-  const raw = (id: string): Box => ({
-    x: xOf(slotOf(id)),
-    y: sk.top.get(id) ?? 0,
-    w: G.stepW,
-    h: sk.tileH,
-  })
+  const raw = (id: string): Box => {
+    const slot = slotOf(id)
+    return {
+      x: xOf(slot),
+      y: sk.top.get(id) ?? 0,
+      w: slotW(slot),
+      h: sk.tileH,
+    }
+  }
   const spanTop = (from: number, to: number): number =>
     Math.min(...sk.spans.slice(from, to).flatMap((spans) => spans.map((span) => span[0])))
   /** 断开画的线两头占的地方（骨架坐标），按排记：排距、上方横段都要让开。 */
@@ -866,7 +871,8 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   const wideSlot = sk.slots.findIndex((slot) => slot.kind === 'wide')
   if (sk.wide !== null && wideSlot >= 0) {
     const h = sk.wide.height + G.groupPad
-    wide = { x: xOf(wideSlot), y: head.y + head.h - h, w: G.stepW, h }
+    const w = slotW(wideSlot)
+    wide = { x: xOf(wideSlot), y: head.y + head.h - h, w, h }
     extent.add(wide.x, wide.y - 8, wide.w, wide.h + 8)
     for (const { item, off, x, w } of sk.wide.slots) {
       pushDock(item, 'above', head.id, {
@@ -887,22 +893,23 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   if (triggerSlot >= 0) {
     const ids = sk.sorted.triggers
     const x = xOf(triggerSlot)
+    const w = slotW(triggerSlot)
     const top = head.y + head.h / 2 - triggerStackH(ids.length) / 2
     ids.forEach((id, i) => {
       const y = top + i * (G.triggerH + G.triggerGap)
       const cy = y + G.triggerH / 2
-      const mx = x + G.triggerW + 12
+      const mx = x + w + 12
       const feed =
         into === undefined
           ? ''
           : orthPath([
-              [x + G.triggerW, cy],
+              [x + w, cy],
               [mx, cy],
               [mx, into.y],
               [into.x - 5, into.y],
             ])
-      triggers.push({ id, x, y, w: G.triggerW, h: G.triggerH, feed })
-      extent.add(x, y, G.triggerW, G.triggerH)
+      triggers.push({ id, x, y, w, h: G.triggerH, feed })
+      extent.add(x, y, w, G.triggerH)
     })
   }
 

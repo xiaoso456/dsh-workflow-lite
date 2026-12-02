@@ -574,31 +574,6 @@ path.line[data-lit="true"] {
   white-space: nowrap;
 }
 
-.triggerFoot {
-  display: flex;
-  flex: none;
-  gap: 6px;
-  align-items: center;
-  height: 16px;
-  min-width: 0;
-}
-
-.triggerNote {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.trigger[data-state="invalid"] .triggerNote,
-.trigger[data-state="error"] .triggerNote,
-.trigger[data-state="stopped"] .triggerNote {
-  color: var(--wl-danger);
-}
-
 /* ── 看板 ───────────────────────────────────────────────── */
 
 .board {

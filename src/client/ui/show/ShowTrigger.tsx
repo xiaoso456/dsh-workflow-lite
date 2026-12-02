@@ -1,9 +1,8 @@
 /**
  * dsh-workflow-lite — 展示画布上的一张触发卡片：和编辑画布的触发卡同一套状态口径。
  *
- * 模板视图从 {@link useTriggerEnv} 读本机现场：全部状态（已停用 / 等待中 / 检查中 / 接收中 / 重启中 / 出错 /
- * 设置不对 / 已自动停用 / 别处负责 / 无法触发 / 已暂停）、没看过的失败红点与悬停小卡、排队个数与状态说明；
- * 实例视图没有现场（`env === null`），只写图里当时的开关状态（开着 / 关着）与主动 / 被动小标。
+ * 状态小标（{@link TriggerStatePill}）与底行（{@link TriggerCardFoot}）与编辑画布共用：
+ * 模板视图从 {@link useTriggerEnv} 读本机现场；实例视图没有现场，状态回退为开关快照（开着 / 关着）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowTrigger
  */
@@ -16,18 +15,14 @@ import {
   presentTriggerSource,
   sourceFace,
   sourceText,
-  stateBadge,
-  stateNote,
-  stateTone,
+  triggerCardStatus,
 } from '../../model/triggerText.ts'
 import face from '../faces/card.module.css'
 import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
-import { QueueMark } from '../trigger/QueueMark.tsx'
-import tone from '../trigger/stateTone.module.css'
-import { ModeChip, TriggerMark } from '../trigger/TriggerMark.tsx'
+import { TriggerCardFoot, TriggerStatePill } from '../trigger/TriggerCardParts.tsx'
+import { TriggerMark } from '../trigger/TriggerMark.tsx'
 import { useTriggerEnv } from '../trigger/triggerEnv.ts'
-import { UnseenFailures } from '../trigger/UnseenFailures.tsx'
 import css from './show.module.css'
 import { type EnterOffset, placed } from './showHover.ts'
 import { nodeTitle } from './showText.ts'
@@ -42,42 +37,19 @@ export const ShowTrigger = memo(function ShowTrigger(props: {
   const { t, box, node } = props
   const env = useTriggerEnv()
   const view = env?.triggers.view(box.id)
-  const faceKind = sourceFace(node.data.source)
   const on = node.data.enabled === true
-  const state = view?.state ?? 'off'
-  const queued = view?.queued ?? 0
-  const note = env === null || queued > 0 ? '' : stateNote(t, view, faceKind)
+  const status = triggerCardStatus(t, sourceFace(node.data.source), view, {
+    hasEnv: env !== null,
+    enabled: on,
+  })
   const brief = sourceText(t, presentTriggerSource(node.data.source, props.workflows))
-
-  const pill =
-    env !== null ? (
-      <UnseenFailures t={t} env={env} node={box.id} lastFailure={view?.lastFailure}>
-        <span
-          className={cx(tone.pill, tone.tone)}
-          data-tone={stateTone(state, faceKind)}
-          data-testid="wl-show-trigger-state"
-        >
-          <span className={tone.dot} aria-hidden="true" />
-          {stateBadge(t, view, faceKind)}
-        </span>
-      </UnseenFailures>
-    ) : (
-      <span
-        className={cx(tone.pill, tone.tone)}
-        data-tone={on ? 'armed' : 'off'}
-        data-testid="wl-show-trigger-state"
-      >
-        <span className={tone.dot} aria-hidden="true" />
-        {on ? t('show.trigger.on') : t('show.trigger.off')}
-      </span>
-    )
 
   return (
     <div
       className={cx(css.box, face.card, css.trigger)}
       style={placed(box, props.from)}
       data-on={on}
-      data-state={env === null ? undefined : state}
+      data-state={status.state}
       data-glide={props.from !== undefined ? '' : undefined}
       data-testid="wl-show-trigger"
       data-box={box.id}
@@ -92,23 +64,28 @@ export const ShowTrigger = memo(function ShowTrigger(props: {
         >
           {nodeTitle(node, null)}
         </span>
-        {pill}
+        <TriggerStatePill
+          t={t}
+          env={env}
+          node={box.id}
+          lastFailure={view?.lastFailure}
+          tone={status.tone}
+          badge={status.badge}
+          testId="wl-show-trigger-state"
+        />
       </div>
       <p className={css.triggerBrief} data-wl-tip={brief}>
         {brief}
       </p>
-      <div className={css.triggerFoot}>
-        <ModeChip t={t} kind={node.data.source.kind} />
-        <QueueMark t={t} count={queued} label testId="wl-show-trigger-queued" />
-        {/* 一直挂着（没话说时是空的）：轮询状态变了只换字，不插拔元素。 */}
-        <span
-          className={css.triggerNote}
-          data-testid="wl-show-trigger-note"
-          data-wl-tip={note === '' ? undefined : note}
-        >
-          {note}
-        </span>
-      </div>
+      <TriggerCardFoot
+        t={t}
+        kind={node.data.source.kind}
+        state={status.state}
+        queued={status.queued}
+        note={status.note}
+        queuedTestId="wl-show-trigger-queued"
+        noteTestId="wl-show-trigger-note"
+      />
     </div>
   )
 })

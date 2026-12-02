@@ -477,3 +477,42 @@ export function stateTone(state: TriggerState, face: SourceFace): TriggerTone {
       return 'bad'
   }
 }
+
+/**
+ * 画布触发卡片（编辑画布、展示画布共用）的状态摘要：状态字、色系、底行说明。
+ * 实例快照（`hasEnv = false`）没有运行现场，回退为仅标「开着 / 关着」且不显示状态说明。
+ */
+export interface TriggerCardStatus {
+  state: TriggerState | undefined
+  badge: string
+  tone: TriggerTone
+  queued: number
+  note: string
+}
+
+export function triggerCardStatus(
+  t: T,
+  face: SourceFace,
+  view: TriggerView | undefined,
+  options: { hasEnv: boolean; enabled?: boolean; now?: number },
+): TriggerCardStatus {
+  if (!options.hasEnv) {
+    const on = options.enabled === true
+    return {
+      state: undefined,
+      badge: t(on ? 'show.trigger.on' : 'show.trigger.off'),
+      tone: on ? 'armed' : 'off',
+      queued: 0,
+      note: '',
+    }
+  }
+  const state = view?.state ?? 'off'
+  const queued = view?.queued ?? 0
+  return {
+    state,
+    badge: stateBadge(t, view, face),
+    tone: stateTone(state, face),
+    queued,
+    note: queued > 0 ? '' : stateNote(t, view, face, options.now),
+  }
+}

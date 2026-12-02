@@ -13,6 +13,7 @@ import {
   presentTriggerSource,
   scheduleIssueText,
   sourceIssueText,
+  triggerCardStatus,
 } from '../../src/client/model/triggerText.ts'
 import { workflowTriggerMarks } from '../../src/client/model/workflowTriggerMarks.ts'
 import { ShowTrigger } from '../../src/client/ui/show/ShowTrigger.tsx'
@@ -534,6 +535,28 @@ describe('试运行断行、速览、问题提示与下拉标记', () => {
       problem: '不应盖住排队',
     })
     expect(queuedHtml).toContain('排队 3 个')
+
+    expect(
+      triggerCardStatus(
+        t,
+        'listen',
+        { node: 'watch', enabled: true, state: 'stopped', problem: '原因' },
+        { hasEnv: true },
+      ),
+    ).toEqual({
+      state: 'stopped',
+      badge: '已自动停用',
+      tone: 'bad',
+      queued: 0,
+      note: '原因',
+    })
+    expect(triggerCardStatus(t, 'listen', undefined, { hasEnv: false, enabled: true })).toEqual({
+      state: undefined,
+      badge: '开着',
+      tone: 'armed',
+      queued: 0,
+      note: '',
+    })
 
     const snapshotOn = renderShow(listenNode, undefined, false)
     expect(snapshotOn).toContain('data-tone="armed"')

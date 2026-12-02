@@ -9,7 +9,6 @@
 
 import type { RunHistoryResponse, RunVersion } from '../../shared/wire/run.ts'
 import type { T } from '../i18n.ts'
-import { matchesWords } from './search.ts'
 
 /** 现在的文件此刻的样子（`run/stat`）。 */
 export interface LiveFile {
@@ -121,14 +120,4 @@ export function toneWord(t: T, tone: HistoryDot['tone']): string {
   if (tone === 'pass') return t('history.pass')
   if (tone === 'again') return t('history.again')
   return ''
-}
-
-/** 按搜索词过滤各版下标列表（保持传入顺序，空词不过滤）。 */
-export function filterHistoryIndices(
-  order: readonly number[],
-  words: readonly string[],
-  partsOf: (index: number) => readonly (string | undefined)[],
-): number[] {
-  if (words.length === 0) return [...order]
-  return order.filter((index) => matchesWords(words, partsOf(index)))
 }

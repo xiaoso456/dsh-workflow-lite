@@ -31,7 +31,7 @@ export const TWO_LINE_HEIGHT = 46
 const SEARCH_HEIGHT = 38
 const MENU_CHROME = 16
 /** 列表最高多少；地方再小也至少给这么高（宁可在滚动区里滚，也别只露一两项）。 */
-const LIST_MAX = 320
+export const LIST_MAX = 320
 const LIST_MIN = 120
 /** 浮层离滚动区边缘留的空。 */
 const EDGE = 8

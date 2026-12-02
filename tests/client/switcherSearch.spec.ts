@@ -5,6 +5,7 @@ import {
   filterWorkflows,
   holdTimes,
   matchRange,
+  matchRanges,
   normalizeNeedle,
   visibleRuns,
 } from '../../src/client/model/switcherSearch.ts'
@@ -16,6 +17,12 @@ describe('switcherSearch', () => {
     expect(normalizeNeedle('  QW-Loop ')).toBe('qw-loop')
     expect(matchRange('Changelog-HTML', 'html')).toEqual([10, 14])
     expect(matchRange('abc', '')).toBeNull()
+    expect(matchRanges('第 17 轮 · 独立评估后', ['17', '独立'])).toEqual([
+      [2, 4],
+      [9, 11],
+    ])
+    expect(matchRanges('第 17 轮', ['17', '7 轮'])).toEqual([[2, 6]])
+    expect(matchRanges('abc', ['', 'zzz'])).toEqual([])
 
     const wf = [{ name: 'new-1' }, { name: 'qw-loop' }, { name: 'New-2' }]
     expect(filterWorkflows(wf, 'new').map((entry) => entry.name)).toEqual(['new-1', 'New-2'])
