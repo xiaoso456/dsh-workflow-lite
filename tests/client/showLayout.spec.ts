@@ -197,6 +197,61 @@ describe('展示布局：骨架', () => {
     expect(new Set(folded.steps.map((s) => s.y)).size).toBeGreaterThan(1)
     expect(new Set(folded.steps.map((s) => s.x)).size).toBe(folded.perRow)
   })
+
+  it('同对步骤之间的多条流转线竖向叠开且避开断线签', () => {
+    const flat = layout(
+      doc(
+        [step('a'), step('b')],
+        [edge('a', 'b', 'stop'), edge('a', 'b', 'abort'), edge('a', 'b', 'fallback')],
+      ),
+      FLOW,
+    )
+    const flatChips = flat.lines.flatMap((l) => (l.chip === null ? [] : [l.chip]))
+    expect(flatChips).toHaveLength(3)
+    for (const [i, a] of flatChips.entries()) {
+      for (const b of flatChips.slice(i + 1)) {
+        expect(Math.abs(a.y - b.y)).toBeGreaterThanOrEqual(26)
+      }
+    }
+    const atA = flat.steps.find((s) => s.id === 'a')
+    const atB = flat.steps.find((s) => s.id === 'b')
+    expect(atA && atB).toBeTruthy()
+    if (atA === undefined || atB === undefined) return
+    for (const chip of flatChips) {
+      expect(chip.x).toBe((atA.x + atA.w + atB.x) / 2)
+      expect(chip.y - 11).toBeGreaterThanOrEqual(flat.bounds.y)
+      expect(chip.y + 11).toBeLessThanOrEqual(flat.bounds.y + flat.bounds.h)
+    }
+
+    const withCut = layout(
+      doc(
+        [step('a'), step('b'), step('c'), step('d'), step('e'), step('f')],
+        [
+          edge('a', 'b'),
+          edge('b', 'c'),
+          edge('c', 'd'),
+          edge('d', 'e'),
+          edge('e', 'b', 'continue'),
+          edge('e', 'f', 'stop'),
+          edge('e', 'f', 'abort'),
+        ],
+      ),
+      FLOW,
+      { w: 900, h: 900 },
+    )
+    const backChip = withCut.lines.find((l) => l.id === 'e->b#continue')?.chip ?? null
+    const stopChips = ['e->f#stop', 'e->f#abort'].flatMap((id) => {
+      const chip = withCut.lines.find((l) => l.id === id)?.chip ?? null
+      return chip === null ? [] : [chip]
+    })
+    expect(backChip).not.toBeNull()
+    expect(stopChips).toHaveLength(2)
+    if (backChip === null || stopChips[0] === undefined || stopChips[1] === undefined) return
+    expect(Math.abs(stopChips[0].y - stopChips[1].y)).toBeGreaterThanOrEqual(26)
+    for (const chip of stopChips) {
+      expect(Math.abs(chip.y - backChip.y)).toBeGreaterThanOrEqual(26)
+    }
+  })
 })
 
 describe('展示布局：停靠与标记', () => {

@@ -215,8 +215,9 @@ path.line[data-lit="true"] {
     opacity 320ms var(--wl-ease-out) 160ms;
 }
 
+/* 实例里没走到的牌子调淡线色而不是整体半透：保留小脸底圈与牌子底色，不让底下穿过的线透成重影。 */
 .chip[data-walked="false"] {
-  opacity: 0.55;
+  --wl-chip: color-mix(in srgb, var(--wl-chip-base) 55%, var(--wl-canvas));
 }
 
 /*
@@ -247,10 +248,6 @@ path.line[data-lit="true"] {
 .chip[data-fold="shown"]:active {
   opacity: 1;
   scale: 1;
-}
-
-.chip[data-fold="shown"][data-walked="false"] {
-  opacity: 0.55;
 }
 
 /* ── 块：步骤、停靠条、触发 ───────────────────────────────── */

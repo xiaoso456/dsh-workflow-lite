@@ -52,7 +52,7 @@ import {
   type LaneAsk,
   laneUp,
   markParts,
-  placeChip,
+  placeChipStack,
 } from './showLanes.ts'
 import { curve, leadPath, orthPath, type Pt, polyLength } from './showPaths.ts'
 import { placeStage } from './showStage.ts'
@@ -906,6 +906,16 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const w = chipWidth(route.line) ?? 0
     chipsPlaced.push({ x, y: y + (shift[rowOf(slotOf(route.line.source))] ?? 0), w })
   }
+  interface BendItem {
+    line: ShowLine
+    chipW: number
+    sx: number
+    sy: number
+    tx: number
+    ty: number
+    mx: number
+  }
+  const bendBundles = new Map<string, BendItem[]>()
   for (const route of routes) {
     const line = route.line
     const s = stepOf.get(line.source) as ShowStep
@@ -944,6 +954,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       const chipW = asks[route.row]?.[route.ask]?.chipW ?? null
       if (chipW !== null) {
         line.chip = { x: lane.chipX, y: ly }
+        chipsPlaced.push({ x: lane.chipX, y: ly, w: chipW })
         extent.add(lane.chipX - chipW / 2, ly - CHIP_H / 2, chipW, CHIP_H)
       }
       continue
@@ -966,14 +977,27 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     line.drawn = leadPath(bend, G.leadIn)
     const chipW = chipWidth(line)
     if (chipW === null) continue
+    const key = `${line.source}\0${line.target}`
+    const item: BendItem = { line, chipW, sx, sy, tx, ty, mx }
+    const bundle = bendBundles.get(key)
+    if (bundle === undefined) bendBundles.set(key, [item])
+    else bundle.push(item)
+  }
+  for (const bundle of bendBundles.values()) {
+    const { sx, sy, tx, ty, mx } = bundle[0] as BendItem
+    const maxW = Math.max(...bundle.map((item) => item.chipW))
     const tail = { x: (mx + tx) / 2, y: ty }
     const headAt = { x: (sx + mx) / 2, y: sy }
-    const fits = (length: number): boolean => chipW + 8 <= length
+    const fits = (length: number): boolean => maxW + 8 <= length
     // 竖段短时小字也盖住两个拐角，总比压到卡片好（空隙按小字放宽过）。
     const upright = { x: mx, y: (sy + ty) / 2 }
     const candidates =
       sy === ty
-        ? [{ x: (sx + tx) / 2, y: ty }, tail, headAt]
+        ? [
+            { x: (sx + tx) / 2, y: ty },
+            ...(fits(tx - mx) ? [tail] : []),
+            ...(fits(mx - sx) ? [headAt] : []),
+          ]
         : [
             ...(fits(tx - mx) ? [tail] : []),
             ...(fits(mx - sx) ? [headAt] : []),
@@ -981,8 +1005,16 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
             tail,
             headAt,
           ]
-    line.chip = placeChip(candidates, chipW, chipsPlaced)
-    extent.add(line.chip.x - chipW / 2, line.chip.y - CHIP_H / 2, chipW, CHIP_H)
+    const spots = placeChipStack(
+      candidates,
+      bundle.map((item) => item.chipW),
+      chipsPlaced,
+    )
+    bundle.forEach((item, index) => {
+      const spot = spots[index] as { x: number; y: number }
+      item.line.chip = spot
+      extent.add(spot.x - item.chipW / 2, spot.y - CHIP_H / 2, item.chipW, CHIP_H)
+    })
   }
 
   // 6. 展台：流程下面，一排不超过流程宽。

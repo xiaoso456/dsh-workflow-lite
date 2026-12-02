@@ -184,18 +184,56 @@ export function laneUp(asks: readonly LaneAsk[], step: number): Lane[] {
   return out
 }
 
+const CHIP_STEP = CHIP_H + CHIP_PAD
+const STACK_NUDGE = 4
+
 /**
- * 骨架里的线的小字：按顺序试几个候选位置，取第一个不压别的小字的（都压就用第一个）；放下的记进 `placed`。
+ * 骨架里的线的小字（同对卡片之间有多条线时竖着叠开）：按顺序试各候选中心，
+ * 取第一个整叠都不压别的小字的；都压到时围绕首个候选上下挪开找空位，放下的记进 `placed`。
+ */
+export function placeChipStack(
+  candidates: readonly { x: number; y: number }[],
+  widths: readonly number[],
+  placed: ChipBox[],
+): { x: number; y: number }[] {
+  const first = candidates[0] as { x: number; y: number }
+  if (widths.length === 0) return []
+  const offsets = widths.map((_, i) => (i - (widths.length - 1) / 2) * CHIP_STEP)
+  const clear = (x: number, y: number): boolean =>
+    widths.every((w, i) =>
+      placed.every((other) => !chipsHit({ x, y: y + (offsets[i] as number), w }, other)),
+    )
+  let center = candidates.find((at) => clear(at.x, at.y))
+  if (center === undefined) {
+    const limit = placed.length * CHIP_STEP + 120
+    for (let d = STACK_NUDGE; d <= limit; d += STACK_NUDGE) {
+      if (clear(first.x, first.y + d)) {
+        center = { x: first.x, y: first.y + d }
+        break
+      }
+      if (clear(first.x, first.y - d)) {
+        center = { x: first.x, y: first.y - d }
+        break
+      }
+    }
+    center ??= first
+  }
+  const at = center
+  return widths.map((w, i) => {
+    const pos = { x: at.x, y: at.y + (offsets[i] as number) }
+    placed.push({ ...pos, w })
+    return pos
+  })
+}
+
+/**
+ * 骨架里的线的小字：按顺序试几个候选位置，取第一个不压别的小字的（都压就上下挪开）；放下的记进 `placed`。
  */
 export function placeChip(
   candidates: readonly { x: number; y: number }[],
   w: number | null,
   placed: ChipBox[],
 ): { x: number; y: number } {
-  const first = candidates[0] as { x: number; y: number }
-  if (w === null) return first
-  const pick = candidates.find((at) => placed.every((other) => !chipsHit({ ...at, w }, other)))
-  const at = pick ?? first
-  placed.push({ ...at, w })
-  return at
+  if (w === null) return candidates[0] as { x: number; y: number }
+  return placeChipStack(candidates, [w], placed)[0] as { x: number; y: number }
 }

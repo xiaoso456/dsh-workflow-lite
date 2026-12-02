@@ -6,6 +6,7 @@
  */
 
 .mark {
+  --wl-chip: var(--wl-chip-base);
   display: block;
   padding: 0;
   border: 0;
