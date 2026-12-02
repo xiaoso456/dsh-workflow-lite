@@ -61,7 +61,7 @@ import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { useViewCovered } from '../kit/viewCover.ts'
 import { expectCanvasMove } from '../motion/canvasMoving.ts'
-import { useCanvasSession } from '../motion/canvasSession.tsx'
+import { CanvasSlot, useCanvasSession } from '../motion/canvasSession.tsx'
 import { ExitSeat } from '../motion/exits.tsx'
 import { useSwap } from '../motion/swap.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
@@ -512,14 +512,14 @@ export function RunView(props: RunViewProps): React.JSX.Element {
       >
         <HoldWhile hold={swap.busy}>
           {held !== null && modeSwitch.show.mounted && (
-            <div
-              ref={modeSwitch.showSlotRef}
+            <CanvasSlot
+              slotRef={modeSwitch.showSlotRef}
               className={cx(
                 frame.canvasSlot,
                 modeSwitch.show.exiting && frame.canvasExiting,
                 modeSwitch.show.hidden && frame.canvasHidden,
               )}
-              aria-hidden={modeSwitch.show.exiting || undefined}
+              exiting={modeSwitch.show.exiting}
             >
               <ShowCanvas
                 t={t}
@@ -548,19 +548,20 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                   // 进展示的起点只用这一回：之后换到别的实例，不再从这里滑过去。
                   modeSwitch.clearShowFrom()
                   props.onSettled?.()
+                  canvasSession.uncover(canvasRef.current)
                 }}
               />
-            </div>
+            </CanvasSlot>
           )}
           {held !== null && modeSwitch.edit.mounted && (
-            <div
-              ref={modeSwitch.editSlotRef}
+            <CanvasSlot
+              slotRef={modeSwitch.editSlotRef}
               className={cx(
                 frame.canvasSlot,
                 modeSwitch.edit.exiting && frame.canvasExiting,
                 modeSwitch.edit.hidden && frame.canvasHidden,
               )}
-              aria-hidden={modeSwitch.edit.exiting || undefined}
+              exiting={modeSwitch.edit.exiting}
             >
               <Canvas
                 t={t}
@@ -598,7 +599,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 initialSize={modeSwitch.containerSize}
                 initialViewport={modeSwitch.lastEditViewport}
               />
-            </div>
+            </CanvasSlot>
           )}
         </HoldWhile>
       </div>

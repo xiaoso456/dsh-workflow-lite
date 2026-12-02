@@ -58,6 +58,10 @@ export function useCanvasSwitch<V extends { key: string }>(
   }, [pending, root, session])
 
   useEffect(() => {
+    if (view === null && !loading) session.cancelCoversIn(root.current)
+  }, [view, loading, root, session])
+
+  useEffect(() => {
     const node = root.current
     return () => {
       session.cancelCoversIn(node)

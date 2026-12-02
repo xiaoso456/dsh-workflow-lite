@@ -39,7 +39,12 @@ import { useScrollbarWidth } from '../kit/scrollbarWidth.ts'
 import type { TopSlots } from '../kit/topSlots.ts'
 import ui from '../kit/ui.module.css'
 import { CoverHost, useCoverCount, ViewCovered } from '../kit/viewCover.ts'
-import { CanvasSession, CanvasSessionProvider, useCanvasSession } from '../motion/canvasSession.tsx'
+import {
+  CanvasSession,
+  CanvasSessionProvider,
+  CanvasSlot,
+  useCanvasSession,
+} from '../motion/canvasSession.tsx'
 import { ExitSeat } from '../motion/exits.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { type RunStepFocus, RunView } from '../run/RunView.tsx'
@@ -524,14 +529,14 @@ function Shell(props: {
                   >
                     <HoldWhile hold={canvasSwitch.busy}>
                       {shown !== null && modeSwitch.show.mounted && (
-                        <div
-                          ref={modeSwitch.showSlotRef}
+                        <CanvasSlot
+                          slotRef={modeSwitch.showSlotRef}
                           className={cx(
                             frame.canvasSlot,
                             modeSwitch.show.exiting && frame.canvasExiting,
                             modeSwitch.show.hidden && frame.canvasHidden,
                           )}
-                          aria-hidden={modeSwitch.show.exiting || undefined}
+                          exiting={modeSwitch.show.exiting}
                         >
                           <ShowCanvas
                             t={t}
@@ -557,19 +562,20 @@ function Shell(props: {
                               // 进展示的起点只用这一回：之后换到别的展示中的工作流，不再从这里滑过去。
                               modeSwitch.clearShowFrom()
                               setTemplateSettled(true)
+                              canvasSession.uncover(rootRef.current)
                             }}
                           />
-                        </div>
+                        </CanvasSlot>
                       )}
                       {shown !== null && modeSwitch.edit.mounted && (
-                        <div
-                          ref={modeSwitch.editSlotRef}
+                        <CanvasSlot
+                          slotRef={modeSwitch.editSlotRef}
                           className={cx(
                             frame.canvasSlot,
                             modeSwitch.edit.exiting && frame.canvasExiting,
                             modeSwitch.edit.hidden && frame.canvasHidden,
                           )}
-                          aria-hidden={modeSwitch.edit.exiting || undefined}
+                          exiting={modeSwitch.edit.exiting}
                         >
                           <Canvas
                             t={t}
@@ -606,7 +612,7 @@ function Shell(props: {
                             initialSize={modeSwitch.containerSize}
                             initialViewport={modeSwitch.lastEditViewport}
                           />
-                        </div>
+                        </CanvasSlot>
                       )}
                     </HoldWhile>
                   </CanvasLayer>

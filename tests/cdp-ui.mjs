@@ -1267,6 +1267,16 @@ async function run(session) {
   pass('下拉：选中滑块贴行，重新加载不收面板、有反馈')
   await moveOutOfMenu()
   await waitFor(session, `document.querySelector('[data-testid="wl-wf-item"]') === null`)
+  // 没点选任何一项：鼠标进过下拉列表后再移出列表外，也应自动收起。
+  await mouseClick(session, await centerOf(session, '[data-testid="wl-switcher"]'))
+  await waitFor(session, exists(`wl-wf-rename-${RENAMED}`))
+  await mouseMove(
+    session,
+    await centerOf(session, `[data-testid="wl-wf-item"][data-value=${JSON.stringify(RENAMED)}]`),
+  )
+  await moveOutOfMenu()
+  await waitFor(session, `document.querySelector('[data-testid="wl-wf-item"]') === null`)
+  pass('鼠标进过下拉列表未点选，移出即收起')
   await rpc('graph/delete', { name: THIRD }).catch(() => {})
   // 下面接着在下拉里删正开着的这张：把下拉再打开。
   await session.evaluate(clickTestId('wl-switcher'))

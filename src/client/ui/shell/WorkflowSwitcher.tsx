@@ -25,6 +25,7 @@ import type { Workflow } from '../../app/useWorkflow.ts'
 import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
 import type { T } from '../../i18n.ts'
 import { groupId, type ListGroup } from '../../model/listView.ts'
+import { shouldCloseOnLeave } from '../../model/popoverLeave.ts'
 import { claimRowKey, forgetRowKey, type RowKeys, rowKey } from '../../model/rowKeys.ts'
 import {
   currentFirst,
@@ -113,8 +114,9 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
    */
   const [pending, setPending] = useState<SwitchTarget | null>(null)
   const [open, setOpen] = useState(false)
-  /** 用鼠标点过一行：指针真移出去才收（移开就消失是人的预期，换图期间不算移开，见 `frozen`）。 */
+  /** 用鼠标点过一行或指针进过下拉面板：移到列表外面就收（刚点开触发器还没进列表前不收，换图期间等换完再看）。 */
   const picked = useRef(false)
+  const entered = useRef(false)
   /** 列表里那块选中底块：按下时直接把块挪过去，不等渲染（见 `motion/thumb.tsx` 的 `preview`）。 */
   const thumb = useRef<ListThumbHandle>(null)
 
@@ -215,6 +217,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   const close = useCallback((): void => {
     setOpen(false)
     picked.current = false
+    entered.current = false
     setSeenTimes(null)
   }, [])
   const dismiss = close
@@ -238,11 +241,19 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
   )
 
   /**
-   * 指针真的移出去了：鼠标点开过的才收（键盘、触屏点开的一开始就收）。
-   * 只在"指针确实不在触发器和浮层里"时调用（见 Popover 的 leaveTo），换图重排不会误收。
+   * 指针真的移出去了：鼠标进过下拉列表或点过其中一项才收。
+   * 只在"指针确实不在触发器和浮层里"且不是原地缩框时调用（见 Popover 的 leaveTo）。
    */
   const leaveMaybe = (): void => {
-    if (picked.current && !menuHoldRef.current) close()
+    if (
+      shouldCloseOnLeave({
+        picked: picked.current,
+        entered: entered.current,
+        held: menuHoldRef.current,
+      })
+    ) {
+      close()
+    }
   }
 
   /** 选中底块认的目标：点下去就是它，工作流与实例互斥，不等真状态跟上来。 */
@@ -276,6 +287,9 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
       onClose={dismiss}
       hold={menuHold}
       onLeave={leaveMaybe}
+      onFloatEnter={() => {
+        entered.current = true
+      }}
       onFloatLeave={leaveMaybe}
       frozen={switching}
       label={t('wf.pick')}
@@ -301,6 +315,7 @@ export function WorkflowSwitcher(props: WorkflowSwitcherProps): React.JSX.Elemen
                 return
               }
               picked.current = false
+              entered.current = false
               setOpen(true)
               setSeenTimes(
                 new Map((catalog?.workflows ?? []).map((entry) => [entry.name, entry.updatedAt])),
@@ -429,6 +444,8 @@ const SwitcherMenu = memo(
     const rowKeys = useRef(new Map<string, string>())
     /** 删除确认卡指着哪一张、挂在哪一行（行的键）的删除按钮上；下拉不收。 */
     const [doomed, setDoomed] = useState<{ name: string; key: string } | null>(null)
+    /** 右侧视图选项浮层开着（靠 `beside` 挂在下拉外面）：移过去选视图时不收起下拉。 */
+    const [viewOpen, setViewOpen] = useState(false)
     const remove = useConfirm<HTMLButtonElement>()
     const scrollFade = useScrollFade()
 
@@ -438,10 +455,11 @@ const SwitcherMenu = memo(
       setRunsExpanded(false)
       setEditing(null)
       setDoomed(null)
+      setViewOpen(false)
       if (remove.open) remove.hide()
     }, [open, remove.open, remove.hide])
 
-    const holding = editing !== null || remove.open
+    const holding = editing !== null || remove.open || viewOpen
     useEffect(() => {
       onHoldChange(holding)
     }, [holding, onHoldChange])
@@ -613,6 +631,7 @@ const SwitcherMenu = memo(
                   <ViewMenu
                     t={t}
                     beside
+                    onOpenChange={setViewOpen}
                     sections={workflowSections(t, view, arranged.counts, tagUses, tagColors, tags, {
                       onView: changeView,
                       onTag: (tag) => setTagFilter((list) => toggleTag(list, tag)),

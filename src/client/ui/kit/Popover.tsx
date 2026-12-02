@@ -6,6 +6,8 @@
 
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import type { Point } from '../../../shared/types.ts'
+import { pointerMoved } from '../../model/popoverLeave.ts'
 import { cx } from './cx.ts'
 import css from './popover.module.css'
 import { FLOAT_EXIT_MS } from './useFloat.tsx'
@@ -113,12 +115,14 @@ export function Popover(props: {
   wide?: boolean
   /** 鼠标从触发器和浮层上整个移开（离开两者合起来的范围）。 */
   onLeave?: () => void
+  /** 鼠标进入或移过浮层本身。 */
+  onFloatEnter?: () => void
   /** 鼠标从浮层本身移开（浮层是 portal 出去的，不挂在触发器下面）。 */
   onFloatLeave?: () => void
   /**
    * 这会儿先别理会指针：画布正在换（见 motion/canvasSession.tsx），指针底下的东西被整批换掉、
    * 页面短暂接不到点击，按指针位置做的判断都不算数。冻结时先记下「指针已经出去」，
-   * 解开时指针真的动过、并且还在外面才收；中途回来就算了。
+   * 解开时还在外面才收；中途回来就算了。
    */
   frozen?: boolean
   /** 第一次打开后保留浮层 DOM，关闭只隐藏；用于切换关键路径。 */
@@ -126,11 +130,19 @@ export function Popover(props: {
 }): React.JSX.Element {
   const ref = useRef<HTMLDivElement>(null)
   const floatRef = useRef<HTMLDivElement>(null)
-  // 冻结是「现在」的状态，不是渲染那一刻的；open 同理，避免旧闭包在解冻后误关新打开的浮层。
+  // 冻结、保持、打开态与离开回调都用最新的 ref，避免旧闭包在解冻或下一帧里读错状态。
   const frozen = useRef(props.frozen === true)
   frozen.current = props.frozen === true
+  const holdRef = useRef(props.hold === true)
+  holdRef.current = props.hold === true
   const openRef = useRef(props.open)
   openRef.current = props.open
+  const onLeaveRef = useRef(props.onLeave)
+  onLeaveRef.current = props.onLeave
+  const onFloatLeaveRef = useRef(props.onFloatLeave)
+  onFloatLeaveRef.current = props.onFloatLeave
+  const onFloatEnterRef = useRef(props.onFloatEnter)
+  onFloatEnterRef.current = props.onFloatEnter
   const frozenNow = useCallback(() => frozen.current, [])
   useDismiss(props.open && props.hold !== true, ref, props.onClose, floatRef, frozenNow)
   // 收起后再挂一会儿放退场动画（同 useFloat：在渲染时就判断，不先卸掉再挂一个新的）。
@@ -156,15 +168,19 @@ export function Popover(props: {
     (x: number, y: number): boolean => inside(ref, floatRef, x, y),
     [],
   )
+  /** 指针还在触发器或浮层里时的最后坐标：用于区分「人移走了」和「列表在原处缩走」。 */
+  const lastPoint = useRef<Point | null>(null)
   /** 挂着「指针已经出去、等换图完再收」的那一次。 */
   const pending = useRef<{
-    point: { x: number; y: number }
-    /** 等的时候指针自己动过：只有动过才算真的走开（换图、重排也会发 pointerleave）。 */
-    moved: boolean
+    point: Point
     run: () => void
     track: (event: PointerEvent) => void
   } | null>(null)
   const leaveFrame = useRef(0)
+  const cancelLeave = useCallback((): void => {
+    window.cancelAnimationFrame(leaveFrame.current)
+    leaveFrame.current = 0
+  }, [])
   const stopPending = useCallback((): void => {
     const one = pending.current
     if (one === null) return
@@ -173,16 +189,15 @@ export function Popover(props: {
   }, [])
   useEffect(() => {
     return () => {
-      window.cancelAnimationFrame(leaveFrame.current)
-      leaveFrame.current = 0
+      cancelLeave()
       stopPending()
     }
-  }, [stopPending])
+  }, [cancelLeave, stopPending])
   // 响应式推进或取消待决的移出关闭：不轮询，不依赖旧闭包，关闭后立刻清掉。
   useEffect(() => {
     if (!props.open) {
-      window.cancelAnimationFrame(leaveFrame.current)
-      leaveFrame.current = 0
+      cancelLeave()
+      lastPoint.current = null
       stopPending()
       return
     }
@@ -190,14 +205,25 @@ export function Popover(props: {
     const one = pending.current
     if (one === null) return
     stopPending()
-    if (underPointer(one.point.x, one.point.y)) return
-    if (one.moved) one.run()
-  }, [props.open, props.frozen, stopPending, underPointer])
+    if (holdRef.current || underPointer(one.point.x, one.point.y)) return
+    one.run()
+  }, [props.open, props.frozen, cancelLeave, stopPending, underPointer])
+  const recordPoint = (event: React.PointerEvent): boolean => {
+    if (props.open !== true || event.pointerType !== 'mouse') return false
+    lastPoint.current = { x: event.clientX, y: event.clientY }
+    return true
+  }
+  const enterTo = (event: React.PointerEvent, extra?: () => void): void => {
+    if (!recordPoint(event)) return
+    cancelLeave()
+    stopPending()
+    extra?.()
+  }
   /**
    * 指针出去了：该收就收；正换图之类的先记下，等 `frozen` 解开时在 effect 里复核。
    */
   const settle = (x: number, y: number, run: () => void): void => {
-    if (!openRef.current) return
+    if (!openRef.current || holdRef.current) return
     if (!frozenNow()) {
       run()
       return
@@ -205,25 +231,33 @@ export function Popover(props: {
     stopPending()
     const one = {
       point: { x, y },
-      moved: false,
       run,
       track: (event: PointerEvent): void => {
         one.point.x = event.clientX
         one.point.y = event.clientY
-        one.moved = true
       },
     }
     pending.current = one
     document.addEventListener('pointermove', one.track, { passive: true })
   }
-  const leaveTo = (event: React.PointerEvent, run: (() => void) | undefined): void => {
-    if (props.open !== true || event.pointerType !== 'mouse' || run === undefined) return
-    const { clientX, clientY } = event
-    window.cancelAnimationFrame(leaveFrame.current)
+  const getLeaveHandler = (source: 'anchor' | 'float'): (() => void) | undefined =>
+    source === 'anchor' ? onLeaveRef.current : onFloatLeaveRef.current
+  const leaveTo = (event: React.PointerEvent, source: 'anchor' | 'float'): void => {
+    if (
+      props.open !== true ||
+      props.hold === true ||
+      event.pointerType !== 'mouse' ||
+      getLeaveHandler(source) === undefined
+    ) {
+      return
+    }
+    const point = { x: event.clientX, y: event.clientY }
+    if (!pointerMoved(lastPoint.current, point)) return
+    cancelLeave()
     leaveFrame.current = window.requestAnimationFrame(() => {
       leaveFrame.current = 0
-      if (!openRef.current || underPointer(clientX, clientY)) return
-      settle(clientX, clientY, run)
+      if (!openRef.current || holdRef.current || underPointer(point.x, point.y)) return
+      settle(point.x, point.y, () => getLeaveHandler(source)?.())
     })
   }
   const leaving = !props.open && mounted && !hidden
@@ -240,7 +274,10 @@ export function Popover(props: {
     <div
       className={cx(css.anchor, props.wide === true && css.anchorWide)}
       ref={ref}
-      onPointerLeave={(event) => leaveTo(event, props.onLeave)}
+      onPointerEnter={(event) => enterTo(event)}
+      onPointerMove={recordPoint}
+      onPointerDown={recordPoint}
+      onPointerLeave={(event) => leaveTo(event, 'anchor')}
       onKeyDown={(event) => {
         if (event.key !== 'Escape' || !props.open) return
         event.stopPropagation()
@@ -264,7 +301,12 @@ export function Popover(props: {
             role="dialog"
             aria-label={props.label}
             style={props.style}
-            onPointerLeave={(event) => leaveTo(event, props.onFloatLeave)}
+            onPointerEnter={(event) => enterTo(event, onFloatEnterRef.current)}
+            onPointerMove={(event) => {
+              if (recordPoint(event)) onFloatEnterRef.current?.()
+            }}
+            onPointerDown={recordPoint}
+            onPointerLeave={(event) => leaveTo(event, 'float')}
             hidden={hidden || undefined}
             aria-hidden={hidden || leaving ? true : undefined}
             data-leaving={hidden || leaving ? true : undefined}

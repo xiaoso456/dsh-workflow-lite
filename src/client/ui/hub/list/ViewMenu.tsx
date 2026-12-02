@@ -20,7 +20,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/list/ViewMenu
  */
 
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { StepColor } from '../../../../shared/appearance.ts'
 import {
   LIST_DENSITIES,
@@ -130,9 +130,15 @@ export function ViewMenu(props: {
   testId: string
   /** 开在外面那层浮层的右边（见模块说明）。 */
   beside?: boolean
+  onOpenChange?(open: boolean): void
 }): React.JSX.Element {
   const { t } = props
   const [open, setOpen] = useState(false)
+  const onOpenChangeRef = useRef(props.onOpenChange)
+  onOpenChangeRef.current = props.onOpenChange
+  useEffect(() => {
+    onOpenChangeRef.current?.(open)
+  }, [open])
   /** 菜单最高多少（打开时按按钮下面、或旁边那一列的地方量）。 */
   const [room, setRoom] = useState(MENU_MAX)
   /** 开在外面那层浮层旁边时挂到哪、放在哪；`null` = 按钮下面。 */

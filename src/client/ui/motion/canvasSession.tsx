@@ -15,6 +15,7 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useLayoutEffect,
   useState,
   useSyncExternalStore,
@@ -290,4 +291,26 @@ export function keepFrozenCanvas<
   P extends { frozen?: boolean; exiting?: boolean; loadKey: string },
 >(prev: P, next: P): boolean {
   return next.frozen === true && prev.exiting === next.exiting && prev.loadKey === next.loadKey
+}
+
+/**
+ * 承载单种模式画布（编辑或展示）的槽位：卸载时清掉自己里面尚未揭完的换图盖层，
+ * 避免跨模式切工作流时旧槽位退场卸载、导致 `isSwitching()` 长时间保持 `true`。
+ */
+export function CanvasSlot(props: {
+  slotRef: React.RefObject<HTMLDivElement>
+  className: string
+  exiting: boolean
+  children: React.ReactNode
+}): React.JSX.Element {
+  const session = useCanvasSession()
+  useEffect(() => {
+    const node = props.slotRef.current
+    return () => session.cancelCoversIn(node)
+  }, [session, props.slotRef])
+  return (
+    <div ref={props.slotRef} className={props.className} aria-hidden={props.exiting || undefined}>
+      {props.children}
+    </div>
+  )
 }
