@@ -90,7 +90,7 @@
   "dependencies": {
     "@deepseek-ai/schemastery": "^3.18.4",
     "@xyflow/react": "^12.3.5",
-    "elkjs": "^0.9.3",
+    "elkjs": "^0.12.2",
     "fflate": "^0.8.3",
     "markdown-it": "^15.0.2",
     "markdown-it-cjk-friendly": "^3.0.0",

@@ -39,13 +39,13 @@ const VENDORED = [
   {
     package: 'web-worker',
     license: 'Apache-2.0',
-    /** 必须在产物里找到的横幅（用来说明"这条声明有据可查"）。 */
-    banner: 'Copyright 2020 Google LLC',
+    /** 必须在产物里找到的标记（用来说明"这条声明有据可查"）。 */
+    banner: '"web-worker": 4',
     note:
-      '`elkjs/lib/elk.bundled.js` 里的第 4 号 browserify 模块，横幅写着 `Copyright 2020 Google LLC`。\n' +
+      '`elkjs/lib/elk.bundled.js` 里的第 4 号 browserify 模块（`web-worker` 1.4.1 的浏览器端入口 `typeof Worker < "u" ? Worker : void 0`）。\n' +
       '`elkjs` 自己的 `dependencies` 是空的——它把这支代码直接 vendored 进去了，所以消费者的\n' +
       '`node_modules` 里既没有 `web-worker` 这个包，也没有它的 LICENSE 文件。\n' +
-      '源码取自 <https://www.npmjs.com/package/web-worker>；版本随 `elkjs` 走，上游没标。',
+      '源码取自 <https://www.npmjs.com/package/web-worker>；版本见 `elkjs` 的 `devDependencies`。',
   },
 ]
 
@@ -139,24 +139,26 @@ export function renderNotices() {
     }
   }
 
-  const order = ['MIT', 'ISC', 'BSD-3-Clause', 'Apache-2.0', 'EPL-2.0']
+  const order = ['MIT', 'ISC', 'BSD-3-Clause', 'Apache-2.0', 'EPL-2.0', 'EPL-2.0 OR GPL-3.0-or-later']
   const sorted = [...groups.values()].sort(
     (a, b) => order.indexOf(a.license) - order.indexOf(b.license),
   )
 
+  const elkVersion = packages.find((p) => p.name === 'elkjs')?.version
   let body = ''
   for (const g of sorted) {
     body += `## ${g.license}\n\n`
-    if (g.license === 'EPL-2.0') {
+    if (g.license.startsWith('EPL-2.0')) {
       body +=
         '本插件发布的 `lib/client.js` 以目标代码形式内联了 `elkjs/lib/elk.bundled.js`，' +
         '而那个文件里含一份经 GWT 从 Java 编译来的 [Eclipse Layout Kernel (ELK)]' +
-        '(https://www.eclipse.org/elk/)（产物字符串里能直接看到 `org.eclipse.elk`），同样按 EPL-2.0 发布。\n\n' +
+        '(https://www.eclipse.org/elk/)（产物字符串里能直接看到 `org.eclipse.elk`），' +
+        '上游以 `EPL-2.0 OR GPL-3.0-or-later` 双许可发布（本插件按 EPL-2.0 选用其一分发）。\n\n' +
         '**这两者的源码一行都没有改动过**，因此不产生 EPL-2.0 §3.2 那条"发布修改后源码"的义务。\n' +
         '按 §3.1(a)，这里说明源码从哪里取：\n\n' +
-        '- elkjs 0.9.3 —— <https://github.com/kieler/elkjs>（tag `v0.9.3`）\n' +
+        `- elkjs ${elkVersion ?? ''} —— <https://github.com/kieler/elkjs>${elkVersion ? `（tag \`v${elkVersion}\`）` : ''}\n` +
         '- Eclipse ELK —— <https://github.com/eclipse/elk>（elkjs 各版本对应的 ELK 版本见其仓库说明）\n\n' +
-        '下为 Eclipse Public License 2.0 正文。\n\n'
+        '下为 Eclipse Public License 2.0 正文（含 Exhibit A 次要许可声明）。\n\n'
     }
     body += `${g.members.join('、')}\n\n`
     for (const text of g.texts.values()) body += `\`\`\`\n${text.trimEnd()}\n\`\`\`\n\n`
