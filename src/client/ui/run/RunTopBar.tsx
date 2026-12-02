@@ -10,6 +10,7 @@ import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   type InstanceSummary,
+  isTracked,
   progressOf,
   type RunState,
   type RunStatus,
@@ -100,7 +101,7 @@ export function RunTopBar(
                 t={t}
                 status={state?.status}
                 problem={state === null ? summary.stateProblem : undefined}
-                untracked={summary.statePath === undefined}
+                untracked={!isTracked(summary)}
               />
             )}
             {progress !== null && (
@@ -242,7 +243,7 @@ function runMeta(t: T, item: InstanceSummary): string {
     pastTime(t, item.createdAt, Date.now()),
     item.total !== undefined ? `${item.done}/${item.total}` : '',
     item.status !== undefined ? t(RUN_STATUS_TEXT[item.status]) : '',
-    item.statePath === undefined ? t('run.untracked') : '',
+    !isTracked(item) ? t('run.untracked') : '',
   ]
     .filter((part) => part !== '')
     .join(' · ')
@@ -250,8 +251,9 @@ function runMeta(t: T, item: InstanceSummary): string {
 
 /** 标准行高的第二行：状态（带状态色）、进度（只给还在进行的）、创建时间——和工作流中心「运行实例」页的行一样写。 */
 function runSub(t: T, item: InstanceSummary): React.JSX.Element {
-  const status =
-    item.statePath === undefined ? t('run.untracked') : t(RUN_STATUS_TEXT[item.status ?? 'pending'])
+  const status = !isTracked(item)
+    ? t('run.untracked')
+    : t(RUN_STATUS_TEXT[item.status ?? 'pending'])
   const rest = [
     isActive(item) && item.total !== undefined ? `${item.done}/${item.total}` : '',
     pastTime(t, item.createdAt, Date.now()),

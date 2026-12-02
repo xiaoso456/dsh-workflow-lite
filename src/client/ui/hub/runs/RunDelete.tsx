@@ -6,7 +6,7 @@
  */
 
 import { useState } from 'react'
-import type { InstanceSummary } from '../../../../shared/runState.ts'
+import { type InstanceSummary, isTracked } from '../../../../shared/runState.ts'
 import type { T } from '../../../i18n.ts'
 import { Checkbox } from '../../motion/marks.tsx'
 import { DeleteButton } from '../DeleteButton.tsx'
@@ -28,7 +28,7 @@ export function RunDelete(props: {
       onOpen={() => setWithState(false)}
       onConfirm={() => props.onDelete(withState)}
     >
-      {item.statePath !== undefined && (
+      {isTracked(item) && (
         <label>
           <Checkbox
             checked={withState}

@@ -357,6 +357,9 @@ describe('readTriggeredSteps', () => {
   const main = (...ids: string[]): TriggeredStep[] => ids.map((id) => ({ id, via: 'main' }))
   /** 期望值：子代理会话触发的步骤。 */
   const sub = (...ids: string[]): TriggeredStep[] => ids.map((id) => ({ id, via: 'subagent' }))
+  /** 只比 id/via/signal（忽略事件时间 `at`，那是 P0-3 的内部字段）。 */
+  const brief = (steps: TriggeredStep[]): unknown[] =>
+    steps.map(({ id, via, signal }) => ({ id, via, ...(signal === true ? { signal: true } : {}) }))
   /** 期望值：命令类补充信号（不是 `--step`）。 */
   const sig = (...ids: string[]): TriggeredStep[] =>
     ids.map((id) => ({ id, via: 'main', signal: true }))
@@ -529,7 +532,7 @@ describe('readTriggeredSteps', () => {
         call('git commit -m "specrune task finish"', 'bash', 1400),
       ]
       // 只有真的 create（边界 + 1.0）与真的 commit（3.3）；heredoc / 引号里的都不算。
-      expect(await readTriggeredSteps(query(events), 's')).toEqual(sig('1.0', '3.3'))
+      expect(brief(await readTriggeredSteps(query(events), 's'))).toEqual(sig('1.0', '3.3'))
     })
 
     it('消息类工具名不是派发工具：不误判', async () => {
@@ -718,7 +721,7 @@ describe('readTriggeredSteps', () => {
         },
         [node('session-old', [], 500), node('session-new', [], 1050)],
       )
-      expect(await readTriggeredSteps(query, 'session-a')).toEqual([
+      expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual([
         ...sig('1.0'),
         ...main('2.1'),
         ...sub('2.2'),
@@ -738,7 +741,7 @@ describe('readTriggeredSteps', () => {
         // 没有 createdAt：预过滤放行，交给事件时间。
         [node('session-child')],
       )
-      expect(await readTriggeredSteps(query, 'session-a')).toEqual([
+      expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual([
         ...sig('1.0'),
         ...main('2.1'),
         ...sub('2.2'),
@@ -757,7 +760,10 @@ describe('readTriggeredSteps', () => {
         },
         [node('session-child', [], 1050)],
       )
-      expect(await readTriggeredSteps(query, 'session-a')).toEqual([...sig('1.0'), ...sub('2.2')])
+      expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual([
+        ...sig('1.0'),
+        ...sub('2.2'),
+      ])
     })
 
     it('子会话自己的 task create 更早：仍按本任务起点过滤', async () => {
@@ -773,7 +779,10 @@ describe('readTriggeredSteps', () => {
         // 没有 createdAt：预过滤放行，验证事件级起点取 max(子会话边界, 本任务起点)。
         [node('session-child')],
       )
-      expect(await readTriggeredSteps(query, 'session-a')).toEqual([...sig('1.0'), ...sub('2.2')])
+      expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual([
+        ...sig('1.0'),
+        ...sub('2.2'),
+      ])
     })
 
     it('创建时间早于本任务起点的子会话也读（复用子代理），旧事件不并入', async () => {
@@ -789,7 +798,7 @@ describe('readTriggeredSteps', () => {
           descendants: [node('session-old', [], 500), node('session-new', [], 1500)],
         }),
       }
-      expect(await readTriggeredSteps(query, 'session-a')).toEqual(sig('1.0'))
+      expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual(sig('1.0'))
       // 复用子代理的会话 createdAt 早于本任务起点也要读——正确性优先，事件时间过滤旧步骤。
       expect(reads).toEqual(['session-a', 'session-old', 'session-new'])
     })
@@ -802,7 +811,7 @@ describe('readTriggeredSteps', () => {
         },
         [node('session-child')],
       )
-      expect(await readTriggeredSteps(query, 'session-a')).toEqual(sig('1.0'))
+      expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual(sig('1.0'))
     })
   })
 })

@@ -187,7 +187,7 @@ export function useWorkflow(
   // 存完、改名、删除后都会重列一次，叠在一起时排成一条队：先发的列表晚回来也盖不掉后发的。
   const lister = useRefresher(
     {
-      fetch: () => rpc.call('graph/list', {}),
+      fetch: () => rpc.call('graph/list', withSession({}, sessionRef.current)),
       apply: (list) => {
         debounceMs.current = list.limits.saveDebounceMs
         setCatalog(list)

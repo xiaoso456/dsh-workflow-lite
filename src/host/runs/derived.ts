@@ -26,10 +26,11 @@ import {
   type NodeRunState,
   progressOf,
   type RunState,
+  statusFields,
 } from '../../shared/runState.ts'
 import type { WorkflowDocument } from '../../shared/types.ts'
 import type { DerivedSource } from './derivedFiles.ts'
-import type { StatePatch } from './runProgress.ts'
+import { NODE_EVENT, type StatePatch } from './runProgress.ts'
 
 /** 一个派生实例：图、状态、归属会话都在内存里。 */
 export interface DerivedInstance {
@@ -76,6 +77,7 @@ export class DerivedRuns {
       // 新步骤从 pending 起、图里没有的步骤删掉。否则 `apply` 只更新图内节点时，
       // 新出现的步骤永远拿不到状态，`run/load` 的步数也会与图对不上。
       const ids = new Set(input.document.nodes.filter(isStep).map((node) => node.id))
+      const before = Object.keys(existing.state.nodes).join('|')
       for (const key of Object.keys(existing.state.nodes)) {
         if (!ids.has(key)) delete existing.state.nodes[key]
       }
@@ -83,6 +85,10 @@ export class DerivedRuns {
         if (existing.state.nodes[key] === undefined) {
           existing.state.nodes[key] = { status: 'pending' }
         }
+      }
+      // 图增长了（新步骤出现）：详情列表要看到更新（P1-7 / R1-5）。
+      if (Object.keys(existing.state.nodes).join('|') !== before) {
+        existing.state.updatedAt = isoNow()
       }
       if (existing.session === undefined && input.session !== undefined) {
         existing.session = input.session
@@ -111,6 +117,15 @@ export class DerivedRuns {
     return instance
   }
 
+  /**
+   * 认领这个图的 owner 会话（已有 owner 就不动）：viewer 先建实例、owner 后到且图没变时，
+   * `ensure` 不会重写实例，必须单独补这一步（R1-1）。
+   */
+  claimSession(workflow: string, session: string): void {
+    const instance = this.byWorkflow(workflow)
+    if (instance !== undefined && instance.session === undefined) instance.session = session
+  }
+
   /** 这个图当前的图结构（没有实例回 `undefined`）；用来判断图有没有变，不必重算整份实例。 */
   documentOf(workflow: string): WorkflowDocument | undefined {
     return this.byWorkflow(workflow)?.document
@@ -130,12 +145,23 @@ export class DerivedRuns {
       : { id: instance.id, source: sourceOfInstance(instance) }
   }
 
-  /** 按图名应用一次状态改动（内存）。实例不存在回 `false`。 */
+  /**
+   * 按图名应用一次状态改动（内存）。实例不存在回 `false`。
+   *
+   * 与普通实例的 `RunProgress.applyPatch` 同源：`statusFields()` 补 `round` / `startedAt` /
+   * `finishedAt`，并**合成流水**（`start` → `done`/`failed`）——派生实例没有磁盘状态文件，
+   * 画布已走边、甘特条、时间轴、`runCursor` 都要靠这些（P0-2）。
+   */
   apply(workflow: string, patch: StatePatch): boolean {
     const instance = this.byWorkflow(workflow)
     if (instance === undefined) return false
     const now = isoNow()
-    if (patch.status !== undefined) instance.state.status = patch.status
+    const previous = instance.state.updatedAt
+    let changed = false
+    if (patch.status !== undefined && patch.status !== instance.state.status) {
+      instance.state.status = patch.status
+      changed = true
+    }
     if (patch.note !== undefined) {
       if (patch.note === '') delete instance.state.note
       else instance.state.note = patch.note
@@ -145,14 +171,60 @@ export class DerivedRuns {
       // 往 state 里写图外节点会让 `run/load` 的步骤数与图对不上。
       const current = instance.state.nodes[id]
       if (current === undefined) continue
-      const next: NodeRunState = { ...current, ...nodePatch }
-      if (nodePatch.status === 'running' && current.status !== 'running') {
-        next.round = (current.round ?? 0) + 1
-        next.startedAt = now
+      const next: NodeRunState = { ...current }
+      if (nodePatch.status !== undefined && nodePatch.status !== current.status) {
+        changed = true
+        const fields = statusFields(current, nodePatch.status, now)
+        const record = next as unknown as Record<string, unknown>
+        for (const [key, value] of Object.entries(fields)) {
+          if (value === null) delete record[key]
+          else record[key] = value
+        }
+        // 派生实例没有更早的历史：done/failed 缺 startedAt 时用上一状态时间补，甘特才有区间。
+        if (
+          (nodePatch.status === 'done' || nodePatch.status === 'failed') &&
+          next.startedAt === undefined
+        ) {
+          next.startedAt = previous
+        }
+        // 合成流水：running 只写一条 start（别和 NODE_EVENT 的 start 重复，R1-7）；
+        // 其他状态先 start（时间取 startedAt / 上一状态时间），再结果事件。
+        if (nodePatch.status === 'running') {
+          instance.state.log.push({
+            at: next.startedAt ?? now,
+            node: id,
+            event: 'start',
+            ...(next.round === undefined ? {} : { round: next.round }),
+          })
+        } else {
+          instance.state.log.push({
+            at: next.startedAt ?? previous,
+            node: id,
+            event: 'start',
+            ...(next.round === undefined ? {} : { round: next.round }),
+          })
+          instance.state.log.push({
+            at: now,
+            node: id,
+            event: NODE_EVENT[nodePatch.status],
+            ...(next.round === undefined ? {} : { round: next.round }),
+            ...(nodePatch.status === 'done' && next.verdict !== undefined
+              ? { verdict: next.verdict }
+              : {}),
+          })
+        }
       }
-      if (nodePatch.status === 'done' || nodePatch.status === 'failed') next.finishedAt = now
+      for (const key of ['summary', 'verdict', 'error', 'by'] as const) {
+        const value = nodePatch[key]
+        if (value === undefined) continue
+        if (value.trim() === '') delete next[key]
+        else next[key] = value
+        changed = true
+      }
       instance.state.nodes[id] = next
     }
+    // 状态没变：不推进 updatedAt、不重复写合成流水（viewer 与 owner 都会 apply 同一份 patch）。
+    if (!changed) return true
     instance.state.updatedAt = now
     return true
   }
@@ -169,6 +241,7 @@ export class DerivedRuns {
       mode: 'auto',
       ...(instance.cwd === undefined ? {} : { cwd: instance.cwd }),
       ...(instance.session === undefined ? {} : { session: instance.session }),
+      tracked: true,
       createdAt: instance.createdAt,
       current: false,
       status: instance.state.status,
@@ -206,6 +279,11 @@ export class DerivedRuns {
   /** 这个 id 是不是派生实例（`run/save` / `run/delete` 拒绝用）。 */
   has(id: string): boolean {
     return this.instances.has(id)
+  }
+
+  /** 按实例 id 删（`run/delete` 用；派生实例只在内存里）。 */
+  removeById(id: string): boolean {
+    return this.instances.delete(id)
   }
 
   /** 任务没了：实例跟着消失（内存里删掉即可）。 */

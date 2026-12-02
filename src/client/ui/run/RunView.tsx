@@ -19,7 +19,7 @@ import { analyzeGraph } from '../../../shared/graph.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { idKey, isInput, isResource, isStep } from '../../../shared/model.ts'
 import { type RunCursor, runCursor } from '../../../shared/runCursor.ts'
-import { graphFacts, type NodeStatus, type RunState } from '../../../shared/runState.ts'
+import { graphFacts, isTracked, type NodeStatus, type RunState } from '../../../shared/runState.ts'
 import { applySync, syncOps } from '../../../shared/runSync.ts'
 import type {
   InputNode,
@@ -941,7 +941,7 @@ function RunPanel(props: {
   } else {
     // 概览没有「编辑」：不给切换。
     head = <OverviewHead {...headProps} extra={undefined} />
-    if (state === null && summary !== undefined && summary.statePath === undefined) {
+    if (state === null && summary !== undefined && !isTracked(summary)) {
       body = <Untracked t={t} summary={summary} snapshot={doc} origin={current.view?.origin} />
     } else if (state === null) {
       body = (
@@ -991,7 +991,7 @@ function Banners(props: { t: T; current: Run }): React.JSX.Element | null {
     tone = 'danger'
     text = t('run.loadError')
     detail = current.error
-  } else if (view !== null && view.summary.statePath === undefined) {
+  } else if (view !== null && !isTracked(view.summary)) {
     // 不记运行状态：没有可报的问题，右栏里有说明。
   } else if (view !== null && view.state === null && view.mtime === 0) {
     tone = 'danger'

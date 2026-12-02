@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/model/runList
  */
 
-import type { InstanceSummary } from '../../shared/runState.ts'
+import { type InstanceSummary, isTracked } from '../../shared/runState.ts'
 import { workspaceKey } from './hubRuns.ts'
 import { fixedOrder, type ListSpec, type StoredView } from './listView.ts'
 
@@ -53,7 +53,7 @@ export const RUN_BUCKETS: readonly RunBucket[] = [
 ]
 
 export function runBucket(item: InstanceSummary): RunBucket {
-  if (item.statePath === undefined) return 'untracked'
+  if (!isTracked(item)) return 'untracked'
   if (item.stateProblem !== undefined) return 'failed'
   const status = item.status ?? 'pending'
   return status === 'pending' ? 'running' : status

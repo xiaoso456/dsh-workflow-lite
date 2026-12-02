@@ -18,12 +18,19 @@
 
 import { realpathSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
-import { deriveDocument, markActiveStep, shownSteps, type TaskFact } from './deriveGraph.ts'
+import type { WorkflowDocument } from '../shared/types.ts'
+import {
+  deriveDocument,
+  markActiveStep,
+  type ShownStep,
+  shownSteps,
+  type TaskFact,
+} from './deriveGraph.ts'
 import type { FollowPort, FollowTask } from './followTasks.ts'
 import type { DerivedRuns } from './runs/derived.ts'
 import type { NodePatch, StatePatch } from './runs/runProgress.ts'
 import {
-  readCurrentStep,
+  readCurrentStepAt,
   readTriggeredSteps,
   type SessionQueryLike,
   subagentActive,
@@ -52,10 +59,6 @@ export interface FollowDeps {
   warn: (message: string) => void
 }
 
-/** 已经跟上的实例：图名 → 上次写过的状态签名（同一份状态不重复写）。 */
-interface Tracked {
-  applied: string
-}
 /** 两个任务目录是不是同一个（`workspaceRegistry` 的 realpath 与 assemble 的 cwd 可能差符号链接）。 */
 function sameDir(left: string, right: string): boolean {
   if (left === right) return true
@@ -79,6 +82,19 @@ function phaseStep(ids: readonly string[], phase: TaskFact['phase']): string | n
     if (afterCreate !== undefined) return afterCreate
   }
   return candidates[0] ?? ids[0] ?? null
+}
+
+/** 触发集合里事件时间最新的步骤（P0-3）：只有它有 at、且在图里。 */
+function latestEvidence(
+  triggered: readonly TriggeredStep[],
+  ids: readonly string[],
+): { id: string; at: number } | null {
+  let best: { id: string; at: number } | null = null
+  for (const entry of triggered) {
+    if (entry.at === undefined || !ids.includes(entry.id)) continue
+    if (best === null || entry.at > best.at) best = { id: entry.id, at: entry.at }
+  }
+  return best
 }
 
 /** 触发集合里最近一次派发记录的目标步骤（事件顺序里最后一个子代理补充信号）。 */
@@ -125,6 +141,82 @@ export function followPatch(
   return { status: 'running', nodes }
 }
 
+/** 派生实例的依赖面（`registerSpecruneFollow` 与 RPC 现场生成共用）。 */
+export interface DerivedDeps {
+  follow: FollowPort
+  derived: DerivedRuns
+  sessionQuery?: () => SessionQueryLike | undefined
+}
+
+/** 一次派生实例的生成结果。 */
+export interface DerivedResult {
+  /** 图名（与 `graph/list` 一致）。 */
+  name: string
+  document: WorkflowDocument
+  follow: FollowTask
+  steps: ShownStep[]
+}
+
+/**
+ * 派生实例的**唯一入口**（P1-2）：读触发集合 → 画图 → 建实例 → 推进状态。
+ *
+ * `specruneTask`（owner：写实例的会话）、`graph/load` / `run/latest`（viewer：只读会话算触发集合，
+ * 不抢 owner 会话，P1-3）都走它——否则「工作流页 1 步、打开图 4 步」这类多路径不一致会一直出现。
+ *
+ * @param options.owner - 这个会话是不是实例的 owner（暂停 / 继续落在它上面）。viewer 不写。
+ * @returns 图名与图；任务不在扫描结果里回 `null`。
+ */
+export async function ensureDerived(
+  deps: DerivedDeps,
+  task: TaskFact,
+  session: string | undefined,
+  options: { owner?: boolean } = {},
+): Promise<DerivedResult | null> {
+  if (task.stale) return null
+  const index = await deps.follow.index()
+  const found = index.tasks.find((entry) => sameDir(entry.fact.taskDir, task.taskDir))
+  if (found === undefined) return null
+  const follow: FollowTask = { ...found, fact: task }
+  const query = deps.sessionQuery?.()
+  const triggered = await readTriggeredSteps(query, session, task.taskDir)
+  const base = shownSteps(follow.steps, triggered, task.phase)
+  const [step, active] = await Promise.all([
+    readCurrentStepAt(query, session, task.taskDir),
+    subagentActive(query, session, undefined, task.taskDir),
+  ])
+  const ids = base.map((entry) => entry.id)
+  const ownStep = step !== null && ids.includes(step.id) ? step : null
+  const delegated = active ? lastDelegatedStep(triggered) : null
+  const latest = latestEvidence(triggered, ids)
+  const stale =
+    ownStep !== null && latest !== null && latest.at > ownStep.at && latest.id !== ownStep.id
+  const current =
+    ownStep?.id ??
+    (delegated !== null && ids.includes(delegated) ? delegated : phaseStep(ids, task.phase))
+  const inferred = (ownStep === null && delegated === null) || stale
+  const steps = active && ownStep === null ? markActiveStep(base, current) : base
+  const document = deriveDocument({ task, steps })
+  const currentDocument = deps.derived.documentOf(follow.name)
+  if (
+    currentDocument === undefined ||
+    JSON.stringify(currentDocument) !== JSON.stringify(document)
+  ) {
+    deps.derived.ensure({
+      workflow: follow.name,
+      document,
+      ...(options.owner === true && session !== undefined ? { session } : {}),
+      cwd: task.repoRoot,
+    })
+  }
+  // owner 会话独立于 document 比较：viewer 先建实例、owner 后到时图可能没变，也要认领（R1-1）。
+  if (options.owner === true && session !== undefined) {
+    deps.derived.claimSession(follow.name, session)
+  }
+  const patch = followPatch({ ...follow, steps }, task, current, inferred)
+  if (patch !== null) deps.derived.apply(follow.name, patch)
+  return { name: follow.name, document, follow, steps }
+}
+
 /**
  * 接线：`ctx.inject(['specrune-task'])` 订阅所有会话的任务变化。
  *
@@ -133,8 +225,6 @@ export function followPatch(
  * 同一个图只 ensure 一次实例（内存里复用），图结构变了才换 document，状态只在 patch 变化时写。
  */
 export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
-  /** 图名 → 上次写过的状态签名。 */
-  const tracked = new Map<string, Tracked>()
   /** 会话 → 它当前跟随的图名（任务消失时用来清理内存实例）。 */
   const followedBySession = new Map<string, string>()
 
@@ -143,77 +233,35 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
     const name = followedBySession.get(sessionId)
     if (name === undefined) return
     followedBySession.delete(sessionId)
-    tracked.delete(name)
     deps.derived.remove(name)
   }
 
-  const advance = (follow: FollowTask, step: string | null, inferred = false): void => {
-    const task = follow.fact
-    const patch = followPatch(follow, task, step, inferred)
-    if (patch === null) return
-    // 签名 = 图名 + patch：同一张图里 patch 变了才写。
-    // （键已经是图名，图名进签名只是让签名自描述；真正防「新实例被旧签名挡住」的是下面
-    // 实例不存在时的 `tracked.delete`。）
-    const signature = JSON.stringify({ workflow: follow.name, patch })
-    const record = tracked.get(follow.name) ?? { applied: '' }
-    if (record.applied === signature) return
-    if (!deps.derived.apply(follow.name, patch)) return
-    record.applied = signature
-    tracked.set(follow.name, record)
+  /** 同一任务的 ensure 串行（P1-4）：旧 document 不会盖掉新 document。 */
+  const queues = new Map<string, Promise<void>>()
+  const runSerial = (key: string, work: () => Promise<void>): void => {
+    const previous = queues.get(key) ?? Promise.resolve()
+    const next = previous.then(work, work).finally(() => {
+      if (queues.get(key) === next) queues.delete(key)
+    })
+    queues.set(key, next)
   }
 
   const ensure = async (task: TaskFact, sessionId: string): Promise<void> => {
-    // 指针失效：不建也不推；任务修好后下一轮通知会重新 ensure（内存实例留着不占盘）。
-    if (task.stale) return
-    // 图名由扫描任务目录分配（冲突加目录名后缀）：按 taskDir 认领，保证与 graph/list 一致。
-    const index = await deps.follow.index()
-    const found = index.tasks.find((entry) => sameDir(entry.fact.taskDir, task.taskDir))
-    if (found === undefined) return
-    followedBySession.set(sessionId, found.name)
-    // 用这次送来的最新事实（phase 可能已经变了），扫描结果只提供图名与步骤表。
-    const follow: FollowTask = { ...found, fact: task }
-    const query = deps.sessionQuery?.()
-    // 派生图只画有证据的步骤（`--step` / 命令 / 派发记录）；一步证据都没有时只画该阶段第一步，
-    // 不按阶段补全。
-    const triggered = await readTriggeredSteps(query, sessionId, task.taskDir)
-    const base = shownSteps(follow.steps, triggered, task.phase)
-    // 当前步骤与子代理活跃并行读：两者都只读会话事件，互不依赖。
-    const [step, active] = await Promise.all([
-      readCurrentStep(query, sessionId, task.taskDir),
-      subagentActive(query, sessionId, undefined, task.taskDir),
-    ])
-    // 当前步骤：主会话最后一次 `--step` > 最近一次派发记录 > phase 推断。状态高亮与「[子代理]」
-    // 标记用同一个当前步骤，两处不会各指一步。
-    const ids = base.map((entry) => entry.id)
-    const own = step !== null && ids.includes(step) ? step : null
-    // 派发记录只在子代理仍活跃时当作「当前步骤」；子代理结束后它是已完成的证据（走 inferred）。
-    const delegated = active ? lastDelegatedStep(triggered) : null
-    const current =
-      own ??
-      (delegated !== null && ids.includes(delegated) ? delegated : phaseStep(ids, task.phase))
-    const inferred = own === null && delegated === null
-    // 主会话自己 `--step` 跑的步骤不标子代理；只有「当前步骤是 phase / 派发记录推断出来的、
-    // 且子代理活跃」时才加活跃标记。子代理结束后（不再活跃）标记自然消失。
-    const steps = active && own === null ? markActiveStep(base, current) : base
-    const document = deriveDocument({ task, steps })
-    // 图结构只随已触发步骤变：同一份图不重复写实例（画布不用重排）。
-    const currentDocument = deps.derived.documentOf(follow.name)
-    if (
-      currentDocument === undefined ||
-      JSON.stringify(currentDocument) !== JSON.stringify(document)
-    ) {
-      // 实例不存在（第一次 ensure 或已被回收）：旧的状态签名对新实例不成立，清掉。
-      if (currentDocument === undefined) tracked.delete(follow.name)
-      deps.derived.ensure({
-        workflow: follow.name,
-        document,
-        session: sessionId,
-        cwd: task.repoRoot,
-      })
-    }
-    // 状态高亮用当前步骤（与标记同源），不是触发集合的最后一项：重复触发同一步
-    // （2.2 → 2.3 → 2.2）与回环（2.3 → 2.1）时两者不同（R2-1）。图结构仍用 `triggered`。
-    advance({ ...follow, steps }, current, inferred)
+    const result = await ensureDerived(
+      {
+        follow: deps.follow,
+        derived: deps.derived,
+        ...(deps.sessionQuery === undefined ? {} : { sessionQuery: deps.sessionQuery }),
+      },
+      task,
+      sessionId,
+      { owner: true },
+    )
+    if (result === null) return
+    // 任务切换 / 改名：这个会话之前跟的旧图（内存实例）清掉，别留在运行实例列表里（P1-5）。
+    const previous = followedBySession.get(sessionId)
+    if (previous !== undefined && previous !== result.name) deps.derived.remove(previous)
+    followedBySession.set(sessionId, result.name)
   }
 
   // `specrune-task` 不在 DSH 的服务类型表里（它是 SpecRune 自己的服务名），
@@ -231,9 +279,11 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
           forget(sessionId)
           return
         }
-        void ensure(task, sessionId).catch((error: unknown) => {
-          deps.warn(`跟随任务失败：${error instanceof Error ? error.message : String(error)}`)
-        })
+        runSerial(task.taskDir, () =>
+          ensure(task, sessionId).catch((error: unknown) => {
+            deps.warn(`跟随任务失败：${error instanceof Error ? error.message : String(error)}`)
+          }),
+        )
       })
       return off
     }, 'workflow-lite: specrune-task follow')

@@ -84,8 +84,8 @@ const RUN_EVENT: Record<RunStatus, LogEvent> = {
   cancelled: 'note',
 }
 
-/** 步骤状态改动记进流水的事件。 */
-const NODE_EVENT: Record<NodeStatus, LogEvent> = {
+/** 步骤状态改动记进流水的事件（派生实例合成流水也用它）。 */
+export const NODE_EVENT: Record<NodeStatus, LogEvent> = {
   pending: 'note',
   running: 'start',
   waiting: 'waiting',

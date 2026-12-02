@@ -21,6 +21,11 @@ import type { WireWarning } from './common.ts'
 export interface GraphListRequest {
   /** 预留：未来按需过滤。 */
   filter?: string
+  /**
+   * 调用方所在会话（可选）：派生图的步数要用它的触发集合算——没有会话只能画 phase 第一步，
+   * 列表会显示 1 步、打开却有 4 步（P1-6）。
+   */
+  session?: string
 }
 /**
  * `graph/list` 的回执。

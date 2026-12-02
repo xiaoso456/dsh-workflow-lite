@@ -552,9 +552,14 @@ export function progressOf(state: RunState): RunProgress {
   }
 }
 
-/** 一个步骤开始过没有（做过至少一轮，或正在做）。 */
+/**
+ * 一个步骤开始过没有：做过至少一轮、正在做，或**已经有开始/结束时间**（派生实例由跟随任务
+ * 直接写状态，可能只有 `finishedAt`；done/failed/waiting/skipped 也算开始过）。
+ */
 function started(node: NodeRunState | undefined): boolean {
-  return node !== undefined && ((node.round ?? 0) >= 1 || node.status === 'running')
+  if (node === undefined) return false
+  if ((node.round ?? 0) >= 1 || node.status === 'running') return true
+  return node.startedAt !== undefined || node.finishedAt !== undefined
 }
 
 /**
@@ -705,6 +710,11 @@ export interface InstanceSummary {
   cwd?: string
   /** 没有 = 不记运行状态（见 `InstanceRecord.statePath`）。 */
   statePath?: string
+  /**
+   * 这个实例记不记运行状态。派生实例（跟随 SpecRune 任务、只在内存里）**记状态但没有状态文件**，
+   * 客户端必须看它、不能看 `statePath` 有没有（P0-1）。
+   */
+  tracked?: boolean
   session?: string
   createdAt: number
   /** 它是怎么来的；早先建的实例没有。 */
@@ -719,6 +729,14 @@ export interface InstanceSummary {
   stateProblem?: 'missing' | 'invalid'
   /** 格式不对时具体哪里不对（最多 {@link SUMMARY_ISSUES_MAX} 条，列表里给人看原因）。 */
   stateIssues?: RunStateIssue[]
+}
+
+/**
+ * 这个实例记不记运行状态：优先 `tracked`，老 summary 没带时按「有没有状态文件」兼容。
+ * 派生实例记状态但没有 `statePath`，所以 `statePath === undefined` 不再是判据（P0-1）。
+ */
+export function isTracked(item: Pick<InstanceSummary, 'tracked' | 'statePath'>): boolean {
+  return item.tracked ?? item.statePath !== undefined
 }
 
 /** 实例列表里每个实例最多带几条状态文件的问题。 */

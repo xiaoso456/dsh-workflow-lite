@@ -302,6 +302,7 @@ export class RunCore {
       ...(record.goal === undefined ? {} : { goal: record.goal }),
       ...(record.cwd === undefined ? {} : { cwd: record.cwd }),
       ...(record.statePath === undefined ? {} : { statePath: record.statePath }),
+      tracked: record.statePath !== undefined,
       ...(record.session === undefined ? {} : { session: record.session }),
       createdAt: record.createdAt,
       ...(record.origin === undefined ? {} : { origin: record.origin }),

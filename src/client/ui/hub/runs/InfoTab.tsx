@@ -11,7 +11,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/runs/InfoTab
  */
 
-import type { InstanceSummary, InstanceView } from '../../../../shared/runState.ts'
+import { type InstanceSummary, type InstanceView, isTracked } from '../../../../shared/runState.ts'
 import type { FireRecord } from '../../../../shared/wire/trigger.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import { originChannelText } from '../../../model/originText.ts'
@@ -87,7 +87,9 @@ export function InfoTab(props: {
             [
               t('hub.runStateFile'),
               item.statePath === undefined ? (
-                <Muted key="path">{t('hub.runUntrackedShort')}</Muted>
+                <Muted key="path">
+                  {isTracked(item) ? t('hub.runDerivedState') : t('hub.runUntrackedShort')}
+                </Muted>
               ) : (
                 <Mono key="path">{item.statePath}</Mono>
               ),

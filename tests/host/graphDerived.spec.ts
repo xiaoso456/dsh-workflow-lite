@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
+import { runSpans } from '../../src/client/model/runSpans.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
@@ -17,7 +18,7 @@ import { dispatchRun } from '../../src/host/rpc/run.ts'
 import type { RpcDeps } from '../../src/host/rpc/shared.ts'
 import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
 import { RunService } from '../../src/host/runs/service.ts'
-import { followPatch } from '../../src/host/specruneTask.ts'
+import { ensureDerived, followPatch } from '../../src/host/specruneTask.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
 import type { WorkflowTrigger } from '../../src/host/triggers/graphs.ts'
 import type { FireInput } from '../../src/host/triggers/launcher.ts'
@@ -26,6 +27,8 @@ import type { RunEnds } from '../../src/host/triggers/runEnd.ts'
 import type { TriggerRun } from '../../src/host/triggers/runRecords.ts'
 import type { SessionPort } from '../../src/host/triggers/sessions.ts'
 import type { TriggerStore } from '../../src/host/triggers/store.ts'
+import { runCursor } from '../../src/shared/runCursor.ts'
+import { takenEdges } from '../../src/shared/runState.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
 
 let dataDir: string
@@ -146,6 +149,38 @@ describe('graph/list', () => {
     expect((value.workflows[1] as { running?: boolean }).running).toBeUndefined()
   })
 
+  it('带 session：没有实例时也按会话触发集合算步数（P1-6）', async () => {
+    const steps = [
+      { id: '1.0', title: '创建任务' },
+      { id: '1.4', title: '激活任务' },
+      { id: '2.1', title: '实现' },
+      { id: '2.2', title: '审查' },
+    ]
+    const task = { ...followTask(), steps }
+    index = { tasks: [task], byName: new Map([[task.name, task]]) }
+    const call = (command?: string, name = 'bash'): unknown => ({
+      type: 'tool/call',
+      data: { name, arguments: command === undefined ? '{}' : JSON.stringify({ command }) },
+    })
+    const deps = makeDeps({
+      sessionQuery: () => ({
+        readSession: async () => [
+          call('specrune task create --title 演示任务'),
+          call('specrune task start 12-01-demo'),
+          call(undefined, 'specrune_implement'),
+          call(undefined, 'specrune_check'),
+        ],
+        traceSession: async () => ({ descendants: [] }),
+      }),
+    })
+    const result = await dispatchGraph(deps, 'graph/list', { session: 'session-a' })
+    expect(result.ok).toBe(true)
+    const value = (
+      result as { ok: true; value: { workflows: { name: string; nodeCount: number }[] } }
+    ).value
+    expect(value.workflows.find((row) => row.name === '演示任务')?.nodeCount).toBe(4)
+  })
+
   it('派生图的步数按实际画出的图算（R1-2）', async () => {
     // fixture 的 nodeCount 故意与实例步数不同：漏掉实例分支（退回 followEntry(task)）时这条会红。
     const task = { ...followTask(), nodeCount: 9 }
@@ -229,7 +264,7 @@ describe('graph/load', () => {
     expect(value.document.edges.map((edge) => edge.id)).toEqual(['task-prd->2.1'])
   })
 
-  it('跟随实例已存在：用实例里最新的图（打开图看到进度）', async () => {
+  it('跟随实例已存在：统一入口按会话触发集合重算（无会话 → phase 第一步）', async () => {
     const task = followTask()
     derived.ensure({
       workflow: task.name,
@@ -240,7 +275,8 @@ describe('graph/load', () => {
     const result = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
-    expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', 'task-prd'])
+    // `graph/load` 与跟随任务走同一入口：没有会话就只画 phase 第一步（P1-2）。
+    expect(value.document.nodes.map((node) => node.id)).toEqual(['2.1', 'task-prd'])
   })
 
   it('带 session 现场生成：用会话的触发集合（重启后图不只剩第一步，req 8）', async () => {
@@ -1100,9 +1136,10 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
     const saved = await dispatchRun(makeDeps(), 'run/save', { id: instance.id, edits: [] })
     expect(saved.ok).toBe(false)
     expect((saved as { ok: false; error: { code: string } }).error.code).toBe('blocked')
+    // 派生实例可以删（内存里；下一轮 ensure 按任务重建，P1-5）。
     const deleted = await dispatchRun(makeDeps(), 'run/delete', { id: instance.id })
-    expect(deleted.ok).toBe(false)
-    expect((deleted as { ok: false; error: { code: string } }).error.code).toBe('blocked')
+    expect(deleted.ok).toBe(true)
+    expect(derived.has(instance.id)).toBe(false)
   })
 
   it('工具路径不会落到派生实例：index.current 不被占用（R1-3）', async () => {
@@ -1189,6 +1226,84 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
       graphs as { ok: true; value: { workflows: { name: string; nodeCount: number }[] } }
     ).value.workflows.find((row) => row.name === '演示任务')
     expect(entry).toMatchObject({ nodeCount: 2 })
+  })
+
+  it('状态形状：done 有 round/startedAt/finishedAt + 合成流水；画布/甘特/游标一致（P0-2）', async () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    // 隔一毫秒：done 的 startedAt（实例建立时刻）与 finishedAt（apply 时刻）要有可测的区间。
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const patch = followPatch({ ...task, steps: task.steps }, task.fact, '2.1')
+    if (patch === null) throw new Error('2.1 应该有状态改动')
+    expect(derived.apply(task.name, patch)).toBe(true)
+
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    // tracked 契约：派生实例记状态但没有状态文件（P0-1）。
+    expect(view.summary.tracked).toBe(true)
+    expect(view.summary.statePath).toBeUndefined()
+    // 状态形状：done 补齐 round / startedAt / finishedAt（与普通实例同源）。
+    expect(view.state.nodes['1.1']).toMatchObject({ status: 'done', round: 1 })
+    expect(view.state.nodes['1.1']?.startedAt).toBeDefined()
+    expect(view.state.nodes['1.1']?.finishedAt).toBeDefined()
+    // 合成流水：start → done（画布已走边 / 甘特 / 时间轴靠它）。
+    const entries = view.state.log.filter((entry) => entry.node === '1.1')
+    expect(entries.map((entry) => entry.event)).toEqual(['start', 'done'])
+    // pending → running 只写一条 start（R1-7）。
+    expect(
+      view.state.log.filter((entry) => entry.node === '2.1').map((entry) => entry.event),
+    ).toEqual(['start'])
+    // 已走边：1.1 做过、2.1 正在做。
+    expect(takenEdges(view.document, view.state)).toContain('1.1->2.1')
+    // 甘特：1.1 有非零段。
+    const spans = runSpans(view.state, view.summary.createdAt, Date.now())
+    const span = spans.steps.get('1.1')?.[0]
+    expect(span).toBeDefined()
+    // 不是零长度：startedAt 与 finishedAt 之间有时长（R1-8）。
+    expect(span?.to).not.toBe(span?.from)
+    // 游标：最后做完的是 1.1，正在做的是 2.1（不再把 1.1 当当前步骤）。
+    const cursor = runCursor(view.document, view.state)
+    expect(cursor.last.at(-1)?.node).toBe('1.1')
+    expect(cursor.running).toContain('2.1')
+  })
+
+  it('viewer 先建实例、owner 后到（图没变）：owner 会话仍会写上（R1-1）', async () => {
+    const task = followTask()
+    const deps = {
+      follow: { index: async () => ({ tasks: [task], byName: new Map([[task.name, task]]) }) },
+      derived,
+      sessionQuery: () => undefined,
+    }
+    // viewer（工作流中心直接开图）：建实例但不认领会话。
+    await ensureDerived(deps, task.fact, 'viewer', { owner: false })
+    expect(derived.sessionOf(task.name)).toBeUndefined()
+    // owner 后到、图没变：仍要写上会话。
+    await ensureDerived(deps, task.fact, 'owner', { owner: true })
+    expect(derived.sessionOf(task.name)).toBe('owner')
+  })
+
+  it('图增长时更新 updatedAt（R1-5）', async () => {
+    const task = followTask()
+    const first = derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: [{ id: '1.1', title: '需求' }] }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    const before = first.state.updatedAt
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    expect(derived.view(first.id)?.state?.updatedAt).not.toBe(before)
   })
 
   it('实例 id 由图名确定性推导：重启后同一个任务还是同一个 id', () => {

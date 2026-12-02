@@ -47,6 +47,8 @@ export interface TriggeredStep {
   signal?: true
   /** 推断出来的（1.5 / 2.4）：图上标「（推断）」/「（可能回滚）」。 */
   inferred?: true
+  /** 事件时间（epoch 毫秒）：判断「哪条证据更新」（P0-3）。没有时间戳的不参与。 */
+  at?: number
 }
 
 /** `#### 1.1 标题 [required · once]`。 */
@@ -267,6 +269,19 @@ export async function readCurrentStep(
   sessionId: string | undefined,
   taskDir?: string,
 ): Promise<string | null> {
+  const found = await readCurrentStepAt(query, sessionId, taskDir)
+  return found === null ? null : found.id
+}
+
+/**
+ * 同 {@link readCurrentStep}，但带事件时间（P0-3）：判断「这条 `--step` 是不是比后续子代理
+ * 证据更旧」需要时间戳。
+ */
+export async function readCurrentStepAt(
+  query: SessionQueryLike | undefined,
+  sessionId: string | undefined,
+  taskDir?: string,
+): Promise<{ id: string; at: number } | null> {
   if (query === undefined || sessionId === undefined || sessionId === '') return null
   try {
     const events = sessionEvents(await query.readSession(sessionId))
@@ -280,7 +295,10 @@ export async function readCurrentStep(
       const text = commandText(event.data)
       if (text === null) continue
       const step = stepFromText(text)
-      if (step !== null) return step
+      if (step !== null) {
+        const at = eventTime(event)
+        return at === null ? { id: step, at: 0 } : { id: step, at }
+      }
     }
     return null
   } catch {
@@ -347,7 +365,7 @@ function stepsFrom(log: SessionLog, since: number | null, via: StepVia): Trigger
     const step = stepFromText(text)
     if (step === null || seen.has(step)) continue
     seen.add(step)
-    steps.push({ id: step, via })
+    steps.push({ id: step, via, at: time ?? undefined })
   }
   return steps
 }
@@ -373,14 +391,21 @@ function mainStepsFrom(log: SessionLog, since: number | null, taskDir?: string):
   let reviewed = false
   /** 会话里能认出本任务：只有认得出才按任务切范围（SR-2）。 */
   const scoped = hasTaskCommand(log, taskDir)
-  const add = (id: string, via: StepVia, signal?: true): void => {
-    const at = steps.findIndex((entry) => entry.id === id)
-    if (at >= 0) {
+  const add = (id: string, via: StepVia, signal?: true, at?: number): void => {
+    const index = steps.findIndex((entry) => entry.id === id)
+    if (index >= 0) {
       // 同一步先被命令信号占住、后来真的跑了 `--step`：升级成显式进度，补全判据才准。
-      if (signal !== true && steps[at]?.signal === true) steps[at] = { id, via }
+      if (signal !== true && steps[index]?.signal === true) {
+        steps[index] = at === undefined ? { id, via } : { id, via, at }
+      }
       return
     }
-    steps.push(signal === true ? { id, via, signal: true } : { id, via })
+    steps.push({
+      id,
+      via,
+      ...(signal === true ? { signal: true as const } : {}),
+      ...(at === undefined ? {} : { at }),
+    })
   }
   for (let index = Math.max(0, log.boundary); index < log.events.length; index += 1) {
     const event = log.events[index] as { type?: unknown; data?: unknown }
@@ -398,7 +423,7 @@ function mainStepsFrom(log: SessionLog, since: number | null, taskDir?: string):
     const delegated = name === null ? null : delegationStep(name, reviewed)
     if (delegated !== null) {
       if (name === 'specrune_check') reviewed = true
-      add(delegated, 'subagent', true)
+      add(delegated, 'subagent', true, time ?? undefined)
       continue
     }
     const text = commandText(event.data)
@@ -414,13 +439,13 @@ function mainStepsFrom(log: SessionLog, since: number | null, taskDir?: string):
       break
     }
     for (const signal of COMMAND_SIGNALS) {
-      if (signal.match(text)) add(signal.id, 'main', true)
+      if (signal.match(text)) add(signal.id, 'main', true, time ?? undefined)
     }
     const step = stepFromText(text)
     if (step !== null) {
       // 显式 `--step 2.2` 也算审查过：之后 implement → 2.3。
       if (step === '2.2') reviewed = true
-      add(step, 'main')
+      add(step, 'main', undefined, time ?? undefined)
     }
   }
   return steps

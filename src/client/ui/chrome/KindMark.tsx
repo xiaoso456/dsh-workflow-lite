@@ -9,7 +9,7 @@
  */
 
 import type { ReactNode } from 'react'
-import type { InstanceSummary, RunStatus } from '../../../shared/runState.ts'
+import { type InstanceSummary, isTracked, type RunStatus } from '../../../shared/runState.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
@@ -19,7 +19,7 @@ import css from './kindMark.module.css'
 export type RunTone = RunStatus | 'untracked'
 
 export function runTone(item: InstanceSummary): RunTone {
-  if (item.statePath === undefined) return 'untracked'
+  if (!isTracked(item)) return 'untracked'
   if (item.stateProblem !== undefined) return 'failed'
   return item.status ?? 'pending'
 }

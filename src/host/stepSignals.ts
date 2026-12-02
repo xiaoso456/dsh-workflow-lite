@@ -25,6 +25,8 @@ export interface StepSignal {
   signal?: true
   /** 推断（1.5 / 2.4）：图上标「（推断）」/「（可能回滚）」。 */
   inferred?: true
+  /** 事件时间（epoch 毫秒）：判断「哪条证据更新」（P0-3）。 */
+  at?: number
 }
 
 /** 一个会话的事件与任务边界（`workflowSteps.SessionLog` 的结构面）。 */
@@ -431,12 +433,16 @@ export function collectStepSignals(
   const floor = own === null ? since : since === null ? own : Math.max(own, since)
   const signals: StepSignal[] = []
   const seen = new Set<string>()
-  const add = (id: string, inferred?: true): void => {
+  const add = (id: string, inferred?: true, at?: number): void => {
     if (seen.has(id)) return
     seen.add(id)
-    signals.push(
-      inferred === true ? { id, via, signal: true, inferred: true } : { id, via, signal: true },
-    )
+    signals.push({
+      id,
+      via,
+      signal: true,
+      ...(inferred === true ? { inferred: true as const } : {}),
+      ...(at === undefined ? {} : { at }),
+    })
   }
 
   // callId → 工具名（`tool/result.meta.path` 兜底路径时要知道是哪次写入）。
@@ -490,7 +496,12 @@ export function collectStepSignals(
         if (step === '2.2') reviewed = true
         if (step !== null) {
           if (step === '2.1') hadWork = true
-          add(step === '2.1' && reviewed ? '2.3' : step)
+          // 只给子代理的文件证据补时间（主会话写 prd.md 是常规动作，不该压过 --step，R1-6）。
+          add(
+            step === '2.1' && reviewed ? '2.3' : step,
+            undefined,
+            via === 'subagent' ? (time ?? undefined) : undefined,
+          )
         } else if (!isTaskDoc(path, log.cwd)) hadWork = true
       }
       continue
@@ -508,7 +519,7 @@ export function collectStepSignals(
             .join('\n')
         : ''
       const step = slashStepOf(text)
-      if (step !== null) add(step)
+      if (step !== null) add(step, undefined, time ?? undefined)
       continue
     }
     if (event?.type !== 'tool/call') continue
@@ -522,7 +533,12 @@ export function collectStepSignals(
         if (step === '2.2') reviewed = true
         if (step !== null) {
           if (step === '2.1') hadWork = true
-          add(step === '2.1' && reviewed ? '2.3' : step)
+          // 只给子代理的文件证据补时间（主会话写 prd.md 是常规动作，不该压过 --step，R1-6）。
+          add(
+            step === '2.1' && reviewed ? '2.3' : step,
+            undefined,
+            via === 'subagent' ? (time ?? undefined) : undefined,
+          )
         } else if (!isTaskDoc(path, log.cwd)) hadWork = true
       }
       if (WRITE_TOOLS.has(name)) continue
@@ -530,7 +546,7 @@ export function collectStepSignals(
     if (name === 'skill') {
       const skill = stringArgument(event.data, 'name')
       const step = skill === null ? null : skillStepOf(skill)
-      if (step !== null) add(step)
+      if (step !== null) add(step, undefined, time ?? undefined)
       continue
     }
     if (name === 'specrune_implement') {
@@ -552,15 +568,15 @@ export function collectStepSignals(
     if (startsTask(text)) started = true
     if (finishesTask(text)) finished = true
     const commandStep = commandStepOf(text)
-    if (commandStep !== null) add(commandStep)
+    if (commandStep !== null) add(commandStep, undefined, time ?? undefined)
     const confidence = rollbackCommandOf(text)
     if (confidence !== null && started && !finished && hadWork) {
       // `git stash` 要确认它之后没有 `stash pop/apply`（有就是恢复现场，不是回滚）。
       if (confidence === 'low-medium') {
         const restored = stashRestoreAt.some((at) => at >= index)
-        if (!restored) add('2.4', true)
+        if (!restored) add('2.4', true, time ?? undefined)
       } else {
-        add('2.4', true)
+        add('2.4', true, time ?? undefined)
       }
     }
   }

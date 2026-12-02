@@ -5,7 +5,12 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/runs/runFace
  */
 
-import type { InstanceSummary, NodeStatus, OriginChannel } from '../../../../shared/runState.ts'
+import {
+  type InstanceSummary,
+  isTracked,
+  type NodeStatus,
+  type OriginChannel,
+} from '../../../../shared/runState.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import type { RunBucket } from '../../../model/runList.ts'
 import type { RunTone } from '../../chrome/KindMark.tsx'
@@ -15,7 +20,7 @@ import { TRIGGER_ICON } from '../../trigger/TriggerMark.tsx'
 
 /** 状态的字：整体状态；不记进度、状态文件不在 / 有误各有一句。 */
 export function runStatusText(t: T, item: InstanceSummary): string {
-  if (item.statePath === undefined) return t('run.untracked')
+  if (!isTracked(item)) return t('run.untracked')
   if (item.stateProblem !== undefined) {
     return t(item.stateProblem === 'missing' ? 'run.stateMissing' : 'run.stateInvalid')
   }

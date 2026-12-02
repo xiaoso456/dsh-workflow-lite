@@ -259,7 +259,13 @@ describe('collectStepSignals', () => {
       'subagent',
       TASK,
     )
-    expect(signals).toContainEqual({ id: '2.4', via: 'subagent', signal: true, inferred: true })
+    expect(signals).toContainEqual({
+      id: '2.4',
+      via: 'subagent',
+      signal: true,
+      inferred: true,
+      at: 2000,
+    })
   })
 
   it('2.4：排除 git checkout -b / stash pop；git stash 无 pop 才算', () => {

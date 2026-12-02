@@ -13,6 +13,7 @@ import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { deriveDocument, shownSteps } from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
+import { ensureDerived } from '../specruneTask.ts'
 import { applyLayout, layoutOf, readLayout, saveLayout } from '../store/layouts.ts'
 import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
@@ -85,6 +86,8 @@ export async function dispatchGraph(
 ): Promise<RpcResult<unknown>> {
   switch (endpoint) {
     case 'graph/list': {
+      const input = asRecord(payload)
+      const session = optionalString(input, 'session')
       const list = await deps.repository.list()
       // 派生图是**追加**，不是替换：文件图的代码路径一行不改。
       const follow = await deps.follow.index(list.workflows.map((entry) => entry.name))
@@ -93,10 +96,15 @@ export async function dispatchGraph(
       const derived = await Promise.all(
         follow.tasks.map(async (task) => {
           const document = deps.derived.documentOf(task.name)
-          const nodeCount =
-            document === undefined
-              ? shownSteps(task.steps, [], task.fact.phase).length
-              : document.nodes.filter(isStep).length
+          let nodeCount = document?.nodes.filter(isStep).length
+          if (nodeCount === undefined) {
+            // 没有实例：用调用方会话的触发集合算（没有会话才退回 phase 第一步）。
+            const triggered =
+              session === undefined
+                ? []
+                : await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir)
+            nodeCount = shownSteps(task.steps, triggered, task.fact.phase).length
+          }
           return followEntry(task, nodeCount, await sessionRunning(deps, task.name))
         }),
       )
@@ -119,19 +127,14 @@ export async function dispatchGraph(
         const follow = await deps.follow.index()
         const task = follow.byName.get(name)
         if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
-        // 跟随中的实例已按会话里已触发的步骤生成、并随通知持续更新：优先用它，
-        // 打开图看到的就是进度。实例还没建（重启后首次打开）时用调用方给的会话现场读
-        // 触发集合；没有会话才退回空集合（只画 phase 第一步）。
-        const current = deps.derived.documentOf(name)
-        const triggered =
-          session === undefined
-            ? []
-            : await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir)
+        // 与跟随任务走同一个入口（P1-2）：实例不存在时现场建（viewer，不抢 owner 会话，P1-3），
+        // 打开图看到的步数与工作流页一致；没有会话时 `ensureDerived` 退回 phase 第一步。
+        const ensured = await ensureDerived(deps, task.fact, session, { owner: false })
         const generated =
-          current ??
+          ensured?.document ??
           deriveDocument({
             task: task.fact,
-            steps: shownSteps(task.steps, triggered, task.fact.phase),
+            steps: shownSteps(task.steps, [], task.fact.phase),
           })
         // 布局（用户摆的位置与视口）单独存盘；没有就按生成时的默认位置。
         const layout = await readLayout(deps.dataDir(), name)

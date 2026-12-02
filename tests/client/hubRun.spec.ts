@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { createHubRunReader } from '../../src/client/app/useHubRun.ts'
+import { createHubRunReader, stampOf } from '../../src/client/app/useHubRun.ts'
 import { createWorkflowLiteRpc } from '../../src/client/rpc.ts'
 import type { InstanceSummary, InstanceView } from '../../src/shared/runState.ts'
 
@@ -64,4 +64,11 @@ it('keeps a newer detail when an older read finishes last', async () => {
   older.resolve({ ok: true, value: view })
   await stale
   expect(reader.peek(updated).view).toBe(newView)
+})
+
+it('stampOf 带 total：新增步骤也要刷新详情（R1-3）', () => {
+  const base = { ...item, status: 'running' as const, done: 1, updatedAt: '2026-11-18T08:00:00Z' }
+  expect(stampOf({ ...base, total: 2 })).not.toBe(stampOf({ ...base, total: 3 }))
+  // 其它字段变了也要变（原有语义不变）。
+  expect(stampOf({ ...base, total: 2, done: 2 })).not.toBe(stampOf({ ...base, total: 2 }))
 })

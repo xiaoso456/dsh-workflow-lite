@@ -31,7 +31,7 @@ import {
   type WorkflowListView,
   workflowListSpec,
 } from '../../../model/workflowList.ts'
-import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
+import { errorMessage, type WorkflowLiteRpc, withSession } from '../../../rpc.ts'
 import { deleteDesc } from '../../chrome/WorkflowRow.tsx'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
@@ -73,6 +73,8 @@ export function HubWorkflows(props: {
   rpc: WorkflowLiteRpc
   /** 编辑页正开着的那张。 */
   current: string | null
+  /** 当前会话：派生图的步数要用它的触发集合算（P1-6）。 */
+  session?: string | undefined
   /** 看 skill 时站在哪个会话、哪个工作区（导入导出盘点 skill 用）。 */
   scope: PackScope
   flush(): Promise<boolean>
@@ -118,7 +120,7 @@ export function HubWorkflows(props: {
   const load = useCallback(
     async (pick?: string): Promise<void> => {
       try {
-        const list = await rpc.call('graph/list', {})
+        const list = await rpc.call('graph/list', withSession({}, props.session))
         setWorkflows([...list.workflows].sort((a, b) => b.updatedAt - a.updatedAt))
         setTagColors(list.tagColors)
         if (pick !== undefined) setPicked(pick)
@@ -127,7 +129,7 @@ export function HubWorkflows(props: {
         setWorkflows([])
       }
     },
-    [rpc],
+    [rpc, props.session],
   )
   useEffect(() => {
     void load()

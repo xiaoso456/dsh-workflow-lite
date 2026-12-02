@@ -12,7 +12,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/runs/RunHead
  */
 
-import type { InstanceSummary, RunStatus } from '../../../../shared/runState.ts'
+import { type InstanceSummary, isTracked, type RunStatus } from '../../../../shared/runState.ts'
 import type { T } from '../../../i18n.ts'
 import { originText } from '../../../model/originText.ts'
 import type { StepLine } from '../../../model/runSteps.ts'
@@ -173,11 +173,11 @@ function Where(props: {
   at: string | undefined
 }): React.JSX.Element {
   const { t, item, steps } = props
-  if (item.statePath === undefined || item.stateProblem !== undefined) {
+  if (!isTracked(item) || item.stateProblem !== undefined) {
     return (
       <span className={css.where} data-row-fill="">
         <span className={css.whereQuiet}>
-          {item.statePath === undefined
+          {!isTracked(item)
             ? t('hub.runUntrackedWhere')
             : item.stateProblem === 'missing'
               ? t('hub.runMissingShort')

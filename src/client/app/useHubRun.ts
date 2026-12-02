@@ -13,8 +13,9 @@ interface HubRun {
 const EMPTY: HubRun = { view: null, fires: [], error: null }
 const SEEN_MAX = 40
 
-function stampOf(item: InstanceSummary): string {
-  return `${item.status}|${item.done}|${item.updatedAt}|${item.stateProblem}`
+export function stampOf(item: InstanceSummary): string {
+  // `total` 也要进签名：图里新增步骤时 done/updatedAt 可能不变，详情就不会刷新（P1-7）。
+  return `${item.status}|${item.done}|${item.total}|${item.updatedAt}|${item.stateProblem}`
 }
 
 export function createHubRunReader(rpc: WorkflowLiteRpc) {

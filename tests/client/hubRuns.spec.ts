@@ -148,6 +148,11 @@ describe('左栏的分组、排序、筛选', () => {
     expect(runBucket(broken)).toBe('failed')
     expect(runBucket(loose)).toBe('untracked')
     expect(runBucket(run({ statePath: 's', status: 'pending' }))).toBe('running')
+    // 派生实例：记状态但没有状态文件 → 不能落「不记进度」（P0-1）。
+    expect(runBucket(run({ tracked: true, status: 'running' }))).toBe('running')
+    expect(runBucket(run({ tracked: true, status: 'done' }))).toBe('done')
+    // 老 summary 没带 tracked：按有没有状态文件兼容。
+    expect(runBucket(run({ statePath: 's', status: 'done' }))).toBe('done')
   })
 
   it('按会话：本会话在最前；没有会话的一组键是空串', () => {

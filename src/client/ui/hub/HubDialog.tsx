@@ -214,6 +214,7 @@ export function HubDialog(props: {
           <HubWorkflows
             t={t}
             rpc={props.rpc}
+            session={props.session}
             {...props.workflows}
             start={props.focus?.kind === 'workflow' ? props.focus.name : undefined}
             startExport={props.focus?.kind === 'export'}
