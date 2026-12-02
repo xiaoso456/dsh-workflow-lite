@@ -144,7 +144,7 @@ function Shell(props: {
   const [covered, cover] = useCoverCount()
   /** 这个会话上次在这个 tab 里看的（进来时接着看，见 sessionPick.ts）。 */
   const [pick] = useState(() => readSessionPick(props.session))
-  const wf = useWorkflow(props.rpc, t, pick?.workflow)
+  const wf = useWorkflow(props.rpc, t, pick?.workflow, props.session)
   const { state, analysis } = wf
   const runs = useRuns(props.rpc, props.session)
   const triggerMarks = useWorkflowTriggerMarks(props.rpc)
@@ -251,6 +251,7 @@ function Shell(props: {
       runId,
       openRun,
       quiet: covered,
+      session: props.session,
     })
   const flow = useReactFlow()
   usePanThrough(rootRef)

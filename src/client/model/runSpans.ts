@@ -23,6 +23,13 @@ export interface StepSpan {
   open?: true
 }
 
+/** ISO 时间 → epoch 毫秒；读不出来回 `undefined`。 */
+function timeOf(value: string | undefined): number | undefined {
+  if (value === undefined) return undefined
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? undefined : time
+}
+
 export interface RunSpans {
   /** 横轴从哪到哪（epoch 毫秒）：实例建立到现在（还在跑）或最后一次记录。 */
   start: number
@@ -104,6 +111,38 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
       default:
         break
     }
+  }
+
+  // 派生实例没有流水（`state.log` 为空，状态由跟随任务直接写 `nodes`）：没有段的步骤用
+  // `startedAt` / `finishedAt` 补一段。否则会出现「图标是 ✓、文字写还没开始」的不一致
+  // （用户反馈，req 8）。
+  //
+  // 跳过 `opened`：流水里只有 `start`、还没 `done` 的步骤在 `opened` 里（下面统一落盘），
+  // 它同时有 `nodes[id].startedAt`（普通实例同一时刻写两处）——不跳过会补出第二段。
+  for (const [id, node] of Object.entries(state.nodes)) {
+    if (steps.has(id) || opened.has(id)) continue
+    const from = timeOf(node.startedAt) ?? timeOf(node.finishedAt)
+    if (from === undefined) continue
+    const to = timeOf(node.finishedAt) ?? (live ? now : from)
+    const status: SpanStatus =
+      node.status === 'done'
+        ? 'done'
+        : node.status === 'failed'
+          ? 'failed'
+          : node.status === 'running'
+            ? 'running'
+            : node.status === 'waiting'
+              ? 'waiting'
+              : 'stopped'
+    push(id, {
+      from,
+      to: Math.max(from, to),
+      status,
+      ...(node.round === undefined ? {} : { round: node.round }),
+      ...(status === 'running' && live ? { open: true as const } : {}),
+    })
+    first = Math.min(first, from)
+    last = Math.max(last, Math.max(from, to))
   }
 
   const updated = Date.parse(state.updatedAt)

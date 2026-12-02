@@ -86,6 +86,7 @@ const sessions: SessionPort = {
     sent.push({ session, text })
   },
   stop: async () => {},
+  running: async () => false,
   prepare: async () => [],
   catalog: async () => ({ presets: [], providers: [], failures: [], modelSelectable: null }),
 }

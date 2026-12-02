@@ -233,12 +233,18 @@ export async function listFollowTasks(
 }
 
 /**
- * 派生图条目 → 列表线格式（`source` / `workspace` 是新增的两个字段）。
+ * 派生图条目 → 列表线格式（`source` / `workspace` / `status` / `running` 是新增字段）。
  *
  * `nodeCount` 是**图里实际画出来的步骤数**（由调用方按派生实例或阶段回退算），
  * 不是 `workflow.md` 的步骤总数：派生图只画已触发的步骤（R1-2）。
+ *
+ * `running` 只给「有实例会话」的图：没有实例时留空，界面据此把暂停 / 继续都禁用。
  */
-export function followEntry(task: FollowTask, nodeCount: number = task.nodeCount): WorkflowEntry {
+export function followEntry(
+  task: FollowTask,
+  nodeCount: number = task.nodeCount,
+  running?: boolean,
+): WorkflowEntry {
   return {
     name: task.name,
     nodeCount,
@@ -246,5 +252,7 @@ export function followEntry(task: FollowTask, nodeCount: number = task.nodeCount
     runState: true,
     source: FOLLOW_SOURCE,
     workspace: task.workspace,
+    status: task.fact.status,
+    ...(running === undefined ? {} : { running }),
   }
 }

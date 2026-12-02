@@ -526,6 +526,8 @@ export interface NodeData {
    * - 字符串 = 一个产出文件；数组 = 一个或多个，每个可带生成规则；`false` = 不产出文件。
    */
   output?: string | false | OutputSpec[]
+  /** 派生图专用：这步是子代理会话跑的（给以后做徽标留数据；不参与计划，落盘时丢弃）。 */
+  via?: 'subagent'
 }
 
 /** 一个产出：文件路径（相对工作区根）+ 可选的生成规则。 */
@@ -797,6 +799,13 @@ export interface WorkflowEntry {
   source?: 'specrune'
   /** 派生图来自哪个工作区（列表分组用；文件图没有）。 */
   workspace?: string
+  /** 派生图对应任务的原始状态（`task.json` 的 `status`，如 `in_progress` / `completed`）。 */
+  status?: string
+  /**
+   * 派生图实例所属会话的 agent 是否在跑（暂停 / 继续按钮的启用条件）。
+   * `undefined` = 没有实例会话（不知道状态，两个按钮都不点）。
+   */
+  running?: boolean
 }
 
 /** 工作流的一个版本（`versions/<图名>/<序号>.json`）。 */

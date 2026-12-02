@@ -128,7 +128,7 @@ describe('listFollowTasks', () => {
     expect(index.tasks.map((entry) => entry.name)).toEqual(['同名任务-12-01-x'])
   })
 
-  it('派生图条目带 source / workspace / runState', async () => {
+  it('派生图条目带 source / workspace / runState / status / running', async () => {
     const root = await repo('entry')
     await task(root, '12-01-entry', { title: '条目', status: 'in_progress' })
     const index = await listFollowTasks(ctxWith([root]))
@@ -141,7 +141,21 @@ describe('listFollowTasks', () => {
       workspace: root,
       runState: true,
       nodeCount: 0,
+      status: 'in_progress',
     })
+    // 没有实例会话：不给 running（界面把暂停 / 继续都禁用）。
+    expect(entry.running).toBeUndefined()
+    expect(followEntry(first, 0, true).running).toBe(true)
+    expect(followEntry(first, 0, false).running).toBe(false)
+  })
+
+  it('归档任务的条目带 status: completed（完成态保护看它）', async () => {
+    const root = await repo('done')
+    await task(root, '11-30-done', { title: '已完成', status: 'completed' }, '2026-11')
+    const index = await listFollowTasks(ctxWith([root]))
+    const first = index.tasks[0]
+    if (first === undefined) throw new Error('没有扫到任务')
+    expect(followEntry(first).status).toBe('completed')
   })
 })
 

@@ -89,6 +89,18 @@
   cursor: not-allowed;
 }
 
+/* 派生图的暂停 / 继续：另一个动作进行中时灰掉（灰字、灰图标，不响应悬停）。 */
+.runMain:disabled,
+.runMore:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.runMain:disabled svg,
+.runMore:disabled svg {
+  color: var(--wl-text-3);
+}
+
 .runMain:focus-visible,
 .runMore:focus-visible {
   outline: 2px solid var(--wl-accent);

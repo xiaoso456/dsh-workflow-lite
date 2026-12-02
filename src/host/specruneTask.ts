@@ -1,6 +1,6 @@
 /**
  * dsh-workflow-lite — 消费 SpecRune 的 `specrune-task` 服务：任务出现时建**一次**派生实例，
- * 之后每次收到通知都重新读会话里已触发的步骤：图只画已触发（或按阶段补全）的步骤、状态跟着
+ * 之后每次收到通知都重新读会话里已触发的步骤：图只画有证据的步骤、状态跟着
  * 推进（图结构只随这些步骤变，当前步骤由状态表达）。
  *
  * 依赖方向：SpecRune provide、这里 inject（可选依赖）。对方不在时这段不执行，插件照常工作。
@@ -9,7 +9,7 @@
  *
  * 图结构来自会话事件里的 `--step`（以本任务的 `task create` 为边界；没有 create 时退回
  * `task start`；子代理会话里的 `--step` 也算，见 `readTriggeredSteps`）；一步都没触发时按任务
- * 事实的 `phase` 补全已完成的步骤（finish 全部、execute 到 2.1）。状态高亮另读主会话最后
+ * 事实的 `phase` 只画该阶段第一步（plan→1.1、execute→2.1、finish→3.4）。状态高亮另读主会话最后
  * 一次 `--step`（`readCurrentStep`），两者互不替代：重复触发同一步、回环时「最后一次」与
  * 「首次触发顺序的最后一项」不是同一个步骤（R2-1）。
  *
@@ -18,11 +18,17 @@
 
 import { realpathSync } from 'node:fs'
 import type { Context } from '@deepseek-ai/cordis'
-import { deriveDocument, shownSteps, type TaskFact } from './deriveGraph.ts'
+import { deriveDocument, markActiveStep, shownSteps, type TaskFact } from './deriveGraph.ts'
 import type { FollowPort, FollowTask } from './followTasks.ts'
 import type { DerivedRuns } from './runs/derived.ts'
 import type { NodePatch, StatePatch } from './runs/runProgress.ts'
-import { readCurrentStep, readTriggeredSteps, type SessionQueryLike } from './workflowSteps.ts'
+import {
+  readCurrentStep,
+  readTriggeredSteps,
+  type SessionQueryLike,
+  subagentActive,
+  type TriggeredStep,
+} from './workflowSteps.ts'
 
 /** `specrune-task` 服务的最小面（同进程服务，不是 import 对方的代码）。 */
 export interface SpecruneTaskServiceLike {
@@ -50,7 +56,6 @@ export interface FollowDeps {
 interface Tracked {
   applied: string
 }
-
 /** 两个任务目录是不是同一个（`workspaceRegistry` 的 realpath 与 assemble 的 cwd 可能差符号链接）。 */
 function sameDir(left: string, right: string): boolean {
   if (left === right) return true
@@ -76,6 +81,15 @@ function phaseStep(ids: readonly string[], phase: TaskFact['phase']): string | n
   return candidates[0] ?? ids[0] ?? null
 }
 
+/** 触发集合里最近一次派发记录的目标步骤（事件顺序里最后一个子代理补充信号）。 */
+function lastDelegatedStep(triggered: readonly TriggeredStep[]): string | null {
+  for (let index = triggered.length - 1; index >= 0; index -= 1) {
+    const entry = triggered[index]
+    if (entry !== undefined && entry.signal === true && entry.via === 'subagent') return entry.id
+  }
+  return null
+}
+
 /**
  * 按当前步骤 / 阶段算出一次状态改动。`null` = 不标（只画）。
  *
@@ -86,6 +100,7 @@ export function followPatch(
   follow: Pick<FollowTask, 'steps'>,
   task: Pick<TaskFact, 'phase'>,
   step: string | null,
+  inferred = false,
 ): StatePatch | null {
   const ids = follow.steps.map((entry) => entry.id)
   if (ids.length === 0) return task.phase === 'finish' ? { status: 'done' } : null
@@ -93,6 +108,12 @@ export function followPatch(
   if (task.phase === 'finish') {
     for (const id of ids) nodes[id] = { status: 'done' }
     return { status: 'done', nodes }
+  }
+  // 没有显式 `--step` / 活跃派发时（inferred）：触发集合本身是「做过的步骤」——全部 done，
+  // 不再把 phase 的第一步标 running（否则 2.2 审查做完了还显示「还没开始」）。
+  if (inferred) {
+    for (const id of ids) nodes[id] = { status: 'done' }
+    return { status: 'running', nodes }
   }
   const current = step !== null && ids.includes(step) ? step : phaseStep(ids, task.phase)
   if (current === null) return null
@@ -126,11 +147,14 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
     deps.derived.remove(name)
   }
 
-  const advance = (follow: FollowTask, step: string | null): void => {
+  const advance = (follow: FollowTask, step: string | null, inferred = false): void => {
     const task = follow.fact
-    const patch = followPatch(follow, task, step)
+    const patch = followPatch(follow, task, step, inferred)
     if (patch === null) return
-    const signature = JSON.stringify(patch)
+    // 签名 = 图名 + patch：同一张图里 patch 变了才写。
+    // （键已经是图名，图名进签名只是让签名自描述；真正防「新实例被旧签名挡住」的是下面
+    // 实例不存在时的 `tracked.delete`。）
+    const signature = JSON.stringify({ workflow: follow.name, patch })
     const record = tracked.get(follow.name) ?? { applied: '' }
     if (record.applied === signature) return
     if (!deps.derived.apply(follow.name, patch)) return
@@ -148,14 +172,38 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
     followedBySession.set(sessionId, found.name)
     // 用这次送来的最新事实（phase 可能已经变了），扫描结果只提供图名与步骤表。
     const follow: FollowTask = { ...found, fact: task }
-    // 派生图只画已触发的步骤；一步都没触发时按阶段补全已完成的步骤（finish 全部、execute 到
-    // 2.1），避免任务完成时只剩一个汇总节点。
-    const triggered = await readTriggeredSteps(deps.sessionQuery?.(), sessionId)
-    const steps = shownSteps(follow.steps, triggered, task.phase)
+    const query = deps.sessionQuery?.()
+    // 派生图只画有证据的步骤（`--step` / 命令 / 派发记录）；一步证据都没有时只画该阶段第一步，
+    // 不按阶段补全。
+    const triggered = await readTriggeredSteps(query, sessionId, task.taskDir)
+    const base = shownSteps(follow.steps, triggered, task.phase)
+    // 当前步骤与子代理活跃并行读：两者都只读会话事件，互不依赖。
+    const [step, active] = await Promise.all([
+      readCurrentStep(query, sessionId, task.taskDir),
+      subagentActive(query, sessionId, undefined, task.taskDir),
+    ])
+    // 当前步骤：主会话最后一次 `--step` > 最近一次派发记录 > phase 推断。状态高亮与「[子代理]」
+    // 标记用同一个当前步骤，两处不会各指一步。
+    const ids = base.map((entry) => entry.id)
+    const own = step !== null && ids.includes(step) ? step : null
+    // 派发记录只在子代理仍活跃时当作「当前步骤」；子代理结束后它是已完成的证据（走 inferred）。
+    const delegated = active ? lastDelegatedStep(triggered) : null
+    const current =
+      own ??
+      (delegated !== null && ids.includes(delegated) ? delegated : phaseStep(ids, task.phase))
+    const inferred = own === null && delegated === null
+    // 主会话自己 `--step` 跑的步骤不标子代理；只有「当前步骤是 phase / 派发记录推断出来的、
+    // 且子代理活跃」时才加活跃标记。子代理结束后（不再活跃）标记自然消失。
+    const steps = active && own === null ? markActiveStep(base, current) : base
     const document = deriveDocument({ task, steps })
     // 图结构只随已触发步骤变：同一份图不重复写实例（画布不用重排）。
-    const current = deps.derived.documentOf(follow.name)
-    if (current === undefined || JSON.stringify(current) !== JSON.stringify(document)) {
+    const currentDocument = deps.derived.documentOf(follow.name)
+    if (
+      currentDocument === undefined ||
+      JSON.stringify(currentDocument) !== JSON.stringify(document)
+    ) {
+      // 实例不存在（第一次 ensure 或已被回收）：旧的状态签名对新实例不成立，清掉。
+      if (currentDocument === undefined) tracked.delete(follow.name)
       deps.derived.ensure({
         workflow: follow.name,
         document,
@@ -163,10 +211,9 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
         cwd: task.repoRoot,
       })
     }
-    // 状态高亮用「最后一次 --step」，不是触发集合的最后一项：重复触发同一步（2.2 → 2.3 →
-    // 2.2）与回环（2.3 → 2.1）时两者不同（R2-1）。图结构仍用 `triggered`。
-    const step = await readCurrentStep(deps.sessionQuery?.(), sessionId)
-    advance({ ...follow, steps }, step)
+    // 状态高亮用当前步骤（与标记同源），不是触发集合的最后一项：重复触发同一步
+    // （2.2 → 2.3 → 2.2）与回环（2.3 → 2.1）时两者不同（R2-1）。图结构仍用 `triggered`。
+    advance({ ...follow, steps }, current, inferred)
   }
 
   // `specrune-task` 不在 DSH 的服务类型表里（它是 SpecRune 自己的服务名），

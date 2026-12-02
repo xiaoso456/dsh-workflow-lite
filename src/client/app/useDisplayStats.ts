@@ -13,7 +13,7 @@ import { idKey, isResource } from '../../shared/model.ts'
 import type { WorkflowDocument } from '../../shared/types.ts'
 import { RUN_STAT_MAX, type RunLatestOutput } from '../../shared/wire/run.ts'
 import { displayOf } from '../model/display.ts'
-import type { WorkflowLiteRpc } from '../rpc.ts'
+import { type WorkflowLiteRpc, withSession } from '../rpc.ts'
 import { RUN_POLL_MS } from './useRuns.ts'
 
 export interface DisplayStat {
@@ -131,6 +131,8 @@ export function useLatestOutputs(
   doc: WorkflowDocument | null,
   /** 视图被弹窗盖着：先不问。 */
   quiet = false,
+  /** 当前会话：派生图现场建实例时用它的触发集合（见 `withSession`）。 */
+  session?: string,
 ): Readonly<Record<string, RunLatestOutput>> {
   const targets = displayTargets(doc).slice(0, RUN_STAT_MAX)
   const signature = JSON.stringify(targets)
@@ -144,10 +146,16 @@ export function useLatestOutputs(
     if (workflow === null || asked.length === 0 || quiet) return
     return startPoll((alive) => {
       rpc
-        .call('run/latest', {
-          workflow,
-          targets: asked.map(({ node, value }) => ({ node, value })),
-        })
+        .call(
+          'run/latest',
+          withSession(
+            {
+              workflow,
+              targets: asked.map(({ node, value }) => ({ node, value })),
+            },
+            session,
+          ),
+        )
         .then(({ latest: got }) => {
           if (!alive()) return
           const outputs: Record<string, RunLatestOutput> = {}
@@ -161,7 +169,7 @@ export function useLatestOutputs(
         })
         .catch(() => {})
     }, LATEST_POLL_MS)
-  }, [rpc, workflow, signature, quiet])
+  }, [rpc, workflow, signature, quiet, session])
 
   // 换了工作流：上一张图的结果不算（新的回来之前先当没有）。
   return latest.workflow === workflow ? latest.outputs : NONE

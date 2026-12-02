@@ -55,7 +55,11 @@ const followTask = (): FollowTask => ({
   workspace: taskDir,
 })
 
-const makeDeps = (overrides: Partial<Record<string, unknown>> = {}): RpcDeps => {
+const makeDeps = (
+  overrides: Partial<Record<string, unknown>> = {},
+  /** `sessions.running()` 的返回值（派生图顶栏按钮的启用条件）。 */
+  runningNow = false,
+): RpcDeps => {
   const sessions = {
     stops: [] as string[],
     sends: [] as { session: string; text: string }[],
@@ -64,6 +68,9 @@ const makeDeps = (overrides: Partial<Record<string, unknown>> = {}): RpcDeps => 
     },
     async send(session: string, text: string) {
       sessions.sends.push({ session, text })
+    },
+    async running() {
+      return runningNow
     },
   }
   return {
@@ -131,9 +138,12 @@ describe('graph/list', () => {
       source: 'specrune',
       workspace: taskDir,
       runState: true,
-      // 没有实例：按 execute 补全到第一个执行步骤（1.1 + 2.1），不是 workflow.md 的步骤总数。
-      nodeCount: 2,
+      status: 'in_progress',
+      // 没有实例、也没有触发证据：只画 execute 的第一步（2.1）。
+      nodeCount: 1,
     })
+    // 没有实例会话：running 不给（界面两个按钮都禁用）。
+    expect((value.workflows[1] as { running?: boolean }).running).toBeUndefined()
   })
 
   it('派生图的步数按实际画出的图算（R1-2）', async () => {
@@ -161,21 +171,62 @@ describe('graph/list', () => {
   })
 })
 
+describe('graph/list：派生图的 running（暂停 / 继续按钮的启用条件）', () => {
+  const ensureInstance = (): void => {
+    derived.ensure({
+      workflow: '演示任务',
+      document: deriveDocument({ task: followTask().fact, steps: [] }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+  }
+  const entryOf = async (deps: RpcDeps): Promise<{ running?: boolean }> => {
+    const result = await dispatchGraph(deps, 'graph/list', {})
+    const value = (
+      result as {
+        ok: true
+        value: { workflows: { name: string; running?: boolean }[] }
+      }
+    ).value
+    const entry = value.workflows.find((row) => row.name === '演示任务')
+    if (entry === undefined) throw new Error('缺少派生图条目')
+    return entry
+  }
+
+  it('实例会话在跑 → running: true', async () => {
+    ensureInstance()
+    expect(await entryOf(makeDeps({}, true))).toMatchObject({ running: true })
+  })
+
+  it('实例会话空闲 → running: false', async () => {
+    ensureInstance()
+    expect(await entryOf(makeDeps({}, false))).toMatchObject({ running: false })
+  })
+
+  it('会话查不到（或宿主没有会话服务）→ 不给 running，列表照常返回', async () => {
+    ensureInstance()
+    const deps = makeDeps({
+      sessions: {
+        async running() {
+          throw new Error('会话不在')
+        },
+      },
+    })
+    expect((await entryOf(deps)).running).toBeUndefined()
+  })
+})
+
 describe('graph/load', () => {
-  it('派生图现场生成：按阶段补全的步骤、资源、产出根目录', async () => {
+  it('派生图现场生成：只画有证据的步骤、资源、产出根目录', async () => {
     const result = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument; hash: string } })
       .value
     expect(value.hash).toBe('')
-    // 没有实例、也拿不到会话：按 execute 补全到 2.1（1.1 + 2.1），不预绘 2.1 之后的步骤。
-    expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', '2.1', 'task-prd'])
+    // 没有实例、也拿不到会话：只画 execute 的第一步（2.1），不补全、不预绘。
+    expect(value.document.nodes.map((node) => node.id)).toEqual(['2.1', 'task-prd'])
     expect(value.document.settings?.outputRoot).toBe('.')
-    expect(value.document.edges.map((edge) => edge.id)).toEqual([
-      '1.1->2.1',
-      '1.1->task-prd',
-      'task-prd->2.1',
-    ])
+    expect(value.document.edges.map((edge) => edge.id)).toEqual(['task-prd->2.1'])
   })
 
   it('跟随实例已存在：用实例里最新的图（打开图看到进度）', async () => {
@@ -190,6 +241,49 @@ describe('graph/load', () => {
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
     expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', 'task-prd'])
+  })
+
+  it('带 session 现场生成：用会话的触发集合（重启后图不只剩第一步，req 8）', async () => {
+    const steps = [
+      { id: '1.0', title: '创建任务' },
+      { id: '1.4', title: '激活任务' },
+      { id: '2.1', title: '实现' },
+      { id: '2.2', title: '审查' },
+    ]
+    const task = { ...followTask(), steps }
+    index = { tasks: [task], byName: new Map([[task.name, task]]) }
+    // 任务 F 的真实信号：create / start / implement / check，没有 --step。
+    const call = (command?: string, name = 'bash'): unknown => ({
+      type: 'tool/call',
+      data: {
+        name,
+        arguments: command === undefined ? '{}' : JSON.stringify({ command }),
+      },
+    })
+    const deps = makeDeps({
+      sessionQuery: () => ({
+        readSession: async () => [
+          call('specrune task create --title 演示任务'),
+          call('specrune task start 12-01-demo'),
+          call(undefined, 'specrune_implement'),
+          call(undefined, 'specrune_check'),
+        ],
+        traceSession: async () => ({ descendants: [] }),
+      }),
+    })
+    const result = await dispatchGraph(deps, 'graph/load', {
+      name: '演示任务',
+      session: 'session-a',
+    })
+    expect(result.ok).toBe(true)
+    const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
+    expect(value.document.nodes.map((node) => node.id)).toEqual([
+      '1.0',
+      '1.4',
+      '2.1',
+      '2.2',
+      'task-prd',
+    ])
   })
 
   it('文件图照旧读盘', async () => {
@@ -363,6 +457,10 @@ describe('派生实例的文件读取（run/file / run/lines / run/dir / run/ima
         latest as { ok: true; value: { latest: ({ instance: string; item: number } | null)[] } }
       ).value.latest
       expect(got[0]).toMatchObject({ instance: id, item: 0 })
+      // 现场建的实例：触发集合都是做过的步骤 → done（不是 phase 第一步 running）。
+      const view = derived.view(id)
+      expect(view?.state?.nodes['2.1']?.status).toBe('done')
+      expect(view?.state?.nodes['1.1']).toBeUndefined()
 
       // 随后的 run/file 用同一个 id 能读：实例已经在内存里。
       const file = await dispatchRun(makeDeps(), 'run/file', { id, node: 'task-prd', item: 0 })
@@ -373,6 +471,53 @@ describe('派生实例的文件读取（run/file / run/lines / run/dir / run/ima
     } finally {
       await rm(workspace, { recursive: true, force: true })
     }
+  })
+
+  it('run/latest 带 session：现场建实例的图含会话触发集合（重启后不是只剩第一步）', async () => {
+    const steps = [
+      { id: '1.0', title: '创建任务' },
+      { id: '1.4', title: '激活任务' },
+      { id: '2.1', title: '实现' },
+      { id: '2.2', title: '审查' },
+    ]
+    const task = { ...followTask(), steps }
+    index = { tasks: [task], byName: new Map([[task.name, task]]) }
+    const call = (command?: string, name = 'bash'): unknown => ({
+      type: 'tool/call',
+      data: {
+        name,
+        arguments: command === undefined ? '{}' : JSON.stringify({ command }),
+      },
+    })
+    const deps = makeDeps({
+      sessionQuery: () => ({
+        readSession: async () => [
+          call('specrune task create --title 演示任务'),
+          call('specrune task start 12-01-demo'),
+          call(undefined, 'specrune_implement'),
+          call(undefined, 'specrune_check'),
+        ],
+        traceSession: async () => ({ descendants: [] }),
+      }),
+    })
+    const latest = await dispatchRun(deps, 'run/latest', {
+      workflow: '演示任务',
+      targets: [{ node: 'task-prd', value: '.specrune/tasks/12-01-demo/prd.md' }],
+      session: 'session-a',
+    })
+    expect(latest.ok).toBe(true)
+    const id = derivedId('演示任务')
+    const view = derived.view(id)
+    expect(view?.document.nodes.map((node) => node.id)).toEqual([
+      '1.0',
+      '1.4',
+      '2.1',
+      '2.2',
+      'task-prd',
+    ])
+    // 现场建实例的初始进度：触发集合（含 2.2）全部 done。
+    expect(view?.state?.nodes['2.1']?.status).toBe('done')
+    expect(view?.state?.nodes['2.2']?.status).toBe('done')
   })
 
   it('模板视图链路：graph/load → displayTargets → run/latest → run/file 读到正文', async () => {
@@ -525,6 +670,7 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
         'task-prd': { x: 520, y: 90 },
       },
       viewport: { x: -20, y: 10, zoom: 1.4 },
+      structure: ['1.1', '2.1'],
     })
     // 只存布局：workflows/ 下没有整图副本，文件里也没有节点内容 / 边 / 提示词。
     expect(existsSync(join(dataDir, 'workflows', '演示任务.json'))).toBe(false)
@@ -534,7 +680,55 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
     expect(text).not.toContain('做需求')
   })
 
-  it('graph/load 生成后应用布局：节点 id 匹配的坐标与视口', async () => {
+  it('布局结构变了（步骤集不同）不套旧位置，用默认布局（R5 布局错序）', async () => {
+    await dispatchGraph(makeDeps(), 'graph/save', {
+      name: '演示任务',
+      document: dragged(),
+      baseHash: '',
+    })
+    // 用结构不同的图（步骤 1.0/1.4/2.1/2.2）读布局：旧位置不应用。
+    const other: WorkflowDocument = {
+      nodes: [
+        {
+          id: '1.0',
+          type: 'wfNode',
+          position: { x: 80, y: 80 },
+          data: { label: '1.0', prompt: 'x' },
+        },
+        {
+          id: '1.4',
+          type: 'wfNode',
+          position: { x: 80, y: 212 },
+          data: { label: '1.4', prompt: 'x' },
+        },
+        {
+          id: '2.1',
+          type: 'wfNode',
+          position: { x: 80, y: 344 },
+          data: { label: '2.1', prompt: 'x' },
+        },
+        {
+          id: '2.2',
+          type: 'wfNode',
+          position: { x: 80, y: 476 },
+          data: { label: '2.2', prompt: 'x' },
+        },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    const { applyLayout } = await import('../../src/host/store/layouts.ts')
+    const applied = applyLayout(other, {
+      nodes: { '2.1': { x: 56, y: 78 } },
+      viewport: { x: -20, y: 10, zoom: 1.4 },
+      structure: ['1.1', '2.1'],
+    })
+    // 结构不同：位置与视口都不变。
+    expect(applied.nodes.find((node) => node.id === '2.1')?.position).toEqual({ x: 80, y: 344 })
+    expect(applied.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
+  })
+
+  it('graph/load：布局结构不同（步骤集不同）时不套旧位置', async () => {
     await dispatchGraph(makeDeps(), 'graph/save', {
       name: '演示任务',
       document: dragged(),
@@ -545,17 +739,54 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
     const position = (id: string): { x: number; y: number } | undefined =>
       value.document.nodes.find((node) => node.id === id)?.position
-    expect(position('1.1')).toEqual({ x: 12, y: 34 })
-    expect(position('2.1')).toEqual({ x: 56, y: 78 })
-    expect(position('task-prd')).toEqual({ x: 520, y: 90 })
-    expect(value.document.viewport).toEqual({ x: -20, y: 10, zoom: 1.4 })
+    // 图里只有 2.1（execute 第一步）与资源：1.1 没有证据、不生成。
+    expect(position('1.1')).toBeUndefined()
+    // 保存的布局结构是 ['1.1','2.1']，当前图是 ['2.1']：结构不同 → 用默认位置。
+    expect(position('2.1')).toEqual({ x: 80, y: 80 })
+    expect(position('task-prd')).toEqual({ x: 520, y: 80 })
+    expect(value.document.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
+  })
+
+  it('applyLayout：结构一致时套用位置与视口', async () => {
+    const { applyLayout } = await import('../../src/host/store/layouts.ts')
+    const doc: WorkflowDocument = {
+      nodes: [
+        {
+          id: '1.1',
+          type: 'wfNode',
+          position: { x: 80, y: 80 },
+          data: { label: '1.1', prompt: 'x' },
+        },
+        {
+          id: '2.1',
+          type: 'wfNode',
+          position: { x: 80, y: 212 },
+          data: { label: '2.1', prompt: 'x' },
+        },
+        { id: 'task-prd', type: 'wfResource', position: { x: 520, y: 80 }, data: { items: [] } },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    const applied = applyLayout(doc, {
+      nodes: { '2.1': { x: 56, y: 78 }, 'task-prd': { x: 520, y: 90 } },
+      viewport: { x: -20, y: 10, zoom: 1.4 },
+      structure: ['1.1', '2.1'],
+    })
+    expect(applied.nodes.find((node) => node.id === '2.1')?.position).toEqual({ x: 56, y: 78 })
+    expect(applied.nodes.find((node) => node.id === 'task-prd')?.position).toEqual({
+      x: 520,
+      y: 90,
+    })
+    expect(applied.viewport).toEqual({ x: -20, y: 10, zoom: 1.4 })
   })
 
   it('重启（新仓储、新派生实例）后仍从文件读回布局；新增节点用默认位置', async () => {
     const document = dragged()
+    // 布局里只存 2.1 的坐标：图里也只有它，读回的就是它。
     await dispatchGraph(makeDeps(), 'graph/save', {
       name: '演示任务',
-      document: { ...document, nodes: document.nodes.slice(0, 1) },
+      document: { ...document, nodes: document.nodes.slice(1, 2) },
       baseHash: '',
     })
     const restarted = makeDeps({
@@ -567,9 +798,9 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
     const position = (id: string): { x: number; y: number } | undefined =>
       value.document.nodes.find((node) => node.id === id)?.position
-    expect(position('1.1')).toEqual({ x: 12, y: 34 })
-    // 布局里没有 2.1：保留派生图的默认位置（第二步：80 + 132）。
-    expect(position('2.1')).toEqual({ x: 80, y: 212 })
+    expect(position('2.1')).toEqual({ x: 56, y: 78 })
+    // 布局里没有资源节点：保留派生图的默认位置（x=520、y=80）。
+    expect(position('task-prd')).toEqual({ x: 520, y: 80 })
     expect(value.document.viewport).toEqual({ x: -20, y: 10, zoom: 1.4 })
   })
 
@@ -775,6 +1006,44 @@ describe('follow/control：暂停 / 继续', () => {
     )
   })
 
+  it('任务已完成 / 已归档：暂停与继续都 blocked（完成态保护）', async () => {
+    const finished = {
+      ...followTask(),
+      fact: { ...followTask().fact, status: 'completed', phase: 'finish' as const },
+    }
+    index = { tasks: [finished], byName: new Map([[finished.name, finished]]) }
+    const deps = makeDeps()
+    for (const action of ['pause', 'resume'] as const) {
+      const result = await dispatchFollow(deps, 'follow/control', {
+        action,
+        workflow: '演示任务',
+        session: 'session-a',
+      })
+      expect(result.ok).toBe(false)
+      expect(
+        (result as { ok: false; error: { code: string; message: string } }).error,
+      ).toMatchObject({ code: 'blocked', message: '任务已完成/已归档，无需继续' })
+    }
+    // 不落任何动作：不停、不发。
+    expect((deps.sessions as unknown as { stops: string[] }).stops).toEqual([])
+    expect((deps.sessions as unknown as { sends: unknown[] }).sends).toEqual([])
+  })
+
+  it('phase === finish 也拒绝（自定义的已完成状态）', async () => {
+    const finished = {
+      ...followTask(),
+      fact: { ...followTask().fact, status: 'done', phase: 'finish' as const },
+    }
+    index = { tasks: [finished], byName: new Map([[finished.name, finished]]) }
+    const result = await dispatchFollow(makeDeps(), 'follow/control', {
+      action: 'pause',
+      workflow: '演示任务',
+      session: 'session-a',
+    })
+    expect(result.ok).toBe(false)
+    expect((result as { ok: false; error: { code: string } }).error.code).toBe('blocked')
+  })
+
   it('不是派生图 → not_found；参数不合法 → invalid_args', async () => {
     const missing = await dispatchFollow(makeDeps(), 'follow/control', {
       action: 'pause',
@@ -851,6 +1120,75 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
     expect(resume.ok).toBe(false)
     expect((resume as { ok: false; error: { code: string } }).error.code).toBe('not_found')
     expect(derived.has(derivedId(task.name))).toBe(true)
+  })
+
+  it('apply 只更新图内节点：patch 里图外步骤不写进 state', () => {
+    const { task, instance } = prepare()
+    expect(
+      derived.apply(task.name, {
+        nodes: { '9.9': { status: 'done' }, '1.1': { status: 'running' } },
+      }),
+    ).toBe(true)
+    const state = derived.view(instance.id)?.state
+    expect(state?.nodes['9.9']).toBeUndefined()
+    expect(state?.nodes['1.1']?.status).toBe('running')
+  })
+
+  it('图增长时 state 跟着补节点：新步骤从 pending 起，旧状态保留', () => {
+    const task = followTask()
+    const first = derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: [{ id: '1.1', title: '需求' }] }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done' } } })
+    const second = derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    expect(second.id).toBe(first.id)
+    const state = derived.view(first.id)?.state
+    expect(state?.nodes['1.1']?.status).toBe('done')
+    expect(state?.nodes['2.1']?.status).toBe('pending')
+  })
+
+  it('端到端：ensure → advance → run/list 有 done/total、run/load 有 done/running（验收 2）', async () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    const patch = followPatch({ ...task, steps: task.steps }, task.fact, '2.1')
+    if (patch === null) throw new Error('2.1 应该有状态改动')
+    expect(derived.apply(task.name, patch)).toBe(true)
+
+    const listed = await dispatchRun(makeDeps(), 'run/list', { session: 'session-a' })
+    expect(listed.ok).toBe(true)
+    const rows = (
+      listed as { ok: true; value: { instances: { id: string; done?: number; total?: number }[] } }
+    ).value.instances
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ done: 1, total: 2 })
+
+    const loaded = await dispatchRun(makeDeps(), 'run/load', { id: rows[0]?.id ?? '' })
+    expect(loaded.ok).toBe(true)
+    const state = (
+      loaded as { ok: true; value: { state: { nodes: Record<string, { status: string }> } } }
+    ).value.state
+    expect(state.nodes['1.1']?.status).toBe('done')
+    expect(state.nodes['2.1']?.status).toBe('running')
+
+    // graph/list 的派生条目按实例的图给步数（不是 workflow.md 的步骤总数）。
+    const graphs = await dispatchGraph(makeDeps(), 'graph/list', {})
+    const entry = (
+      graphs as { ok: true; value: { workflows: { name: string; nodeCount: number }[] } }
+    ).value.workflows.find((row) => row.name === '演示任务')
+    expect(entry).toMatchObject({ nodeCount: 2 })
   })
 
   it('实例 id 由图名确定性推导：重启后同一个任务还是同一个 id', () => {

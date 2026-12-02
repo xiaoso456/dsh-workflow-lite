@@ -14,7 +14,7 @@ import type { ResourceItem, ResourceNode } from '../../../../shared/types.ts'
 import type { RunLatestOutput } from '../../../../shared/wire/run.ts'
 import { displayKey, useLatestOutputs } from '../../../app/useDisplayStats.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
-import type { WorkflowLiteRpc } from '../../../rpc.ts'
+import { type WorkflowLiteRpc, withSession } from '../../../rpc.ts'
 
 export interface CanvasDisplayInput {
   rpc: WorkflowLiteRpc
@@ -23,6 +23,8 @@ export interface CanvasDisplayInput {
   openRun(id: string): void
   /** 视图被弹窗盖着：「上次执行」先不问。 */
   quiet: boolean
+  /** 当前会话：派生图现场建实例时用它的触发集合。 */
+  session?: string
 }
 
 /** 模板里打开着的「上次执行」的文件或文件夹：那个实例、那边的项号。 */
@@ -35,7 +37,14 @@ export interface LatestOpen {
   initial?: string | undefined
 }
 
-export function useCanvasDisplay({ rpc, state, runId, openRun, quiet }: CanvasDisplayInput) {
+export function useCanvasDisplay({
+  rpc,
+  state,
+  runId,
+  openRun,
+  quiet,
+  session,
+}: CanvasDisplayInput) {
   /** 当前的图（异步排版回来时据此判断图是不是已经变了）。 */
   const docRef = useRef(state.doc)
   docRef.current = state.doc
@@ -45,7 +54,7 @@ export function useCanvasDisplay({ rpc, state, runId, openRun, quiet }: CanvasDi
   const [latestOpen, setLatestOpen] = useState<LatestOpen | null>(null)
   const workflow = runId === null ? (state.name ?? null) : null
   /** 展示卡的「上次执行」：随画布轮询（看着实例时不问）。 */
-  const polled = useLatestOutputs(rpc, workflow, state.doc, quiet)
+  const polled = useLatestOutputs(rpc, workflow, state.doc, quiet, session)
   /** 按需问来的（按工作流记，换了工作流作废）；问到没有是 `null`。 */
   const [asked, setAsked] = useState<{
     workflow: string | null
@@ -80,11 +89,14 @@ export function useCanvasDisplay({ rpc, state, runId, openRun, quiet }: CanvasDi
         }))
       }
       rpc
-        .call('run/latest', { workflow, targets: [{ node, value: entry.value }] })
+        .call(
+          'run/latest',
+          withSession({ workflow, targets: [{ node, value: entry.value }] }, session),
+        )
         .then(({ latest }) => done(latest[0] ?? null))
         .catch(() => done(null))
     },
-    [rpc, workflow],
+    [rpc, workflow, session],
   )
 
   const open = useCallback((node: string, item: number, sub?: string): void => {

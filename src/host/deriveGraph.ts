@@ -7,7 +7,7 @@
  * 例外是**用户摆的节点位置与视口**（算不回来）：单独存在 `layouts/<图名>.json`，
  * 见 `host/store/layouts.ts`。
  *
- * **图只画已触发（或按阶段补全）的步骤，状态是动态的**：步骤集合随对话推进而增长，但当前步骤
+ * **图只画有证据的步骤（`--step` / 命令 / 派发记录），状态是动态的**：步骤集合随对话推进而增长，但当前步骤
  * 不进图结构（进了图内容就随每一步变，实例的 planId 跟着变，等于每次推进都重建实例）。当前
  * 步骤由实例状态表达，见 `host/specruneTask.ts`。
  *
@@ -31,7 +31,7 @@ import {
   type WorkflowEdge,
   type WorkflowNode,
 } from '../shared/types.ts'
-import type { WorkflowStep } from './workflowSteps.ts'
+import type { TriggeredStep, WorkflowStep } from './workflowSteps.ts'
 
 /** `specrune-task` 服务交过来的任务事实（字段见 `.specrune/spec/plugins/workflow-lite-bridge.md`）。 */
 export interface TaskFact {
@@ -106,39 +106,85 @@ export const SPECRUNE_STEP_PRESETS: Readonly<Record<string, SpecruneStepPreset>>
   '3.4': { preset: 'report', label: '汇总', description: '写给人看的结论' },
 }
 
-/** `execute` 阶段的第一个步骤：没有当前步骤时，图补到这里为止。 */
-const EXECUTE_FIRST_STEP = '2.1'
-
 /**
- * 一步都没触发时，按阶段补全**已完成**的步骤：`finish` 是全部（任务完成，流程图完整）、
- * `execute` 从 1.0 到该阶段第一个步骤（2.1）、`plan` 是规划阶段（`1.` 前缀）的全部。
- * 进行中只补到能确定的进度，**不预绘未来步骤**。
+ * 一步证据都没有时，只画该阶段的**第一步**：`plan` → 1.1（1.0 对已存在的任务必然做过）、
+ * `execute` → 2.1、`finish` → 3.4。
  *
- * `execute` **不读当前步骤**：读得到当前步骤就说明会话里有 `--step`，触发集合非空、这张图只画
- * 已触发的步骤——「到当前步骤」在这条分支上永远不可达（R1-2）。
+ * **只画有证据的步骤**：没有 `--step` / 命令 / 派发记录证明的步骤不画——否则会出现「本次任务
+ * 没触发调研，图上却有调研节点」的假进度（用户反馈，req 7）。
  */
-function completedSteps(steps: readonly WorkflowStep[], phase: TaskFact['phase']): WorkflowStep[] {
-  if (phase === 'finish') return [...steps]
-  if (phase === 'plan') return steps.filter((step) => step.id.startsWith('1.'))
-  const exact = steps.findIndex((step) => step.id === EXECUTE_FIRST_STEP)
-  // `workflow.md` 里没有 2.1 时退回该阶段的第一个步骤。
-  const end = exact >= 0 ? exact : steps.findIndex((step) => step.id.startsWith('2.'))
-  return end < 0 ? [] : steps.slice(0, end + 1)
+function firstStep(steps: readonly WorkflowStep[], phase: TaskFact['phase']): WorkflowStep[] {
+  const find = (test: (step: WorkflowStep) => boolean): WorkflowStep[] => {
+    const step = steps.find(test)
+    return step === undefined ? [] : [step]
+  }
+  if (phase === 'finish') {
+    const last = find((step) => step.id === '3.4')
+    return last.length > 0 ? last : find((step) => step.id.startsWith('3.'))
+  }
+  if (phase === 'plan') return find((step) => step.id.startsWith('1.') && step.id !== '1.0')
+  return find((step) => step.id.startsWith('2.'))
 }
 
 /**
- * 派生图要显示的步骤：有已触发的步骤时按 `workflow.md` 顺序只画它们（不回归）；一步都没触发时
- * 按阶段补全已完成的步骤（见 {@link completedSteps}）。
+ * 派生图里要画的一步：`workflow.md` 的步骤 + 来源 / 活跃标记。
+ *
+ * - `via`：这步由子代理会话跑过、或由派发记录补进来（**历史来源**）——卡片上**始终**带
+ *   「[子代理] 」，让用户看见子代理做过什么；
+ * - `active`：子代理**现在**正在做这一步——在来源标记后面追加「（执行中）」。
+ *
+ * 两者分开：来源是既成事实，常驻；活跃只是「现在」的提示，子代理结束后消失。
+ */
+export interface ShownStep extends WorkflowStep {
+  via?: 'subagent'
+  active?: true
+  /** 推断步骤（1.5 / 2.4）：卡片上标「（推断）」/「（可能回滚）」。 */
+  inferred?: true
+}
+
+/**
+ * 把**当前步骤**标成子代理正在执行（子代理活跃时用）：`active: true`，卡片据此加
+ * 「[子代理] 」前缀。不在图里的 id（`null` 或找不到）原样返回。
+ *
+ * 与 `shownSteps` 的来源标记互补：来源标记回答「这一步是子代理跑过的」，这里回答「子代理
+ * 现在正在做这一步」——后者不依赖子代理跑 `--step`，子代理结束后由调用方不再传 active。
+ */
+export function markActiveStep(steps: readonly ShownStep[], id: string | null): ShownStep[] {
+  if (id === null) return [...steps]
+  return steps.map((step) => (step.id === id ? { ...step, active: true as const } : step))
+}
+
+/**
+ * 派生图要显示的步骤：**只画有证据的步骤**（req 7）。
+ *
+ * - 触发集合非空（`--step` / 命令 / 派发记录）→ 只画它们，按 `workflow.md` 顺序，不补全；
+ * - 触发集合空（或全落在步骤表外，例如 workflow.md 换了版本）→ 只画该阶段的第一步
+ *   （见 {@link firstStep}）。
+ *
+ * 只画有证据的步骤：没有证据的步骤画出来就是假进度（「没触发调研却有调研节点」）。
  */
 export function shownSteps(
   steps: readonly WorkflowStep[],
-  triggered: readonly string[],
+  triggered: readonly TriggeredStep[],
   phase: TaskFact['phase'],
-): WorkflowStep[] {
-  const fired = new Set(triggered)
-  const shown = steps.filter((step) => fired.has(step.id))
+): ShownStep[] {
+  const fired = new Map(triggered.map((entry) => [entry.id, entry]))
+  const pick = (ids: Iterable<string>): ShownStep[] => {
+    const wanted = new Set(ids)
+    return steps
+      .filter((step) => wanted.has(step.id))
+      .map((step) => {
+        const entry = fired.get(step.id)
+        return {
+          ...step,
+          ...(entry?.via === 'subagent' ? { via: 'subagent' as const } : {}),
+          ...(entry?.inferred === true ? { inferred: true as const } : {}),
+        }
+      })
+  }
+  const shown = pick(fired.keys())
   if (shown.length > 0) return shown
-  return completedSteps(steps, phase)
+  return pick(firstStep(steps, phase).map((step) => step.id))
 }
 
 /** 特殊出边：审查未通过去修复、通过去更新规范。 */
@@ -216,17 +262,29 @@ function stepPrompt(task: TaskFact, step: WorkflowStep): string {
 /**
  * 步骤节点：编号 + 预设中文名 / icon / color，未知步骤退回编号 + `workflow.md` 的标题。
  * 编号是 SpecRune 的步骤坐标（`1.1`、`2.1`），卡片上一眼能对上 `--step`。
+ *
+ * 子代理做过的步骤**始终**带「[子代理] 」前缀（历史来源要看得见）；子代理正在做的当前步骤
+ * 再追加「（执行中）」。来源是既成事实，不随活跃窗口闪回。
+ * 推断步骤（1.5 / 2.4）追加「（推断）」/「（可能回滚）」——用户知道这不是显式进度。
  */
-function stepNode(task: TaskFact, step: WorkflowStep, index: number): StepNode {
+function stepNode(task: TaskFact, step: ShownStep, index: number): StepNode {
   const preset = SPECRUNE_STEP_PRESETS[step.id]
   const look = preset === undefined ? undefined : presetAppearance(preset.preset)
+  const base = preset?.description ?? `SpecRune 任务 ${task.taskRef} 的第 ${step.id} 步`
+  const subagent = step.via === 'subagent' || step.active === true
+  const inferred = step.inferred === true ? (step.id === '2.4' ? '（可能回滚）' : '（推断）') : ''
+  const description =
+    step.via === 'subagent' || step.active === true
+      ? `[子代理] ${base}${step.active === true ? '（执行中）' : ''}${inferred}`
+      : `${base}${inferred}`
   return {
     id: step.id,
     type: NODE_TYPE,
     position: { x: STEP_X, y: STEP_Y + index * STEP_GAP },
     data: {
       label: preset === undefined ? `${step.id} ${step.title}` : `${step.id} ${preset.label}`,
-      description: preset?.description ?? `SpecRune 任务 ${task.taskRef} 的第 ${step.id} 步`,
+      description,
+      ...(subagent ? { via: 'subagent' as const } : {}),
       ...(look === undefined ? {} : { icon: look.icon, color: look.color }),
       prompt: stepPrompt(task, step),
     },
@@ -286,11 +344,11 @@ function artifactNodes(task: TaskFact): { nodes: WorkflowNode[]; ids: Map<string
  * 步骤链与资源读写边只在两端都存在时生成。
  *
  * @param input.task - 任务事实。
- * @param input.steps - 已触发（或按阶段补全）的步骤；空 = 只放一个「任务」节点，仍可打开看。
+ * @param input.steps - 有证据的步骤；空 = 只放一个「任务」节点，仍可打开看。
  */
 export function deriveDocument(input: {
   task: TaskFact
-  steps: readonly WorkflowStep[]
+  steps: readonly ShownStep[]
 }): WorkflowDocument {
   const { task, steps } = input
   const nodes: WorkflowNode[] = []

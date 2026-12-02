@@ -18,6 +18,7 @@ import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
 import { problemsToWarnings } from '../store/repoResult.ts'
 import type { LoadResult } from '../store/repoWorkflows.ts'
+import { readTriggeredSteps } from '../workflowSteps.ts'
 import {
   asRecord,
   fail,
@@ -63,6 +64,20 @@ async function saveWorkflowMemories(
   return results
 }
 
+/**
+ * 派生图实例所属会话的 agent 在不在跑；没有实例、会话不在、宿主没有会话服务都算「不知道」
+ * （`undefined`：界面据此把暂停 / 继续都禁用，不误点）。
+ */
+async function sessionRunning(deps: RpcDeps, workflow: string): Promise<boolean | undefined> {
+  const session = deps.derived.sessionOf(workflow)
+  if (session === undefined) return undefined
+  try {
+    return await deps.sessions.running(session)
+  } catch {
+    return undefined
+  }
+}
+
 export async function dispatchGraph(
   deps: RpcDeps,
   endpoint: Extract<WorkflowLiteEndpoint, `graph/${string}`>,
@@ -73,21 +88,21 @@ export async function dispatchGraph(
       const list = await deps.repository.list()
       // 派生图是**追加**，不是替换：文件图的代码路径一行不改。
       const follow = await deps.follow.index(list.workflows.map((entry) => entry.name))
+      // 派生图的步数按**实际画出来的图**给（有实例用实例的图，否则只画有证据的步骤），
+      // 不用 workflow.md 的步骤总数——否则列表显示 14 步、打开只有 4 步（R1-2）。
+      const derived = await Promise.all(
+        follow.tasks.map(async (task) => {
+          const document = deps.derived.documentOf(task.name)
+          const nodeCount =
+            document === undefined
+              ? shownSteps(task.steps, [], task.fact.phase).length
+              : document.nodes.filter(isStep).length
+          return followEntry(task, nodeCount, await sessionRunning(deps, task.name))
+        }),
+      )
       return ok({
         ...list,
-        // 派生图的步数按**实际画出来的图**给（有实例用实例的图，否则按阶段补全），
-        // 不用 workflow.md 的步骤总数——否则列表显示 14 步、打开只有 4 步（R1-2）。
-        workflows: [
-          ...list.workflows,
-          ...follow.tasks.map((task) => {
-            const document = deps.derived.documentOf(task.name)
-            const nodeCount =
-              document === undefined
-                ? shownSteps(task.steps, [], task.fact.phase).length
-                : document.nodes.filter(isStep).length
-            return followEntry(task, nodeCount)
-          }),
-        ],
+        workflows: [...list.workflows, ...derived],
         tagColors: await deps.repository.tagColors(),
         limits: deps.limits(),
       })
@@ -96,6 +111,8 @@ export async function dispatchGraph(
     case 'graph/load': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
+      // 调用方带着会话：现场生成也能读触发集合（重启后实例还没建时，图不该只剩 phase 第一步）。
+      const session = optionalString(input, 'session')
       const load: LoadResult = await deps.repository.load(name)
       if (!load.exists) {
         // 派生图：现场生成，不读任何图文件、不写整图（布局单独存在 `layouts/`）。
@@ -103,14 +120,18 @@ export async function dispatchGraph(
         const task = follow.byName.get(name)
         if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
         // 跟随中的实例已按会话里已触发的步骤生成、并随通知持续更新：优先用它，
-        // 打开图看到的就是进度。实例还没建（重启后首次打开）时没有会话可读，现场生成
-        // 只能按阶段补全（`shownSteps` 的空集合分支，当前步骤未知）。
+        // 打开图看到的就是进度。实例还没建（重启后首次打开）时用调用方给的会话现场读
+        // 触发集合；没有会话才退回空集合（只画 phase 第一步）。
         const current = deps.derived.documentOf(name)
+        const triggered =
+          session === undefined
+            ? []
+            : await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir)
         const generated =
           current ??
           deriveDocument({
             task: task.fact,
-            steps: shownSteps(task.steps, [], task.fact.phase),
+            steps: shownSteps(task.steps, triggered, task.fact.phase),
           })
         // 布局（用户摆的位置与视口）单独存盘；没有就按生成时的默认位置。
         const layout = await readLayout(deps.dataDir(), name)

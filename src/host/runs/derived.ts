@@ -72,6 +72,18 @@ export class DerivedRuns {
     if (existing !== undefined) {
       // 图结构只随任务与 workflow.md 变；每次 ensure 用最新生成结果（内存里，不算副本）。
       existing.document = input.document
+      // 图可能增长（已触发的步骤变多）或变化（phase 推进）：state 的步骤集合跟着图走，
+      // 新步骤从 pending 起、图里没有的步骤删掉。否则 `apply` 只更新图内节点时，
+      // 新出现的步骤永远拿不到状态，`run/load` 的步数也会与图对不上。
+      const ids = new Set(input.document.nodes.filter(isStep).map((node) => node.id))
+      for (const key of Object.keys(existing.state.nodes)) {
+        if (!ids.has(key)) delete existing.state.nodes[key]
+      }
+      for (const key of ids) {
+        if (existing.state.nodes[key] === undefined) {
+          existing.state.nodes[key] = { status: 'pending' }
+        }
+      }
       if (existing.session === undefined && input.session !== undefined) {
         existing.session = input.session
       }
@@ -129,7 +141,10 @@ export class DerivedRuns {
       else instance.state.note = patch.note
     }
     for (const [id, nodePatch] of Object.entries(patch.nodes ?? {})) {
-      const current = instance.state.nodes[id] ?? { status: 'pending' as const }
+      // 只更新图里有的步骤：patch 的步骤表可能比当前图宽（图只画已触发的步骤），
+      // 往 state 里写图外节点会让 `run/load` 的步骤数与图对不上。
+      const current = instance.state.nodes[id]
+      if (current === undefined) continue
       const next: NodeRunState = { ...current, ...nodePatch }
       if (nodePatch.status === 'running' && current.status !== 'running') {
         next.round = (current.round ?? 0) + 1

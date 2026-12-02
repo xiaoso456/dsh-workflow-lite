@@ -17,6 +17,7 @@ import {
   type SpecruneTaskServiceLike,
 } from '../../src/host/specruneTask.ts'
 import { isStep } from '../../src/shared/model.ts'
+import type { StepNode } from '../../src/shared/types.ts'
 
 const taskFact = (overrides: Partial<TaskFact> = {}): TaskFact => ({
   taskRef: '.specrune/tasks/12-01-demo',
@@ -137,6 +138,10 @@ describe('registerSpecruneFollow', () => {
       startAfter?: string
       /** 子代理会话：会话 id → 它跑过的 `--step`（`traceSession` 把它们报成 descendants）。 */
       children?: Record<string, string[]>
+      /** 子代理最近的工具调用时间（epoch 毫秒）：窗口内 = 子代理活跃。 */
+      activity?: Record<string, number>
+      /** 主会话派发的子代理工具名（插在 `task start` 之后）。 */
+      dispatches?: string[]
     } = {},
   ) => {
     const derived = new DerivedRuns()
@@ -189,8 +194,20 @@ describe('registerSpecruneFollow', () => {
           readSession: async (id: string) => {
             reads.push(1)
             const childSteps = options.children?.[id]
-            if (childSteps !== undefined) {
-              return childSteps.map((step) => call(`specrune context --mode phase --step ${step}`))
+            const activeAt = options.activity?.[id]
+            if (childSteps !== undefined || activeAt !== undefined) {
+              const events: unknown[] = (childSteps ?? []).map((step) =>
+                call(`specrune context --mode phase --step ${step}`),
+              )
+              // 子代理干的活：窗口内有这条 tool/call 就算活跃。
+              if (activeAt !== undefined) {
+                events.push({
+                  type: 'tool/call',
+                  time: activeAt,
+                  data: { name: 'bash', arguments: '{"command":"ls"}' },
+                })
+              }
+              return events
             }
             // 真实工作流顺序（R1-1）：1.0 task create → 1.1/1.3 → 1.4 task start → 1.4/2.1 的 --step。
             // 没触发 1.4 时，执行阶段的步骤都在 task start 之后（task start 紧跟在 create 后面）。
@@ -205,10 +222,19 @@ describe('registerSpecruneFollow', () => {
               ...before.map((step) => call(`specrune context --mode phase --step ${step}`)),
               call('specrune task start 12-01-demo'),
               ...after.map((step) => call(`specrune context --mode phase --step ${step}`)),
+              ...(options.dispatches ?? []).map((tool) => ({
+                type: 'tool/call',
+                data: { name: tool, arguments: JSON.stringify({ name: 'agent', prompt: '干活' }) },
+              })),
             ]
           },
           traceSession: async () => ({
-            descendants: Object.keys(options.children ?? {}).map((id) => ({
+            descendants: [
+              ...new Set([
+                ...Object.keys(options.children ?? {}),
+                ...Object.keys(options.activity ?? {}),
+              ]),
+            ].map((id) => ({
               session: { header: { id } },
               descendants: [],
             })),
@@ -258,8 +284,8 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     expect(env.applySpy).toHaveBeenCalledTimes(1)
-    // 每轮读两次会话：触发集合（图结构）+ 当前步骤（状态高亮）。
-    expect(env.reads.length).toBe(4)
+    // 每轮读三次会话：触发集合（图结构）、当前步骤（状态高亮）、子代理活跃（边界过滤）。
+    expect(env.reads.length).toBe(6)
   })
 
   it('图只画已触发的步骤：触发集合变化时更新 document，实例复用', async () => {
@@ -268,7 +294,8 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     const before = env.derived.view(derivedId('演示任务'))
-    expect(before?.document.nodes.map((node) => node.id)).toEqual(['1.1'])
+    // task create → 1.0 是命令信号：图里一并出现；1.4 不在夹具的步骤表里，被过滤掉。
+    expect(before?.document.nodes.map((node) => node.id)).toEqual(['1.0', '1.1'])
     expect(env.ensureSpy).toHaveBeenCalledTimes(1)
 
     env.setStep('2.1')
@@ -276,7 +303,7 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     const after = env.derived.view(derivedId('演示任务'))
-    expect(after?.document.nodes.map((node) => node.id)).toEqual(['1.1', '2.1'])
+    expect(after?.document.nodes.map((node) => node.id)).toEqual(['1.0', '1.1', '2.1'])
     // 同一个实例：id 与创建时间都不变（只换 document）。
     expect(after?.summary.id).toBe(before?.summary.id)
     expect(after?.summary.createdAt).toBe(before?.summary.createdAt)
@@ -379,27 +406,29 @@ describe('registerSpecruneFollow', () => {
     expect(env.applySpy).toHaveBeenCalledTimes(1)
   })
 
-  it('会话里没有 --step：按 phase 补全已完成的步骤（execute 到 2.1、plan 到规划阶段结束）', async () => {
+  it('会话里没有 --step：只画命令信号（task create → 1.0），不补全（req 7）', async () => {
     const execute = make({ fired: [] })
     fire(execute, taskFact())
     await flush()
     await flush()
     const running = execute.derived.view(derivedId('演示任务'))
-    expect(running?.document.nodes.map((node) => node.id)).toEqual(['1.0', '1.1', '1.2', '2.1'])
-    // 高亮仍按 phase：execute 落在 2.1。
-    expect(running?.state?.nodes['2.1']?.status).toBe('running')
+    expect(running?.document.nodes.map((node) => node.id)).toEqual(['1.0'])
+    // 图里只有 1.0（task create 已完成）：触发集合都是做过的步骤 → done。
+    expect(running?.state?.nodes['1.0']?.status).toBe('done')
 
     const plan = make({ fired: [] })
     fire(plan, taskFact({ phase: 'plan', status: 'planning' }))
     await flush()
     await flush()
     const planning = plan.derived.view(derivedId('演示任务'))
-    expect(planning?.document.nodes.map((node) => node.id)).toEqual(['1.0', '1.1', '1.2'])
-    expect(planning?.state?.nodes['1.1']?.status).toBe('running')
+    expect(planning?.document.nodes.map((node) => node.id)).toEqual(['1.0'])
   })
 
-  it('任务完成且没有 --step：图补全全部 14 步，整张图 done（验收 1）', async () => {
-    const env = make({ fired: [], steps: SPECRUNE_STEPS })
+  it('任务完成 + 全部步骤有证据：14 步都画，整张图 done', async () => {
+    const env = make({
+      fired: SPECRUNE_STEPS.map((step) => step.id),
+      steps: SPECRUNE_STEPS,
+    })
     fire(env, taskFact({ phase: 'finish', status: 'completed' }))
     await flush()
     await flush()
@@ -423,10 +452,161 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     const view = env.derived.view(derivedId('演示任务'))
-    expect(view?.document.nodes.filter(isStep).map((node) => node.id)).toEqual(['2.1', '2.2'])
+    expect(view?.document.nodes.filter(isStep).map((node) => node.id)).toEqual([
+      '1.0',
+      '1.4',
+      '2.1',
+      '2.2',
+    ])
     // 高亮仍按主会话的最后一次 --step（2.1），不是子代理的 2.2。
     expect(view?.state?.nodes['2.1']?.status).toBe('running')
     expect(view?.state?.nodes['2.2']?.status).toBe('pending')
+  })
+
+  /** 图里某一步的 `data`（不存在回 undefined）。 */
+  const dataOf = (env: { derived: DerivedRuns }, id: string): StepNode['data'] | undefined => {
+    const node = env.derived
+      .view(derivedId('演示任务'))
+      ?.document.nodes.find((candidate) => candidate.id === id)
+    return node !== undefined && isStep(node) ? node.data : undefined
+  }
+
+  it('子代理活跃：当前步骤（phase 推断）带「[子代理]」标记与 via（不依赖它跑 --step）', async () => {
+    // 没有 --step：图里只有 task create 的 1.0，当前步骤落到它，子代理在干活。
+    const env = make({ fired: [], activity: { 'session-child': Date.now() - 1000 } })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const data = dataOf(env, '1.0')
+    expect(data?.via).toBe('subagent')
+    expect(data?.description).toMatch(/^\[子代理\] /)
+    expect(data?.description).toMatch(/（执行中）$/)
+  })
+
+  it('子代理不活跃（窗口外）：当前步骤不标', async () => {
+    const env = make({
+      fired: [],
+      activity: { 'session-child': Date.now() - 11 * 60 * 1000 },
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const data = dataOf(env, '1.0')
+    expect(data?.via).toBeUndefined()
+    expect(data?.description ?? '').not.toMatch(/^\[子代理\] /)
+  })
+
+  it('主会话自己执行（没有子代理）：不误标', async () => {
+    const env = make()
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    expect(dataOf(env, '1.1')?.via).toBeUndefined()
+  })
+
+  it('子代理活跃但当前步骤是主会话 --step：不误标（R1-2）', async () => {
+    // 主会话自己跑到 1.1，随后派 research 子代理做 1.2：1.1 不能标成子代理。
+    const env = make({
+      fired: ['1.1'],
+      steps: SPECRUNE_STEPS,
+      dispatches: ['specrune_research'],
+      activity: { 'session-child': Date.now() - 1000 },
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    expect(dataOf(env, '1.1')?.via).toBeUndefined()
+    expect(dataOf(env, '1.1')?.description ?? '').not.toMatch(/^\[子代理\] /)
+    // 当前步骤仍是主会话的 1.1（不是派发记录推断出来的 1.2）。
+    const view = env.derived.view(derivedId('演示任务'))
+    expect(view?.state?.nodes['1.1']?.status).toBe('running')
+  })
+
+  it('派发 specrune_check：图上出现 2.2 审查节点（验收 4）；来源常驻「[子代理] 」标记', async () => {
+    const env = make({
+      fired: ['1.1'],
+      steps: SPECRUNE_STEPS,
+      dispatches: ['specrune_check'],
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const view = env.derived.view(derivedId('演示任务'))
+    expect(view?.document.nodes.filter(isStep).map((node) => node.id)).toEqual([
+      '1.0',
+      '1.1',
+      '1.4',
+      '2.2',
+    ])
+    // 历史来源：常驻「[子代理] 」前缀（req 2/3），子代理结束后也看得见。
+    const review = dataOf(env, '2.2')
+    expect(review?.via).toBe('subagent')
+    expect(review?.description ?? '').toMatch(/^\[子代理\] /)
+    // 不是当前步骤：不带「（执行中）」。
+    expect(review?.description ?? '').not.toMatch(/（执行中）$/)
+    // 当前步骤（1.1）不是子代理在跑：不带标记。
+    expect(dataOf(env, '1.1')?.via).toBeUndefined()
+    // 状态仍按主会话的最后一次 --step：1.1 running，2.2 pending。
+    expect(view?.state?.nodes['1.1']?.status).toBe('running')
+    expect(view?.state?.nodes['2.2']?.status).toBe('pending')
+  })
+
+  it('派发 check + 子代理活跃 + 无 --step：当前步骤是派发推断的 2.2，带标记且 running', async () => {
+    const env = make({
+      fired: [],
+      steps: SPECRUNE_STEPS,
+      dispatches: ['specrune_check'],
+      activity: { 'session-child': Date.now() - 1000 },
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const review = dataOf(env, '2.2')
+    expect(review?.via).toBe('subagent')
+    expect(review?.description).toMatch(/^\[子代理\] /)
+    expect(review?.description).toMatch(/（执行中）$/)
+    const view = env.derived.view(derivedId('演示任务'))
+    expect(view?.state?.nodes['2.2']?.status).toBe('running')
+    expect(view?.state?.nodes['1.4']?.status).toBe('done')
+  })
+
+  it('派发 specrune_implement → 2.1、specrune_research → 1.2 也进图', async () => {
+    const implement = make({
+      fired: ['1.1'],
+      steps: SPECRUNE_STEPS,
+      dispatches: ['specrune_implement'],
+    })
+    fire(implement, taskFact())
+    await flush()
+    await flush()
+    expect(dataOf(implement, '2.1')?.via).toBe('subagent')
+
+    const research = make({
+      fired: ['1.1'],
+      steps: SPECRUNE_STEPS,
+      dispatches: ['specrune_research'],
+    })
+    fire(research, taskFact())
+    await flush()
+    await flush()
+    expect(dataOf(research, '1.2')?.via).toBe('subagent')
+  })
+
+  it('审查之后再派 implement：图上出现 2.3（修复）', async () => {
+    const env = make({
+      fired: [],
+      steps: SPECRUNE_STEPS,
+      dispatches: ['specrune_implement', 'specrune_check', 'specrune_implement'],
+    })
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    const ids = env.derived
+      .view(derivedId('演示任务'))
+      ?.document.nodes.filter(isStep)
+      .map((node) => node.id)
+    expect(ids).toContain('2.3')
+    expect(dataOf(env, '2.3')?.via).toBe('subagent')
   })
 
   it('同 phase 内步骤推进也跟上（R1-1）', async () => {
@@ -443,8 +623,9 @@ describe('registerSpecruneFollow', () => {
     const nodes = nodesOf(env.derived, '演示任务')
     expect(nodes['1.1']).toBe('done')
     expect(nodes['2.1']).toBe('running')
+    // 1.0 是 task create 的命令信号，进了图也就有状态。
+    expect(nodes['1.0']).toBe('done')
     // 没触发过的步骤不生成节点，也就没有状态。
-    expect(nodes['1.0']).toBeUndefined()
     expect(nodes['1.2']).toBeUndefined()
     expect(env.applySpy).toHaveBeenCalledTimes(2)
   })
@@ -482,6 +663,24 @@ describe('registerSpecruneFollow', () => {
     await flush()
     expect(env.derived.has(derivedId('演示任务'))).toBe(false)
     expect(env.warnings).toEqual([])
+  })
+
+  it('实例被回收后重建：旧签名不挡新实例的首次写入（R1-5）', async () => {
+    const env = make()
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    expect(nodesOf(env.derived, '演示任务')['1.1']).toBe('running')
+
+    // 实例被回收（内存回收 / 任务切换后重建）：同图名的新实例从全 pending 开始。
+    env.derived.remove('演示任务')
+    expect(env.derived.has(derivedId('演示任务'))).toBe(false)
+
+    fire(env, taskFact())
+    await flush()
+    await flush()
+    // 旧签名已清，首次 apply 生效；否则新实例停在全 pending。
+    expect(nodesOf(env.derived, '演示任务')['1.1']).toBe('running')
   })
 
   it('符号链接工作区：taskDir 与扫描结果 realpath 不同也能认领（R2-4）', async () => {

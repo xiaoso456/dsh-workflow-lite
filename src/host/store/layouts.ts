@@ -14,7 +14,7 @@
 
 import { readPoint, readViewport } from '../../shared/model.ts'
 import { checkName, normalizeName } from '../../shared/naming.ts'
-import type { Point, Viewport, WorkflowDocument } from '../../shared/types.ts'
+import { NODE_TYPE, type Point, type Viewport, type WorkflowDocument } from '../../shared/types.ts'
 import { ensureDir, readFileText, writeFileAtomic } from './atomic.ts'
 import { layoutFile, layoutsDir } from './paths.ts'
 import { fail, mapWriteFailure, type Outcome, ok } from './repoResult.ts'
@@ -23,6 +23,8 @@ import { fail, mapWriteFailure, type Outcome, ok } from './repoResult.ts'
 export interface DerivedLayout {
   nodes: Record<string, Point>
   viewport: Viewport
+  /** 保存时的图结构（步骤 id 顺序）；结构变了就不套旧位置（R5 布局错序）。 */
+  structure?: readonly string[]
 }
 
 /** 从一张图里取布局（节点 id → 坐标 + 视口）；坐标按图文件的同一套规则归一。 */
@@ -32,7 +34,11 @@ export function layoutOf(document: WorkflowDocument): DerivedLayout {
     const point = readPoint(node.position)
     if (point !== null) nodes[node.id] = point
   }
-  return { nodes, viewport: readViewport(document.viewport) ?? { x: 0, y: 0, zoom: 1 } }
+  return {
+    nodes,
+    viewport: readViewport(document.viewport) ?? { x: 0, y: 0, zoom: 1 },
+    structure: document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id),
+  }
 }
 
 /**
@@ -40,6 +46,13 @@ export function layoutOf(document: WorkflowDocument): DerivedLayout {
  * 视口用存下的。返回新文档，不改调用方手里那份（派生实例的图仍在内存里）。
  */
 export function applyLayout(document: WorkflowDocument, layout: DerivedLayout): WorkflowDocument {
+  const steps = document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)
+  // 旧布局没有 structure（任务 E 的格式）：无法判断是否同一图结构，保守不套（用默认布局）。
+  const sameStructure =
+    layout.structure !== undefined &&
+    layout.structure.length === steps.length &&
+    layout.structure.every((id, index) => id === steps[index])
+  if (!sameStructure) return document
   return {
     ...document,
     nodes: document.nodes.map((node) => {
@@ -98,7 +111,7 @@ function serializeLayout(layout: DerivedLayout): string {
     y: layout.viewport.y,
     zoom: layout.viewport.zoom,
   }
-  return `${JSON.stringify({ nodes, viewport }, null, 2)}\n`
+  return `${JSON.stringify({ nodes, viewport, ...(layout.structure === undefined ? {} : { structure: layout.structure }) }, null, 2)}\n`
 }
 
 /** 读回来的形状：顶层对象、合法视口；节点表里认不出的项直接略过。 */
@@ -115,5 +128,8 @@ function parseLayout(raw: unknown): DerivedLayout | null {
       if (point !== null) nodes[id] = point
     }
   }
-  return { nodes, viewport }
+  const structure = Array.isArray(record.structure)
+    ? record.structure.filter((id): id is string => typeof id === 'string')
+    : undefined
+  return structure === undefined ? { nodes, viewport } : { nodes, viewport, structure }
 }

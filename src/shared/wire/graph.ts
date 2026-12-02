@@ -40,6 +40,11 @@ export interface GraphListResponse extends ListResult {
 /** `graph/load` —— 打开一张图。 */
 export interface GraphLoadRequest {
   name: string
+  /**
+   * 调用方所在会话（可选）：派生图在实例还没建时（重启后首次打开）用它的触发集合现场生成，
+   * 否则只能画 phase 第一步。文件图忽略。
+   */
+  session?: string
 }
 export interface GraphLoadResponse {
   name: string

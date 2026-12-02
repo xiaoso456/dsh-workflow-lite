@@ -42,6 +42,10 @@ export async function dispatchFollow(
       if (task === undefined) {
         return fail('not_found', `图 ${workflow} 不是跟随 SpecRune 任务的派生图`)
       }
+      // 任务已完成 / 已归档：派生图只是回顾，暂停 / 继续都没有意义（继续会把完成的任务再跑一轮）。
+      if (task.fact.status === 'completed' || task.fact.phase === 'finish') {
+        return fail('blocked', '任务已完成/已归档，无需继续')
+      }
       // 派生实例记得自己属于哪个会话：用户在别的会话里打开工作流中心，也停 / 继续对的那个。
       // 请求里的 session 只作没有实例时的回退（客户端没有当前会话时也可以点）。
       const session = deps.derived.sessionOf(workflow) ?? requested
@@ -56,7 +60,7 @@ export async function dispatchFollow(
         }
         return ok({ action, message: '已暂停' })
       }
-      const step = await readCurrentStep(deps.sessionQuery?.(), session)
+      const step = await readCurrentStep(deps.sessionQuery?.(), session, task.fact.taskDir)
       const title = step === null ? undefined : task.steps.find((entry) => entry.id === step)?.title
       // 以 user 来源发进会话；正文末尾注明来源（DSH 的 MessageSource 是封闭的已知 kind，
       // 不新增自定义来源——模型看到的是正文，不是 source 元数据）。

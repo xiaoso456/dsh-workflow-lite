@@ -25,6 +25,17 @@ export interface RpcCarrier {
   }
 }
 
+/**
+ * 给 RPC payload 带上会话：派生图的现场生成（`graph/load` / `run/latest`）在实例还没建时
+ * 用它读触发集合。没有会话就原样（服务端退回空集合、只画 phase 第一步）。
+ */
+export function withSession<T extends object>(
+  payload: T,
+  session: string | undefined,
+): T & { session?: string } {
+  return session === undefined || session === '' ? payload : { ...payload, session }
+}
+
 /** 画布需要的调用面。 */
 export interface WorkflowLiteRpc {
   call<K extends WorkflowLiteEndpoint>(

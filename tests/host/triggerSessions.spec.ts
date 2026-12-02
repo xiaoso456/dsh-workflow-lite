@@ -130,6 +130,28 @@ function fakeDsh(options: {
   return { port: createSessionPort(ctx), created, selected, permitted, renamed, session, warnings }
 }
 
+describe('会话状态（running）', () => {
+  const port = (agent: Record<string, unknown> | undefined): ReturnType<typeof createSessionPort> =>
+    createSessionPort(
+      fakeContext({
+        sessionController: {
+          resolveAgent: async () =>
+            agent === undefined ? { error: new Error('会话不在') } : { agent },
+        },
+      }),
+    )
+
+  it('agent.status 是 running 才算在跑；老宿主没有 status 按空闲', async () => {
+    expect(await port({ followup: () => {}, status: 'running' }).running('s1')).toBe(true)
+    expect(await port({ followup: () => {}, status: 'idle' }).running('s1')).toBe(false)
+    expect(await port({ followup: () => {} }).running('s1')).toBe(false)
+  })
+
+  it('会话不在就抛错（调用方按「不知道」处理，不误判成空闲）', async () => {
+    await expect(port(undefined).running('s1')).rejects.toThrow('会话不在')
+  })
+})
+
 describe('新建会话时的预设与模型', () => {
   const open = { cwd: '/w', title: 't' }
 

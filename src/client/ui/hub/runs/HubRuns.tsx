@@ -7,8 +7,8 @@
  * - 右栏：标题、操作和状态条，下面概览、画布、时间线、信息四个页签（{@link RunDetail}）；选中的页签换实例不变。
  * - 搜索跨所有实例；选中的那个被筛掉了就换到排在最前的那个。删掉选中的那个时选它下一个。
  *
- * 打开时拉一次全部会话的实例；移动、删除、改状态之后再拉一次。不跟着外面的重绘重拉——会话列表一有动静
- * （别的会话在输出）外面就会重绘，跟着重拉会让列表一直闪。
+ * 打开时拉一次全部会话的实例，之后每 5 秒刷新一次（页面可见时）；移动、删除、改状态之后再拉一次。
+ * 不跟着外面的重绘重拉——会话列表一有动静（别的会话在输出）外面就会重绘，跟着重拉会让列表一直闪。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/runs/HubRuns
  */
@@ -47,6 +47,7 @@ import hub from '../hub.module.css'
 import { GroupedList, type GroupFace, groupDot } from '../list/GroupedList.tsx'
 import { keepShown } from '../list/keepShown.ts'
 import { type MenuSection, ViewMenu } from '../list/ViewMenu.tsx'
+import { pollRuns } from './pollRuns.ts'
 import { RunDetail, type RunTab } from './RunDetail.tsx'
 import { RunItem } from './RunItem.tsx'
 import { BUCKET_FACE } from './runFace.ts'
@@ -166,6 +167,9 @@ export function HubRuns(props: {
   }, [])
   useEffect(() => {
     void load()
+    // 实例状态在后台推进（跟随任务、触发、别的会话在跑）：定时刷新，页面不可见时不问。
+    // 不跟着外面的重绘重拉——那会让列表一直闪。
+    return pollRuns(() => void load())
   }, [load])
 
   /** 改整体状态：存下去、刷新列表、提示一句（通知没有、送到没有；冲突时说清楚已经刷新）。 */

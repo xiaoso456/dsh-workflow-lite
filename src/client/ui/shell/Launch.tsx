@@ -25,6 +25,7 @@ import { Icon } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
 import ui from '../kit/ui.module.css'
 import { SwapIcon } from '../motion/swapText.tsx'
+import { type FollowControl, followButtonEnabled, followModeOn } from './followControls.ts'
 import css from './launch.module.css'
 
 export interface LaunchProps {
@@ -48,7 +49,7 @@ export interface LaunchProps {
   /** `null` = 新建会话执行。 */
   onRun(session: string | null): void
   /** 派生图（跟随 SpecRune 任务）：执行换成暂停 / 继续（`blocked === 'launch.followOnly'` 时用）。 */
-  follow?: { onPause(): void; onResume(): void }
+  follow?: FollowControl
 }
 
 export function Launch(props: LaunchProps): React.JSX.Element {
@@ -73,8 +74,10 @@ export function Launch(props: LaunchProps): React.JSX.Element {
         ? t('launch.runNew')
         : t('launch.runHere')
   const runDisabled = props.empty || props.blocked !== null || props.starting
-  /** 派生图：执行不可用，顶栏给暂停 / 继续（R1-8）。 */
-  const followMode = props.blocked === 'launch.followOnly' && props.follow !== undefined
+  /** 派生图：执行不可用，顶栏给暂停 / 继续（R1-8）；任务完成时不显示，走只读提示。 */
+  const followMode = followModeOn(props.blocked, props.follow)
+  /** 运行中只有暂停能点、空闲只有继续能点、没有实例会话两个都不点。 */
+  const followButtons = followButtonEnabled(props.follow?.running)
   const chosen = hasSessionChoice(props.newChoice)
   const catalog = useAgentCatalog(open && chosen ? props.agents : undefined)
   const summary = chosen ? choiceSummary(t, catalog, props.newChoice) : ''
@@ -104,6 +107,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
             className={css.runMain}
             data-wl-tip={t('hub.followPause')}
             data-testid="wl-follow-pause"
+            disabled={!followButtons.pause}
             onClick={() => props.follow?.onPause()}
           >
             <Icon name="pause" size={13} />
@@ -115,6 +119,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
             data-wl-tip={t('hub.followResume')}
             aria-label={t('hub.followResume')}
             data-testid="wl-follow-resume"
+            disabled={!followButtons.resume}
             onClick={() => props.follow?.onResume()}
           >
             <Icon name="play" size={14} />

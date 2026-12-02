@@ -56,6 +56,7 @@ const triggers = new TriggerService({
     open: async () => ({ session: 's', fallbacks: [] }),
     send: async () => {},
     stop: async () => {},
+    running: async () => false,
     prepare: async () => [],
     catalog: async () => ({ presets: [], providers: [], failures: [], modelSelectable: null }),
   },

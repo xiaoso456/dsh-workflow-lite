@@ -21,7 +21,7 @@ import hub from '../hub.module.css'
 import { GroupedList, type GroupFace } from '../list/GroupedList.tsx'
 import type { TagColors } from './TagMark.tsx'
 import { TagRename } from './TagRename.tsx'
-import { type FollowAction, WorkflowRow } from './WorkflowRow.tsx'
+import { WorkflowRow } from './WorkflowRow.tsx'
 import { type WorkflowGroupKey, workflowGroupFace } from './workflowView.tsx'
 
 export function WorkflowList(props: {
@@ -41,8 +41,6 @@ export function WorkflowList(props: {
   catalog: readonly TagUse[]
   colors: TagColors
   onPick(name: string, group: string): void
-  /** 派生图上的暂停 / 继续。 */
-  onFollow(entry: WorkflowEntry, action: FollowAction): void
   /** 回 `false` = 没改成（已经提示过）。 */
   renameTag(from: string, to: string): Promise<boolean>
   deleteTag(tag: string): void
@@ -107,9 +105,6 @@ export function WorkflowList(props: {
             also={at.also}
             open={entry.name === props.current}
             when={props.sort === 'recent' ? pastTime(t, entry.updatedAt, now) : undefined}
-            onFollow={
-              entry.source === 'specrune' ? (action) => props.onFollow(entry, action) : undefined
-            }
             onPick={() => props.onPick(entry.name, groupId(at.group))}
           />
         )}

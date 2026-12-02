@@ -18,6 +18,7 @@ import type { Workflow } from '../../../app/useWorkflow.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import { fallbackNote } from '../../../model/sessionChoice.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
+import type { FollowControl } from '../followControls.ts'
 
 /** 「执行」不可用的原因（纯函数：顺序即优先级，测试直接调）。 */
 export function launchBlockedReason(input: {
@@ -63,7 +64,7 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
   host: HostAccess
   canCreate: boolean
   /** 派生图上的暂停 / 继续（顶栏用）。 */
-  follow: { onPause(): void; onResume(): void }
+  follow: FollowControl
   startRun(target: string | null, answers?: Record<string, InputAnswer>): Promise<void>
   asking: { target: string | null } | null
   setAsking: React.Dispatch<React.SetStateAction<{ target: string | null } | null>>
@@ -74,12 +75,14 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
   // ── 执行 ────────────────────────────────────────────────────
   const sessionRows = useSessionRows(props.sessions)
   const [starting, setStarting] = useState(false)
-  // 派生图只读（防线②）：就算绕过 UI，host 的 run/start 也会拒。
-  const followOnly =
-    state.name !== null &&
-    wf.catalog?.workflows.some(
-      (entry) => entry.name === state.name && entry.source === 'specrune',
-    ) === true
+  /** 派生图只读（防线②）：就算绕过 UI，host 的 run/start 也会拒。 */
+  const followEntry =
+    state.name === null
+      ? undefined
+      : wf.catalog?.workflows.find(
+          (entry) => entry.name === state.name && entry.source === 'specrune',
+        )
+  const followOnly = followEntry !== undefined
   const launchBlocked = launchBlockedReason({
     bridge: props.sessions?.available() === true,
     session: props.session,
@@ -210,6 +213,8 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
           ...(props.session === undefined ? {} : { session: props.session }),
         })
         wf.notify(result.message)
+        // 停 / 继续之后会话的 running 变了：重列一次，顶栏按钮跟着换（暂停 ⇄ 继续）。
+        await wf.refreshCatalog()
       } catch (error) {
         wf.notify(`${t('launch.failed')}：${errorMessage(error)}`, 'error')
       }
@@ -220,8 +225,11 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
     () => ({
       onPause: (): void => void followAction('pause'),
       onResume: (): void => void followAction('resume'),
+      // 有实例会话才有 running；任务完成时顶栏不显示暂停 / 继续（走只读提示）。
+      running: followEntry?.running,
+      completed: followEntry?.status === 'completed',
     }),
-    [followAction],
+    [followAction, followEntry?.running, followEntry?.status],
   )
   return {
     sessionRows,

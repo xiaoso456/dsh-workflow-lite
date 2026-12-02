@@ -1,5 +1,5 @@
 /**
- * `deriveGraph`：从任务事实现场生成派生图（只画已触发或按阶段补全的步骤、预设映射、
+ * `deriveGraph`：从任务事实现场生成派生图（只画有证据的步骤、预设映射、
  * 资源读写边、位置、图名清洗与冲突）。
  */
 
@@ -10,13 +10,14 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   cleanWorkflowName,
   deriveDocument,
+  markActiveStep,
   SPECRUNE_STEP_PRESETS,
   shownSteps,
   type TaskFact,
   workflowNameFor,
 } from '../../src/host/deriveGraph.ts'
 import { resolveRunFile } from '../../src/host/runs/files.ts'
-import type { WorkflowStep } from '../../src/host/workflowSteps.ts'
+import type { TriggeredStep, WorkflowStep } from '../../src/host/workflowSteps.ts'
 import { presetAppearance } from '../../src/shared/appearance.ts'
 import { defaultView, displayOf } from '../../src/shared/display.ts'
 import { isResource } from '../../src/shared/model.ts'
@@ -53,11 +54,15 @@ const steps = [
 const write = (...files: string[]): Promise<unknown[]> =>
   Promise.all(files.map((file) => writeFile(join(root, file), `# ${file}\n`)))
 
+/** 已触发的步骤（主会话）。 */
+const fired = (...ids: string[]): TriggeredStep[] => ids.map((id) => ({ id, via: 'main' }))
+
 describe('shownSteps', () => {
   const workflow = [
     { id: '1.0', title: 'Create task' },
     { id: '1.1', title: 'Requirement exploration' },
     { id: '1.2', title: 'Research' },
+    { id: '1.4', title: 'Activate task' },
     { id: '2.1', title: 'Implement' },
     { id: '2.2', title: 'Review' },
     { id: '3.4', title: 'Wrap-up' },
@@ -65,32 +70,48 @@ describe('shownSteps', () => {
   const ids = (steps: readonly WorkflowStep[]): string[] => steps.map((step) => step.id)
 
   it('有已触发的步骤：只画它们，按 workflow.md 顺序（不按触发顺序）', () => {
-    expect(ids(shownSteps(workflow, ['2.2', '1.1'], 'execute'))).toEqual(['1.1', '2.2'])
-    // 任务完成也一样：有触发集合就不按阶段补全（验收 4）。
-    expect(ids(shownSteps(workflow, ['2.2', '1.1'], 'finish'))).toEqual(['1.1', '2.2'])
+    expect(ids(shownSteps(workflow, fired('2.2', '1.1'), 'execute'))).toEqual(['1.1', '2.2'])
+    // 任务完成也一样：有触发集合就只画触发集合（不补全）。
+    expect(ids(shownSteps(workflow, fired('2.2', '1.1'), 'finish'))).toEqual(['1.1', '2.2'])
   })
 
-  it('触发集合里全是步骤表外的编号：按「一步都没触发」处理', () => {
-    expect(ids(shownSteps(workflow, ['9.9'], 'execute'))).toEqual(['1.0', '1.1', '1.2', '2.1'])
+  it('触发集合里全是步骤表外的编号：退回该阶段第一步', () => {
+    expect(ids(shownSteps(workflow, fired('9.9'), 'execute'))).toEqual(['2.1'])
   })
 
-  it('plan + 空触发：规划阶段（`1.` 前缀）的全部步骤', () => {
-    expect(ids(shownSteps(workflow, [], 'plan'))).toEqual(['1.0', '1.1', '1.2'])
+  it('plan + 空触发：只画规划阶段第一步（1.1，跳过必然做过的 1.0）', () => {
+    expect(ids(shownSteps(workflow, [], 'plan'))).toEqual(['1.1'])
   })
 
-  it('execute + 空触发：从 1.0 到 execute 的第一个步骤（2.1），不预绘之后的步骤', () => {
-    expect(ids(shownSteps(workflow, [], 'execute'))).toEqual(['1.0', '1.1', '1.2', '2.1'])
+  it('execute + 空触发：只画 2.1（不再补 1.0–1.5）', () => {
+    expect(ids(shownSteps(workflow, [], 'execute'))).toEqual(['2.1'])
   })
 
-  it('finish + 空触发：全部步骤（任务完成，流程图完整）', () => {
-    expect(ids(shownSteps(workflow, [], 'finish'))).toEqual([
-      '1.0',
-      '1.1',
-      '1.2',
-      '2.1',
-      '2.2',
-      '3.4',
-    ])
+  it('finish + 空触发：只画 3.4（不补全 14 步）', () => {
+    expect(ids(shownSteps(workflow, [], 'finish'))).toEqual(['3.4'])
+  })
+
+  it('任务 F 场景：create/start/implement/check 之后只画 1.0/1.4/2.1/2.2（req 7/2.2 回归）', () => {
+    // 任务 F 的真实边界：没有 --step，只有命令信号与派发记录。
+    const shown = shownSteps(
+      workflow,
+      [
+        { id: '1.0', via: 'main', signal: true },
+        { id: '1.4', via: 'main', signal: true },
+        { id: '2.1', via: 'subagent', signal: true },
+        { id: '2.2', via: 'subagent', signal: true },
+      ],
+      'execute',
+    )
+    expect(shown.map((step) => step.id)).toEqual(['1.0', '1.4', '2.1', '2.2'])
+    expect(shown.find((step) => step.id === '2.2')?.via).toBe('subagent')
+    expect(shown.map((step) => step.id)).not.toContain('1.2')
+  })
+
+  it('有证据就只画证据：不再出现「没触发调研却有调研节点」（req 7）', () => {
+    const shown = shownSteps(workflow, fired('1.0', '1.4', '2.1', '2.2'), 'execute')
+    expect(ids(shown)).toEqual(['1.0', '1.4', '2.1', '2.2'])
+    expect(ids(shown)).not.toContain('1.2')
   })
 
   it('阶段第一步不在表里时按同阶段前缀回落；没有步骤时回空', () => {
@@ -98,6 +119,92 @@ describe('shownSteps', () => {
     expect(ids(shownSteps(withoutFirst, [], 'execute'))).toEqual(['2.3'])
     expect(shownSteps([], [], 'plan')).toEqual([])
     expect(shownSteps([], [], 'finish')).toEqual([])
+  })
+})
+
+describe('shownSteps：触发来源', () => {
+  const workflow = [
+    { id: '1.0', title: 'Create task' },
+    { id: '1.1', title: 'Requirement exploration' },
+    { id: '2.1', title: 'Implement' },
+    { id: '2.2', title: 'Review' },
+  ]
+
+  it('子代理触发的步骤带 via，主会话触发的没有', () => {
+    const shown = shownSteps(
+      workflow,
+      [
+        { id: '1.1', via: 'main' },
+        { id: '2.1', via: 'subagent' },
+      ],
+      'execute',
+    )
+    expect(shown).toEqual([
+      { id: '1.1', title: 'Requirement exploration' },
+      { id: '2.1', title: 'Implement', via: 'subagent' },
+    ])
+  })
+
+  it('空触发只画阶段第一步：没有来源（不冒充子代理）', () => {
+    const shown = shownSteps(workflow, [], 'execute')
+    expect(shown.every((step) => step.via === undefined)).toBe(true)
+  })
+
+  it('只有命令 / 派发信号（不是 --step）：也只画信号步骤', () => {
+    const shown = shownSteps(
+      workflow,
+      [
+        { id: '1.0', via: 'main', signal: true },
+        { id: '2.2', via: 'subagent', signal: true },
+      ],
+      'execute',
+    )
+    expect(shown.map((step) => step.id)).toEqual(['1.0', '2.2'])
+    expect(shown.find((step) => step.id === '2.2')?.via).toBe('subagent')
+  })
+
+  it('显式 --step 不在步骤表里：只画表内的信号步骤', () => {
+    const shown = shownSteps(
+      workflow,
+      [
+        { id: '1.0', via: 'main', signal: true },
+        { id: '9.9', via: 'main' },
+      ],
+      'execute',
+    )
+    expect(shown.map((step) => step.id)).toEqual(['1.0'])
+  })
+
+  it('有显式 --step：只画触发过的（命令信号不扩大图）', () => {
+    const shown = shownSteps(
+      workflow,
+      [
+        { id: '1.0', via: 'main', signal: true },
+        { id: '2.2', via: 'subagent', signal: true },
+        { id: '1.1', via: 'main' },
+      ],
+      'execute',
+    )
+    expect(shown.map((step) => step.id)).toEqual(['1.0', '1.1', '2.2'])
+  })
+})
+
+describe('markActiveStep', () => {
+  const steps = [
+    { id: '1.1', title: '需求' },
+    { id: '2.1', title: '实施', via: 'subagent' as const },
+  ]
+
+  it('把当前步骤标成活跃，其他步骤原样（来源 via 不受影响）', () => {
+    expect(markActiveStep(steps, '1.1')).toEqual([
+      { id: '1.1', title: '需求', active: true },
+      { id: '2.1', title: '实施', via: 'subagent' },
+    ])
+  })
+
+  it('没有当前步骤 / 当前步骤不在图里：原样返回', () => {
+    expect(markActiveStep(steps, null)).toEqual(steps)
+    expect(markActiveStep(steps, '9.9')).toEqual(steps)
   })
 })
 
@@ -120,12 +227,13 @@ describe('任务完成（finish + 空触发）：补全完整流程', () => {
     { id: '3.4', title: 'Wrap-up reminder' },
   ]
 
-  it('14 步 + 4 个资源 + 完整边（链 / 分支 / 回环 / 读写）', async () => {
+  it('全部步骤有证据（14 步）+ 4 个资源 + 完整边（链 / 分支 / 回环 / 读写）', async () => {
     await write('prd.md', 'design.md', 'implement.md', 'review.md')
     const finished = task({ phase: 'finish', status: 'completed' })
+    const all = fullWorkflow.map((step) => ({ id: step.id, via: 'main' as const }))
     const document = deriveDocument({
       task: finished,
-      steps: shownSteps(fullWorkflow, [], finished.phase),
+      steps: shownSteps(fullWorkflow, all, finished.phase),
     })
 
     expect(document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)).toEqual(
@@ -170,41 +278,28 @@ describe('任务完成（finish + 空触发）：补全完整流程', () => {
     })
   })
 
-  it('execute + 空触发：只到 2.1，2.2 及之后不画', () => {
+  it('execute + 空触发：只画 2.1（没有证据的步骤不画）', () => {
     const running = task({ phase: 'execute' })
     const document = deriveDocument({
       task: running,
       steps: shownSteps(fullWorkflow, [], running.phase),
     })
     const shown = document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)
-    expect(shown).toEqual(['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '2.1'])
+    expect(shown).toEqual(['2.1'])
     expect(shown).not.toContain('2.2')
-    expect(document.edges.map((edge) => edge.id)).toEqual([
-      '1.0->1.1',
-      '1.1->1.2',
-      '1.2->1.3',
-      '1.3->1.4',
-      '1.4->1.5',
-      '1.5->2.1',
-    ])
+    expect(document.edges.map((edge) => edge.id)).toEqual([])
   })
 
-  it('plan + 空触发：只画规划阶段的 6 步', () => {
+  it('plan + 空触发：只画 1.1', () => {
     const planning = task({ phase: 'plan', status: 'planning' })
     const document = deriveDocument({
       task: planning,
       steps: shownSteps(fullWorkflow, [], planning.phase),
     })
     expect(document.nodes.filter((node) => node.type === NODE_TYPE).map((node) => node.id)).toEqual(
-      ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5'],
+      ['1.1'],
     )
-    expect(document.edges.map((edge) => edge.id)).toEqual([
-      '1.0->1.1',
-      '1.1->1.2',
-      '1.2->1.3',
-      '1.3->1.4',
-      '1.4->1.5',
-    ])
+    expect(document.edges.map((edge) => edge.id)).toEqual([])
   })
 })
 
@@ -285,6 +380,31 @@ describe('deriveDocument', () => {
     expect(node?.data.prompt).toContain('2.1')
     expect(node?.data.prompt).toContain('Implement')
     expect(node?.data.label).toBe('2.1 实现')
+  })
+
+  it('来源（via）常驻「[子代理] 」前缀；活跃（active）再追加「（执行中）」（req 2/3）', () => {
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '1.1', title: 'Requirement exploration', via: 'subagent' },
+        { id: '2.1', title: 'Implement', active: true },
+        { id: '2.2', title: 'Review', via: 'subagent', active: true },
+        { id: '1.2', title: 'Research' },
+      ],
+    })
+    const node = (id: string): StepNode | undefined =>
+      document.nodes.find((entry) => entry.id === id) as StepNode | undefined
+    // 历史来源：常驻前缀，让用户看见子代理做过什么。
+    expect(node('1.1')?.data.description).toBe('[子代理] 把需求问清楚，写下验收标准')
+    expect(node('1.1')?.data.via).toBe('subagent')
+    // 活跃（非来源）：前缀 + 「（执行中）」。
+    expect(node('2.1')?.data.description).toBe('[子代理] 按计划动手改（执行中）')
+    expect(node('2.1')?.data.via).toBe('subagent')
+    // 来源 + 活跃：前缀 + 「（执行中）」。
+    expect(node('2.2')?.data.description).toBe('[子代理] 独立检查，给出通过与否（执行中）')
+    expect(node('2.2')?.data.via).toBe('subagent')
+    expect(node('1.2')?.data.description).toBe('查资料，定取舍')
+    expect(node('1.2')?.data.via).toBeUndefined()
   })
 
   it('资源节点用中文名，排一列（x=520、间隔 256）', async () => {
@@ -526,5 +646,38 @@ describe('workflowNameFor', () => {
     expect(workflowNameFor(task({ title: '***', taskDir: join(root, '12-01-demo') }))).toBe(
       '12-01-demo',
     )
+  })
+})
+
+describe('推断步骤标记（1.5 / 2.4）', () => {
+  const workflow: WorkflowStep[] = [
+    { id: '1.5', title: 'Completion criteria' },
+    { id: '2.4', title: 'Rollback' },
+    { id: '3.1', title: 'Debug retrospective' },
+  ]
+
+  const node = (id: string) =>
+    deriveDocument({
+      task: task(),
+      steps: shownSteps(
+        workflow,
+        [
+          { id: '1.5', via: 'main', inferred: true },
+          { id: '2.4', via: 'main', inferred: true },
+        ],
+        'execute',
+      ),
+    }).nodes.find((entry) => entry.id === id) as StepNode | undefined
+
+  it('1.5 推断：description 加「（推断）」；2.4 推断：加「（可能回滚）」', () => {
+    expect(node('1.5')?.data.description).toBe('写清验收条件（推断）')
+    expect(node('2.4')?.data.description).toBe('撤销这一步的改动（可能回滚）')
+  })
+
+  it('2.4 / 3.1 没有信号就不出现', () => {
+    const shown = shownSteps(workflow, [{ id: '1.5', via: 'main', inferred: true }], 'execute')
+    expect(shown.map((step) => step.id)).toEqual(['1.5'])
+    expect(shown.map((step) => step.id)).not.toContain('2.4')
+    expect(shown.map((step) => step.id)).not.toContain('3.1')
   })
 })

@@ -34,7 +34,13 @@ import {
   type Selection,
 } from '../model/editor.ts'
 import { placeMissing } from '../model/layout.ts'
-import { errorCode, errorMessage, type WorkflowLiteRpc, WorkflowLiteRpcError } from '../rpc.ts'
+import {
+  errorCode,
+  errorMessage,
+  type WorkflowLiteRpc,
+  WorkflowLiteRpcError,
+  withSession,
+} from '../rpc.ts'
 import { useRefresher } from './useRefresher.ts'
 import { useStable } from './useStable.ts'
 
@@ -125,10 +131,19 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 /**
  * @param prefer - 进来时先开哪张（这个会话上次看的，见 `sessionPick.ts`）；不在了就照常开上次那张、最近改过的。
+ * @param session - 当前会话：派生图在实例还没建时用它的触发集合现场生成（见 `withSession`）。
  */
-export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workflow {
+export function useWorkflow(
+  rpc: WorkflowLiteRpc,
+  t: T,
+  prefer?: string,
+  session?: string,
+): Workflow {
   const [state, setState] = useState<EditorState>(initialState)
   const stateRef = useRef(state)
+  /** 会话放 ref：换会话不用重挂整条加载/保存闭包（只影响派生图的现场生成）。 */
+  const sessionRef = useRef(session)
+  sessionRef.current = session
   const [catalog, setCatalog] = useState<GraphListResponse | null>(null)
   const [conflict, setConflict] = useState<string[] | null>(null)
   const [external, setExternal] = useState(false)
@@ -221,7 +236,7 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
        */
       let nodeCount = current.doc.nodes.length
       try {
-        const disk = await rpc.call('graph/load', { name })
+        const disk = await rpc.call('graph/load', withSession({ name }, sessionRef.current))
         nodeCount = disk.document.nodes.length
         const now = stateRef.current
         if (now.name === name && now.phase === 'ready' && now.doc !== null) {
@@ -322,7 +337,7 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
       setExternal(false)
       apply({ type: 'loading', name })
       try {
-        const loaded = await rpc.call('graph/load', { name })
+        const loaded = await rpc.call('graph/load', withSession({ name }, sessionRef.current))
         if (ticket !== loadTicket.current) return
         const blocking = loaded.problems.filter((problem) => problem.level === 'save')
         if (blocking.length > 0) {
@@ -437,7 +452,7 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
     setConflict(null)
     setExternal(false)
     void rpc
-      .call('graph/load', { name })
+      .call('graph/load', withSession({ name }, sessionRef.current))
       .then((loaded) => {
         if (ticket !== loadTicket.current) return
         const blocking = loaded.problems.filter((problem) => problem.level === 'save')
@@ -608,7 +623,7 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
       if (before.phase !== 'ready' || before.name === null || before.saving) return
       const { name, rev } = before
       void rpc
-        .call('graph/load', { name })
+        .call('graph/load', withSession({ name }, sessionRef.current))
         .then((disk) => {
           const now = stateRef.current
           if (now.name !== name || now.phase !== 'ready' || now.saving) return

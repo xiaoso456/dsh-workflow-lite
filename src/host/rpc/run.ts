@@ -22,6 +22,8 @@ import {
 import type { RunFileTarget } from '../runs/files.ts'
 import type { GraphEdit } from '../runs/runEdits.ts'
 import { storageAction } from '../runs/storage.ts'
+import { followPatch } from '../specruneTask.ts'
+import { readTriggeredSteps } from '../workflowSteps.ts'
 import {
   asRecord,
   fail,
@@ -325,6 +327,8 @@ export async function dispatchRun(
     case 'run/latest': {
       const input = asRecord(payload)
       const workflow = requireString(input, 'workflow')
+      // 调用方带着会话：现场建实例时也能读触发集合（重启后实例还没建时，图不该只剩第一步）。
+      const session = optionalString(input, 'session')
       if (!Array.isArray(input.targets)) throw new Error('targets must be an array')
       if (input.targets.length > RUN_STAT_MAX) throw new Error(`at most ${RUN_STAT_MAX} targets`)
       const targets = input.targets.map((raw) => {
@@ -340,15 +344,23 @@ export async function dispatchRun(
       // 让「上次执行」和随后的 `run/file` 都有东西可读。图内容仍不落盘。
       const task = (await deps.follow.index()).byName.get(workflow)
       if (task !== undefined) {
-        const document = deriveDocument({
-          task: task.fact,
-          steps: shownSteps(task.steps, [], task.fact.phase),
-        })
+        const triggered =
+          session === undefined
+            ? []
+            : await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir)
+        const steps = shownSteps(task.steps, triggered, task.fact.phase)
+        const document = deriveDocument({ task: task.fact, steps })
         const instance = deps.derived.ensure({
           workflow: task.name,
           document,
+          ...(session === undefined ? {} : { session }),
           cwd: task.fact.repoRoot,
         })
+        // 现场建的实例也要有进度：按 phase 落到当前步骤（execute → 1.x done、2.1 running），
+        // 否则运行实例页打开的是一个全 pending 的实例，看起来像「还没开始」。
+        // 现场建实例时没有显式 --step/活跃派发：触发集合都是做过的步骤，全部标 done。
+        const patch = followPatch({ ...task, steps }, task.fact, null, true)
+        if (patch !== null) deps.derived.apply(task.name, patch)
         return ok(
           await readDerivedLatest({ document, cwd: task.fact.repoRoot }, instance.id, targets),
         )

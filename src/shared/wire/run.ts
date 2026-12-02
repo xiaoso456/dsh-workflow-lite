@@ -28,6 +28,11 @@ export interface RunLatestRequest {
   workflow: string
   /** 最多 {@link RUN_STAT_MAX} 项；`value` 是模板里这一项的路径原文。 */
   targets: { node: string; value: string }[]
+  /**
+   * 调用方所在会话（可选）：派生图现场建实例时用它的触发集合，否则只能画 phase 第一步。
+   * 文件图忽略。
+   */
+  session?: string
 }
 export interface RunLatestOutput {
   instance: string

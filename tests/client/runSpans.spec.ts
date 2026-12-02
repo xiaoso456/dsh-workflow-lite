@@ -86,6 +86,34 @@ describe('进程：每一步的几段', () => {
     ])
   })
 
+  it('派生实例没有流水：按 startedAt / finishedAt 补段，图标与文字一致（req 8）', () => {
+    const base = state('running', [])
+    base.nodes = {
+      '1.0': { status: 'done', finishedAt: at(1) },
+      '1.1': { status: 'done', startedAt: at(0), finishedAt: at(2) },
+      '2.1': { status: 'running', startedAt: at(2), round: 1 },
+      '2.2': { status: 'pending' },
+    }
+    const spans = runSpans(base, T0, T0 + 5 * MIN)
+    // 只有 finishedAt 的 done：零时长的一段（否则「有 ✓ 却写还没开始」）。
+    expect(spans.steps.get('1.0')).toEqual([{ from: T0 + MIN, to: T0 + MIN, status: 'done' }])
+    expect(spans.steps.get('1.1')).toEqual([{ from: T0, to: T0 + 2 * MIN, status: 'done' }])
+    expect(spans.steps.get('2.1')).toEqual([
+      { from: T0 + 2 * MIN, to: T0 + 5 * MIN, status: 'running', round: 1, open: true },
+    ])
+    // pending 没有时间：没有段（文字才是「还没开始」）。
+    expect(spans.steps.has('2.2')).toBe(false)
+  })
+
+  it('流水里有 start（open 段）且节点也有 startedAt：只一段，不重复补（R3-1）', () => {
+    const base = state('running', [{ at: at(0), node: 'a', event: 'start', round: 1 }])
+    base.nodes = { a: { status: 'running', startedAt: at(0), round: 1 } }
+    const spans = runSpans(base, T0, T0 + 5 * MIN)
+    expect(spans.steps.get('a')).toEqual([
+      { from: T0, to: T0 + 5 * MIN, status: 'running', round: 1, open: true },
+    ])
+  })
+
   it('一条流水都没有：横轴从建立到现在，没有段', () => {
     const spans = runSpans(state('running', []), T0, T0 + 5 * MIN)
     expect(spans.end).toBe(T0 + 5 * MIN)
