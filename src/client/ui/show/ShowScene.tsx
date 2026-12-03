@@ -61,7 +61,7 @@ export interface ShowSceneProps {
   memories: readonly MemoryEntry[] | null | undefined
   /** 工作流目录（接续触发写上游的名字）。 */
   workflows: readonly WorkflowEntry[] | undefined
-  /** 短卡开着的那一张（步骤或停靠条）。 */
+  /** 短卡开着的那一张（步骤、停靠条或触发卡）。 */
   peek: string | null
   /** 短卡开着的那条线。 */
   peekLine: string | null
@@ -80,6 +80,8 @@ export interface ShowSceneProps {
   onStep(id: string, anchor: HTMLElement): void
   /** 点停靠条：直接弹它的短卡。 */
   onDock(id: string): void
+  /** 点触发卡：弹它的短卡。 */
+  onTrigger(id: string): void
   onStatus(id: string, anchor: Element): void
   /** 点一条线或线上的牌子：弹它的短卡（卡片摆在固定的地方）。 */
   onLine(id: string): void
@@ -179,6 +181,11 @@ const Scene = memo(function Scene(
   )
   /** 光带挂的那一层（和编辑画布的标签层一样，画布坐标）。 */
   const [streakLayer, setStreakLayer] = useState<HTMLElement | null>(null)
+  // 触发卡的短卡开着：它连到入口的线（顶带里是整组那根）和第一步一起亮。
+  const peekTrigger =
+    props.peek !== null && layout.triggers.some((box) => box.id === props.peek) ? props.peek : null
+  const firstStep = layout.entries[0]?.step
+  if (peekTrigger !== null && firstStep !== undefined) lit.add(firstStep)
   if (hover.step !== null) {
     lit.add(hover.step)
     for (const link of layout.links) if (link.step === hover.step) lit.add(link.to)
@@ -324,11 +331,12 @@ const Scene = memo(function Scene(
               key={`feed-${triggerSlots.get(trigger.id) ?? trigger.id}`}
               className={css.feed}
               d={trigger.feed}
+              data-lit={trigger.id === peekTrigger}
             />
           ),
         )}
         {layout.triggerBand !== null && layout.triggerBand.feed !== '' && (
-          <path className={css.feed} d={layout.triggerBand.feed} />
+          <path className={css.feed} d={layout.triggerBand.feed} data-lit={peekTrigger !== null} />
         )}
         {layout.entries.map((entry) => (
           <g key={entry.step} className={css.entry}>
@@ -389,6 +397,8 @@ const Scene = memo(function Scene(
             node={node}
             workflows={props.workflows}
             from={props.enter?.get(box.id)}
+            peek={props.peek === box.id}
+            onOpen={props.onTrigger}
           />
         )
       })}

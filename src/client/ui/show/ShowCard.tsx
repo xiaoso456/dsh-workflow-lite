@@ -6,6 +6,7 @@
  * - 资源：一项一行（图标、名字、一个最要紧的信息，实例里写没写出来）；底部谁读、谁写。
  * - 资源组拆开的一条：只讲这一项（名字、位置），标出属于哪个资源组和组的说明，卡片底部直接摆出它的预览。
  * - 执行前提问：选项（回答了的标出来）；底部谁问。记忆：说明；底部谁读、谁写。
+ * - 触发卡：触发方式、当前状态、最近一次触发，卡底去工作流中心（{@link triggerCard}）。
  *
  * 长文字（提示词、摘要、失败原因）和右栏同一块：只露两行，点它或小眼睛弹窗看全文。
  * 指着卡里的一项或一个小签，旁边另开一张预览卡（{@link ShowItemPreview}）：卡里项多，接在下面太占高度。
@@ -20,9 +21,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
-import { idKey, isInput, isResource, isStep } from '../../../shared/model.ts'
+import { idKey, isInput, isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import { edgeKind, nodeIndex, resourceGraph, stepResources } from '../../../shared/resources.ts'
-import type { NodeRunState } from '../../../shared/runState.ts'
+import type { InstanceOrigin, NodeRunState } from '../../../shared/runState.ts'
 import type {
   InputAnswer,
   InputNode,
@@ -30,6 +31,7 @@ import type {
   ResourceNode,
   StepNode,
   WorkflowDocument,
+  WorkflowEntry,
 } from '../../../shared/types.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import type { HostAccess } from '../../app/host.ts'
@@ -48,6 +50,7 @@ import ui from '../kit/ui.module.css'
 import { dockFace } from './ShowDockBox.tsx'
 import { hasPreview, OpenButton, ShowItemPreview } from './ShowItemPreview.tsx'
 import type { ShowPoint } from './ShowScene.tsx'
+import { triggerCard } from './ShowTriggerCard.tsx'
 import css from './showCard.module.css'
 import { answerText, labelOf, nodeTitle } from './showText.ts'
 import type { Aim } from './useAim.ts'
@@ -104,6 +107,10 @@ export interface ShowCardProps {
   files: Readonly<Record<string, readonly (boolean | null)[]>> | undefined
   memories: readonly MemoryEntry[] | null | undefined
   answers: Readonly<Record<string, InputAnswer>> | undefined
+  /** 各工作流叫什么（触发卡的接续写上游名字）。 */
+  workflows: readonly WorkflowEntry[] | undefined
+  /** 实例视图：本实例从哪来（触发卡说是不是它触发的）；模板视图不给。 */
+  runOrigin: InstanceOrigin | undefined
   host: HostAccess | undefined
   desktop: Desktop | undefined
   /** 卡片左上角（相对展示画布）；卡片太高、底下放不下时自己往上挪。 */
@@ -236,6 +243,7 @@ export function ShowCard(props: ShowCardProps): React.JSX.Element | null {
   else if (isResource(node)) {
     ;[head, body] = props.item !== null ? itemCard(env, node, props.item) : resourceCard(env, node)
   } else if (isInput(node)) [head, body] = inputCard(env, node)
+  else if (isTrigger(node)) [head, body] = triggerCard(props, node)
   else return null
 
   const open = shown === null ? () => {} : () => props.onOpen(shown.node, shown.item)

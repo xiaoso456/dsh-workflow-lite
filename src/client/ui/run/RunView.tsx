@@ -531,6 +531,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 run={decor}
                 steps={shown?.nodes}
                 answers={current.view?.answers}
+                runOrigin={current.view?.origin}
                 memories={props.memories}
                 workflows={props.workflows}
                 display={display}

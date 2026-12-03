@@ -8,6 +8,7 @@
  *
  * 模板视图从 {@link useTriggerEnv} 读本机现场；实例视图没有现场，状态回退为开关快照（开着 / 关着）、没有说明（{@link showTriggerStatus}）。
  * 多了排到流程上方时外面还有一框（ShowTriggerBand），卡片本身不变。
+ * 点卡片弹它的短卡（ShowTriggerCard），开着时描边是选中态。
  * 状态、个数跟着轮询变时只换字和属性，不插拔元素。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowTrigger
@@ -37,6 +38,9 @@ export const ShowTrigger = memo(function ShowTrigger(props: {
   node: TriggerNode
   workflows: readonly WorkflowEntry[] | undefined
   from: EnterOffset | undefined
+  /** 短卡开着的就是它。 */
+  peek: boolean
+  onOpen(id: string): void
 }): React.JSX.Element {
   const { t, box, node } = props
   const env = useTriggerEnv()
@@ -57,6 +61,20 @@ export const ShowTrigger = memo(function ShowTrigger(props: {
       data-glide={props.from !== undefined ? '' : undefined}
       data-testid="wl-show-trigger"
       data-box={box.id}
+      data-peek={props.peek}
+      role="button"
+      tabIndex={-1}
+      aria-label={title}
+      onClick={(event) => {
+        event.stopPropagation()
+        // 红点的悬停小卡挂在别处，点它里面的按钮也会冒泡到这里：只认卡片本身。
+        if (event.currentTarget.contains(event.target as Node)) props.onOpen(box.id)
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter') return
+        event.stopPropagation()
+        props.onOpen(box.id)
+      }}
     >
       {env === null ? (
         mark

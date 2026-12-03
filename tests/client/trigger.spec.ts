@@ -477,7 +477,15 @@ describe('试运行断行、速览、问题提示与下拉标记', () => {
         createElement(
           TriggerContext.Provider,
           { value: env },
-          createElement(ShowTrigger, { t, box, node, workflows: undefined, from: undefined }),
+          createElement(ShowTrigger, {
+            t,
+            box,
+            node,
+            workflows: undefined,
+            from: undefined,
+            peek: false,
+            onOpen: () => {},
+          }),
         ),
       )
     }

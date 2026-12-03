@@ -33,7 +33,7 @@ import {
 import type { GraphAnalysis } from '../../../shared/graph.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource } from '../../../shared/model.ts'
-import type { NodeRunState } from '../../../shared/runState.ts'
+import type { InstanceOrigin, NodeRunState } from '../../../shared/runState.ts'
 import type {
   InputAnswer,
   Viewport,
@@ -135,6 +135,8 @@ export interface ShowCanvasProps {
   steps?: Readonly<Record<string, NodeRunState>> | undefined
   /** 实例里执行前提问的回答。 */
   answers?: Readonly<Record<string, InputAnswer>> | undefined
+  /** 实例从哪来（触发卡的短卡说本实例是不是它触发的）。 */
+  runOrigin?: InstanceOrigin | undefined
   memories?: readonly MemoryEntry[] | null | undefined
   workflows?: readonly WorkflowEntry[] | undefined
   display: Omit<DisplayEnv, 't'>
@@ -592,7 +594,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
     },
     [closeCard],
   )
-  /** 点步骤、停靠条：直接弹它的短卡；点的就是开着的那一张，收起。 */
+  /** 点步骤、停靠条、触发卡：直接弹它的短卡；点的就是开着的那一张，收起。 */
   const onPick = useCallback(
     (id: string): void =>
       peekRef.current?.id === id && peekRef.current.kind === 'node' ? closeCard() : showCard(id),
@@ -716,6 +718,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
                 fx={lineFx}
                 onStep={onPick}
                 onDock={onPick}
+                onTrigger={onPick}
                 onStatus={onStatus}
                 onLine={onLine}
                 onBoard={onBoard}
@@ -755,6 +758,8 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
             files={run?.files}
             memories={props.memories}
             answers={props.answers}
+            workflows={props.workflows}
+            runOrigin={props.runOrigin}
             host={props.host}
             desktop={props.desktop}
             at={card}
@@ -912,9 +917,13 @@ function stepOf(shown: ShowLayout, at: CardAt): string {
   return shown.docks.find((dock) => dock.id === at.id)?.step ?? at.id
 }
 
-/** 一张步骤或停靠条在展示布局里的框。 */
+/** 一张步骤、停靠条或触发卡在展示布局里的框（能弹短卡的那几样）。 */
 function boxOf(shown: ShowLayout, id: string): Box | undefined {
-  return shown.steps.find((one) => one.id === id) ?? shown.docks.find((one) => one.id === id)
+  return (
+    shown.steps.find((one) => one.id === id) ??
+    shown.docks.find((one) => one.id === id) ??
+    shown.triggers.find((one) => one.id === id)
+  )
 }
 
 /**

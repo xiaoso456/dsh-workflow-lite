@@ -199,6 +199,11 @@ path.line[data-lit="true"] {
   stroke-width: 1.8;
 }
 
+/* 触发卡的短卡开着：它连到入口的线亮起。 */
+.feed[data-lit="true"] {
+  stroke: var(--wl-accent);
+}
+
 .entry circle {
   fill: var(--wl-panel);
   stroke: var(--wl-line-strong);
@@ -582,6 +587,11 @@ path.line[data-lit="true"] {
   gap: 8px;
   align-items: center;
   padding: 0 9px 0 8px;
+  cursor: pointer;
+}
+
+.trigger:is(:hover, [data-peek="true"]) {
+  border-color: var(--wl-accent);
 }
 
 .trigger .triggerMark {
