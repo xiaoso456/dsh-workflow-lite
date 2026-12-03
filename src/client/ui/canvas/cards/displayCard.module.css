@@ -42,25 +42,3 @@
   white-space: nowrap;
   pointer-events: none;
 }
-
-/*
- * ── 各轮产出（HistoryBar） ──
- * 两块（标题行里的版本位在 display/display.module.css）都和标题行右边的按钮一样：悬停卡片、选中、进了交互、开着细项时才出来。
- * - 标题行里写看的是哪一版，跟着时间线上悬停的那一点换字；点它下拉出各版列表。钉在旧版时换强调色底，旁边一个 ✕ 回到最新。
- * - 卡片底边外一条和卡片等宽的时间线（挂在 historyRail 里，卡片不裁）；拖卡片、改大小时让开。
- */
-/* 时间线挂的位置：卡片底边外，和卡片等宽。上面 6px 的缝是时间线自己的桥，指针从卡片移下来不会中途收掉。 */
-.historyRail {
-  position: absolute;
-  z-index: 3;
-  top: 100%;
-  /* 卡片有 1px 边框：往外各扩 1px，和卡片外沿对齐。 */
-  right: -1px;
-  left: -1px;
-  padding-top: 6px;
-  pointer-events: none;
-}
-
-.historyRail:empty {
-  display: none;
-}

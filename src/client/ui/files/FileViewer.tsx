@@ -165,8 +165,11 @@ export function FileViewer(props: {
   const [pick, setPick] = useState<number | null>(null)
   const [pair, setPair] = useState<VersionPair | null>(null)
   const hasVersions = item !== null && line.dots.length >= 2
-  // 看的是哪一版：栏收起来就回到最新。
-  const kept = hasVersions && panel ? (line.dots[dotIndex(line, pick)]?.v ?? null) : null
+  // 看的是哪一版：栏收起来就回到最后有产物的那一版（现行文件在就是最新，不在就是最后一版）。
+  const kept =
+    hasVersions && panel
+      ? (line.dots[dotIndex(line, pick)]?.v ?? null)
+      : (line.dots.at(-1)?.v ?? null)
   const keptTarget =
     item !== null && kept !== null
       ? { ...versionTarget(item, kept), ...(tail ? { tail: true } : {}) }

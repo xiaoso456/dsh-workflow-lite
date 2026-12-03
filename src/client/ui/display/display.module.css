@@ -1003,6 +1003,25 @@ button.tile:focus-visible {
   }
 }
 
+/*
+ * 时间线挂的位置：卡片底边外，和卡片等宽（DisplayCard 与 ShowBoard 共用）。
+ * 上面 6px 的缝是时间线自己的桥，指针从卡片移下来不会中途收掉。
+ */
+.historyRail {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  /* 卡片有 1px 边框：往外各扩 1px，和卡片外沿对齐。 */
+  right: -1px;
+  left: -1px;
+  padding-top: 6px;
+  pointer-events: none;
+}
+
+.historyRail:empty {
+  display: none;
+}
+
 /* 高度由里面的刻度盘撑开（见 historyDial.module.css）。 */
 .historyTimeline {
   position: relative;
@@ -1043,6 +1062,7 @@ button.tile:focus-visible {
 
 .historyTimeline:focus-within,
 :global(.react-flow__node.selected) .historyTimeline,
+.card[data-display][data-selected="true"] .historyTimeline,
 .card[data-display]:hover .historyTimeline {
   opacity: 1;
   pointer-events: auto;

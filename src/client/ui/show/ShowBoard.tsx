@@ -43,7 +43,8 @@ export const ShowBoard = memo(function ShowBoard(props: {
   const { t, board, item } = props
   const [status, setStatus] = useState<HTMLElement | null>(null)
   const [slot, setSlot] = useState<HTMLElement | null>(null)
-  const history = useMemo(() => ({ status, slot, rail: null }), [status, slot])
+  const [rail, setRail] = useState<HTMLElement | null>(null)
+  const history = useMemo(() => ({ status, slot, rail }), [status, slot, rail])
   const fallbackLook = useDisplayLook()
   const look = board.display.look ?? fallbackLook
   const open = t('display.open')
@@ -126,6 +127,7 @@ export const ShowBoard = memo(function ShowBoard(props: {
             </HistorySlotContext.Provider>
           </div>
         </div>
+        <span ref={setRail} className={dcss.historyRail} />
       </div>
     </div>
   )

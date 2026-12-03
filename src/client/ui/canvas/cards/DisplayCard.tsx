@@ -89,7 +89,11 @@ export function DisplayCard(
     if (closed && cardRef.current?.matches(':hover') !== true) onFocusFile(null)
   }, [settingsOpen, onFocusFile])
   const canInteract = display.info.kind !== 'image'
-  const canOpen = env?.open !== undefined && (display.item.kind === 'text' || display.made === true)
+  const stat = env?.run?.stats[displayKey(id, display.info.item)]
+  const hasRunOutput = display.made === true || (stat !== undefined && stat.versions > 0)
+  const canOpen =
+    env?.open !== undefined &&
+    (display.item.kind === 'text' || (env.run === null ? display.made === true : hasRunOutput))
   // 模板画布上，展示的是最近一次执行生成的：标题行悬停时多一个钟，点了打开那个实例。
   const latest = env?.run === null ? env.latest : undefined
   const found =
@@ -98,8 +102,7 @@ export function DisplayCard(
       : undefined
   // 有内容了才换成卡片以外的样子：草图、读不了的说明还是放在卡面上。
   const filled =
-    display.item.kind === 'text' ||
-    (env?.run === null ? found !== undefined : display.made === true)
+    display.item.kind === 'text' || (env?.run === null ? found !== undefined : hasRunOutput)
   // 换外观（这张卡自己改了、设置里改了默认、内容刚生成出来）时新旧两个样子交叉淡。
   const look = useCrossfade<ViewLook>(
     filled ? (display.info.look ?? fallbackLook) : 'card',
@@ -337,7 +340,7 @@ export function DisplayCard(
           />
         </HistorySlotContext.Provider>
       </div>
-      <span ref={setRail} className={own.historyRail} />
+      <span ref={setRail} className={dcss.historyRail} />
       {data.shared && (
         <span
           className={css.resShared}
