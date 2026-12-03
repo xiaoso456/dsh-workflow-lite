@@ -590,6 +590,11 @@ path.line[data-lit="true"] {
   cursor: pointer;
 }
 
+/* 和步骤一样：悬停不上浮（压过卡片外壳的 translate），只换描边。 */
+.trigger:hover {
+  translate: none;
+}
+
 .trigger:is(:hover, [data-peek="true"]) {
   border-color: var(--wl-accent);
 }
