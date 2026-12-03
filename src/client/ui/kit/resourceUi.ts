@@ -10,7 +10,7 @@ import { isInput, isResource, itemShortName } from '../../../shared/model.ts'
 import { outputKey, resolveItemPath } from '../../../shared/outputPaths.ts'
 import { resourceTitle } from '../../../shared/resources.ts'
 import type { ResourceItem, ResourceKind, WorkflowNode } from '../../../shared/types.ts'
-import type { HostSkillEntry } from '../../../shared/wire/host.ts'
+import type { HostMcpResponse, HostMcpServer, HostSkillEntry } from '../../../shared/wire/host.ts'
 import type { LocaleKey } from '../../i18n.ts'
 import type { IconName } from './Icon.tsx'
 
@@ -19,6 +19,7 @@ export const KIND_ICON: Record<ResourceKind, IconName> = {
   folder: 'folder',
   url: 'globe',
   skill: 'sparkle',
+  mcp: 'wrench',
   text: 'note',
 }
 
@@ -27,6 +28,7 @@ export const KIND_LABEL: Record<ResourceKind, LocaleKey> = {
   folder: 'res.kind.folder',
   url: 'res.kind.url',
   skill: 'res.kind.skill',
+  mcp: 'res.kind.mcp',
   text: 'res.kind.text',
 }
 
@@ -104,6 +106,26 @@ export function fileMetadata(
   metadata: Readonly<Record<string, unknown>> | undefined,
 ): [string, unknown][] {
   return Object.entries(metadata ?? {}).filter(([key]) => !/^dsh/iu.test(key))
+}
+
+/** 筛选 MCP 服务：名字里有这几个字（不分大小写）。 */
+export function filterMcpServers(
+  servers: readonly HostMcpServer[],
+  filter: string,
+): readonly HostMcpServer[] {
+  const needle = filter.trim().toLowerCase()
+  if (needle === '') return servers
+  return servers.filter((server) => server.name.toLowerCase().includes(needle))
+}
+
+/** 清单里的一个 MCP 服务：找不到就是 `undefined`。 */
+export function mcpServerOf(
+  catalog: HostMcpResponse | null,
+  name: string,
+): HostMcpServer | undefined {
+  const wanted = name.trim()
+  if (wanted === '') return undefined
+  return catalog?.servers.find((server) => server.name === wanted)
 }
 
 /** 筛选 skill：名字或说明里有这几个字（不分大小写）。 */

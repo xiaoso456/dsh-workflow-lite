@@ -261,7 +261,7 @@ export const PARAMETERS = {
               enum: [...RESOURCE_KINDS],
               required: true,
               description:
-                'file 文件 / folder 文件夹（value 是路径：绝对路径原样用；相对路径有步骤写它时在产出根目录下，只被读时相对工作区）/ url 网址 / skill（value 是 skill 名）/ text 自定义（value 是用户自己写的一段提示词，原样交给读它的步骤）。',
+                'file 文件 / folder 文件夹（value 是路径：绝对路径原样用；相对路径有步骤写它时在产出根目录下，只被读时相对工作区）/ url 网址 / skill（value 是 skill 名）/ mcp（value 是 MCP 服务名，@ 开头是一组服务；执行时会提示先确认已挂上）/ text 自定义（value 是用户自己写的一段提示词，原样交给读它的步骤）。',
             },
             value: {
               type: 'string',

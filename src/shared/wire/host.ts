@@ -72,6 +72,22 @@ export interface HostSkillResponse extends HostSkillEntry {
   content: string
 }
 
+/** `host/mcpServers`：这个 DSH 配了哪些 MCP 服务（资源节点选服务、校验警告用）。 */
+export type HostMcpRequest = Record<string, never>
+/** 一个 MCP 服务。`source`：从哪看出来——loader 条目，还是已注册工具的 `mcp__<服务>__` 前缀。 */
+export interface HostMcpServer {
+  name: string
+  enabled: boolean
+  /** mcp-client 的传输方式（`stdio` / `streamable-http`）；看不出来就不带。 */
+  transport?: string
+  source: 'loader' | 'tools'
+}
+export interface HostMcpResponse {
+  servers: HostMcpServer[]
+  /** 这一侧读不到 loader 与工具表时为假（前端只能手写服务名）。 */
+  available: boolean
+}
+
 // ── 新建会话用什么跑（agent 预设、模型）─────────
 
 /** 一个 agent 预设。内置的几个不带 `name`（界面按 id 译名）。 */

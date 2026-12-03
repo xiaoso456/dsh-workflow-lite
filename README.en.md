@@ -90,7 +90,7 @@ Describe the flow in one sentence in the conversation (see the use cases above f
 |---|---|
 | Canvas editing | Drag steps and connect them, with pass / fail branches and loops; tidy the layout in one click |
 | View mode | Press E for a read-only canvas: steps line up in one flow, with materials, outputs and boards docked beside them; pick which kinds of cards to show; runs open in this mode by default |
-| Resources | Attach files, folders, URLs or Skills that a step reads or writes |
+| Resources | Attach files, folders, URLs, Skills or MCP servers that a step reads or writes |
 | Pre-run questions | Collect the information a run needs from the user; answers are passed to the model with the plan |
 | Model co-editing | The model can create and edit workflows directly, and the canvas updates live |
 | Run state | Progress appears on the canvas as it happens; read each step's summary, adjust its state, and the model is notified |

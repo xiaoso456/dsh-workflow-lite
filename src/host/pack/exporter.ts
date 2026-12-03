@@ -167,8 +167,8 @@ export async function scanState(
       const written = info.writers.length > 0
       for (const item of info.resource.data.items) {
         if (item.value.trim() === '') continue
-        // 网址、自定义文本写在图里，本来就跟着走，不是外部资源。
-        if (item.kind === 'url' || item.kind === 'text') continue
+        // 网址、MCP 服务、自定义文本写在图里，本来就跟着走，不是外部资源。
+        if (item.kind === 'url' || item.kind === 'mcp' || item.kind === 'text') continue
         const key = itemKey(item.kind, item.value)
         const seen = items.get(key)
         if (seen !== undefined) {
@@ -458,7 +458,7 @@ export async function exportPack(
     const chosen = item.state === 'pack' && wanted.has(item.key)
     if (!chosen) {
       if (item.state === 'output' || item.state === 'assets') continue
-      if (item.kind === 'url' || item.kind === 'text') continue
+      if (item.kind === 'url' || item.kind === 'mcp' || item.kind === 'text') continue
       external.push({
         kind: item.kind,
         value: item.value,

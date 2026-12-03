@@ -150,7 +150,10 @@ export const ResourceCard = memo(function ResourceCard(
                   <span
                     className={css.resItemText}
                     data-mono={
-                      item.kind === 'file' || item.kind === 'folder' || item.kind === 'skill'
+                      item.kind === 'file' ||
+                      item.kind === 'folder' ||
+                      item.kind === 'skill' ||
+                      item.kind === 'mcp'
                     }
                   >
                     {item.text}

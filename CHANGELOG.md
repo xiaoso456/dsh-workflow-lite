@@ -5,6 +5,12 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [Unreleased]
+
+### Added
+
+- 资源节点支持 MCP 服务：添加内容时从这个 DSH 配好的服务里挑，停用的灰着；编译计划时提示执行者先确认服务已挂上，服务没配或停用时在问题清单里提醒。
+
 ## [0.12.1] - 2026-11-29
 
 修复 0.12.0 中运行实例切到编辑模式时画布空白的问题。

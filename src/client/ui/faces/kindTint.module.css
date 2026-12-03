@@ -23,6 +23,10 @@
   --wl-kind: var(--wl-c-pink);
 }
 
+.tint[data-kind="mcp"] {
+  --wl-kind: var(--wl-c-amber);
+}
+
 .tint[data-kind="text"] {
   --wl-kind: var(--wl-kind-text);
 }

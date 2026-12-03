@@ -10,6 +10,7 @@
 
 import type {
   HostListResponse,
+  HostMcpResponse,
   HostSkillResponse,
   HostSkillsResponse,
 } from '../../shared/wire/host.ts'
@@ -26,6 +27,8 @@ export interface HostAccess {
   list(path?: string): Promise<HostListResponse>
   /** 会话里的 agent 能用的 skill。 */
   skills(): Promise<HostSkillsResponse>
+  /** 这个 DSH 配好的 MCP 服务（启用的、停用的都在）。 */
+  mcpServers(): Promise<HostMcpResponse>
   /** 读一个 skill 的全文。 */
   skill(name: string): Promise<HostSkillResponse>
   /** 插件的记忆库（记忆卡引用的就是它里面的一条）。 */
@@ -63,6 +66,8 @@ export function createHostAccess(
       return pending
     },
     skill: (name) => rpc.call('host/skill', { name, ...scope }),
+    // 不缓存：服务是会停用、启用的，灰着的状态每次现看。
+    mcpServers: () => rpc.call('host/mcpServers', {}),
     memories: memoryStore(rpc),
   }
 }
