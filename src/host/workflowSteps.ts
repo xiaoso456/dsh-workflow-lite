@@ -223,9 +223,10 @@ export async function readSessionCursor(
   query: SessionQueryLike | undefined,
   sessionId: string | undefined,
   taskDir?: string,
+  maxAgeMs?: number,
 ): Promise<{ seq: number; time: number } | null> {
   if (query === undefined || sessionId === undefined || sessionId === '') return null
-  const log = await readSessionLog(query, sessionId, taskDir)
+  const log = await readSessionLog(query, sessionId, taskDir, maxAgeMs)
   if (log === null || log.events.length === 0) return null
   const last = log.events[log.events.length - 1] as { seq?: unknown; time?: unknown }
   return {
@@ -297,11 +298,12 @@ export async function readCurrentStepAt(
   query: SessionQueryLike | undefined,
   sessionId: string | undefined,
   taskDir?: string,
+  maxAgeMs?: number,
 ): Promise<{ id: string; at: number } | null> {
   if (query === undefined || sessionId === undefined || sessionId === '') return null
   try {
-    // 走 readSessionLog 的 5 分钟缓存（R1-2）：每轮 ensure 不该再全量读一遍会话。
-    const log = await readSessionLog(query, sessionId, taskDir)
+    // 走 readSessionLog 的缓存（R1-2）；ensure 传 3 秒，打开图用默认 5 分钟。
+    const log = await readSessionLog(query, sessionId, taskDir, maxAgeMs)
     if (log === null) return null
     const events = log.events
     const begin = taskBoundary(events, taskDir) + 1
@@ -358,10 +360,11 @@ async function readSessionLog(
   query: SessionQueryLike,
   sessionId: string,
   taskDir?: string,
+  maxAgeMs: number = LOG_CACHE_TTL_MS,
 ): Promise<SessionLog | null> {
   const key = `${sessionId}|${taskDir ?? ''}`
   const cached = logCache.get(key)
-  if (cached !== undefined && Date.now() - cached.at < LOG_CACHE_TTL_MS) return cached.log
+  if (cached !== undefined && Date.now() - cached.at < maxAgeMs) return cached.log
   try {
     const log = await query.readSession(sessionId)
     const events = sessionEvents(log)
@@ -518,11 +521,12 @@ export async function subagentActive(
   sessionId: string | undefined,
   windowMs: number = SUBAGENT_WINDOW_MS,
   taskDir?: string,
+  maxAgeMs?: number,
 ): Promise<boolean> {
   if (query === undefined || sessionId === undefined || sessionId === '') return false
   if (query.traceSession === undefined) return false
   // 本任务的边界时间：上一个任务的子代理活动不算（R1-3）。
-  const main = await readSessionLog(query, sessionId, taskDir)
+  const main = await readSessionLog(query, sessionId, taskDir, maxAgeMs)
   if (main === null) return false
   const since = main.boundary < 0 ? null : eventTime(main.events[main.boundary])
   let children: { id: string; createdAt: number | null }[]
@@ -628,10 +632,10 @@ export async function readTriggeredSteps(
   query: SessionQueryLike | undefined,
   sessionId: string | undefined,
   taskDir?: string,
-  options: { skipChildren?: boolean } = {},
+  options: { skipChildren?: boolean; maxAgeMs?: number } = {},
 ): Promise<TriggeredStep[]> {
   if (query === undefined || sessionId === undefined || sessionId === '') return []
-  const main = await readSessionLog(query, sessionId, taskDir)
+  const main = await readSessionLog(query, sessionId, taskDir, options.maxAgeMs)
   if (main === null) return []
   const since = main.boundary < 0 ? null : eventTime(main.events[main.boundary])
   const steps = mainStepsFrom(main, since, taskDir)
@@ -649,7 +653,9 @@ export async function readTriggeredSteps(
   if (options.skipChildren === true) return steps
   const children = await childSessionIds(query, sessionId)
   // 子会话互不依赖：一起读，别串行等（67 个 descendants 时串行是几百毫秒）。
-  const logs = await Promise.all(children.map((child) => readSessionLog(query, child, taskDir)))
+  const logs = await Promise.all(
+    children.map((child) => readSessionLog(query, child, taskDir, options.maxAgeMs)),
+  )
   for (const log of logs) {
     if (log === null) continue
     // 子代理的 write/edit/skill/bash 同样算（文件信号标 subagent）。

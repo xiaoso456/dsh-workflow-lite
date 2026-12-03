@@ -2,7 +2,7 @@
  * 投影缓存（J）：读写、坏文件回退、`graph/load` 读投影不读会话。
  */
 
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -93,11 +93,39 @@ const makeDeps = (readSession: () => Promise<unknown>) => ({
 })
 
 describe('projections', () => {
-  it('slug 取 taskRef 最后一段；路径在 dataDir/projections/', () => {
+  it('slug 用完整 taskRef 归一：归档与活跃同名不冲突（需求 2）', () => {
     expect(projectionSlug('.specrune/tasks/12-03-demo')).toBe('12-03-demo')
-    expect(projectionPath('/d', '.specrune/tasks/archive/2026-12/foo')).toBe(
-      '/d/projections/foo.json',
+    expect(projectionSlug('.specrune/tasks/archive/2026-12/12-03-demo')).toBe(
+      'archive-2026-12-12-03-demo',
     )
+    expect(projectionPath('/d', '.specrune/tasks/archive/2026-12/foo')).toBe(
+      '/d/projections/archive-2026-12-foo.json',
+    )
+    // 活跃与归档同名：两个不同的文件。
+    expect(projectionSlug('.specrune/tasks/foo')).not.toBe(
+      projectionSlug('.specrune/tasks/archive/2026-12/foo'),
+    )
+  })
+
+  it('旧 basename slug 的投影仍能读（兼容旧文件）', async () => {
+    const value = projection()
+    // 手写一份旧命名的文件（只取最后一段）。
+    await mkdir(join(dataDir, 'projections'), { recursive: true })
+    await writeFile(join(dataDir, 'projections', '12-03-demo.json'), JSON.stringify(value), 'utf8')
+    const read = await readProjection(dataDir, '.specrune/tasks/archive/2026-12/12-03-demo')
+    expect(read?.cursor).toEqual(value.cursor)
+  })
+
+  it('saveProjection 写的是新 slug 的文件名（R1-3）', async () => {
+    const value = projection()
+    const archived = {
+      ...value,
+      task: { ...value.task, taskRef: '.specrune/tasks/archive/2026-12/12-03-demo' },
+    }
+    await saveProjection(dataDir, archived)
+    const files = await readdir(join(dataDir, 'projections'))
+    expect(files).toContain('archive-2026-12-12-03-demo.json')
+    expect(files).not.toContain('12-03-demo.json')
   })
 
   it('save → read 往返；读不到 / 坏文件都回 null', async () => {

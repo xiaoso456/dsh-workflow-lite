@@ -1,7 +1,6 @@
 /** `workflowFace`：选择器的行右侧（时间/标签/步数）——标准模式也要有时间（R3-5）。 */
-import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { zh, type LocaleKey } from '../../src/client/i18n.ts'
+import { type LocaleKey, zh } from '../../src/client/i18n.ts'
 import { workflowFace } from '../../src/client/ui/shell/switcherFace.tsx'
 
 const t = (key: LocaleKey): string => zh[key] ?? key
@@ -15,15 +14,30 @@ const entry = {
 
 describe('workflowFace', () => {
   it('标准模式右侧显示时间（不是 null）', () => {
-    const face = workflowFace(t, entry, { sort: 'recent', standard: true, colors: {}, now: Date.now() })
+    const face = workflowFace(t, entry, {
+      sort: 'recent',
+      standard: true,
+      colors: {},
+      now: Date.now(),
+    })
     expect(face.end).not.toBeNull()
     expect(String(face.end)).toMatch(/\d{2}:\d{2}|前|昨天/)
   })
 
   it('非标准 recent 也显示时间；其他排序显示步数', () => {
-    const recent = workflowFace(t, entry, { sort: 'recent', standard: false, colors: {}, now: Date.now() })
+    const recent = workflowFace(t, entry, {
+      sort: 'recent',
+      standard: false,
+      colors: {},
+      now: Date.now(),
+    })
     expect(recent.end).not.toBeNull()
-    const name = workflowFace(t, entry, { sort: 'name', standard: false, colors: {}, now: Date.now() })
+    const name = workflowFace(t, entry, {
+      sort: 'name',
+      standard: false,
+      colors: {},
+      now: Date.now(),
+    })
     expect(String(name.end)).toContain('6')
   })
 })

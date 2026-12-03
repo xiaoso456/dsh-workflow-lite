@@ -5,7 +5,7 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   clearSessionCache,
   parseWorkflowSteps,
@@ -810,6 +810,17 @@ describe('readTriggeredSteps', () => {
       expect(brief(await readTriggeredSteps(query, 'session-a'))).toEqual(sig('1.0'))
       // 复用子代理的会话 createdAt 早于本任务起点也要读——正确性优先，事件时间过滤旧步骤。
       expect(reads).toEqual(['session-a', 'session-old', 'session-new'])
+    })
+
+    it('maxAgeMs：0 时第二次重读会话；默认值复用缓存（需求 1）', async () => {
+      const readSession = vi.fn(async () => [call('specrune task create --title 演示任务')])
+      const query: SessionQueryLike = { readSession }
+      await readTriggeredSteps(query, 'session-a')
+      await readTriggeredSteps(query, 'session-a')
+      expect(readSession).toHaveBeenCalledTimes(1)
+      // ensure 传 3 秒 → 缓存过期后重读（这里用 0 模拟「一定过期」）。
+      await readTriggeredSteps(query, 'session-a', undefined, { maxAgeMs: 0 })
+      expect(readSession).toHaveBeenCalledTimes(2)
     })
 
     it('没有 time 的事件证明不了归属：不并入', async () => {

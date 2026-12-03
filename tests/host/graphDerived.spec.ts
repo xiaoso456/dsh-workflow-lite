@@ -12,7 +12,7 @@ import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
 import { runSpans } from '../../src/client/model/runSpans.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
-import { readProjection } from '../../src/host/projections.ts'
+import { readProjection, saveProjection } from '../../src/host/projections.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { dispatchRun } from '../../src/host/rpc/run.ts'
@@ -181,6 +181,38 @@ describe('graph/list', () => {
     ).value
     // 列表不逐任务读会话：没有实例时按 phase 回退（1 步），精确步数在打开图建实例后给出。
     expect(value.workflows.find((row) => row.name === '演示任务')?.nodeCount).toBe(1)
+  })
+
+  it('graph/list 无实例 + 有投影：nodeCount 用投影的步骤数（需求 3）', async () => {
+    const dataDir2 = await mkdtemp(join(tmpdir(), 'wl-projection-list-'))
+    try {
+      const task = followTask()
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      await saveProjection(dataDir2, {
+        task: task.fact,
+        cursor: { seq: 1, time: 1000 },
+        steps: [],
+        document: {
+          nodes: [
+            { id: '1.0', type: 'wfNode', position: { x: 0, y: 0 }, data: { prompt: 'a' } },
+            { id: '2.1', type: 'wfNode', position: { x: 0, y: 0 }, data: { prompt: 'b' } },
+            { id: '2.2', type: 'wfNode', position: { x: 0, y: 0 }, data: { prompt: 'c' } },
+          ],
+          edges: [],
+          viewport: { x: 0, y: 0, zoom: 1 },
+        },
+        savedAt: new Date().toISOString(),
+      })
+      const deps = makeDeps({ dataDir: () => dataDir2 })
+      const result = await dispatchGraph(deps, 'graph/list', {})
+      expect(result.ok).toBe(true)
+      const value = (
+        result as { ok: true; value: { workflows: { name: string; nodeCount: number }[] } }
+      ).value
+      expect(value.workflows.find((row) => row.name === '演示任务')?.nodeCount).toBe(3)
+    } finally {
+      await rm(dataDir2, { recursive: true, force: true })
+    }
   })
 
   it('派生图的步数按实际画出的图算（R1-2）', async () => {
@@ -1345,6 +1377,50 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
       await rm(dataDir, { recursive: true, force: true })
       await ensureDerived(deps, task.fact, 'viewer', { owner: false })
       expect(await readProjection(dataDir, task.fact.taskRef)).toBeNull()
+    } finally {
+      await rm(dataDir, { recursive: true, force: true })
+    }
+  })
+
+  it('fast path：会话没新事件时 ensureDerived 直接用投影的 document（需求 3）', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'wl-projection-fast-'))
+    try {
+      const task = followTask()
+      const sessionQuery = {
+        readSession: async () => [
+          {
+            type: 'tool/call',
+            time: 4000,
+            data: {
+              name: 'bash',
+              arguments: JSON.stringify({ command: 'specrune task create --title 演示任务' }),
+            },
+          },
+        ],
+        traceSession: async () => ({ descendants: [] }),
+      }
+      const deps = {
+        follow: { index: async () => ({ tasks: [task], byName: new Map([[task.name, task]]) }) },
+        derived,
+        dataDir: () => dataDir,
+        sessionQuery: () => sessionQuery,
+      }
+      await saveProjection(dataDir, {
+        task: task.fact,
+        cursor: { seq: 1, time: 4000 },
+        steps: [{ id: '2.1', title: '实现' }],
+        document: {
+          nodes: [
+            { id: '9.9', type: 'wfNode', position: { x: 0, y: 0 }, data: { prompt: '哨兵' } },
+          ],
+          edges: [],
+          viewport: { x: 0, y: 0, zoom: 1 },
+        },
+        savedAt: new Date().toISOString(),
+      })
+      const result = await ensureDerived(deps, task.fact, 'session-a', { owner: true })
+      // 走 fast path 才会用投影里的哨兵；慢路径会重算出真实图。
+      expect(result?.document.nodes.map((node) => node.id)).toEqual(['9.9'])
     } finally {
       await rm(dataDir, { recursive: true, force: true })
     }

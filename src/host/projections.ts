@@ -34,8 +34,19 @@ export interface DerivedProjection {
   savedAt: string
 }
 
-/** `taskRef` 归一成文件名：取最后一段（`12-03-xxx` / 归档任务名）。 */
+/**
+ * `taskRef` 归一成文件名：去掉 `.specrune/tasks/` 前缀（含 `archive/<YYYY-MM>/`），`/` → `-`。
+ * 归档任务与活跃任务同名时不再共用文件（`archive-2026-12-12-03-x` vs `12-03-x`）。
+ */
 export function projectionSlug(taskRef: string): string {
+  const match = /(?:^|\/)\.specrune\/tasks\/(.+)$/u.exec(taskRef)
+  const rel = match === null ? taskRef : (match[1] as string)
+  const slug = rel.replace(/[\\/]+/gu, '-').replace(/^-+|-+$/gu, '')
+  return slug === '' ? 'task' : slug
+}
+
+/** 旧版文件名（只取最后一段）：读不到新 slug 时回退它（兼容旧文件）。 */
+function legacySlug(taskRef: string): string {
   return basename(taskRef) || 'task'
 }
 
@@ -48,12 +59,9 @@ export function projectionPath(dataDir: string, taskRef: string): string {
  * 读一份投影；没有 / 读不出 / 形状不对都回 `null`（调用方按「没有投影」回退）。
  * 只校验最小的形状（document + cursor），字段细节由画布自己容错。
  */
-export async function readProjection(
-  dataDir: string,
-  taskRef: string,
-): Promise<DerivedProjection | null> {
+async function readProjectionAt(dataDir: string, slug: string): Promise<DerivedProjection | null> {
   try {
-    const text = await readFileText(projectionPath(dataDir, taskRef))
+    const text = await readFileText(join(dataDir, 'projections', `${slug}.json`))
     if (text === null) return null
     const parsed = JSON.parse(text) as Partial<DerivedProjection> | null
     if (typeof parsed !== 'object' || parsed === null) return null
@@ -66,6 +74,19 @@ export async function readProjection(
   } catch {
     return null
   }
+}
+
+/** 读投影：先试新 slug，读不到回退旧 basename（旧文件仍可秒开）。 */
+export async function readProjection(
+  dataDir: string,
+  taskRef: string,
+): Promise<DerivedProjection | null> {
+  const slug = projectionSlug(taskRef)
+  const found = await readProjectionAt(dataDir, slug)
+  if (found !== null) return found
+  const legacy = legacySlug(taskRef)
+  if (legacy === slug) return null
+  return readProjectionAt(dataDir, legacy)
 }
 
 /** 写一份投影（原子写：先写临时文件再 rename，读方不会读到半份）。 */

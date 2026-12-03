@@ -12,6 +12,7 @@ import type { TaskFact } from '../../src/host/deriveGraph.ts'
 import type { FollowTask } from '../../src/host/followTasks.ts'
 import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
 import {
+  ensureDerived,
   followPatch,
   registerSpecruneFollow,
   type SpecruneTaskServiceLike,
@@ -72,11 +73,13 @@ const fire = (
   env: { service: { listeners: ((task: TaskFact | null, sessionId: string) => void)[] } },
   task: TaskFact | null,
   sessionId = 'session-a',
+  options: { keepCache?: boolean } = {},
 ): void => {
   const listener = env.service.listeners[0]
   if (listener === undefined) throw new Error('没有订阅者')
   // 测试的 mock 每次 fire 换新事件：清会话缓存，模拟「下一轮读到新日志」。
-  clearSessionCache()
+  // `keepCache` 保留缓存——TTL 类用例要它，否则清缓存会让任何 TTL 都「重读」，变异锁不住。
+  if (options.keepCache !== true) clearSessionCache()
   listener(task, sessionId)
 }
 
@@ -151,6 +154,8 @@ describe('registerSpecruneFollow', () => {
       childWrites?: Record<string, string[]>
       /** 主会话派发的子代理工具名（插在 `task start` 之后）。 */
       dispatches?: string[]
+      /** 投影缓存目录：给了才写投影（TTL 覆盖用例用）。 */
+      dataDir?: string
     } = {},
   ) => {
     const derived = new DerivedRuns()
@@ -172,6 +177,8 @@ describe('registerSpecruneFollow', () => {
     const warnings: string[] = []
     /** 会话里已经触发过的步骤（追加式：模拟同 phase 内推进）。 */
     const fired: string[] = [...(options.fired ?? ['1.1'])]
+    /** 主会话事件缓存：`setStep` 会清空它，模拟「下一轮读到新事件」。 */
+    let mainEvents: unknown[] | null = null
     const reads: number[] = []
     let injectNames: string[] = []
     let handler: ((inner: Context) => void) | undefined
@@ -198,11 +205,11 @@ describe('registerSpecruneFollow', () => {
     registerSpecruneFollow(ctx, {
       derived,
       follow: port,
+      ...(options.dataDir === undefined ? {} : { dataDir: () => options.dataDir as string }),
       sessionQuery: () => {
         // 事件时间递增：P0-3 的「证据新旧」判定需要 at。
         let clock = 1000
         /** 主会话的事件只生成一次：多次 readSession 必须读到同一份（时间不能变）。 */
-        let mainEvents: unknown[] | null = null
         const nextTime = (): number => {
           clock += 1000
           return clock
@@ -294,7 +301,10 @@ describe('registerSpecruneFollow', () => {
       injectNames,
       effects,
       setStep: (next: string | null) => {
-        if (next !== null) fired.push(next)
+        if (next === null) return
+        fired.push(next)
+        // 会话新增事件：下次 readSession 生成新的事件列表（TTL 用例要它）。
+        mainEvents = null
       },
       setFollowTask: (next: FollowTask) => {
         currentTask = next
@@ -751,6 +761,120 @@ describe('registerSpecruneFollow', () => {
     await flush()
     // 旧签名已清，首次 apply 生效；否则新实例停在全 pending。
     expect(nodesOf(env.derived, '演示任务')['1.1']).toBe('running')
+  })
+
+  it('ensure 传 ENSURE_CACHE_MS（3 秒）：间隔 4 秒会重读会话（R1-1）', async () => {
+    const env = make({ fired: ['2.1'], steps: SPECRUNE_STEPS })
+    const base = 1_800_000_000_000
+    const now = vi.spyOn(Date, 'now').mockReturnValue(base)
+    try {
+      // `keepCache`：不清缓存，让 TTL 真正起作用（否则清缓存后任何 TTL 都会重读，变异锁不住）。
+      fire(env, taskFact(), 'session-a', { keepCache: true })
+      await flush()
+      await flush()
+      const first = env.reads.length
+      // 推进 4 秒：>3 秒（ensure 的 TTL）、<5 分钟（默认 TTL）——只有 ensure 真的传了 3 秒，
+      // 第二次才会重新 `readSession`（去掉全部透传 → 5 分钟缓存命中 → 不重读 → 红）。
+      now.mockReturnValue(base + 4_000)
+      fire(env, taskFact(), 'session-a', { keepCache: true })
+      await flush()
+      await flush()
+      expect(env.reads.length).toBeGreaterThan(first)
+    } finally {
+      now.mockRestore()
+    }
+  })
+
+  it('ensure 的 TTL 覆盖新事件：4 秒后新增步骤必须进 document（R1-1 单点覆盖）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-ensure-ttl-'))
+    try {
+      const env = make({ fired: ['1.1'], dataDir: dir })
+      const base = 1_800_000_000_000
+      const now = vi.spyOn(Date, 'now').mockReturnValue(base)
+      try {
+        // 第一次：cursor 写进投影（1.1）。
+        fire(env, taskFact(), 'session-a', { keepCache: true })
+        await flush()
+        await flush()
+        // 推进 4 秒（>3 秒 ensure TTL、<5 分钟默认 TTL），会话新增 2.1。
+        now.mockReturnValue(base + 4_000)
+        env.setStep('2.1')
+        fire(env, taskFact(), 'session-a', { keepCache: true })
+        await flush()
+        await flush()
+        const view = env.derived.view(derivedId('演示任务'))
+        // 任一处透传回退成默认 5 分钟，新事件都读不到 → 2.1 缺失 → 红。
+        expect(view?.document.nodes.map((node) => node.id)).toContain('2.1')
+      } finally {
+        now.mockRestore()
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('ensureDerived 的 3 秒 TTL：4 秒后新增步骤必须进 document（杀单点回退，R1-1）', async () => {
+    // 直接调 `ensureDerived`（不走 `make` 的 fire）：投影 + 游标 + 触发集合三条读取路径
+    // 都必须用 `ENSURE_CACHE_MS`，任一处回退成默认 5 分钟，第二次就拿不到新步骤。
+    const dir = await mkdtemp(join(tmpdir(), 'wl-ensure-ttl-direct-'))
+    try {
+      const task = taskFact()
+      const steps = ['1.0', '1.1', '1.4', '2.1'].map((id) => ({ id, title: id, prompt: '' }))
+      const one = followTask({ steps })
+      const follow = {
+        index: async () => ({ tasks: [one], byName: new Map([[one.name, one]]) }),
+      }
+      let fired = ['1.1']
+      let events: unknown[] | null = null
+      const query = {
+        readSession: async () => {
+          if (events !== null) return events
+          events = [
+            {
+              type: 'tool/call',
+              time: 1000,
+              data: {
+                name: 'bash',
+                arguments: JSON.stringify({ command: 'specrune task create --title 演示任务' }),
+              },
+            },
+            ...fired.map((step, index) => ({
+              type: 'tool/call',
+              time: 2000 + index,
+              data: {
+                name: 'bash',
+                arguments: JSON.stringify({
+                  command: `specrune context --mode phase --step ${step}`,
+                }),
+              },
+            })),
+          ]
+          return events
+        },
+        traceSession: async () => ({ descendants: [] }),
+      }
+      const deps = {
+        follow,
+        derived: new DerivedRuns(),
+        sessionQuery: () => query,
+        dataDir: () => dir,
+      }
+      const base = 1_800_000_000_000
+      const now = vi.spyOn(Date, 'now').mockReturnValue(base)
+      try {
+        await ensureDerived(deps as never, task, 'session-a', { owner: true })
+        // 推进 4 秒（>3 秒 ensure TTL、<5 分钟默认 TTL），会话新增 2.1。
+        now.mockReturnValue(base + 4_000)
+        fired = ['1.1', '2.1']
+        events = null
+        const second = await ensureDerived(deps as never, task, 'session-a', { owner: true })
+        expect(second?.document.nodes.map((node) => node.id)).toContain('2.1')
+      } finally {
+        now.mockRestore()
+      }
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('任务切换：清理这个会话之前跟的旧实例（P1-5 / R1-4）', async () => {

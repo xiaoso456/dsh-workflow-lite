@@ -39,6 +39,9 @@ import {
   type TriggeredStep,
 } from './workflowSteps.ts'
 
+/** ensure 路径的会话缓存上限（毫秒）：assemble 每轮一次，3 秒覆盖同轮多次调用、跨轮必重读。 */
+export const ENSURE_CACHE_MS = 3_000
+
 /** `specrune-task` 服务的最小面（同进程服务，不是 import 对方的代码）。 */
 export interface SpecruneTaskServiceLike {
   currentTask(sessionId: string): Promise<TaskFact | null>
@@ -191,7 +194,7 @@ export async function ensureDerived(
   let cachedSteps: ShownStep[] | null = null
   let cachedDocument: WorkflowDocument | null = null
   if (projection !== null) {
-    const cursor = await readSessionCursor(query, session, task.taskDir)
+    const cursor = await readSessionCursor(query, session, task.taskDir, ENSURE_CACHE_MS)
     if (
       cursor !== null &&
       cursor.seq === projection.cursor.seq &&
@@ -220,7 +223,7 @@ export async function ensureDerived(
       deps.derived.claimSession(follow.name, session)
     }
     // 状态仍按缓存的会话日志推（`readCurrentStepAt` 走 readSessionLog 的缓存）。
-    const step = await readCurrentStepAt(query, session, task.taskDir)
+    const step = await readCurrentStepAt(query, session, task.taskDir, ENSURE_CACHE_MS)
     const ids = steps.map((entry) => entry.id)
     const ownStep = step !== null && ids.includes(step.id) ? step : null
     const current = ownStep?.id ?? phaseStep(ids, task.phase)
@@ -228,11 +231,13 @@ export async function ensureDerived(
     if (patch !== null) deps.derived.apply(follow.name, patch)
     return { name: follow.name, document, follow, steps }
   }
-  const triggered = await readTriggeredSteps(query, session, task.taskDir)
+  const triggered = await readTriggeredSteps(query, session, task.taskDir, {
+    maxAgeMs: ENSURE_CACHE_MS,
+  })
   const base = shownSteps(follow.steps, triggered, task.phase)
   const [step, active] = await Promise.all([
-    readCurrentStepAt(query, session, task.taskDir),
-    subagentActive(query, session, undefined, task.taskDir),
+    readCurrentStepAt(query, session, task.taskDir, ENSURE_CACHE_MS),
+    subagentActive(query, session, undefined, task.taskDir, ENSURE_CACHE_MS),
   ])
   const ids = base.map((entry) => entry.id)
   const ownStep = step !== null && ids.includes(step.id) ? step : null
@@ -267,7 +272,7 @@ export async function ensureDerived(
   // 投影缓存：这次算完的图 + 主会话游标，`graph/load` 打开历史图时直接读（不调 readSession，J）。
   // **只 owner 写**：viewer（`run/latest`/`graph/load`）用别的会话重算会覆盖 owner 的历史投影（R1-1）。
   if (options.owner === true && deps.dataDir !== undefined) {
-    const cursor = await readSessionCursor(query, session, task.taskDir)
+    const cursor = await readSessionCursor(query, session, task.taskDir, ENSURE_CACHE_MS)
     if (cursor !== null) {
       await saveProjection(deps.dataDir(), {
         task,
