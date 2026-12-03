@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 展示画布上的一张触发卡片：和步骤卡同高的双行条。
  *
  * - 左边触发源的图标块；有还没看过的失败时右上角亮红点，悬停看是哪几次（{@link UnseenFailures}，和编辑画布同一个）；
- * - 上行名字，排着队时右边挂一个排队胶囊（沙漏 + 数字，{@link QueueMark}）；悬停名字看全名和怎么触发；
+ * - 上行名字，排着队时行尾挂一张取号小票、不止一个时右下角写 ×N（{@link QueueMark} 的小脸）；悬停名字看全名和怎么触发；
  * - 下行「● 状态 · 说明」：状态字和编辑画布的状态小标同一套口径，说明是下一次 / 上次检查 / 启动时刻 / 出错原因
  *   （{@link triggerCardStatus}），出了问题、停着等人处理时说明跟着状态色；截断了悬停看全。
  *
@@ -77,7 +77,13 @@ export const ShowTrigger = memo(function ShowTrigger(props: {
           <span className={face.title} data-wl-tip={`${title} · ${brief}`}>
             {title}
           </span>
-          <QueueMark t={t} count={status.queued} chip testId="wl-show-trigger-queued" />
+          <QueueMark
+            t={t}
+            count={status.queued}
+            face
+            className={css.triggerQueue}
+            testId="wl-show-trigger-queued"
+          />
         </div>
         <div
           className={cx(css.triggerState, toneCss.tone)}

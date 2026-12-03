@@ -535,11 +535,21 @@ describe('试运行断行、速览、问题提示与下拉标记', () => {
       queued: 3,
       problem: '排队时说明照写',
     })
-    // 排队是名字那行的胶囊：沙漏 + 数字（悬停写全），不占「● 状态 · 说明」那一行。
+    // 排队是名字那行行尾的取号小票：右下角 ×N（悬停写全），不占「● 状态 · 说明」那一行。
     expect(queuedHtml).toContain('data-testid="wl-show-trigger-queued"')
     expect(queuedHtml).toContain('3 个在排队，等待上次执行结束')
+    expect(queuedHtml).toContain('×3')
     expect(queuedHtml).not.toContain('排队 3 个')
     expect(queuedHtml).toContain('排队时说明照写')
+    // 只排着一个：只有小票，不写 ×1。
+    const oneHtml = renderShow(listenNode, {
+      node: 'watch',
+      enabled: true,
+      state: 'listening',
+      queued: 1,
+    })
+    expect(oneHtml).toContain('1 个在排队，等待上次执行结束')
+    expect(oneHtml).not.toContain('×1')
     expect(renderShow(listenNode, { node: 'watch', enabled: true, state: 'listening' })).toMatch(
       /data-testid="wl-show-trigger-queued" hidden=""|hidden=""[^>]*data-testid="wl-show-trigger-queued"/,
     )

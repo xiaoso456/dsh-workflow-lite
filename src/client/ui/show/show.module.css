@@ -581,6 +581,11 @@ path.line[data-lit="true"] {
   line-height: 16px;
 }
 
+/* 取号小票 20 高，上下各伸出 2px：这一行仍是 16 高，排上队、排完时字不跳。 */
+.triggerQueue {
+  margin-block: -2px;
+}
+
 .triggerState {
   display: flex;
   gap: 5px;
