@@ -6,7 +6,8 @@
  * - 下行「● 状态 · 说明」：状态字和编辑画布的状态小标同一套口径，说明是下一次 / 上次检查 / 启动时刻 / 出错原因
  *   （{@link triggerCardStatus}），出了问题、停着等人处理时说明跟着状态色；截断了悬停看全。
  *
- * 模板视图从 {@link useTriggerEnv} 读本机现场；实例视图没有现场，状态回退为开关快照（开着 / 关着）、没有说明。
+ * 模板视图从 {@link useTriggerEnv} 读本机现场；实例视图没有现场，状态回退为开关快照（开着 / 关着）、没有说明（{@link showTriggerStatus}）。
+ * 多了排到流程上方时外面还有一框（ShowTriggerBand），卡片本身不变。
  * 状态、个数跟着轮询变时只换字和属性，不插拔元素。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowTrigger
@@ -16,12 +17,7 @@ import { memo } from 'react'
 import type { TriggerNode, WorkflowEntry } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
 import type { ShowTrigger as TriggerBox } from '../../model/showLayout.ts'
-import {
-  presentTriggerSource,
-  sourceFace,
-  sourceText,
-  triggerCardStatus,
-} from '../../model/triggerText.ts'
+import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import face from '../faces/card.module.css'
 import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
@@ -33,6 +29,7 @@ import { UnseenFailures } from '../trigger/UnseenFailures.tsx'
 import css from './show.module.css'
 import { type EnterOffset, placed } from './showHover.ts'
 import { nodeTitle } from './showText.ts'
+import { showTriggerStatus } from './triggerStatus.ts'
 
 export const ShowTrigger = memo(function ShowTrigger(props: {
   t: T
@@ -45,10 +42,7 @@ export const ShowTrigger = memo(function ShowTrigger(props: {
   const env = useTriggerEnv()
   const view = env?.triggers.view(box.id)
   const on = node.data.enabled === true
-  const status = triggerCardStatus(t, sourceFace(node.data.source), view, {
-    hasEnv: env !== null,
-    enabled: on,
-  })
+  const status = showTriggerStatus(t, env, node)
   const title = nodeTitle(node, null)
   const brief = sourceText(t, presentTriggerSource(node.data.source, props.workflows))
   const fullState = status.note === '' ? status.badge : `${status.badge} · ${status.note}`

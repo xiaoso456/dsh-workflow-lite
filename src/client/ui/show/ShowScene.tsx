@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 展示画布上画的东西：流程线与回边（换排的大回环断开画）、入口、触发标签、步骤块、停靠条、
+ * dsh-workflow-lite — 展示画布上画的东西：流程线与回边（换排的大回环断开画）、入口、触发卡（多了框在流程上方）、步骤块、停靠条、
  * 看板展台、悬停时的虚线。线和编辑画布同一副样子：实心箭头，活起来（悬停、实例里通往正在执行的步骤）时
  * 描粗、垫光晕、跑光带。
  *
@@ -37,6 +37,7 @@ import { ShowLineMark } from './ShowLineMark.tsx'
 import { ShowLink } from './ShowLink.tsx'
 import { ShowStep } from './ShowStep.tsx'
 import { ShowTrigger } from './ShowTrigger.tsx'
+import { ShowTriggerBand } from './ShowTriggerBand.tsx'
 import css from './show.module.css'
 import { NO_HOVER, type ShowHover } from './showHover.ts'
 import { chipText } from './showText.ts'
@@ -236,6 +237,15 @@ const Scene = memo(function Scene(
   const linkSlots = useSlots(layout.links)
   const dockSlots = useSlots(layout.docks)
   const triggerSlots = useSlots(layout.triggers)
+  /** 顶带框上数各状态几个用的触发卡（图不变时保持同一个数组，框不跟着悬停重渲染）。 */
+  const triggerNodes = useMemo(
+    () =>
+      layout.triggers.flatMap((box) => {
+        const node = byId.get(box.id)
+        return node !== undefined && isTrigger(node) ? [node] : []
+      }),
+    [byId, layout.triggers],
+  )
   /** 一条不断开的线。`old` 是它换布局之前的路径；`leaving` 是新布局里已经没有、只为演完收回去才留着的。 */
   const drawLine = (
     line: ShowLine,
@@ -317,6 +327,9 @@ const Scene = memo(function Scene(
             />
           ),
         )}
+        {layout.triggerBand !== null && layout.triggerBand.feed !== '' && (
+          <path className={css.feed} d={layout.triggerBand.feed} />
+        )}
         {layout.entries.map((entry) => (
           <g key={entry.step} className={css.entry}>
             <line x1={entry.x + 5} y1={entry.y} x2={entry.x + SHOW_GEO.entry} y2={entry.y} />
@@ -380,9 +393,13 @@ const Scene = memo(function Scene(
         )
       })}
 
+      {layout.triggerBand !== null && (
+        <ShowTriggerBand t={t} box={layout.triggerBand.box} nodes={triggerNodes} />
+      )}
+
       {layout.wide !== null && (
         <div
-          className={css.wideBox}
+          className={css.groupBox}
           style={{
             transform: `translate(${layout.wide.x}px, ${layout.wide.y}px)`,
             width: layout.wide.w,
@@ -390,7 +407,7 @@ const Scene = memo(function Scene(
           }}
           data-testid="wl-show-wide"
         >
-          <span className={css.wideLabel}>{t('show.wide')}</span>
+          <span className={css.groupLabel}>{t('show.wide')}</span>
         </div>
       )}
 

@@ -521,10 +521,12 @@ path.line[data-lit="true"] {
 }
 
 /*
- * 「全流程」：没有哪一步专门读写的停靠条框在一起，停在第一步上方最外面；框顶写一次「全流程」（压在虚线上）。
+ * 成组的虚线框，框顶压着一行小字：
+ * - 「全流程」：没有哪一步专门读写的停靠条框在一起，停在第一步上方最外面；
+ * - 「触发 N」：触发卡多了排到流程上方，框住它们，小字后面跟着各状态几个。
  * 框只是个记号：不接鼠标，跟着排版挪（transform），进场时和线一起淡入。
  */
-.wideBox {
+.groupBox {
   position: absolute;
   top: 0;
   left: 0;
@@ -537,16 +539,38 @@ path.line[data-lit="true"] {
     opacity 320ms var(--wl-ease-out) 160ms;
 }
 
-.wideLabel {
+.groupLabel {
   position: absolute;
   top: -8px;
   left: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
   padding: 0 5px;
   background: var(--wl-canvas);
   color: var(--wl-text-3);
   font-size: var(--wl-fs-micro);
   line-height: 14px;
   white-space: nowrap;
+}
+
+/* 「触发 N」后面各状态几个：一直挂着，个数为 0 的藏起来（轮询时只改字和属性，不插拔元素）。 */
+.bandCount {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bandCount[data-none] {
+  display: none;
+}
+
+.bandDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
 }
 
 /*
@@ -872,7 +896,7 @@ path.line[data-lit="true"] {
  * 它们自己的位置过渡（transform）同理要关掉，否则会从旧的画布坐标慢慢滑到新坐标，一路相对线和卡片漂移。
  */
 .scene:is([data-lines="retract"], [data-lines="hold"])
-:is(.cut, .feed, .entry, .chip, .wideBox, .streakLayer) {
+:is(.cut, .feed, .entry, .chip, .groupBox, .streakLayer) {
   opacity: 0;
   transition: none;
 }
@@ -921,7 +945,7 @@ path.line[data-lit="true"] {
   .numEdge,
   .peek,
   .step,
-  .wideBox {
+  .groupBox {
     animation: none;
     transition: none;
   }

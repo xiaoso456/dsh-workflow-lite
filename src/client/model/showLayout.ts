@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 展示模式的布局：步骤排成骨架，其余的停在步骤上下，看板在流程下面摆成展台。
  *
- * - 位置：从左往右一个个位置，先是「全流程」框、触发卡（有才占），再是一列列步骤。列按执行先后（回边不算，
+ * - 位置：从左往右一个个位置，先是「全流程」框、触发卡（有才占；多了排到流程上方，见 showTriggers），再是一列列步骤。列按执行先后（回边不算，
  *   即执行批次），同一列按编辑画布上的上下顺序排；每一步尽量和它的前置齐平（直线最多），
  *   同一列里放不下时按顺序上下让开，挪动的总量最小。相邻两列之间的线挂着条件签时，那道空隙按签放宽
  *   （折行后各排同一位置一样宽，上下仍对齐）。
@@ -56,10 +56,20 @@ import {
 } from './showLanes.ts'
 import { curve, leadPath, orthPath, type Pt, polyLength } from './showPaths.ts'
 import { placeStage } from './showStage.ts'
+import {
+  bandTriggers,
+  planTriggers,
+  type ShowTrigger,
+  type ShowTriggerBand,
+  sideTriggers,
+  type TriggerPlan,
+  triggerStackH,
+} from './showTriggers.ts'
 import { type WhenKind, whenKind } from './whenKind.ts'
 
 export type { ShowCut } from './showCuts.ts'
 export { type Box, SHOW_GEO } from './showGeo.ts'
+export type { ShowTrigger, ShowTriggerBand } from './showTriggers.ts'
 
 // ─────────────────────────────────────────────────────────────
 // 显示哪些类型
@@ -140,12 +150,6 @@ export interface ShowBoard extends Box {
   frameY: number
 }
 
-export interface ShowTrigger extends Box {
-  id: string
-  /** 连到第一步入口的线。 */
-  feed: string
-}
-
 export interface ShowEntry {
   step: string
   /** 圆心。 */
@@ -195,6 +199,8 @@ export interface ShowLayout {
   docks: ShowDock[]
   boards: ShowBoard[]
   triggers: ShowTrigger[]
+  /** 触发卡排到流程上方时框住它们的那一框和整组的线；排在左边一列时是 `null`。 */
+  triggerBand: ShowTriggerBand | null
   entries: ShowEntry[]
   lines: ShowLine[]
   links: ShowLink[]
@@ -242,8 +248,10 @@ interface Skeleton {
   top: Map<string, number>
   tileH: number
   slots: Slot[]
-  /** 步骤列之前有几个位置（「全流程」、触发）。 */
+  /** 步骤列之前有几个位置（「全流程」、排在左边一列的触发）。 */
   lead: number
+  /** 触发卡怎么摆；没有触发卡是 `null`。 */
+  triggers: TriggerPlan | null
   /** 每个位置占的上下范围（骨架坐标），线绕开它们。 */
   spans: (readonly [number, number])[][]
   /** 看板自己没选外观时按哪种画（悬停虚线接到它画出来的边上）。 */
@@ -357,30 +365,44 @@ function skeleton(
   }
   const top = new Map(order.map((id) => [id, (center.get(id) ?? 0) - tileH / 2]))
 
-  // 「全流程」框底和第一步的底齐平（高了往上长），触发卡围着第一步的中线。
+  // 「全流程」框底和第一步的底齐平（高了往上长）；触发卡对着第一步的中线（摆法见 showTriggers）。
   const headTop = top.get(first) ?? 0
+  const columnSpans = columns.map((ids) =>
+    ids.map((id) => {
+      const y = top.get(id) ?? 0
+      return [y - aboveH(id), y + tileH + belowH(id)] as const
+    }),
+  )
+  const wideSpan =
+    wide === null
+      ? null
+      : ([headTop + tileH - (wide.height + G.groupPad), headTop + tileH] as const)
+  const flowSpans = [...columnSpans.flat(), ...(wideSpan === null ? [] : [wideSpan])]
+  const triggers =
+    sorted.triggers.length === 0
+      ? null
+      : planTriggers(
+          sorted.triggers.length,
+          {
+            top: Math.min(...flowSpans.map((span) => span[0])),
+            bottom: Math.max(...flowSpans.map((span) => span[1])),
+          },
+          headTop + tileH / 2,
+        )
   const slots: Slot[] = []
   const spans: (readonly [number, number])[][] = []
-  if (wide !== null) {
+  if (wideSpan !== null) {
     slots.push({ kind: 'wide', width: G.stepW })
-    const h = wide.height + G.groupPad
-    spans.push([[headTop + tileH - h, headTop + tileH]])
+    spans.push([wideSpan])
   }
-  if (sorted.triggers.length > 0) {
+  if (triggers?.kind === 'side') {
     slots.push({ kind: 'trigger', width: G.triggerW })
-    const total = triggerStackH(sorted.triggers.length)
-    const mid = headTop + tileH / 2
-    spans.push([[mid - total / 2, mid + total / 2]])
+    spans.push([[triggers.top, triggers.top + triggerStackH(sorted.triggers.length)]])
   }
   const lead = slots.length
-  columns.forEach((ids, c) => {
+  columns.forEach((_, c) => {
     slots.push({ kind: 'column', column: c, width: G.stepW })
-    spans.push(
-      ids.map((id) => {
-        const y = top.get(id) ?? 0
-        return [y - aboveH(id), y + tileH + belowH(id)] as const
-      }),
-    )
+    spans.push(columnSpans[c] ?? [])
   })
   return {
     order,
@@ -396,13 +418,11 @@ function skeleton(
     tileH,
     slots,
     lead,
+    triggers,
     spans,
     look,
   }
 }
-
-const triggerStackH = (count: number): number =>
-  count * SHOW_GEO.triggerH + (count - 1) * SHOW_GEO.triggerGap
 
 /**
  * 按顺序排的一列，每个想放在 `want`，相邻两个之间至少隔 `gaps[i]`：在不改顺序的前提下离想放的位置总体最近
@@ -866,7 +886,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   }
   const head = steps[0] as ShowStep
 
-  // 4. 「全流程」框、触发卡、入口。
+  // 4. 「全流程」框、排在左边一列的触发卡、入口。
   let wide: Box | null = null
   const wideSlot = sk.slots.findIndex((slot) => slot.kind === 'wide')
   if (sk.wide !== null && wideSlot >= 0) {
@@ -887,30 +907,14 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     .filter((step) => step.entry)
     .map((step) => ({ step: step.id, x: step.x - G.entry, y: step.y + step.h / 2 }))
   for (const entry of entries) extent.add(entry.x - 8, entry.y - 8, 16, 16)
-  const triggers: ShowTrigger[] = []
+  const first = entries[0]
+  const into: Pt | undefined = first === undefined ? undefined : [first.x, first.y]
+  let triggers: ShowTrigger[] = []
   const triggerSlot = sk.slots.findIndex((slot) => slot.kind === 'trigger')
-  const into = entries[0]
-  if (triggerSlot >= 0) {
-    const ids = sk.sorted.triggers
-    const x = xOf(triggerSlot)
-    const w = slotW(triggerSlot)
-    const top = head.y + head.h / 2 - triggerStackH(ids.length) / 2
-    ids.forEach((id, i) => {
-      const y = top + i * (G.triggerH + G.triggerGap)
-      const cy = y + G.triggerH / 2
-      const mx = x + w + 12
-      const feed =
-        into === undefined
-          ? ''
-          : orthPath([
-              [x + w, cy],
-              [mx, cy],
-              [mx, into.y],
-              [into.x - 5, into.y],
-            ])
-      triggers.push({ id, x, y, w, h: G.triggerH, feed })
-      extent.add(x, y, w, G.triggerH)
-    })
+  if (sk.triggers?.kind === 'side' && triggerSlot >= 0) {
+    const top = sk.triggers.top + shiftOf(triggerSlot)
+    triggers = sideTriggers(sk.sorted.triggers, xOf(triggerSlot), slotW(triggerSlot), top, into)
+    for (const box of triggers) extent.add(box.x, box.y, box.w, box.h)
   }
 
   // 5. 线：横段换成画布上的高度，补上路径和小字。
@@ -1033,7 +1037,18 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     })
   }
 
-  // 6. 展台：流程下面，一排不超过流程宽。
+  // 6. 触发卡多了：流程（连同线和小字）都摆好了，排到它上方。
+  let triggerBand: ShowTriggerBand | null = null
+  if (sk.triggers?.kind === 'band') {
+    const placed = bandTriggers(sk.sorted.triggers, extent.box(), into)
+    triggers = placed.triggers
+    triggerBand = placed.band
+    const box = placed.band.box
+    // 框顶压着「触发」几个字，往上多算一点。
+    extent.add(box.x, box.y - 8, box.w, box.h + 8)
+  }
+
+  // 7. 展台：流程下面，一排不超过流程宽。
   const flowW = (colX[widest - 1] ?? 0) + colW(widest - 1)
   const boards = placeStage(
     [...sk.sorted.boards].sort(
@@ -1052,6 +1067,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     docks,
     boards,
     triggers,
+    triggerBand,
     entries,
     lines,
     links: hoverLinks(sk, docks, boards, stepOf),
@@ -1179,6 +1195,7 @@ const EMPTY: ShowLayout = {
   docks: [],
   boards: [],
   triggers: [],
+  triggerBand: null,
   entries: [],
   lines: [],
   links: [],

@@ -721,3 +721,98 @@ describe('展台、断线标签避让、排一列与缓存', () => {
     ).not.toBe(first)
   })
 })
+
+describe('展示布局：触发卡一列与顶带', () => {
+  const trigger = (id: string): WorkflowNode => ({
+    id,
+    type: 'wfTrigger',
+    position: { x: 0, y: 0 },
+    data: { source: { kind: 'schedule', schedule: { kind: 'every', seconds: 3600 } } },
+  })
+  const triggers = (n: number) => Array.from({ length: n }, (_, i) => trigger(`t${i}`))
+  const line = (more: WorkflowNode[] = [], extra: WorkflowEdge[] = []) =>
+    doc([step('a'), step('b'), step('c'), ...more], [edge('a', 'b'), edge('b', 'c'), ...extra])
+  /** 第一步上方叠一摞读的资料（名字长，一条一排），骨架就高了。 */
+  const reads = (n: number) => Array.from({ length: n }, (_, i) => resource(`longresource${i}`))
+  const readEdges = (n: number) => reads(n).map((r) => edge(r.id, 'a'))
+  const flowTop = (out: ShowLayout) =>
+    Math.min(
+      ...[...out.steps, ...out.docks].map((box) => box.y),
+      ...out.lines.map((l) => laneOf(l.path)),
+    )
+  const overlap = (p: { x: number; y: number; w: number; h: number }, q: typeof p) =>
+    p.x < q.x + q.w && q.x < p.x + p.w && p.y < q.y + q.h && q.y < p.y + p.h
+
+  it('骨架矮时 4 张以内照旧在第一步左边一列，各自连线', () => {
+    const out = layout(line(triggers(4)))
+    const first = out.steps[0]!
+    expect(out.triggerBand).toBeNull()
+    expect(out.triggers).toHaveLength(4)
+    for (const box of out.triggers) {
+      expect(box.x + box.w + SHOW_GEO.colGap).toBe(first.x)
+      expect(box.feed).not.toBe('')
+    }
+    // 围着第一步的中线
+    const top = out.triggers[0]!.y
+    const bottom = out.triggers.at(-1)!.y + SHOW_GEO.triggerH
+    expect((top + bottom) / 2).toBeCloseTo(center(first), 5)
+  })
+
+  it('再多就排到流程上方：带宽跟流程、一根线落到入口、不压流程', () => {
+    const out = layout(line(triggers(5)))
+    const band = out.triggerBand!
+    expect(band).not.toBeNull()
+    expect(out.triggers.every((box) => box.feed === '')).toBe(true)
+    // 骨架里不再给触发卡留位置：第一步还在最左边
+    expect(out.steps[0]!.x).toBe(0)
+    // 三步宽的流程放得下三列：5 张排成 3 + 2
+    expect(new Set(out.triggers.map((box) => box.y)).size).toBe(2)
+    expect(new Set(out.triggers.map((box) => box.x)).size).toBe(3)
+    for (const [i, box] of out.triggers.entries()) {
+      expect(box.x).toBeGreaterThanOrEqual(band.box.x)
+      expect(box.x + box.w).toBeLessThanOrEqual(band.box.x + band.box.w)
+      expect(box.y).toBeGreaterThanOrEqual(band.box.y)
+      expect(box.y + box.h).toBeLessThanOrEqual(band.box.y + band.box.h)
+      for (const other of out.triggers.slice(i + 1)) expect(overlap(box, other)).toBe(false)
+    }
+    expect(band.box.x + band.box.w).toBeLessThanOrEqual(out.steps.at(-1)!.x + SHOW_GEO.stepW)
+    expect(band.box.y + band.box.h + SHOW_GEO.bandOff).toBeLessThanOrEqual(flowTop(out))
+    // 线从框底落下，停在入口左边
+    const entry = out.entries[0]!
+    const pts = [...band.feed.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [
+      Number(m[1]),
+      Number(m[2]),
+    ])
+    expect(pts[0]![1]).toBe(band.box.y + band.box.h)
+    expect(pts.at(-1)).toEqual([entry.x - 5, entry.y])
+    // 整张图的范围包住框（连同框顶的小字）
+    expect(out.bounds.y).toBeLessThanOrEqual(band.box.y - 8)
+  })
+
+  it('骨架本身够高时多几张也留在左边，整列在骨架上下沿之间、不加高度', () => {
+    const tall = layout(line([...reads(7), ...triggers(5)], readEdges(7)))
+    expect(tall.triggerBand).toBeNull()
+    const top = Math.min(...tall.docks.map((d) => d.y), ...tall.steps.map((s) => s.y))
+    const bottom = Math.max(...tall.steps.map((s) => s.y + s.h))
+    expect(tall.triggers[0]!.y).toBeGreaterThanOrEqual(top)
+    expect(tall.triggers.at(-1)!.y + SHOW_GEO.triggerH).toBeLessThanOrEqual(bottom)
+
+    // 比骨架还高就上去
+    const more = layout(line([...reads(7), ...triggers(8)], readEdges(7)))
+    expect(more.triggerBand).not.toBeNull()
+    expect(more.triggerBand!.box.y + more.triggerBand!.box.h).toBeLessThan(
+      Math.min(...more.docks.map((d) => d.y)),
+    )
+  })
+
+  it('有「全流程」框时，落下的线走在框和第一步之间，带子压在框上方', () => {
+    const out = layout(line([resource('loose'), ...triggers(6)]))
+    const wide = out.wide!
+    const band = out.triggerBand!
+    const first = out.steps[0]!
+    const dropX = Number(/^M(-?[\d.]+)/.exec(band.feed)?.[1])
+    expect(dropX).toBeGreaterThan(wide.x + wide.w)
+    expect(dropX).toBeLessThan(first.x)
+    expect(band.box.y + band.box.h).toBeLessThan(wide.y - 8)
+  })
+})

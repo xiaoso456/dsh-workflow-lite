@@ -46,6 +46,16 @@ export const SHOW_GEO = {
   triggerW: 200,
   triggerH: 40,
   triggerGap: 6,
+  /**
+   * 触发卡多了排到流程上方的那一框：左右、下的内边距，框顶留给「触发」几个字的高，左右两张之间的缝，
+   * 框底离流程多远；整组那根线在入口左边多远处落下、离框左沿多远。
+   */
+  bandPad: 10,
+  bandTop: 16,
+  bandColGap: 8,
+  bandOff: 40,
+  bandDrop: 16,
+  bandIn: 24,
   /** 回边在骨架上方多高处横过去，几条横段之间再错开多少。 */
   loopGap: 24,
   loopStep: 14,
