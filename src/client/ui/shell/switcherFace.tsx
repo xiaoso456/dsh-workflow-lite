@@ -36,7 +36,8 @@ export function workflowFace(
   if (options.standard) {
     return {
       sub: tags.length > 0 ? <RowTags tags={tags} colors={options.colors} /> : steps,
-      end: null,
+      // 标准模式也显示时间：历史图按时间归档浏览时，右侧没有时间就分不清新旧。
+      end: pastTime(t, entry.updatedAt, options.now),
     }
   }
   if (options.sort === 'recent') return { end: pastTime(t, entry.updatedAt, options.now) }

@@ -229,6 +229,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     derived,
     follow,
     sessionQuery,
+    dataDir,
     warn: (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
   })
 

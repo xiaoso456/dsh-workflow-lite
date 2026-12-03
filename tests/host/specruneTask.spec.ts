@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { TaskFact } from '../../src/host/deriveGraph.ts'
 import type { FollowTask } from '../../src/host/followTasks.ts'
 import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
@@ -16,6 +16,7 @@ import {
   registerSpecruneFollow,
   type SpecruneTaskServiceLike,
 } from '../../src/host/specruneTask.ts'
+import { clearSessionCache } from '../../src/host/workflowSteps.ts'
 import { isStep } from '../../src/shared/model.ts'
 import type { StepNode } from '../../src/shared/types.ts'
 
@@ -74,6 +75,8 @@ const fire = (
 ): void => {
   const listener = env.service.listeners[0]
   if (listener === undefined) throw new Error('没有订阅者')
+  // 测试的 mock 每次 fire 换新事件：清会话缓存，模拟「下一轮读到新日志」。
+  clearSessionCache()
   listener(task, sessionId)
 }
 
@@ -83,6 +86,10 @@ const nodesOf = (derived: DerivedRuns, workflow: string): Record<string, string>
   const nodes = view?.state?.nodes ?? {}
   return Object.fromEntries(Object.entries(nodes).map(([id, node]) => [id, node.status]))
 }
+
+beforeEach(() => {
+  clearSessionCache()
+})
 
 describe('followPatch', () => {
   it('有 step：之前的 done、当前 running', () => {
@@ -315,8 +322,9 @@ describe('registerSpecruneFollow', () => {
     await flush()
     await flush()
     expect(env.applySpy).toHaveBeenCalledTimes(2)
-    // 每轮读三次会话：触发集合（图结构）、当前步骤（状态高亮）、子代理活跃（边界过滤）。
-    expect(env.reads.length).toBe(6)
+    // 会话日志有 1 秒缓存：两轮各读一次（触发集合/当前步骤/子代理活跃共享同一份），
+    // 不再每轮三次。
+    expect(env.reads.length).toBe(2)
   })
 
   it('图只画已触发的步骤：触发集合变化时更新 document，实例复用', async () => {

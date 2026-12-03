@@ -138,12 +138,16 @@ export function useWorkflow(
   t: T,
   prefer?: string,
   session?: string,
+  cwd?: string,
 ): Workflow {
   const [state, setState] = useState<EditorState>(initialState)
   const stateRef = useRef(state)
   /** 会话放 ref：换会话不用重挂整条加载/保存闭包（只影响派生图的现场生成）。 */
   const sessionRef = useRef(session)
   sessionRef.current = session
+  /** 会话工作区（`graph/list` 的派生图兜底）：同会话一样放 ref。 */
+  const cwdRef = useRef(cwd)
+  cwdRef.current = cwd
   const [catalog, setCatalog] = useState<GraphListResponse | null>(null)
   const [conflict, setConflict] = useState<string[] | null>(null)
   const [external, setExternal] = useState(false)
@@ -187,7 +191,14 @@ export function useWorkflow(
   // 存完、改名、删除后都会重列一次，叠在一起时排成一条队：先发的列表晚回来也盖不掉后发的。
   const lister = useRefresher(
     {
-      fetch: () => rpc.call('graph/list', withSession({}, sessionRef.current)),
+      fetch: () =>
+        rpc.call(
+          'graph/list',
+          withSession(
+            cwdRef.current === undefined ? {} : { cwd: cwdRef.current },
+            sessionRef.current,
+          ),
+        ),
       apply: (list) => {
         debounceMs.current = list.limits.saveDebounceMs
         setCatalog(list)

@@ -27,10 +27,12 @@ import {
   type TaskFact,
 } from './deriveGraph.ts'
 import type { FollowPort, FollowTask } from './followTasks.ts'
+import { readProjection, saveProjection } from './projections.ts'
 import type { DerivedRuns } from './runs/derived.ts'
 import type { NodePatch, StatePatch } from './runs/runProgress.ts'
 import {
   readCurrentStepAt,
+  readSessionCursor,
   readTriggeredSteps,
   type SessionQueryLike,
   subagentActive,
@@ -56,6 +58,8 @@ export interface FollowDeps {
   follow: FollowPort
   /** 会话查询（可选）：能读到 `--step` 就精确到步骤。 */
   sessionQuery?: () => SessionQueryLike | undefined
+  /** 数据目录：给了才写投影缓存（`graph/load` 靠它秒开，J）。 */
+  dataDir?: () => string
   warn: (message: string) => void
 }
 
@@ -146,6 +150,8 @@ export interface DerivedDeps {
   follow: FollowPort
   derived: DerivedRuns
   sessionQuery?: () => SessionQueryLike | undefined
+  /** 数据目录：给了才写投影缓存（`graph/load` 靠它秒开，J）。 */
+  dataDir?: () => string
 }
 
 /** 一次派生实例的生成结果。 */
@@ -178,6 +184,50 @@ export async function ensureDerived(
   if (found === undefined) return null
   const follow: FollowTask = { ...found, fact: task }
   const query = deps.sessionQuery?.()
+  // 投影 + 游标（R1-2）：会话没有新事件时直接复用上次算好的 steps/document，不重跑
+  // `readTriggeredSteps`（5500 事件的解析是最贵的一步）。
+  const projection =
+    deps.dataDir === undefined ? null : await readProjection(deps.dataDir(), task.taskRef)
+  let cachedSteps: ShownStep[] | null = null
+  let cachedDocument: WorkflowDocument | null = null
+  if (projection !== null) {
+    const cursor = await readSessionCursor(query, session, task.taskDir)
+    if (
+      cursor !== null &&
+      cursor.seq === projection.cursor.seq &&
+      cursor.time === projection.cursor.time
+    ) {
+      cachedSteps = projection.steps
+      cachedDocument = projection.document
+    }
+  }
+  if (cachedSteps !== null && cachedDocument !== null) {
+    const steps = cachedSteps
+    const document = cachedDocument
+    const currentDocument = deps.derived.documentOf(follow.name)
+    if (
+      currentDocument === undefined ||
+      JSON.stringify(currentDocument) !== JSON.stringify(document)
+    ) {
+      deps.derived.ensure({
+        workflow: follow.name,
+        document,
+        ...(options.owner === true && session !== undefined ? { session } : {}),
+        cwd: task.repoRoot,
+      })
+    }
+    if (options.owner === true && session !== undefined) {
+      deps.derived.claimSession(follow.name, session)
+    }
+    // 状态仍按缓存的会话日志推（`readCurrentStepAt` 走 readSessionLog 的缓存）。
+    const step = await readCurrentStepAt(query, session, task.taskDir)
+    const ids = steps.map((entry) => entry.id)
+    const ownStep = step !== null && ids.includes(step.id) ? step : null
+    const current = ownStep?.id ?? phaseStep(ids, task.phase)
+    const patch = followPatch({ ...follow, steps }, task, current, ownStep === null)
+    if (patch !== null) deps.derived.apply(follow.name, patch)
+    return { name: follow.name, document, follow, steps }
+  }
   const triggered = await readTriggeredSteps(query, session, task.taskDir)
   const base = shownSteps(follow.steps, triggered, task.phase)
   const [step, active] = await Promise.all([
@@ -214,6 +264,20 @@ export async function ensureDerived(
   }
   const patch = followPatch({ ...follow, steps }, task, current, inferred)
   if (patch !== null) deps.derived.apply(follow.name, patch)
+  // 投影缓存：这次算完的图 + 主会话游标，`graph/load` 打开历史图时直接读（不调 readSession，J）。
+  // **只 owner 写**：viewer（`run/latest`/`graph/load`）用别的会话重算会覆盖 owner 的历史投影（R1-1）。
+  if (options.owner === true && deps.dataDir !== undefined) {
+    const cursor = await readSessionCursor(query, session, task.taskDir)
+    if (cursor !== null) {
+      await saveProjection(deps.dataDir(), {
+        task,
+        cursor,
+        steps,
+        document,
+        savedAt: new Date().toISOString(),
+      })
+    }
+  }
   return { name: follow.name, document, follow, steps }
 }
 
@@ -252,6 +316,7 @@ export function registerSpecruneFollow(ctx: Context, deps: FollowDeps): void {
         follow: deps.follow,
         derived: deps.derived,
         ...(deps.sessionQuery === undefined ? {} : { sessionQuery: deps.sessionQuery }),
+        ...(deps.dataDir === undefined ? {} : { dataDir: deps.dataDir }),
       },
       task,
       sessionId,

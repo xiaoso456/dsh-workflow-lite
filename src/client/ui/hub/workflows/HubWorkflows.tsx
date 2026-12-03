@@ -120,7 +120,13 @@ export function HubWorkflows(props: {
   const load = useCallback(
     async (pick?: string): Promise<void> => {
       try {
-        const list = await rpc.call('graph/list', withSession({}, props.session))
+        const list = await rpc.call(
+          'graph/list',
+          withSession(
+            { ...(props.scope.cwd === undefined ? {} : { cwd: props.scope.cwd }) },
+            props.session,
+          ),
+        )
         setWorkflows([...list.workflows].sort((a, b) => b.updatedAt - a.updatedAt))
         setTagColors(list.tagColors)
         if (pick !== undefined) setPicked(pick)

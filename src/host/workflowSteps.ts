@@ -218,6 +218,22 @@ function hasTaskCommand(log: SessionLog, taskDir?: string): boolean {
   return false
 }
 
+/** 主会话的游标（最后事件的 seq/time）：投影缓存记录「处理到哪」（J）。读不到回 `null`。 */
+export async function readSessionCursor(
+  query: SessionQueryLike | undefined,
+  sessionId: string | undefined,
+  taskDir?: string,
+): Promise<{ seq: number; time: number } | null> {
+  if (query === undefined || sessionId === undefined || sessionId === '') return null
+  const log = await readSessionLog(query, sessionId, taskDir)
+  if (log === null || log.events.length === 0) return null
+  const last = log.events[log.events.length - 1] as { seq?: unknown; time?: unknown }
+  return {
+    seq: typeof last.seq === 'number' ? last.seq : log.events.length,
+    time: typeof last.time === 'number' ? last.time : 0,
+  }
+}
+
 /** 本任务范围的终点：`begin` 之后第一个不属于本任务的 `task create` / `task start`。 */
 function taskEndBoundary(
   events: readonly unknown[],
@@ -284,8 +300,10 @@ export async function readCurrentStepAt(
 ): Promise<{ id: string; at: number } | null> {
   if (query === undefined || sessionId === undefined || sessionId === '') return null
   try {
-    const events = sessionEvents(await query.readSession(sessionId))
-    if (events === null) return null
+    // 走 readSessionLog 的 5 分钟缓存（R1-2）：每轮 ensure 不该再全量读一遍会话。
+    const log = await readSessionLog(query, sessionId, taskDir)
+    if (log === null) return null
+    const events = log.events
     const begin = taskBoundary(events, taskDir) + 1
     const scoped = hasTaskCommand({ events, boundary: begin - 1 }, taskDir)
     const end = scoped ? taskEndBoundary(events, taskDir, begin) : events.length
@@ -313,23 +331,52 @@ interface SessionLog {
   cwd?: string
 }
 
+/** 会话日志缓存（全局按 sessionId|taskDir）：`readSession` 在 DSH 里读 5500 事件要几秒，
+ * 打开图 / 列表轮询都复用同一份（2026-12-03 载入 8.5s 的根因）。 */
+let logCache = new Map<string, { at: number; log: SessionLog | null }>()
+const LOG_CACHE_TTL_MS = 300_000
+
+/** `traceSession` 缓存（同 TTL）：298 个任务 × 43 个 descendants 不重复建对象。 */
+let traceCache = new Map<string, { at: number; trace: unknown }>()
+
+/** 清会话日志 / 血缘缓存（测试用；生产靠 TTL）。 */
+export function clearSessionCache(): void {
+  logCache = new Map()
+  traceCache = new Map()
+}
+
+async function traceSessionCached(query: SessionQueryLike, sessionId: string): Promise<unknown> {
+  const cached = traceCache.get(sessionId)
+  if (cached !== undefined && Date.now() - cached.at < LOG_CACHE_TTL_MS) return cached.trace
+  const trace = await query.traceSession?.(sessionId)
+  traceCache.set(sessionId, { at: Date.now(), trace })
+  return trace
+}
+
 /** 读一个会话的事件与边界；读不到（服务不在、会话不在、格式变了）回 `null`。 */
 async function readSessionLog(
   query: SessionQueryLike,
   sessionId: string,
   taskDir?: string,
 ): Promise<SessionLog | null> {
+  const key = `${sessionId}|${taskDir ?? ''}`
+  const cached = logCache.get(key)
+  if (cached !== undefined && Date.now() - cached.at < LOG_CACHE_TTL_MS) return cached.log
   try {
     const log = await query.readSession(sessionId)
     const events = sessionEvents(log)
-    if (events === null) return null
-    const cwd = sessionCwd(log)
-    return {
-      events,
-      boundary: taskBoundary(events, taskDir),
-      ...(cwd === undefined ? {} : { cwd }),
-    }
+    const result =
+      events === null
+        ? null
+        : {
+            events,
+            boundary: taskBoundary(events, taskDir),
+            ...(sessionCwd(log) === undefined ? {} : { cwd: sessionCwd(log) }),
+          }
+    logCache.set(key, { at: Date.now(), log: result })
+    return result
   } catch {
+    logCache.set(key, { at: Date.now(), log: null })
     return null
   }
 }
@@ -546,7 +593,8 @@ async function childSessionIds(query: SessionQueryLike, sessionId: string): Prom
   try {
     // 不复用 createdAt 预过滤：子代理会话可能跨任务复用（如继续同一个 implement 子代理），
     // createdAt 早于本任务边界不代表它没有本任务的活动——由 stepsFrom 的事件时间 `since` 兜底。
-    return descendantSessions(await query.traceSession(sessionId)).map((child) => child.id)
+    const trace = await traceSessionCached(query, sessionId)
+    return descendantSessions(trace).map((child) => child.id)
   } catch {
     return []
   }
@@ -580,6 +628,7 @@ export async function readTriggeredSteps(
   query: SessionQueryLike | undefined,
   sessionId: string | undefined,
   taskDir?: string,
+  options: { skipChildren?: boolean } = {},
 ): Promise<TriggeredStep[]> {
   if (query === undefined || sessionId === undefined || sessionId === '') return []
   const main = await readSessionLog(query, sessionId, taskDir)
@@ -596,6 +645,8 @@ export async function readTriggeredSteps(
   ) {
     pushStep(steps, { id: '1.5', via: 'main', inferred: true })
   }
+  // 打开图（graph/load）只要主会话的信号：43 个子代理会话读起来要几秒，会把图卡在「加载中」。
+  if (options.skipChildren === true) return steps
   const children = await childSessionIds(query, sessionId)
   // 子会话互不依赖：一起读，别串行等（67 个 descendants 时串行是几百毫秒）。
   const logs = await Promise.all(children.map((child) => readSessionLog(query, child, taskDir)))

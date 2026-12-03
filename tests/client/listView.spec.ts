@@ -6,6 +6,7 @@ import {
   effectiveGroup,
   NO_TAG,
   tagCatalog,
+  timeBucket,
   updatedBucket,
   WORKFLOW_GROUPS,
   WORKFLOW_SWITCHER_VIEW,
@@ -160,6 +161,43 @@ describe('工作流页与画布快搜', () => {
       ['without', 2],
     ])
     expect(byTrigger.counts).toEqual({ all: 3, triggers: 1, versions: 1, invalid: 0 })
+  })
+
+  it('按时间分今天/昨天/本周/更早（固定 now，J）', () => {
+    const now = new Date(2026, 10, 12, 12, 0).getTime() // 2026-11-12 周四
+    const at = (day: number, hour = 12): number => new Date(2026, 10, day, hour, 0).getTime()
+    expect(timeBucket(at(12, 13), now)).toBe('today')
+    expect(timeBucket(at(11), now)).toBe('yesterday')
+    expect(timeBucket(at(9), now)).toBe('thisWeek') // 本周一
+    expect(timeBucket(at(8), now)).toBe('older') // 上周日
+  })
+
+  it('按时间分组接线：arrangeList 的组顺序是今天/昨天/本周/更早（R1-11）', () => {
+    const now2 = new Date(2026, 10, 12, 12, 0).getTime()
+    const at = (day: number, hour = 12): number => new Date(2026, 10, day, hour, 0).getTime()
+    const items = [
+      workflow({ name: '今天', updatedAt: at(12, 13) }),
+      workflow({ name: '昨天', updatedAt: at(11) }),
+      workflow({ name: '本周', updatedAt: at(9) }),
+      workflow({ name: '更早', updatedAt: at(8) }),
+    ]
+    const arranged = arrangeList(
+      items,
+      { group: 'time', sort: 'recent', show: 'all' },
+      workflowListSpec(now2),
+    )
+    expect(arranged.groups.map((group) => group.key)).toEqual([
+      'today',
+      'yesterday',
+      'thisWeek',
+      'older',
+    ])
+    expect(arranged.groups.flatMap((group) => group.entries.map((entry) => entry.name))).toEqual([
+      '今天',
+      '昨天',
+      '本周',
+      '更早',
+    ])
   })
 
   it('标签目录数用着的工作流（不分大小写）；按标签筛命中任一个就留下', () => {

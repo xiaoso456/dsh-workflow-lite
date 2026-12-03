@@ -5,8 +5,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import {
+  clearSessionCache,
   parseWorkflowSteps,
   readCurrentStep,
   readTriggeredSteps,
@@ -18,6 +19,10 @@ import {
   subagentActive,
   type TriggeredStep,
 } from '../../src/host/workflowSteps.ts'
+
+beforeEach(() => {
+  clearSessionCache()
+})
 
 describe('parseWorkflowSteps', () => {
   const markdown = [
@@ -93,9 +98,11 @@ describe('stepFromText', () => {
 })
 
 describe('readCurrentStep', () => {
-  const query = (events: unknown[]): SessionQueryLike => ({
-    readSession: async () => events,
-  })
+  const query = (events: unknown[]): SessionQueryLike => {
+    // 每个 query 是新事件集：清会话缓存，避免跨用例/跨调用串味。
+    clearSessionCache()
+    return { readSession: async () => events }
+  }
 
   it('从后往前找最后一次 `tool/call` 的 `--step`', async () => {
     const events = [
@@ -349,9 +356,11 @@ describe('readCurrentStep', () => {
 })
 
 describe('readTriggeredSteps', () => {
-  const query = (events: unknown[]): SessionQueryLike => ({
-    readSession: async () => events,
-  })
+  const query = (events: unknown[]): SessionQueryLike => {
+    // 每个 query 是新事件集：清会话缓存，避免跨用例/跨调用串味。
+    clearSessionCache()
+    return { readSession: async () => events }
+  }
 
   /** 期望值：主会话触发的步骤。 */
   const main = (...ids: string[]): TriggeredStep[] => ids.map((id) => ({ id, via: 'main' }))
@@ -824,7 +833,10 @@ describe('readTriggeredSteps：工具调用推断的信号', () => {
   })
   const sig = (...ids: string[]): TriggeredStep[] =>
     ids.map((id) => ({ id, via: 'main', signal: true }))
-  const query = (events: unknown[]): SessionQueryLike => ({ readSession: async () => events })
+  const query = (events: unknown[]): SessionQueryLike => {
+    clearSessionCache()
+    return { readSession: async () => events }
+  }
   const write = (path: string): unknown => ({
     type: 'tool/call',
     data: { name: 'write', arguments: JSON.stringify({ file_path: path }) },

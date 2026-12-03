@@ -13,6 +13,7 @@ import {
   inferCompletionCriteria,
   redirectTargets,
   rollbackCommandOf,
+  runsCommand,
   skillStepOf,
   slashStepOf,
 } from '../../src/host/stepSignals.ts'
@@ -502,5 +503,16 @@ describe('SpecRune 技能 → 步骤映射表（全量排查）', () => {
     expect(slashStepOf('/specrune-finish-work')).toBe('3.4')
     expect(slashStepOf('/specrune-next')).toBeNull()
     expect(slashStepOf('/specrune-start')).toBeNull()
+  })
+})
+
+describe('shell 循环前缀（finish-work/3.4 漏检）', () => {
+  it('for 循环里的 do specrune task finish 也能识别', () => {
+    expect(
+      runsCommand(
+        'for t in a b; do specrune task finish; specrune task archive "$t"; done',
+        /^specrune\s+task\s+(?:finish|archive)\b/u,
+      ),
+    ).toBe(true)
   })
 })

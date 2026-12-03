@@ -11,6 +11,7 @@
  */
 
 import type { Dirent } from 'node:fs'
+import { statSync } from 'node:fs'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -40,8 +41,12 @@ export interface FollowIndex {
 
 /** 派生图的读取面：每次现场扫（派生数据不缓存，任务数上百时再按 mtime 优化）。 */
 export interface FollowPort {
-  /** 扫一遍派生图；`reserved` 给定时用它当已占用的文件图名（省一次目录读）。 */
-  index(reserved?: Iterable<string>): Promise<FollowIndex>
+  /**
+   * 扫一遍派生图；`reserved` 给定时用它当已占用的文件图名（省一次目录读）。
+   * `cwd` 给定时作为 `workspaceRegistry` 缺失时的兜底工作区（调用方会话的 cwd）——
+   * 否则 registry 为空时派生图列表会整页空掉。
+   */
+  index(reserved?: Iterable<string>, cwd?: string): Promise<FollowIndex>
 }
 
 /** 读取面的装配选项。 */
@@ -55,10 +60,10 @@ export interface FollowPortOptions {
 /** 造一个读取面。 */
 export function createFollowPort(ctx: Context, options: FollowPortOptions = {}): FollowPort {
   return {
-    index: async (reserved) => {
+    index: async (reserved, cwd) => {
       const names =
         reserved ?? (options.reserved === undefined ? undefined : await options.reserved())
-      return listFollowTasks(ctx, options.fallbackCwd?.(), {
+      return listFollowTasks(ctx, cwd ?? options.fallbackCwd?.(), {
         ...(names === undefined ? {} : { reserved: names }),
       })
     },
@@ -132,6 +137,8 @@ async function scanWorkspace(workspace: string): Promise<
   } catch {
     return found
   }
+  // task.json 并发读：475 个串行读要几百毫秒，并发读只要几十毫秒（列表/打开图都会用到）。
+  const pending: { dir: string; taskRef: string; archived: boolean }[] = []
   for (const entry of entries) {
     if (!isDirectoryEntry(entry)) continue
     if (entry.name === 'archive') {
@@ -152,18 +159,25 @@ async function scanWorkspace(workspace: string): Promise<
         }
         for (const task of archivedEntries) {
           if (!isDirectoryEntry(task)) continue
-          const taskRef = `.specrune/tasks/archive/${month.name}/${task.name}`
-          const meta = await readTask(workspace, taskRef, task.name)
-          if (meta === null) continue
-          found.push({ dir: task.name, taskRef, archived: true, ...meta })
+          pending.push({
+            dir: task.name,
+            taskRef: `.specrune/tasks/archive/${month.name}/${task.name}`,
+            archived: true,
+          })
         }
       }
       continue
     }
-    const taskRef = `.specrune/tasks/${entry.name}`
-    const meta = await readTask(workspace, taskRef, entry.name)
-    if (meta === null) continue
-    found.push({ dir: entry.name, taskRef, archived: false, ...meta })
+    pending.push({ dir: entry.name, taskRef: `.specrune/tasks/${entry.name}`, archived: false })
+  }
+  const metas = await Promise.all(
+    pending.map((item) => readTask(workspace, item.taskRef, item.dir)),
+  )
+  for (let index = 0; index < pending.length; index += 1) {
+    const meta = metas[index]
+    const item = pending[index]
+    if (meta === null || item === undefined) continue
+    found.push({ ...item, ...meta })
   }
   return found
 }
@@ -175,7 +189,12 @@ function workspacePaths(ctx: Context, fallbackCwd: string | undefined): string[]
   if (registry !== undefined && typeof registry.list === 'function') {
     try {
       for (const workspace of registry.list()) {
-        if (typeof workspace?.path === 'string' && workspace.path !== '') paths.push(workspace.path)
+        // DSH 不同版本的工作区字段名：`path`（2.0 之前）/ `root` / `dir`——都认。
+        const candidate =
+          (workspace as { path?: unknown; root?: unknown; dir?: unknown } | undefined)?.path ??
+          (workspace as { root?: unknown } | undefined)?.root ??
+          (workspace as { dir?: unknown } | undefined)?.dir
+        if (typeof candidate === 'string' && candidate !== '') paths.push(candidate)
       }
     } catch {
       /* 服务坏了就退回当前工作区 */
@@ -193,6 +212,27 @@ function workspacePaths(ctx: Context, fallbackCwd: string | undefined): string[]
  * @param ctx - 插件上下文（读 `workspaceRegistry`）。
  * @param fallbackCwd - registry 不在时用哪个目录（通常是当前会话的工作区）。
  */
+/** 扫描缓存：`graph/list` 每次扫 475 个 task.json + workflow.md，轮询时累积会把 host 打爆。 */
+const scanCache = new Map<string, { at: number; mtime: number; found: ScanEntry[] }>()
+/** 兜底 TTL：目录 mtime 没变时最多这么久重扫一次（新任务主要靠 mtime 失效立刻可见）。 */
+const SCAN_CACHE_TTL_MS = 30_000
+
+/** `.specrune/tasks` 目录的 mtime（新任务 / 归档都会改它）；读不到回 0（视为总变）。 */
+function tasksRootMtime(workspace: string): number {
+  try {
+    return statSync(join(workspace, '.specrune', 'tasks')).mtimeMs
+  } catch {
+    return 0
+  }
+}
+
+type ScanEntry = Awaited<ReturnType<typeof scanWorkspace>>[number]
+
+/** 清扫描缓存（测试用；生产靠目录 mtime + 30 秒兜底）。 */
+export function clearScanCache(): void {
+  scanCache.clear()
+}
+
 export async function listFollowTasks(
   ctx: Context,
   fallbackCwd?: string,
@@ -203,7 +243,13 @@ export async function listFollowTasks(
   const taken = new Set([...(options.reserved ?? [])].map((name) => name.toLowerCase()))
   for (const workspace of workspacePaths(ctx, fallbackCwd)) {
     const steps = await readWorkflowSteps(workspace)
-    const found = await scanWorkspace(workspace)
+    const cached = scanCache.get(workspace)
+    const mtime = tasksRootMtime(workspace)
+    // 目录 mtime 变了（新任务 / 归档）立刻重扫，不靠 TTL 等 5 分钟（R1-4）。
+    const fresh =
+      cached !== undefined && cached.mtime === mtime && Date.now() - cached.at < SCAN_CACHE_TTL_MS
+    const found = fresh ? cached.found : await scanWorkspace(workspace)
+    if (!fresh) scanCache.set(workspace, { at: Date.now(), mtime, found })
     // 活跃在前、归档在后；同一类按目录名。
     found.sort((a, b) => Number(a.archived) - Number(b.archived) || a.dir.localeCompare(b.dir))
     for (const item of found) {

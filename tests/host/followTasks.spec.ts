@@ -7,7 +7,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { createFollowPort, followEntry, listFollowTasks } from '../../src/host/followTasks.ts'
+import {
+  clearScanCache,
+  createFollowPort,
+  followEntry,
+  listFollowTasks,
+} from '../../src/host/followTasks.ts'
 
 let roots: string[] = []
 
@@ -43,6 +48,7 @@ const ctxWith = (paths: string[] | undefined): Context =>
   }) as unknown as Context
 
 beforeEach(() => {
+  clearScanCache()
   roots = []
 })
 
@@ -109,6 +115,13 @@ describe('listFollowTasks', () => {
     expect((await port.index()).tasks).toEqual([])
   })
 
+  it('registry 缺席时调用方传的 cwd 兜底（派生图列表不整页空）', async () => {
+    const root = await repo('cwd-fallback')
+    await task(root, '12-01-x', { title: '任务', status: 'planning' })
+    const port = createFollowPort(ctxWith(undefined), {})
+    expect((await port.index(undefined, root)).tasks.map((entry) => entry.name)).toEqual(['任务'])
+  })
+
   it('task.json 坏了仍然列出来（标题用目录名）；不是任务目录的跳过', async () => {
     const root = await repo('broken')
     await task(root, '12-01-broken', null)
@@ -160,12 +173,17 @@ describe('listFollowTasks', () => {
 })
 
 describe('createFollowPort', () => {
-  it('每次调用都现场扫（派生数据不缓存）', async () => {
+  it('目录 mtime 变化立刻重扫（新任务不靠 5 分钟 TTL）；清缓存后重扫', async () => {
     const root = await repo('port')
     await task(root, '12-01-a', { title: '先有', status: 'planning' })
     const port = createFollowPort(ctxWith([root]), { fallbackCwd: () => undefined })
     expect((await port.index()).tasks.map((entry) => entry.name)).toEqual(['先有'])
+    // 等一毫秒让目录 mtime 变得可区分（文件系统毫秒精度）。
+    await new Promise((resolve) => setTimeout(resolve, 5))
     await task(root, '12-01-b', { title: '后有', status: 'planning' })
+    // 新任务立刻可见（R1-4：靠 `tasks` 目录 mtime 失效，不等 TTL）。
+    expect((await port.index()).tasks.map((entry) => entry.name)).toEqual(['先有', '后有'])
+    clearScanCache()
     expect((await port.index()).tasks.map((entry) => entry.name)).toEqual(['先有', '后有'])
   })
 })

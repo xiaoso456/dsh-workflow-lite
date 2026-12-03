@@ -19,6 +19,8 @@ import type { WireWarning } from './common.ts'
 
 /** `graph/list` —— 顶部工作流选择器的数据源。 */
 export interface GraphListRequest {
+  /** 调用方会话的工作区（`workspaceRegistry` 缺失时派生图列表的兜底）。 */
+  cwd?: string
   /** 预留：未来按需过滤。 */
   filter?: string
   /**

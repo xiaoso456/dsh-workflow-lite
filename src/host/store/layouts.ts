@@ -14,14 +14,22 @@
 
 import { readPoint, readViewport } from '../../shared/model.ts'
 import { checkName, normalizeName } from '../../shared/naming.ts'
-import { NODE_TYPE, type Point, type Viewport, type WorkflowDocument } from '../../shared/types.ts'
+import {
+  NODE_TYPE,
+  type Point,
+  RESOURCE_TYPE,
+  type ResourceView,
+  type Viewport,
+  type WorkflowDocument,
+} from '../../shared/types.ts'
 import { ensureDir, readFileText, writeFileAtomic } from './atomic.ts'
 import { layoutFile, layoutsDir } from './paths.ts'
 import { fail, mapWriteFailure, type Outcome, ok } from './repoResult.ts'
 
 /** 一张派生图的布局：节点 id → 坐标，加画布视口。 */
 export interface DerivedLayout {
-  nodes: Record<string, Point>
+  /** 节点位置 + 资源节点的画布展示设置（display：大小/样式/表格/图墙等）。 */
+  nodes: Record<string, Point & { view?: ResourceView | null }>
   viewport: Viewport
   /** 保存时的图结构（步骤 id 顺序）；结构变了就不套旧位置（R5 布局错序）。 */
   structure?: readonly string[]
@@ -29,10 +37,20 @@ export interface DerivedLayout {
 
 /** 从一张图里取布局（节点 id → 坐标 + 视口）；坐标按图文件的同一套规则归一。 */
 export function layoutOf(document: WorkflowDocument): DerivedLayout {
-  const nodes: Record<string, Point> = {}
+  const nodes: Record<string, Point & { view?: ResourceView | null }> = {}
   for (const node of document.nodes) {
     const point = readPoint(node.position)
-    if (point !== null) nodes[node.id] = point
+    if (point === null) continue
+    if (node.type !== RESOURCE_TYPE) {
+      nodes[node.id] = { ...point }
+      continue
+    }
+    const view = (node.data as { view?: unknown } | undefined)?.view
+    // `null` = 用户显式关掉了展示（与「没设置」区分）；对象 = 展示设置。
+    nodes[node.id] =
+      view !== undefined && typeof view === 'object' && view !== null
+        ? { ...point, view: view as ResourceView }
+        : { ...point, view: null }
   }
   return {
     nodes,
@@ -52,14 +70,24 @@ export function applyLayout(document: WorkflowDocument, layout: DerivedLayout): 
     layout.structure !== undefined &&
     layout.structure.length === steps.length &&
     layout.structure.every((id, index) => id === steps[index])
-  if (!sameStructure) return document
   return {
     ...document,
     nodes: document.nodes.map((node) => {
-      const point = layout.nodes[node.id]
-      return point === undefined ? node : { ...node, position: { ...point } }
+      const saved = layout.nodes[node.id]
+      if (saved === undefined) return node
+      const { view, ...point } = saved
+      // 资源卡的展示设置（`view`）与图结构无关：只要节点 id 还在就应用——
+      // 否则任务新增/减少步骤（structure 变化）会把用户调好的展示设置一起丢掉。
+      const withView =
+        node.type === RESOURCE_TYPE && view !== undefined
+          ? view === null
+            ? { ...node, data: { ...node.data, view: undefined } }
+            : { ...node, data: { ...node.data, view } }
+          : node
+      // 位置只在图结构完全一致时应用：旧图的坐标套到新结构上会错位（R5）。
+      return sameStructure ? { ...withView, position: { ...point } } : withView
     }),
-    viewport: { ...layout.viewport },
+    viewport: sameStructure ? { ...layout.viewport } : { ...document.viewport },
   }
 }
 
@@ -102,9 +130,13 @@ export async function saveLayout(
 
 /** 布局文件的固定键序与缩进（与图文件同一套写法，便于人看、逐字节稳定）。 */
 function serializeLayout(layout: DerivedLayout): string {
-  const nodes: Record<string, Point> = {}
+  const nodes: Record<string, Point & { view?: ResourceView | null }> = {}
   for (const [id, point] of Object.entries(layout.nodes)) {
-    nodes[id] = { x: point.x, y: point.y }
+    nodes[id] = {
+      x: point.x,
+      y: point.y,
+      ...(point.view === undefined ? {} : { view: point.view }),
+    }
   }
   const viewport = {
     x: layout.viewport.x,
@@ -120,12 +152,19 @@ function parseLayout(raw: unknown): DerivedLayout | null {
   const record = raw as Record<string, unknown>
   const viewport = readViewport(record.viewport)
   if (viewport === null) return null
-  const nodes: Record<string, Point> = {}
+  const nodes: Record<string, Point & { view?: ResourceView | null }> = {}
   const table = record.nodes
   if (typeof table === 'object' && table !== null && !Array.isArray(table)) {
     for (const [id, value] of Object.entries(table)) {
       const point = readPoint(value)
-      if (point !== null) nodes[id] = point
+      if (point === null) continue
+      const view = (value as { view?: unknown } | undefined)?.view
+      nodes[id] =
+        view === null
+          ? { ...point, view: null }
+          : view !== undefined && typeof view === 'object'
+            ? { ...point, view: view as ResourceView }
+            : point
     }
   }
   const structure = Array.isArray(record.structure)

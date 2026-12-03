@@ -12,6 +12,7 @@ import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
 import { runSpans } from '../../src/client/model/runSpans.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
+import { readProjection } from '../../src/host/projections.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { dispatchRun } from '../../src/host/rpc/run.ts'
@@ -178,7 +179,8 @@ describe('graph/list', () => {
     const value = (
       result as { ok: true; value: { workflows: { name: string; nodeCount: number }[] } }
     ).value
-    expect(value.workflows.find((row) => row.name === '演示任务')?.nodeCount).toBe(4)
+    // 列表不逐任务读会话：没有实例时按 phase 回退（1 步），精确步数在打开图建实例后给出。
+    expect(value.workflows.find((row) => row.name === '演示任务')?.nodeCount).toBe(1)
   })
 
   it('派生图的步数按实际画出的图算（R1-2）', async () => {
@@ -264,8 +266,17 @@ describe('graph/load', () => {
     expect(value.document.edges.map((edge) => edge.id)).toEqual(['task-prd->2.1'])
   })
 
-  it('跟随实例已存在：统一入口按会话触发集合重算（无会话 → phase 第一步）', async () => {
+  it('跟随实例已存在：graph/load 优先用实例 document（旧投影不压过实例，J/R3-6）', async () => {
     const task = followTask()
+    // 先写一份 1 步旧投影：实例优先时它不该生效。
+    const { saveProjection } = await import('../../src/host/projections.ts')
+    await saveProjection(makeDeps().dataDir(), {
+      task: task.fact,
+      cursor: { seq: 0, time: Date.now() },
+      steps: [{ id: '2.1', title: '实现' }],
+      document: deriveDocument({ task: task.fact, steps: [{ id: '2.1', title: '实现' }] }),
+      savedAt: new Date().toISOString(),
+    })
     derived.ensure({
       workflow: task.name,
       document: deriveDocument({ task: task.fact, steps: [{ id: '1.1', title: '需求' }] }),
@@ -275,11 +286,11 @@ describe('graph/load', () => {
     const result = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
-    // `graph/load` 与跟随任务走同一入口：没有会话就只画 phase 第一步（P1-2）。
-    expect(value.document.nodes.map((node) => node.id)).toEqual(['2.1', 'task-prd'])
+    // 实例的图（ensure 算好的）优先于投影/phase——保证历史图打开不缺步骤。
+    expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', 'task-prd'])
   })
 
-  it('带 session 现场生成：用会话的触发集合（重启后图不只剩第一步，req 8）', async () => {
+  it('无投影时 graph/load 现场生成（读会话一次）并写投影（J）', async () => {
     const steps = [
       { id: '1.0', title: '创建任务' },
       { id: '1.4', title: '激活任务' },
@@ -313,6 +324,8 @@ describe('graph/load', () => {
     })
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
+    // 没有投影（ensure 还没跑）：现场读会话生成一次（触发集合 1.0/1.4/2.1/2.2），并写投影；
+    // 下次打开直接读投影秒开。不能只 phase 回退（会「完全缺步骤」）。
     expect(value.document.nodes.map((node) => node.id)).toEqual([
       '1.0',
       '1.4',
@@ -678,7 +691,10 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
         id: 'task-prd',
         type: 'wfResource',
         position: { x: 520, y: 90 },
-        data: { items: [{ kind: 'file', value: '.specrune/tasks/12-01-demo/prd.md' }] },
+        data: {
+          items: [{ kind: 'file', value: '.specrune/tasks/12-01-demo/prd.md' }],
+          view: { width: 320, height: 200, fit: 'cover' },
+        },
       },
     ],
     edges: [],
@@ -703,7 +719,7 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
       nodes: {
         '1.1': { x: 12, y: 34 },
         '2.1': { x: 56, y: 78 },
-        'task-prd': { x: 520, y: 90 },
+        'task-prd': { x: 520, y: 90, view: { width: 320, height: 200, fit: 'cover' } },
       },
       viewport: { x: -20, y: 10, zoom: 1.4 },
       structure: ['1.1', '2.1'],
@@ -716,7 +732,7 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
     expect(text).not.toContain('做需求')
   })
 
-  it('布局结构变了（步骤集不同）不套旧位置，用默认布局（R5 布局错序）', async () => {
+  it('布局结构变了：不套旧位置，但资源卡的 view 仍应用', async () => {
     await dispatchGraph(makeDeps(), 'graph/save', {
       name: '演示任务',
       document: dragged(),
@@ -749,19 +765,29 @@ describe('派生图：内容只读、布局可存（防线①）', () => {
           position: { x: 80, y: 476 },
           data: { label: '2.2', prompt: 'x' },
         },
+        { id: 'task-prd', type: 'wfResource', position: { x: 520, y: 80 }, data: { items: [] } },
       ],
       edges: [],
       viewport: { x: 0, y: 0, zoom: 1 },
     }
     const { applyLayout } = await import('../../src/host/store/layouts.ts')
     const applied = applyLayout(other, {
-      nodes: { '2.1': { x: 56, y: 78 } },
+      nodes: {
+        '2.1': { x: 56, y: 78 },
+        'task-prd': { x: 520, y: 80, view: { width: 320, height: 200 } },
+      },
       viewport: { x: -20, y: 10, zoom: 1.4 },
       structure: ['1.1', '2.1'],
     })
-    // 结构不同：位置与视口都不变。
+    // 结构不同：位置与视口不变；资源卡的 view 仍应用。
     expect(applied.nodes.find((node) => node.id === '2.1')?.position).toEqual({ x: 80, y: 344 })
     expect(applied.viewport).toEqual({ x: 0, y: 0, zoom: 1 })
+    expect(
+      (applied.nodes.find((node) => node.id === 'task-prd')?.data as { view?: unknown })?.view,
+    ).toEqual({
+      width: 320,
+      height: 200,
+    })
   })
 
   it('graph/load：布局结构不同（步骤集不同）时不套旧位置', async () => {
@@ -1285,6 +1311,43 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
     // owner 后到、图没变：仍要写上会话。
     await ensureDerived(deps, task.fact, 'owner', { owner: true })
     expect(derived.sessionOf(task.name)).toBe('owner')
+  })
+
+  it('ensureDerived(owner) 写投影：cursor + document（R1-7）', async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), 'wl-projection-ensure-'))
+    try {
+      const task = followTask()
+      const deps = {
+        follow: { index: async () => ({ tasks: [task], byName: new Map([[task.name, task]]) }) },
+        derived,
+        dataDir: () => dataDir,
+        sessionQuery: () => ({
+          readSession: async () => [
+            {
+              type: 'tool/call',
+              seq: 7,
+              time: 1796000000000,
+              data: {
+                name: 'bash',
+                arguments: JSON.stringify({ command: 'specrune task create --title 演示任务' }),
+              },
+            },
+          ],
+          traceSession: async () => ({ descendants: [] }),
+        }),
+      }
+      const result = await ensureDerived(deps, task.fact, 'session-a', { owner: true })
+      const saved = await readProjection(dataDir, task.fact.taskRef)
+      expect(saved?.document).toEqual(result?.document)
+      expect(saved?.cursor).toEqual({ seq: 7, time: 1796000000000 })
+
+      // viewer 不写投影（R1-1）：先删掉再走 viewer，投影仍为空。
+      await rm(dataDir, { recursive: true, force: true })
+      await ensureDerived(deps, task.fact, 'viewer', { owner: false })
+      expect(await readProjection(dataDir, task.fact.taskRef)).toBeNull()
+    } finally {
+      await rm(dataDir, { recursive: true, force: true })
+    }
   })
 
   it('图增长时更新 updatedAt（R1-5）', async () => {

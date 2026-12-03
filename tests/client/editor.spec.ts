@@ -647,6 +647,24 @@ describe('派生图只读（R1-7）', () => {
       false,
     )
     expect(canApplyEdit(state, { type: 'connect', source: 'a', target: 'b' })).toBe(false)
+    // 资源卡的展示设置（view）随布局存，放行；内容（label 等）仍只读（R1-10）。
+    expect(
+      canApplyEdit(state, {
+        type: 'patchResource',
+        id: 'a',
+        patch: { view: { width: 1, height: 1 } },
+      }),
+    ).toBe(true)
+    expect(canApplyEdit(state, { type: 'patchResource', id: 'a', patch: { label: '改' } })).toBe(
+      false,
+    )
+    expect(
+      canApplyEdit(state, {
+        type: 'patchResource',
+        id: 'a',
+        patch: { label: '改', view: { width: 1, height: 1 } },
+      }),
+    ).toBe(false)
     expect(
       canApplyEdit(state, {
         type: 'addNode',

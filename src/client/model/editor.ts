@@ -236,7 +236,16 @@ export type Edit =
  * ——位置存布局文件，不写整图（见 `host/store/layouts.ts`）。
  */
 export function canApplyEdit(state: EditorState, edit: Edit): boolean {
-  return canEdit(state) || (edit.type === 'moveNodes' && canLayout(state))
+  if (canEdit(state)) return true
+  if (!canLayout(state)) return false
+  if (edit.type === 'moveNodes') return true
+  // 派生图：资源卡的**展示设置**（`view`：画布展示/大小/样式）是用户数据，随布局一起存；
+  // 内容（items/label 等）仍只读。
+  if (edit.type === 'patchResource') {
+    const keys = Object.keys(edit.patch)
+    return keys.length === 1 && keys[0] === 'view'
+  }
+  return false
 }
 
 export type Action =
