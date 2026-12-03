@@ -94,7 +94,6 @@ export const TriggerCard = memo(function TriggerCard(
       <TriggerCardFoot
         t={data.t}
         kind={data.kind}
-        named
         state={status.state}
         queued={status.queued}
         note={status.note}

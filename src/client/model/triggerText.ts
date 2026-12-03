@@ -479,8 +479,8 @@ export function stateTone(state: TriggerState, face: SourceFace): TriggerTone {
 }
 
 /**
- * 画布触发卡片（编辑画布、展示画布共用）的状态摘要：状态字、色系、底行说明。
- * 实例快照（`hasEnv = false`）没有运行现场，回退为仅标「开着 / 关着」且不显示状态说明。
+ * 画布触发卡片（编辑画布、展示画布共用）的状态摘要：状态字、色系、排着几个、状态说明（见 {@link stateNote}）。
+ * 排队和说明怎么摆由卡片自己定。实例快照（`hasEnv = false`）没有运行现场，回退为仅标「开着 / 关着」且不显示状态说明。
  */
 export interface TriggerCardStatus {
   state: TriggerState | undefined
@@ -513,6 +513,6 @@ export function triggerCardStatus(
     badge: stateBadge(t, view, face),
     tone: stateTone(state, face),
     queued,
-    note: queued > 0 ? '' : stateNote(t, view, face, options.now),
+    note: stateNote(t, view, face, options.now),
   }
 }

@@ -19,6 +19,7 @@ import { workflowTriggerMarks } from '../../src/client/model/workflowTriggerMark
 import { ShowTrigger } from '../../src/client/ui/show/ShowTrigger.tsx'
 import { parseKeywords } from '../../src/client/ui/trigger/FilterField.tsx'
 import { switchSource } from '../../src/client/ui/trigger/source/kinds.ts'
+import { TriggerCardFoot } from '../../src/client/ui/trigger/TriggerCardParts.tsx'
 import { TriggerContext, type TriggerEnv } from '../../src/client/ui/trigger/triggerEnv.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import { isTrigger } from '../../src/shared/model.ts'
@@ -532,9 +533,31 @@ describe('试运行断行、速览、问题提示与下拉标记', () => {
       enabled: true,
       state: 'listening',
       queued: 3,
-      problem: '不应盖住排队',
+      problem: '排队时说明照写',
     })
-    expect(queuedHtml).toContain('排队 3 个')
+    // 排队是名字那行的胶囊：沙漏 + 数字（悬停写全），不占「● 状态 · 说明」那一行。
+    expect(queuedHtml).toContain('data-testid="wl-show-trigger-queued"')
+    expect(queuedHtml).toContain('3 个在排队，等待上次执行结束')
+    expect(queuedHtml).not.toContain('排队 3 个')
+    expect(queuedHtml).toContain('排队时说明照写')
+    expect(renderShow(listenNode, { node: 'watch', enabled: true, state: 'listening' })).toMatch(
+      /data-testid="wl-show-trigger-queued" hidden=""|hidden=""[^>]*data-testid="wl-show-trigger-queued"/,
+    )
+
+    // 编辑画布的底行：有排着的时候说明让给「排队 3 个」。
+    const foot = (queued: number): string =>
+      renderToStaticMarkup(
+        createElement(TriggerCardFoot, {
+          t,
+          kind: 'listen',
+          state: 'listening',
+          queued,
+          note: '原因',
+        }),
+      )
+    expect(foot(3)).toContain('排队 3 个')
+    expect(foot(3)).not.toContain('原因')
+    expect(foot(0)).toContain('原因')
 
     expect(
       triggerCardStatus(

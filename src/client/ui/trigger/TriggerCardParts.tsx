@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 触发卡片状态小标与底行（编辑画布 TriggerCard、展示画布 ShowTrigger 共用）。
+ * dsh-workflow-lite — 编辑画布触发卡片（TriggerCard）的状态小标与底行。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/trigger/TriggerCardParts
  */
@@ -44,11 +44,10 @@ export function TriggerStatePill(props: {
   )
 }
 
-/** 卡片底行：主动/被动或触发源小标 + 排队记号 + 一直挂着的状态说明（出错态自动染红）。 */
+/** 卡片底行：「主动 / 被动」小标 + 排队记号 + 一直挂着的状态说明（出错态自动染红）；有排着的时候说明让给「排队 3 个」。 */
 export function TriggerCardFoot(props: {
   t: T
   kind: TriggerSourceKind
-  named?: boolean
   state: TriggerState | undefined
   queued: number
   note: string
@@ -56,13 +55,14 @@ export function TriggerCardFoot(props: {
   queuedTestId?: string
   noteTestId?: string
 }): React.JSX.Element {
-  const { t, kind, state, queued, note } = props
+  const { t, kind, state, queued } = props
+  const note = queued > 0 ? '' : props.note
   return (
     <div className={css.foot} data-state={state}>
       <ModeChip
         t={t}
         kind={kind}
-        {...(props.named === true ? { named: true } : {})}
+        named
         {...(props.modeTestId === undefined ? {} : { testId: props.modeTestId })}
       />
       <QueueMark

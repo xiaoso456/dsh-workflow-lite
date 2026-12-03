@@ -549,29 +549,70 @@ path.line[data-lit="true"] {
   white-space: nowrap;
 }
 
-/* 触发卡：长相是 faces/card.module.css（和编辑画布的触发卡同一套），排法和步骤卡一样。 */
+/*
+ * 触发卡：长相是 faces/card.module.css（和步骤卡同一副外壳），和步骤卡同高的双行条：
+ * 图标块 | 名字（+ 排队胶囊）/「● 状态 · 说明」。
+ */
 .trigger {
   display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 9px 0 8px;
+}
+
+.trigger .triggerMark {
+  width: 24px;
+  height: 24px;
+  border-radius: calc(7px * var(--wl-round, 1));
+}
+
+.triggerText {
+  display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 4px;
-  justify-content: center;
-  padding: 7px 10px;
+  min-width: 0;
 }
 
-.triggerHead {
-  flex: none;
+.triggerTitle {
+  display: flex;
   gap: 6px;
+  align-items: center;
+  min-width: 0;
+  line-height: 16px;
 }
 
-.triggerBrief {
-  flex: none;
-  margin: 0;
-  overflow: hidden;
+.triggerState {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
   color: var(--wl-text-3);
-  font-size: var(--wl-fs-meta);
-  line-height: 18px;
+  font-size: var(--wl-fs-micro);
+  line-height: 15px;
+}
+
+.triggerBadge {
+  flex: none;
+  color: var(--tone-text);
+  font-weight: 600;
+}
+
+.triggerNote {
+  min-width: 0;
+  overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.triggerNote:not(:empty)::before {
+  margin-right: 5px;
+  content: "·";
+}
+
+/* 出了问题、停着等人处理：说明跟着状态色（原因要读得到）。 */
+.triggerState[data-tone="bad"] .triggerNote,
+.triggerState[data-tone="warn"] .triggerNote {
+  color: var(--tone-text);
 }
 
 /* ── 看板 ───────────────────────────────────────────────── */

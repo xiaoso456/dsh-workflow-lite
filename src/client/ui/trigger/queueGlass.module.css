@@ -1,0 +1,95 @@
+/*
+ * dsh-workflow-lite — 排队记号里的沙漏（QueueGlass.tsx）。
+ *
+ * 一轮 6 秒：前 72% 沙从上往下流（匀速），停一下，最后 24% 缓入缓出地翻半圈（不回弹）。
+ * 三层 <svg> 和外面转动的那层各自动 transform，都能交给合成器。
+ */
+
+.glass {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+
+.turn,
+.layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.turn {
+  transform-origin: 50% 50%;
+  animation: turn 6s infinite;
+}
+
+.layer {
+  display: block;
+  overflow: visible;
+}
+
+.pane {
+  fill: currentColor;
+  fill-opacity: 0.38;
+}
+
+.sand {
+  fill: currentColor;
+}
+
+/* 基准点按 24 格换算：上沙靠腰那条边在 y 8.4（35%），下沙的底在 y 20.5（85.4%）。 */
+.top {
+  transform-origin: 50% 35%;
+  animation: drain 6s linear infinite;
+}
+
+.bottom {
+  transform-origin: 50% 85.4%;
+  transform: scale(0.55, 0);
+  animation: pile 6s infinite;
+}
+
+@keyframes turn {
+  0%,
+  76% {
+    transform: rotate(0);
+    animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1);
+  }
+
+  100% {
+    transform: rotate(180deg);
+  }
+}
+
+@keyframes drain {
+  0% {
+    transform: none;
+  }
+
+  72%,
+  100% {
+    transform: scale(0.55, 0);
+  }
+}
+
+@keyframes pile {
+  0% {
+    transform: scale(0.55, 0);
+    animation-timing-function: cubic-bezier(0.2, 0.6, 0.4, 1);
+  }
+
+  72%,
+  100% {
+    transform: none;
+  }
+}
+
+/* 减少动效：停在开头那一帧（上面满、下面空）。 */
+@media (prefers-reduced-motion: reduce) {
+  .turn,
+  .top,
+  .bottom {
+    animation: none;
+  }
+}
