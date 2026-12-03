@@ -49,6 +49,11 @@ export interface Dialect {
   goalStep: (workflow: string) => string
   /** 「约定」：资源怎么用（包里没有带 skill 时）。 */
   resourceRule: string
+  /**
+   * 资源里的 MCP 服务（`group` = `@` 开头的自定义分组）在计划 / 任务描述里怎么写：
+   * 执行前确认它挂着，没挂上就告诉用户。
+   */
+  mcp: (name: string, group: boolean) => string
   /** 资源里没打包的 Skill 后面那句括注。 */
   loadSkill: string
   /** 「开始之前」：要在本机装好的 skill（导出成 skill 才有）。 */
@@ -194,7 +199,11 @@ export const DSH_DIALECT: Dialect = {
   goalStep: (workflow) =>
     `用 \`create_goal\` 把这次执行设成会话目标：objective 写「按派发计划执行完工作流 ${code(workflow)}」，用户说了这次要做成什么，就接在后面；会话里已经有进行中的目标时不再新建。全部步骤走完、产出核对过之后，用 \`update_goal\` 标记 \`complete\`；卡在只有用户能解决的问题上时标记 \`blocked\` 并写明原因，没做完不要标记完成。没有这些工具就跳过这一条。`,
   resourceRule:
-    '**资源**：文件、文件夹按给定路径读写，网址打开查看，Skill 先用 skill 工具加载再干活，自定义内容原样转交。',
+    '**资源**：文件、文件夹按给定路径读写，网址打开查看，Skill 先用 skill 工具加载再干活，MCP 服务先确认已经挂上（工具名以 `mcp__<服务器>__` 开头），没挂上就告诉用户，自定义内容原样转交。',
+  mcp: (name, group) =>
+    group
+      ? `MCP 分组：${code(name)}（这一组服务由用户按名字准备；没接上就告诉用户，别假装用过）`
+      : `MCP：${code(name)}（先确认它已经挂在这次会话上：工具名以 ${code(`mcp__${name}__`)} 开头；没挂上就告诉用户，别假装用过）`,
   loadSkill: '先用 skill 工具加载',
   needsStep: (names) =>
     `确认这些 skill 已在本机装好（不在包里，用 skill 工具加载）：${names}。没有的话先告诉用户。`,
@@ -278,7 +287,11 @@ export const PORTABLE_DIALECT: Dialect = {
   goalStep: (workflow) =>
     `把这次执行当成一个要做完的目标：按这份计划执行完工作流 ${code(workflow)}，用户说了这次要做成什么，也算进去。全部步骤走完、产出核对过才算完成；卡在只有用户能解决的问题上就停下来，说清卡在哪、为什么；没做完不要说做完了。你的环境里有会话目标、待办清单这类功能时，用它把这个目标记下来。`,
   resourceRule:
-    '**资源**：文件、文件夹按给定路径读写，网址打开查看，Skill 先加载（照你的环境加载 skill 的方式）再干活，自定义内容原样转交。',
+    '**资源**：文件、文件夹按给定路径读写，网址打开查看，Skill 先加载（照你的环境加载 skill 的方式）再干活，MCP 服务按你的环境支持的方式接入、没接上就告诉用户，自定义内容原样转交。',
+  mcp: (name, group) =>
+    group
+      ? `MCP 分组：${code(name)}（按你的环境支持的方式接入这一组服务；没接上就告诉用户）`
+      : `MCP：${code(name)}（按你的环境支持的方式接入；没接上就告诉用户，别假装用过）`,
   loadSkill: '先加载这个 skill',
   needsStep: (names) => `确认这些 skill 在本机能加载（不在包里）：${names}。没有的话先告诉用户。`,
   runStateStep: '这次要记运行进度：按「运行状态」先找回或新建状态文件。',

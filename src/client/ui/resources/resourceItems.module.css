@@ -21,6 +21,10 @@
   --wl-kind: var(--wl-c-pink);
 }
 
+:is(.rowIcon, .addIcon)[data-kind="mcp"] {
+  --wl-kind: var(--wl-c-amber);
+}
+
 :is(.rowIcon, .addIcon)[data-kind="text"] {
   --wl-kind: var(--wl-kind-text);
 }

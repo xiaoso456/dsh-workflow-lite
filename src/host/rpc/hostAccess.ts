@@ -61,6 +61,10 @@ export async function dispatchHost(
       return ok(outcome.result)
     }
 
+    case 'host/mcpServers': {
+      return ok(deps.mcp?.() ?? { available: false, servers: [] })
+    }
+
     case 'host/agents': {
       const session = optionalString(asRecord(payload), 'session')
       return ok(await deps.sessions.catalog(session))

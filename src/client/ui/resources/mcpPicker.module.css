@@ -1,0 +1,41 @@
+/**
+ * dsh-workflow-lite — 「选择 MCP 服务」清单（McpPicker.tsx）：停用的整行灰着，右边是传输方式与启用状态。
+ */
+
+/* 标题图标：和资源里的 MCP 一样是琥珀色。 */
+.mcpHeadIcon {
+  background: color-mix(in srgb, var(--wl-c-amber) 14%, transparent);
+  color: var(--wl-c-amber);
+}
+
+/* 停用的服务：灰着，但仍可点选（可以之后再启用；校验会提示）。 */
+.row[data-enabled="false"] {
+  opacity: 0.58;
+}
+
+.row[data-enabled="false"]:hover {
+  opacity: 0.78;
+}
+
+/* 右边两行：传输方式、启用状态。 */
+.transport {
+  color: var(--wl-text-3);
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+  white-space: nowrap;
+}
+
+.state {
+  flex: none;
+  padding: 0 5px;
+  border-radius: calc(5px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-ok);
+  font-size: var(--wl-fs-micro);
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.state[data-enabled="false"] {
+  color: var(--wl-text-3);
+}
