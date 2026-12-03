@@ -431,6 +431,7 @@ export function createWorkflowLiteHandler(
         }
         if (args.description !== undefined) upsert.description = args.description
         if (args.no_output === true) upsert.noOutput = true
+        if (args.pause_after !== undefined) upsert.pauseAfter = args.pause_after
         if (args.from_template !== undefined) upsert.fromTemplate = args.from_template
         const outcome = await repository.writeNode(name, upsert)
         if (!outcome.ok) return errorValue(outcome)

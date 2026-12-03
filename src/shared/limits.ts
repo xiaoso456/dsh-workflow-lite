@@ -152,5 +152,7 @@ export const TASK_SECTIONS = {
   /** 交给所有步骤的资源。 */
   global: '## 通用约定',
   resources: '## 这一步的资源',
+  /** 这一步是微停检查点：做完停下等用户确认。 */
+  pause: '## 本步完成后微停',
   reply: '## 回复',
 } as const

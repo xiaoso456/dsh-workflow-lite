@@ -51,6 +51,7 @@ import { TriggerPanel } from '../trigger/TriggerPanel.tsx'
 import { HandoffField } from './Handoff.tsx'
 import { InputPanel, StepInputsField } from './InputPanel.tsx'
 import local from './inspector.module.css'
+import { PauseField } from './PauseField.tsx'
 
 export interface InspectorProps {
   t: T
@@ -227,6 +228,8 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
             onSeal: props.onSeal,
           }}
         />
+
+        <PauseField t={t} id={node.id} data={node.data} onEdit={onEdit} />
 
         <StepResourcesField
           t={t}

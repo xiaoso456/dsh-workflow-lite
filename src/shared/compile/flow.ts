@@ -33,6 +33,7 @@ function batchHeading(loops: boolean, branches: boolean): string {
 }
 const BRANCH_HEADING = '**分支**：'
 const HANDOFF_HEADING = '**交接**（下面这几条线另有安排，其余的线只交执行结果）：'
+const PAUSE_HEADING = '**微停检查点**（这几步做完先停下，等用户确认再往下走）：'
 const LOOP_HEADING =
   '**循环**（每转一圈都重新读一次任务描述；循环里的产出会被反复覆盖，验收以**最终一轮**为准）：'
 
@@ -79,6 +80,14 @@ export function flowSection(facts: PlanFacts, ctx: RenderContext, inline: boolea
   if (loops.length > 0) lines.push('', LOOP_HEADING, ...loops)
   const handoffs = handoffLines(ctx)
   if (handoffs.length > 0) lines.push('', HANDOFF_HEADING, ...handoffs)
+  const pauses = stepOrder(ctx).filter((id) => ctx.nodes.get(id)?.data.pauseAfter === true)
+  if (pauses.length > 0) {
+    lines.push(
+      '',
+      PAUSE_HEADING,
+      ctx.dialect.pauseCheckpoint({ steps: pauses.map(code).join('、'), state: ctx.recordsState }),
+    )
+  }
   return lines.join('\n')
 }
 

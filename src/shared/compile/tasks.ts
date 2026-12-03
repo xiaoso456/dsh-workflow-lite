@@ -206,6 +206,10 @@ function taskAppendix(facts: PlanFacts, ctx: RenderContext, id: string): string[
     sections.push(lines.join('\n'))
   }
 
+  if (ctx.nodes.get(id)?.data.pauseAfter === true) {
+    sections.push([TASK_SECTIONS.pause, ctx.dialect.pauseNote(ctx.recordsState)].join('\n'))
+  }
+
   const values = verdictValues(ctx, id)
   if (values.length > 0) {
     sections.push([TASK_SECTIONS.reply, `回复的最后一行写 ${values.join(' 或 ')}。`].join('\n'))

@@ -117,6 +117,11 @@ export interface NodeUpsert {
   displays?: { path: string; display: DisplaySpec }[]
   /** 一句话描述；空串 = 清除。 */
   description?: string
+  /**
+   * 本步完成后微停：`true` ⇒ 产出落盘后把这一步置 `waiting`、整次执行也置 `waiting`，
+   * 等用户看过产出说继续再往下走；`false` = 取消微停。`undefined` = 不动。
+   */
+  pauseAfter?: boolean
   /** `true` ⇒ 不写任何文件（与 `output` 同时给出时以本字段为准）。 */
   noOutput?: boolean
   /** 从 `templates/nodes/<from>.json` 取 `data` 本体（**不复制模板的 `id` 与 `position`**）。 */
@@ -287,6 +292,8 @@ export class NodeWriter {
         if (upsert.description === '') delete data.description
         else data.description = upsert.description
       }
+      if (upsert.pauseAfter === true) data.pauseAfter = true
+      else if (upsert.pauseAfter === false) delete data.pauseAfter
       delete data.output
       if (existing === undefined) {
         // 新步骤：没指定图标与颜色就挑图里用得最少的，尽量不和别的步骤重样。

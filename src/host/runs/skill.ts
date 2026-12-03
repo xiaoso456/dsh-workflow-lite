@@ -18,7 +18,7 @@ const DESCRIPTION =
   'workflow-lite 工作流实例的运行状态：用 workflow_lite 的 state 动作记进度，字段含义、什么时候记、中断后怎么接着跑。'
 
 const WHEN_TO_USE =
-  '执行一个开了「记录运行状态」的工作流（计划末尾有「运行状态」段）、要记进度或恢复、state 报错看不懂、或收到「用户修改了运行状态 / 图」的通知时。'
+  '执行一个开了「记录运行状态」的工作流（计划末尾有「运行状态」段）、要记进度或恢复、中途停下来等用户确认（微停）、state 报错看不懂、或收到「用户修改了运行状态 / 图」的通知时。'
 
 const CONTENT = `# 工作流运行状态（workflow-lite）
 
@@ -74,7 +74,7 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 | 步骤做完 | \`status: done\` + summary + outputs（+ verdict）；失败 \`status: failed\` + error |
 | 分支没走到的步骤 | \`status: skipped\` |
 | 循环回到某个步骤 | 它重新 \`status: running\`（插件算新的一轮，上一轮的结论留在流水里） |
-| 要等用户 | 步骤或整体 \`status: waiting\` + 整体 note 写等什么；用户答复后改回 running |
+| 微停的步骤做完 / 要等用户 | 这一步和整体都 \`status: waiting\` + 整体 note 写等什么；用户确认后这一步 \`done\`、整体改回 \`running\`，再往下做 |
 | 全部走完 / 走不下去 / 用户叫停 | 整体 \`status: done\` / \`failed\` / \`cancelled\` + note；有全局记忆的，先照计划把各步骤报的「经验」整理进去再改 |
 
 同一批次并行派出的几个步骤可以在一次调用里一起改；一个步骤做完、下一个开始也可以一次写完。
@@ -102,11 +102,30 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 {"action": "state", "instance": "20261002-143012-a3f9", "status": "waiting", "note": "等用户确认要不要改公共接口"}
 \`\`\`
 
+## 微停：做完一步先停下等用户
+
+图里勾了「本步完成后微停」的步骤是检查点：产出都写完、状态也记好之后**停在这里**。把这一步和整体都改成 \`waiting\`，\`note\` 里写清在等什么——看哪份产出、确认哪件事：
+
+\`\`\`json
+{"action": "state", "instance": "<实例 id>", "status": "waiting", "note": "等用户看过 out/review.md、确认要不要改公共接口", "nodes": [{"id": "review", "status": "waiting"}]}
+\`\`\`
+
+用户看过产出、说继续之后，把这一步改成 \`done\`（带 summary 与 outputs）、整体改回 \`running\`，再往下做：
+
+\`\`\`json
+{"action": "state", "instance": "<实例 id>", "status": "running", "nodes": [{"id": "review", "status": "done", "summary": "……", "outputs": [".workflow-lite/runs/<实例 id>/out/review.md"]}]}
+\`\`\`
+
+- 这一步有条件出边的，\`verdict\` 等用户确认之后再写——用户可能就着产出改方向。
+- **整体 \`waiting\` 不算结束**：结束只认 \`done\` / \`failed\` / \`cancelled\`。所以挂着「上次执行未结束时」跳过 / 排队的触发卡片，微停期间会一直跳过或排队。
+- 用户明确说不必停、或者这次就是要一口气跑完，照用户的意思把整体改回 \`running\` 接着做；不要自己把图里的检查点删掉。
+
 ## 常见错误
 
 - verdict 不在出边的条件里，或有条件出边的步骤 done 了没写 verdict；
 - failed 没写 error；
 - 整体 done 了却还有 running / waiting 的步骤；
+- 微停的步骤用户还没说继续就改成 done、往下派了；
 - 把文件节点写进 nodes（文件不记状态）；步骤 id 大小写和图里不一致。
 
 ## 中断后接着跑

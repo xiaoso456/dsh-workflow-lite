@@ -34,6 +34,14 @@ export interface RunStateFacts {
   solo?: boolean
 }
 
+/** 微停检查点要交代的东西。 */
+export interface PauseFacts {
+  /** 检查点的步骤 id：已写成行内代码、用「、」隔开。 */
+  steps: string
+  /** 这次执行记运行状态（`waiting` 有地方记）。 */
+  state: boolean
+}
+
 /** 谁来记状态：派给别人做时，交代他们把结论报回来、由你写。 */
 function recorderLine(lead: string, tail: string, solo: boolean | undefined): string {
   return solo === true ? `- **${lead}**` : `- **${lead}** ${tail}`
@@ -57,6 +65,10 @@ export interface Dialect {
   runStateStep: string
   /** 「运行状态」段，整段。 */
   runState: (facts: RunStateFacts) => string[]
+  /** 「流程」的微停检查点：这几步做完要停下来等用户确认，停下、记下、接着走各怎么做。 */
+  pauseCheckpoint: (facts: PauseFacts) => string
+  /** 任务描述末尾「本步完成后微停」的正文；`state` 同上（这次执行记不记运行状态）。 */
+  pauseNote: (state: boolean) => string
   /**
    * 任务描述里写它的资源开了画布展示时，交代产出要适配卡片（DSH 才有画布；通用口径是 `null`）。
    * 编译器把它接在资源内容后面；资源里不止一项时 `target` 是展示的那个文件（已写成行内代码）。
@@ -200,6 +212,14 @@ export const DSH_DIALECT: Dialect = {
     `确认这些 skill 已在本机装好（不在包里，用 skill 工具加载）：${names}。没有的话先告诉用户。`,
   runStateStep: '这次要记运行进度，怎么记见「运行状态」。',
   runState: dshRunStateLines,
+  pauseCheckpoint: ({ steps, state }) =>
+    state
+      ? `${steps} 做完**先停下**：用 \`workflow_lite\` 的 \`state\` 动作把这一步改成 \`waiting\`、整体也改成 \`waiting\`，\`note\` 里写清在等什么（看哪份产出、确认哪件事）；用户确认后把这一步改成 \`done\`、整体改回 \`running\`，再往下做。等待期间这次执行不算结束（结束只认 \`done\` / \`failed\` / \`cancelled\`）。`
+      : `${steps} 做完**先停下**：把产出路径列给用户，写清在等什么（看哪份产出、确认哪件事），等用户说继续再往下做；等待期间不要汇报整次执行已经做完。`,
+  pauseNote: (state) =>
+    state
+      ? '产出都写完、状态也记好之后**停在这里**：用 `workflow_lite` 的 `state` 动作把这一步改成 `waiting`、整体也改成 `waiting`，`note` 里写清在等什么（看哪份产出、确认哪件事）。用户确认后把这一步改成 `done`（带上 summary 与 outputs）、整体改回 `running`，再交下游。等待期间这次执行不算结束，`done` / `failed` / `cancelled` 才算结束。'
+      : '产出都写完、状态也记好之后**停在这里**：把产出路径列给用户，写清在等什么（看哪份产出、确认哪件事），等用户说继续再交下游；等待期间不要汇报整次执行已经做完。',
   display: dshDisplayLine,
 }
 
@@ -283,6 +303,14 @@ export const PORTABLE_DIALECT: Dialect = {
   needsStep: (names) => `确认这些 skill 在本机能加载（不在包里）：${names}。没有的话先告诉用户。`,
   runStateStep: '这次要记运行进度：按「运行状态」先找回或新建状态文件。',
   runState: portableRunStateLines,
+  pauseCheckpoint: ({ steps, state }) =>
+    state
+      ? `${steps} 做完**先停下**：照「运行状态」把这一步改成 \`waiting\`、整体也改成 \`waiting\`，\`note\` 里写清在等什么（看哪份产出、确认哪件事）；用户确认后把这一步改成 \`done\`、整体改回 \`running\`，再往下做。等待期间这次执行不算结束（结束只认 \`done\` / \`failed\` / \`cancelled\`）。`
+      : `${steps} 做完**先停下**：把产出路径列给用户，写清在等什么（看哪份产出、确认哪件事），等用户说继续再往下做；等待期间不要汇报整次执行已经做完。`,
+  pauseNote: (state) =>
+    state
+      ? '产出都写完、状态也记好之后**停在这里**：照「运行状态」把这一步改成 `waiting`、整体也改成 `waiting`，`note` 里写清在等什么（看哪份产出、确认哪件事）。用户确认后把这一步改成 `done`（带上 summary 与 outputs）、整体改回 `running`，再交下游。等待期间这次执行不算结束，`done` / `failed` / `cancelled` 才算结束。'
+      : '产出都写完、状态也记好之后**停在这里**：把产出路径列给用户，写清在等什么（看哪份产出、确认哪件事），等用户说继续再交下游；等待期间不要汇报整次执行已经做完。',
   // 导出成 skill 就没有画布：产出照资源说明写，不提卡片。
   display: () => null,
 }
