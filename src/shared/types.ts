@@ -680,6 +680,7 @@ export type ValidationCode =
   | 'unknown_node_type'
   | 'unknown_fields_dropped'
   | 'tags_not_updated'
+  | 'choice_unavailable'
   // 提示
   | 'branch_not_exhaustive'
   | 'freeform_when'
@@ -702,7 +703,7 @@ export interface ValidationProblem {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 工具线格式（唯一工具 workflow_lite，19 个 action）
+// 工具线格式（唯一工具 workflow_lite）
 // ─────────────────────────────────────────────────────────────
 
 export const TOOL_NAME = 'workflow_lite'
@@ -729,6 +730,12 @@ export const ACTIONS = [
   'resume',
   'state',
   'decline',
+  'host_info',
+  'version',
+  'tag',
+  'export_workflow',
+  'import_workflow',
+  'export_skill',
 ] as const
 
 export type Action = (typeof ACTIONS)[number]
@@ -893,6 +900,8 @@ export interface ReadIndexResult {
   triggers?: TriggerIndexEntry[]
   /** 本机的触发器 shell（仅在 include 要了 shells 时返回）。 */
   triggerShells?: TriggerShellsResponse
+  /** 这个工作流所有触发卡片的触发记录，新的在前（仅在 include 要了 history 时返回）。 */
+  triggerHistory?: Record<string, unknown>[]
   /** 阻塞编译的问题（有才给）。 */
   problems?: ValidationProblem[]
   warnings: ToolWarning[]
@@ -930,6 +939,10 @@ export interface ReadNodeResult {
 export type TriggerIndexEntry = { id: string } & TriggerData & {
     state?: string
     problem?: string
+    /** 排着队的有几个。 */
+    queued?: number
+    /** 连续失败了几次（到 `launch.maxFailures` 自动停用）。 */
+    failures?: number
   }
 
 export interface WriteResult {

@@ -109,6 +109,10 @@ export interface TriggerView {
   last?: FireRecord
   /** 最近一次失败的时刻（没失败过不给）：界面拿它和本机记的「看到哪儿了」比，有没看过的失败就亮红点。 */
   lastFailure?: number
+  /** 连续失败了几次（到 `launch.maxFailures` 自动停用；发出去一次就清零，没有不给）。 */
+  failures?: number
+  /** 监视程序连着重启了几次（没重启过不给）。 */
+  restarts?: number
   /** 排着队的有几个（没有不给）。 */
   queued?: number
   /**

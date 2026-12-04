@@ -166,6 +166,25 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     }, 'workflow-lite: workflow-trigger skill')
   })
 
+  const liveConfig = () => ({
+    dataDir: config.dataDir.get(),
+    maxNodes: config.maxNodes.get(),
+    saveDebounceMs: config.saveDebounceMs.get(),
+    maxResultBytes: config.maxResultBytes.get(),
+    installSkill: config.installSkill.get(),
+    triggerPort: config.triggerPort.get(),
+    triggerHost: config.triggerHost.get(),
+    triggerShell: config.triggerShell.get(),
+    triggerOutputLines: config.triggerOutputLines.get(),
+  })
+  // 导入导出（工具与画布共用）：skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。
+  const skillViewer = createSkillViewer(ctx, () => skills)
+  const pack = {
+    skillsRoot: join(homedir(), '.agents', 'skills'),
+    plugin: pluginVersion(),
+    validate,
+  }
+
   // 唯一的工具：**始终注册**，没有 `off`/`read`/`readwrite` 那套档位——
   // 装不装这个插件才是开关；要临时限制用 DSH 自己的工具过滤。
   ctx.effect(
@@ -176,6 +195,15 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         maxResultBytes: () => config.maxResultBytes.get(),
         runs,
         triggers,
+        sessions,
+        config: liveConfig,
+        pack: () => ({
+          dataDir: dataDir(),
+          repository,
+          skills: skillViewer,
+          ...pack,
+          catalog: () => sessions.catalog(),
+        }),
       }),
     'workflow-lite: workflow_lite tool',
   )
@@ -196,17 +224,6 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       'workflow-lite: own settings page',
     )
   })
-  const liveConfig = () => ({
-    dataDir: config.dataDir.get(),
-    maxNodes: config.maxNodes.get(),
-    saveDebounceMs: config.saveDebounceMs.get(),
-    maxResultBytes: config.maxResultBytes.get(),
-    installSkill: config.installSkill.get(),
-    triggerPort: config.triggerPort.get(),
-    triggerHost: config.triggerHost.get(),
-    triggerShell: config.triggerShell.get(),
-    triggerOutputLines: config.triggerOutputLines.get(),
-  })
 
   // 画布 RPC：只在 connection 可用时挂。
   ctx.inject(['connection'], (connectionCtx) => {
@@ -220,14 +237,9 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       runs,
       triggers,
       sessions,
-      skills: createSkillViewer(ctx, () => skills),
+      skills: skillViewer,
       config: { port: () => settings, live: liveConfig },
-      // 导入的 skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。
-      pack: {
-        skillsRoot: join(homedir(), '.agents', 'skills'),
-        plugin: pluginVersion(),
-        validate,
-      },
+      pack,
     })
   })
 }

@@ -765,6 +765,136 @@ describe('模型触发工具、全部暂停、接续触发与总表', () => {
     expect((await triggers.decline(f.result.id, '晚了')).ok).toBe(false)
   })
 
+  it('read / list 带上连续失败、最近失败、生效的会话设置与整个工作流的触发记录', async () => {
+    const triggers = await ready({
+      source: { kind: 'schedule', schedule: { kind: 'every', seconds: 60 } },
+      launch: { overlap: 'parallel', maxFailures: 3, preset: 'card-preset' },
+    })
+    await saveGraph(
+      'patrol',
+      {
+        source: { kind: 'schedule', schedule: { kind: 'every', seconds: 60 } },
+        launch: { overlap: 'parallel', maxFailures: 3, preset: 'card-preset' },
+      },
+      true,
+      { model: { provider: 'acme', model: 'big' }, permission: 'workspace-write' },
+    )
+    const run = createWorkflowLiteHandler({
+      repository,
+      dataDir: () => dataDir,
+      maxResultBytes: () => 262_144,
+      triggers,
+    })
+    openError = '工作区不见了'
+    clock += 2 * MINUTE
+    await triggers.tick()
+    clock += 2 * MINUTE
+    await triggers.tick()
+
+    const read = (await run({
+      action: 'read',
+      workflow: 'patrol',
+      node: 'tick',
+      include: ['history', 'output'],
+      output_filter: 'fail',
+    })) as {
+      local: Record<string, unknown>
+      history: { outcome: string; reason?: string }[]
+      outputCounts?: unknown
+    }
+    expect(read.local).toMatchObject({
+      state: 'waiting',
+      failures: 2,
+      lastFailure: expect.any(String),
+      choice: {
+        preset: 'card-preset',
+        model: { provider: 'acme', model: 'big' },
+        permission: 'workspace-write',
+      },
+    })
+    expect(read.history[0]).toMatchObject({ outcome: 'failed', reason: expect.any(String) })
+    expect(read.outputCounts).toEqual({ all: 0, met: 0, fail: 0 })
+
+    // 只有最新几次带行；更早的按编号读，连带重复、截断与 [err]
+    const first = store.outputs.runStart(workflowKey('patrol'), 'tick', clock)
+    store.outputs.append(
+      first,
+      [
+        { at: clock, stream: 'out', text: '第一次' },
+        { at: clock, stream: 'out', text: '同一行' },
+        { at: clock, stream: 'out', text: '同一行' },
+        { at: clock, stream: 'out', text: 'x'.repeat(5000) },
+        { at: clock, stream: 'err', text: '坏了' },
+      ],
+      300,
+    )
+    for (let i = 1; i < 5; i += 1) {
+      store.outputs.check(
+        workflowKey('patrol'),
+        'tick',
+        { at: clock + i, verdict: 'fail', code: 1, ms: 5, out: `第 ${i + 1} 次`, err: '' },
+        300,
+      )
+    }
+    const outputs = (await run({
+      action: 'read',
+      workflow: 'patrol',
+      node: 'tick',
+      include: ['output'],
+    })) as { output: { id: number; lines?: string[]; preview?: string }[] }
+    expect(outputs.output).toHaveLength(5)
+    const oldest = outputs.output[4]
+    expect(oldest?.lines).toBeUndefined()
+    expect(oldest?.preview).toEqual(expect.any(String))
+    const entry = (await run({
+      action: 'read',
+      workflow: 'patrol',
+      node: 'tick',
+      output_entry: oldest?.id,
+    })) as { outputEntry: { total: number; lines: string[]; omitted?: number } }
+    expect(entry.outputEntry.total).toBe(4)
+    expect(entry.outputEntry.omitted).toBeUndefined()
+    expect(entry.outputEntry.lines[0]).toBe('第一次')
+    expect(entry.outputEntry.lines[1]).toBe('同一行（×2）')
+    expect(entry.outputEntry.lines[2]).toMatch(/^x+…（截断，原 5000 字节）$/)
+    expect(entry.outputEntry.lines[3]).toBe('[err] 坏了')
+    expect(
+      (
+        (await run({ action: 'read', workflow: 'patrol', node: 'tick', output_entry: 99_999 })) as {
+          outputEntry: { missing?: string }
+        }
+      ).outputEntry.missing,
+    ).toContain('没有这一次的输出')
+
+    const listed = (await run({ action: 'list' })) as {
+      triggers: { cards: Record<string, unknown>[] }
+    }
+    expect(listed.triggers.cards[0]).toMatchObject({
+      failures: 2,
+      lastFailure: expect.any(String),
+      last: { outcome: 'failed', reason: expect.any(String) },
+    })
+
+    const index = (await run({
+      action: 'read',
+      workflow: 'patrol',
+      include: ['history'],
+      limit: 1,
+    })) as { triggers: Record<string, unknown>[]; triggerHistory: Record<string, unknown>[] }
+    expect(index.triggers[0]).toMatchObject({ failures: 2 })
+    expect(index.triggerHistory).toHaveLength(1)
+    expect(index.triggerHistory[0]).toMatchObject({ node: 'tick', name: '巡检', outcome: 'failed' })
+
+    // 发出去一次清零
+    openError = null
+    clock += 2 * MINUTE
+    await triggers.tick()
+    const after = (await run({ action: 'read', workflow: 'patrol', node: 'tick' })) as {
+      local: Record<string, unknown>
+    }
+    expect(after.local.failures).toBeUndefined()
+  })
+
   it('全部暂停停下触发且恢复后不补；接续触发追踪上游改名与结果过滤', async () => {
     await repository.create('build')
     await repository.save(

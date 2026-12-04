@@ -13,6 +13,7 @@ import type { ExecutionMode, Handoff, InputAnswer, ReusePolicy } from '../../sha
 import { type Action, INPUT_KINDS } from '../../shared/types.ts'
 import type { NodePatch, StatePatch } from '../runs/runProgress.ts'
 import type { InputUpsert } from '../store/repoNodes.ts'
+import type { ModelArgs } from './choiceArgs.ts'
 
 /** 工具的参数面（与下方注册处的 `parameters` 同构；抽成具名接口好让单测直接构造）。 */
 export interface WorkflowLiteArgs {
@@ -62,6 +63,50 @@ export interface WorkflowLiteArgs {
   body?: string
   queue?: string
   reason?: string
+  /** configure：新建会话用的 Agent 预设、模型、运行权限。 */
+  preset?: string
+  model?: ModelArgs | null
+  permission?: string
+  /** write_node：卡片的图标、颜色。 */
+  icon?: string
+  color?: string
+  /** read 触发卡片带 output 时只看哪一档。 */
+  output_filter?: string
+  /** read 触发卡片：按编号读某一次输出的行。 */
+  output_entry?: number
+  /** version / tag 的做法。 */
+  op?: string
+  version?: number
+  versions?: number[]
+  /** version 的 restore：触发卡片的开关恢复成那一版的（keep）还是全部关掉（off）。 */
+  trigger_switches?: string
+  tags?: string[]
+  tag?: string
+  tag_color?: string
+  /** export_workflow / export_skill 写到哪；import_workflow 读哪个包。 */
+  path?: string
+  replace?: boolean
+  import?: ImportArgs
+  skill?: SkillArgs
+}
+
+/** import_workflow 的 import（与参数声明同构）。 */
+export interface ImportArgs {
+  apply?: boolean
+  as?: string
+  name?: string
+  skills?: { name: string; action: string }[]
+  memories?: { id: string; action: string }[]
+  enable?: string[]
+  assets?: string
+}
+
+/** export_skill 的 skill（与参数声明同构）。 */
+export interface SkillArgs {
+  name?: string
+  description?: string
+  when_to_use?: string
+  install?: boolean
 }
 
 /** write_trigger 的 local：卡片的开关与设置（与参数声明同构）。 */
@@ -102,6 +147,7 @@ export interface ResourceArgs {
   description?: string
   items?: { kind: string; value: string; note?: string }[]
   display?: DisplaySpec | null
+  color?: string
 }
 
 /** write_node 的 input（与参数声明同构）。 */

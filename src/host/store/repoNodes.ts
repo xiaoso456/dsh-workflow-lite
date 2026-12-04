@@ -6,7 +6,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/store/repoNodes
  */
 
-import { pickAppearance } from '../../shared/appearance.ts'
+import { isStepColor, isStepIcon, pickAppearance } from '../../shared/appearance.ts'
 import { applyDisplay, type DisplaySpec } from '../../shared/display.ts'
 import {
   canonicalHandoff,
@@ -50,7 +50,6 @@ import {
   setStepOutputs,
   splitOutputs,
 } from '../../shared/resources.ts'
-import { readSessionChoice, withoutSessionChoice } from '../../shared/sessionChoice.ts'
 import {
   DEFAULT_TRIGGER,
   newTriggerId,
@@ -67,6 +66,7 @@ import {
   INPUT_TYPE,
   type InputData,
   type InputNode,
+  type ModelChoice,
   NODE_TYPE,
   type NodeData,
   type OutputSpec,
@@ -119,6 +119,10 @@ export interface NodeUpsert {
   description?: string
   /** `true` ⇒ 不写任何文件（与 `output` 同时给出时以本字段为准）。 */
   noOutput?: boolean
+  /** 卡片图标（图标库里的名字）；空串 = 回到按 id 猜。 */
+  icon?: string
+  /** 卡片颜色（色板里的名字）；空串 = 回到按 id 猜。 */
+  color?: string
   /** 从 `templates/nodes/<from>.json` 取 `data` 本体（**不复制模板的 `id` 与 `position`**）。 */
   fromTemplate?: string
   /** 显式坐标；缺省时新建节点留 `{0,0}` 并报 `position_filled` 提示（布局由上层跑）。 */
@@ -153,9 +157,8 @@ export interface InputUpsert {
 /**
  * `write_trigger`：新建或修改一张触发卡片的定义（图里的那部分），按统一的合并规则（`shared/patch.ts`）：
  * 新建从缺省卡片起、修改从现在的起，给了的字段才改，`source` / `filter` / `launch` 按字段合并，对象给 `null` 恢复缺省；
- * `label` / `note` / `condition` 空串 = 清除。
- * `launch` 里新建会话用的预设、模型、权限只由用户在画布上设，模型写的这几项不认。
- * 开关、工作区、命令的确认是本机状态，不在这里——模型建的卡片一律是关着的，由用户打开。
+ * `label` / `note` / `condition` 空串 = 清除；`launch` 里的预设、权限空串、模型 `null` = 回到跟随工作流。
+ * 开关、工作区、地址和令牌这些设置不在这里（见 `writeTriggerSettings`）。
  */
 export interface TriggerUpsert {
   /** 待修改的卡片 ID。省略时分配新 ID。 */
@@ -179,6 +182,8 @@ export interface ResourceUpsert {
   items?: ResourceItem[]
   /** 画布展示：给了的字段才改，`show: false` = 关掉（见 `shared/display.ts` 的 `applyDisplay`）。 */
   display?: DisplaySpec
+  /** 卡片颜色（色板里的名字）；空串 = 回到按类型的颜色。 */
+  color?: string
   position?: Point
 }
 
@@ -196,6 +201,26 @@ export interface SettingsPatch {
   reuse?: ReusePolicy
   setGoal?: boolean
   runState?: boolean
+  /** 新建会话用的 Agent 预设 id；空串 = 跟随 DSH 的默认。 */
+  preset?: string
+  /** 新建会话用的模型；`null` = 跟随 DSH 的默认。 */
+  model?: ModelChoice | null
+  /** 新建会话用的运行权限（权限预设名）；空串 = 跟随 DSH 的默认。 */
+  permission?: string
+}
+
+/** 图标、颜色的取值不对时的原因；对（或没给）回 `null`。 */
+function appearanceProblem(icon: string | undefined, color: string | undefined): string | null {
+  if (icon !== undefined && icon !== '' && !isStepIcon(icon)) return `icon 不认识：${icon}`
+  if (color !== undefined && color !== '' && !isStepColor(color)) return `color 不认识：${color}`
+  return null
+}
+
+/** 给了的图标、颜色写上（空串 = 去掉，回到缺省的样子）。 */
+function setLook(data: { icon?: string; color?: string }, key: 'icon' | 'color', value?: string) {
+  if (value === undefined) return
+  if (value === '') delete data[key]
+  else data[key] = value
 }
 
 function setLabelValue(data: NodeData, label: string | undefined): void {
@@ -240,6 +265,8 @@ export class NodeWriter {
           return fail('blocked', `label 不合法：${labelIssue.message}`, { code: labelIssue.code })
         }
       }
+      const lookIssue = appearanceProblem(upsert.icon, upsert.color)
+      if (lookIssue !== null) return fail('invalid_args', lookIssue, { code: 'appearance_invalid' })
       const requested = [
         ...(typeof upsert.output === 'string' ? [{ path: upsert.output }] : []),
         ...(upsert.outputs ?? []),
@@ -288,6 +315,8 @@ export class NodeWriter {
         else data.description = upsert.description
       }
       delete data.output
+      setLook(data, 'icon', upsert.icon)
+      setLook(data, 'color', upsert.color)
       if (existing === undefined) {
         // 新步骤：没指定图标与颜色就挑图里用得最少的，尽量不和别的步骤重样。
         const look = pickAppearance(document.nodes, data, rawId)
@@ -446,17 +475,14 @@ export class NodeWriter {
         if (value.trim() === '') delete base[key]
         else base[key] = value
       }
-      // 预设、模型、权限只由用户在画布上设：模型写的不认，`launch: null` 也不清它们。
-      const kept = readSessionChoice(recordOf(base.launch))
-      const patch = {
-        source: upsert.source,
-        filter: upsert.filter,
-        launch: isPlainObject(upsert.launch)
-          ? withoutSessionChoice({ ...upsert.launch })
-          : upsert.launch,
+      // 模型是一组（服务商、模型、档位），给了就整个换，不按字段合并：换了模型旧的档位不一定还有。
+      if (isPlainObject(upsert.launch) && isPlainObject(upsert.launch.model)) {
+        const { model: _replaced, ...launch } = recordOf(base.launch)
+        base.launch = launch
       }
-      const merged = recordOf(mergePatch(base, patch))
-      merged.launch = { ...recordOf(merged.launch), ...kept }
+      const merged = recordOf(
+        mergePatch(base, { source: upsert.source, filter: upsert.filter, launch: upsert.launch }),
+      )
       // 开关、工作区、地址和令牌这些设置要核对，只经触发器服务改（writeTriggerSettings）：模型在这里写的不认。
       let data = withSettings(
         readTriggerData(merged),
@@ -555,6 +581,11 @@ export class NodeWriter {
         else base.description = upsert.description
       }
       if (upsert.items !== undefined) base.items = upsert.items
+      if (upsert.color !== undefined) {
+        const issue = appearanceProblem(undefined, upsert.color)
+        if (issue !== null) return fail('invalid_args', issue, { code: 'appearance_invalid' })
+        setLook(base, 'color', upsert.color)
+      }
       if (upsert.display !== undefined) {
         const applied = applyDisplay(readResourceData(base), upsert.display)
         if ('error' in applied) {
@@ -692,9 +723,10 @@ export class NodeWriter {
         reuse: patch.reuse ?? before?.reuse,
         setGoal: patch.setGoal ?? before?.setGoal,
         runState: patch.runState ?? before?.runState,
-        // 新建会话用的预设、模型只在画布上改，这里原样留着。
-        preset: before?.preset,
-        model: before?.model,
+        // 空串、`null` 读进来都是「没设」：跟随 DSH 的默认。
+        preset: patch.preset ?? before?.preset,
+        model: patch.model === undefined ? before?.model : patch.model,
+        permission: patch.permission ?? before?.permission,
       })
       if (sameSettings(before, next)) return { ok: true, document, changed: [], warnings: [] }
       if (next === undefined) delete document.settings
