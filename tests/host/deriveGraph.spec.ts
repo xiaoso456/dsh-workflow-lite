@@ -120,6 +120,21 @@ describe('shownSteps', () => {
     expect(shownSteps([], [], 'plan')).toEqual([])
     expect(shownSteps([], [], 'finish')).toEqual([])
   })
+
+  it('保留触发时间 at（派生实例据此给甘特条真实区间）', () => {
+    const shown = shownSteps(
+      workflow,
+      [
+        { id: '1.1', via: 'main', at: 1_000 },
+        { id: '2.1', via: 'subagent', at: 2_000 },
+      ],
+      'execute',
+    )
+    expect(shown).toEqual([
+      { id: '1.1', title: 'Requirement exploration', at: 1_000 },
+      { id: '2.1', title: 'Implement', via: 'subagent', at: 2_000 },
+    ])
+  })
 })
 
 describe('shownSteps：触发来源', () => {

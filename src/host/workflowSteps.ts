@@ -624,8 +624,17 @@ async function childSessionIds(query: SessionQueryLike, sessionId: string): Prom
  */
 /** 往触发集合里补一步：同 id 已有就不动（先到的主会话 / 显式信号优先）。 */
 function pushStep(steps: TriggeredStep[], step: TriggeredStep): void {
-  if (steps.some((known) => known.id === step.id)) return
-  steps.push(step)
+  const index = steps.findIndex((known) => known.id === step.id)
+  if (index < 0) {
+    steps.push(step)
+    return
+  }
+  // 先到的没有事件时间、后来的有：补上（甘特条要真实区间）。来源 / 信号标记保留先到的——
+  // 主会话先命中时不该被子代理的 `--step` 改写成 `subagent`（R1-2 的另一半语义不变）。
+  const known = steps[index] as TriggeredStep
+  if (known.at === undefined && step.at !== undefined) {
+    steps[index] = { ...known, at: step.at }
+  }
 }
 
 export async function readTriggeredSteps(

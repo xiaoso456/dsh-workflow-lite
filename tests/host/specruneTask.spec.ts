@@ -135,6 +135,51 @@ describe('followPatch', () => {
       status: 'done',
     })
   })
+
+  it('中间步骤没有 at：用后面最近的事件时间兜底（不落到 now，R1-1/R1-2）', () => {
+    const steps = [
+      { id: '1.0', title: '创建', prompt: '', at: 1000 },
+      { id: '1.5', title: '推断', prompt: '' },
+      { id: '2.1', title: '实现', prompt: '', at: 3000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    const nodes = patch.nodes
+    // 1.5 没有 at：at 取后面最近的 3000，from 取前面最近的 1000。
+    expect(nodes['1.5']).toMatchObject({ status: 'done', at: 3000, from: 1000 })
+    // 2.1 有自己的 at：from 用前一个**有时间的**步骤（1.0 的 1000，不是 1.5 的空）。
+    expect(nodes['2.1']).toMatchObject({ status: 'done', at: 3000, from: 1000 })
+    // 1.0 首步：from = at（零宽，design 内）。
+    expect(nodes['1.0']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
+  })
+
+  it('按 follow.steps 顺序带事件时间：首步 from = at，次步 from = 上一步的 at', () => {
+    const steps = [
+      { id: '1.0', title: 'Create task', at: 1_000 },
+      { id: '1.1', title: '需求', at: 2_000 },
+      { id: '2.1', title: '实施', at: 3_000 },
+    ]
+    const patch = followPatch({ ...followTask(), steps }, { phase: 'execute' }, '1.1')
+    expect(patch?.nodes).toEqual({
+      '1.0': { status: 'done', at: 1_000, from: 1_000 },
+      '1.1': { status: 'running', at: 2_000, from: 1_000 },
+    })
+  })
+
+  it('任务完成（finish 分支）也按序带事件时间', () => {
+    const steps = [
+      { id: '1.0', title: 'Create task', at: 1_000 },
+      { id: '2.1', title: '实施', at: 2_000 },
+    ]
+    const patch = followPatch({ ...followTask(), steps }, { phase: 'finish' }, '2.1')
+    expect(patch).toEqual({
+      status: 'done',
+      nodes: {
+        '1.0': { status: 'done', at: 1_000, from: 1_000 },
+        '2.1': { status: 'done', at: 2_000, from: 1_000 },
+      },
+    })
+  })
 })
 
 describe('registerSpecruneFollow', () => {

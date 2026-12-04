@@ -37,6 +37,7 @@ import {
   type SessionQueryLike,
   subagentActive,
   type TriggeredStep,
+  type WorkflowStep,
 } from './workflowSteps.ts'
 
 /** ensure 路径的会话缓存上限（毫秒）：assemble 每轮一次，3 秒覆盖同轮多次调用、跨轮必重读。 */
@@ -120,30 +121,52 @@ function lastDelegatedStep(triggered: readonly TriggeredStep[]): string | null {
  * 落到该阶段第一个步骤；任务完成时整张图标 `done`。
  */
 export function followPatch(
-  follow: Pick<FollowTask, 'steps'>,
+  follow: { steps: readonly (WorkflowStep & { at?: number })[] },
   task: Pick<TaskFact, 'phase'>,
   step: string | null,
   inferred = false,
 ): StatePatch | null {
   const ids = follow.steps.map((entry) => entry.id)
   if (ids.length === 0) return task.phase === 'finish' ? { status: 'done' } : null
+  // 每步的事件时间：`at` 是本步触发时刻、`from` 是上一步的（首步没有上一步，因此没有宽度）。
+  // 派生实例据此给甘特条真实区间；没有时间戳的步骤不写这两个字段（`apply` 回退 `now`）。
+  // 本步没有事件时间（推断步骤、主会话文件信号）时，用**后面最近**有时间的步骤兜底
+  // （没有就往前找）：直接回退 `now` 会把横轴右端拉到「打开实例的时刻」，耗时变成墙钟时间（R1-1）。
+  const nearestAt = (start: number, step: 1 | -1): number | undefined => {
+    for (let index = start; index >= 0 && index < follow.steps.length; index += step) {
+      const at = follow.steps[index]?.at
+      if (at !== undefined) return at
+    }
+    return undefined
+  }
+  const timesOf = (index: number): Pick<NodePatch, 'at' | 'from'> => {
+    const at = nearestAt(index, 1) ?? nearestAt(index, -1)
+    if (at === undefined) return {}
+    const from = nearestAt(index - 1, -1) ?? at
+    return { at, from: Math.min(from, at) }
+  }
   const nodes: Record<string, NodePatch> = {}
   if (task.phase === 'finish') {
-    for (const id of ids) nodes[id] = { status: 'done' }
+    ids.forEach((id, index) => {
+      nodes[id] = { status: 'done', ...timesOf(index) }
+    })
     return { status: 'done', nodes }
   }
   // 没有显式 `--step` / 活跃派发时（inferred）：触发集合本身是「做过的步骤」——全部 done，
   // 不再把 phase 的第一步标 running（否则 2.2 审查做完了还显示「还没开始」）。
   if (inferred) {
-    for (const id of ids) nodes[id] = { status: 'done' }
+    ids.forEach((id, index) => {
+      nodes[id] = { status: 'done', ...timesOf(index) }
+    })
     return { status: 'running', nodes }
   }
   const current = step !== null && ids.includes(step) ? step : phaseStep(ids, task.phase)
   if (current === null) return null
-  const at = ids.indexOf(current)
+  const currentIndex = ids.indexOf(current)
   ids.forEach((id, index) => {
-    if (index < at) nodes[id] = { status: 'done' }
-    else if (index === at) nodes[id] = { status: 'running' }
+    const times = timesOf(index)
+    if (index < currentIndex) nodes[id] = { status: 'done', ...times }
+    else if (index === currentIndex) nodes[id] = { status: 'running', ...times }
   })
   return { status: 'running', nodes }
 }

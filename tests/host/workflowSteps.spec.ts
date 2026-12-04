@@ -927,6 +927,36 @@ describe('readTriggeredSteps：工具调用推断的信号', () => {
     expect(await readTriggeredSteps(query(events), 's', TASK)).toEqual(sig('1.0', '2.1'))
   })
 
+  it('主会话先命中（无 at）、子代理后到（有 at）：补上 at，来源仍是 main（R2-1）', async () => {
+    // 带事件时间的事件（`command` 辅助不带 time，这里自己构造）。
+    const timed = (name: string, args: unknown, time: number): unknown => ({
+      type: 'tool/call',
+      time,
+      data: { name, arguments: JSON.stringify(args) },
+    })
+    const query: SessionQueryLike = {
+      readSession: async (id) =>
+        id === 'session-a'
+          ? [
+              timed('bash', { command: 'specrune task create "演示任务" --slug demo' }, 1000),
+              // 主会话的 2.1：源码写入（文件信号，按 R1-6 不带 at）。
+              timed('write', { file_path: '/repo/src/a.ts' }, 2000),
+            ]
+          : [
+              // 子代理的 2.1：显式 --step，带 at。
+              timed('bash', { command: 'specrune context --mode phase --step 2.1' }, 3000),
+            ],
+      traceSession: async () => ({
+        descendants: [{ session: { header: { id: 'session-child' } }, descendants: [] }],
+      }),
+    }
+    const steps = await readTriggeredSteps(query, 'session-a', TASK)
+    const found = steps.find((entry) => entry.id === '2.1')
+    // 来源保留先到的 main；at 补成子代理那条事件的时间。
+    expect(found?.via).toBe('main')
+    expect(found?.at).toBe(3000)
+  })
+
   it('1.5 推断：任务已开始 + prd 验收标准 + manifests 非空 → inferred 1.5', async () => {
     const root = await mkdtemp(join(tmpdir(), 'wl-step-15-'))
     try {

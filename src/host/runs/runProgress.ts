@@ -35,6 +35,13 @@ export interface NodePatch {
   verdict?: string
   error?: string
   by?: string
+  /**
+   * 这一步触发的事件时间（epoch 毫秒）。派生实例用它写 `finishedAt`（`DerivedRuns.apply`）；
+   * 普通实例不用（`applyPatch` 只认 `now`）。缺省 = 回退 `now`。
+   */
+  at?: number
+  /** 上一步触发的事件时间（epoch 毫秒）：派生实例用它写 `startedAt`；缺省 = 同 `at`。 */
+  from?: number
 }
 
 /** 模型经 `state` 动作的一次改动；什么都不给 = 只看。 */

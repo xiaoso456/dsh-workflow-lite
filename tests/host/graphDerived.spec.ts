@@ -1331,6 +1331,87 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
     expect(cursor.running).toContain('2.1')
   })
 
+  it('apply 用 patch 的 at/from 写区间：两段都有宽度，总跨度 = 首末事件差（1000ms）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    // 事件时间：1.1 在 1000→1500，2.1 在 1500→2000。
+    expect(
+      derived.apply(task.name, {
+        nodes: {
+          '1.1': { status: 'done', at: 1_500, from: 1_000 },
+          '2.1': { status: 'done', at: 2_000, from: 1_500 },
+        },
+      }),
+    ).toBe(true)
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    expect(view.state.nodes['1.1']).toMatchObject({
+      status: 'done',
+      startedAt: new Date(1_000).toISOString(),
+      finishedAt: new Date(1_500).toISOString(),
+    })
+    const spans = runSpans(view.state, 0, 0)
+    const first = spans.steps.get('1.1')?.[0]
+    const second = spans.steps.get('2.1')?.[0]
+    expect(first).toMatchObject({ from: 1_000, to: 1_500 })
+    expect(second).toMatchObject({ from: 1_500, to: 2_000 })
+    // 每段都有宽度：甘特条不再是 0 宽。
+    expect(first?.to).not.toBe(first?.from)
+    expect(second?.to).not.toBe(second?.from)
+    // 总跨度 = 首末事件时间差。
+    expect((second?.to ?? 0) - (first?.from ?? 0)).toBe(1_000)
+  })
+
+  it('patch 不带 at 时回退 now：finishedAt 是本次 apply 的时刻（行为不变）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    const before = Date.now()
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done' } } })
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    const node = view.state.nodes['1.1']
+    expect(Date.parse(node?.finishedAt ?? '')).toBeGreaterThanOrEqual(before)
+    // 没有 from：startedAt 退回实例的上一状态时间（与改动前一致），区间不是零宽。
+    expect(node?.startedAt).toBeDefined()
+    // `updatedAt` 也回退 `now`：没有 at 时横轴右端就是这次 apply 的时刻（R1-1）。
+    expect(Date.parse(view.state.updatedAt)).toBeGreaterThanOrEqual(before)
+  })
+
+  it('runSpans 的 end 不被实例创建时刻拉长：耗时 = 首末事件差（R1-1）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    // 两段有事件时间：1000→1500、1500→2000（与 `apply 用 patch 的 at/from` 同形）。
+    derived.apply(task.name, {
+      nodes: {
+        '1.1': { status: 'done', at: 2000, from: 1000 },
+        '2.1': { status: 'done', at: 2500, from: 2000 },
+      },
+    })
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    // `createdAt` 用最早步骤时间（不是实例创建时刻），否则 `runSpans` 的右端会被拉到「现在」。
+    expect(view.summary.createdAt).toBe(1000)
+    expect(Date.parse(view.state.updatedAt)).toBe(2500)
+    const spans = runSpans(view.state, view.summary.createdAt, 99_999)
+    expect(spans.end).toBe(2500)
+    expect(spans.end - spans.start).toBe(1500)
+  })
+
   it('viewer 先建实例、owner 后到（图没变）：owner 会话仍会写上（R1-1）', async () => {
     const task = followTask()
     const deps = {

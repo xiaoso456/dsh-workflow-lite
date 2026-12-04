@@ -56,7 +56,13 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
   const opened = new Map<string, Opened>()
   const steps = new Map<string, StepSpan[]>()
   let first = createdAt
-  let last = createdAt
+  // 没有事件时用 `createdAt` 兜底；有事件就只看事件（派生实例的 `createdAt` 是「实例创建时刻」，
+  // 不是任务开始时刻——拿它当右端会把「任务耗时」算成「到打开实例为止」的墙钟时间，R1-1）。
+  let last: number | null = null
+  const touch = (from: number, to: number): void => {
+    first = Math.min(first, from)
+    last = last === null ? to : Math.max(last, to)
+  }
   const push = (id: string, span: StepSpan): void => {
     const list = steps.get(id) ?? []
     list.push(span)
@@ -77,8 +83,7 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
   for (const entry of state.log) {
     const at = Date.parse(entry.at)
     if (Number.isNaN(at)) continue
-    first = Math.min(first, at)
-    last = Math.max(last, at)
+    touch(at, at)
     const id = entry.node
     if (id === undefined) continue
     switch (entry.event) {
@@ -141,12 +146,14 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
       ...(node.round === undefined ? {} : { round: node.round }),
       ...(status === 'running' && live ? { open: true as const } : {}),
     })
-    first = Math.min(first, from)
-    last = Math.max(last, Math.max(from, to))
+    touch(from, Math.max(from, to))
   }
 
   const updated = Date.parse(state.updatedAt)
-  const end = live ? Math.max(now, last) : Math.max(last, Number.isNaN(updated) ? last : updated)
+  const lastAt = last ?? createdAt
+  const end = live
+    ? Math.max(now, lastAt)
+    : Math.max(lastAt, Number.isNaN(updated) ? lastAt : updated)
   for (const [id, open] of opened) {
     push(id, {
       from: open.from,

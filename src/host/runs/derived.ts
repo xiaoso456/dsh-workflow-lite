@@ -174,37 +174,43 @@ export class DerivedRuns {
       const next: NodeRunState = { ...current }
       if (nodePatch.status !== undefined && nodePatch.status !== current.status) {
         changed = true
-        const fields = statusFields(current, nodePatch.status, now)
+        // 事件时间（epoch 毫秒）：派生实例的步骤由 `followPatch` 一次性写入，用触发它的会话事件
+        // 时间当区间；没有 `at`（旧投影 / 现场建实例）回退 `now`，与之前的 `now` 一致。
+        const atIso = nodePatch.at === undefined ? now : new Date(nodePatch.at).toISOString()
+        const fromIso =
+          nodePatch.from === undefined ? atIso : new Date(nodePatch.from).toISOString()
+        const fields = statusFields(current, nodePatch.status, atIso)
         const record = next as unknown as Record<string, unknown>
         for (const [key, value] of Object.entries(fields)) {
           if (value === null) delete record[key]
           else record[key] = value
         }
-        // 派生实例没有更早的历史：done/failed 缺 startedAt 时用上一状态时间补，甘特才有区间。
+        // 派生实例没有更早的历史：done/failed 缺 startedAt 时用区间起点补，甘特才有宽度。
+        // 没有 `from` 时退回上一状态时间（与改动前一致），不让旧投影的段退化成零宽。
         if (
           (nodePatch.status === 'done' || nodePatch.status === 'failed') &&
           next.startedAt === undefined
         ) {
-          next.startedAt = previous
+          next.startedAt = nodePatch.from === undefined ? previous : fromIso
         }
         // 合成流水：running 只写一条 start（别和 NODE_EVENT 的 start 重复，R1-7）；
-        // 其他状态先 start（时间取 startedAt / 上一状态时间），再结果事件。
+        // 其他状态先 start（时间取 startedAt / 区间起点），再结果事件（时间取本步事件时间）。
         if (nodePatch.status === 'running') {
           instance.state.log.push({
-            at: next.startedAt ?? now,
+            at: next.startedAt ?? fromIso,
             node: id,
             event: 'start',
             ...(next.round === undefined ? {} : { round: next.round }),
           })
         } else {
           instance.state.log.push({
-            at: next.startedAt ?? previous,
+            at: next.startedAt ?? fromIso,
             node: id,
             event: 'start',
             ...(next.round === undefined ? {} : { round: next.round }),
           })
           instance.state.log.push({
-            at: now,
+            at: atIso,
             node: id,
             event: NODE_EVENT[nodePatch.status],
             ...(next.round === undefined ? {} : { round: next.round }),
@@ -225,7 +231,13 @@ export class DerivedRuns {
     }
     // 状态没变：不推进 updatedAt、不重复写合成流水（viewer 与 owner 都会 apply 同一份 patch）。
     if (!changed) return true
-    instance.state.updatedAt = now
+    // `updatedAt` 取本批事件时间的最大值（不是 `now`）：`runSpans` 非 live 时用它当横轴右端，
+    // 用 `now` 会把「任务耗时」算成「从首个事件到打开实例」的墙钟时间（R1-1）。
+    let latestAt = 0
+    for (const nodePatch of Object.values(patch.nodes ?? {})) {
+      if (nodePatch.at !== undefined && nodePatch.at > latestAt) latestAt = nodePatch.at
+    }
+    instance.state.updatedAt = latestAt > 0 ? new Date(latestAt).toISOString() : now
     return true
   }
 
@@ -242,7 +254,10 @@ export class DerivedRuns {
       ...(instance.cwd === undefined ? {} : { cwd: instance.cwd }),
       ...(instance.session === undefined ? {} : { session: instance.session }),
       tracked: true,
-      createdAt: instance.createdAt,
+      // 派生实例的 `createdAt` 是**实例创建时刻**（内存里刚建），不是任务开始时刻：
+      // 实例页的横轴右端与「耗时」会拿它兜底（`runSpans`），用创建时刻会把耗时算成
+      // 「从首个事件到打开实例」的墙钟时间（R1-1）。有步骤时间就用最早的那个。
+      createdAt: earliestStartedAt(instance) ?? instance.createdAt,
       current: false,
       status: instance.state.status,
       done: progress.done,
@@ -317,4 +332,16 @@ export class DerivedRuns {
     }
     return files
   }
+}
+
+/** 实例里最早的步骤开始时间（epoch 毫秒）；没有回 `undefined`。 */
+function earliestStartedAt(instance: DerivedInstance): number | undefined {
+  let earliest: number | undefined
+  for (const node of Object.values(instance.state.nodes)) {
+    if (node.startedAt === undefined) continue
+    const at = Date.parse(node.startedAt)
+    if (Number.isNaN(at)) continue
+    if (earliest === undefined || at < earliest) earliest = at
+  }
+  return earliest
 }

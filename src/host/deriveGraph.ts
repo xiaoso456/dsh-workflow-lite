@@ -140,6 +140,8 @@ export interface ShownStep extends WorkflowStep {
   active?: true
   /** 推断步骤（1.5 / 2.4）：卡片上标「（推断）」/「（可能回滚）」。 */
   inferred?: true
+  /** 触发这一步的会话事件时间（epoch 毫秒）：派生实例据此给甘特条真实区间。 */
+  at?: number
 }
 
 /**
@@ -179,6 +181,7 @@ export function shownSteps(
           ...step,
           ...(entry?.via === 'subagent' ? { via: 'subagent' as const } : {}),
           ...(entry?.inferred === true ? { inferred: true as const } : {}),
+          ...(entry?.at === undefined ? {} : { at: entry.at }),
         }
       })
   }
