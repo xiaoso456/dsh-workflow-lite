@@ -180,8 +180,12 @@ describe('openChosenSession', () => {
     expect(quiet.calls).toEqual([])
 
     const titled = fakeRpc(CATALOG, async () => ({ fallbacks: [] }))
-    await openChosenSession(titled.rpc, 'here-6', {}, async () => 'new-6', '标题')
+    await openChosenSession(titled.rpc, 'here-6', {}, async () => 'new-6', { title: '标题' })
     expect(titled.calls).toEqual(['host/prepareSession {"session":"new-6","title":"标题"}'])
+
+    const teamed = fakeRpc(CATALOG, async () => ({ fallbacks: [] }))
+    await openChosenSession(teamed.rpc, 'here-8', {}, async () => 'new-8', { team: true })
+    expect(teamed.calls).toEqual(['host/prepareSession {"session":"new-8","team":true}'])
   })
 
   it('坏预设回退默认并记 fallback；prepareSession 失败记模型/权限回退，纯标题失败不记回退', async () => {
@@ -216,7 +220,8 @@ describe('openChosenSession', () => {
 
     const titleBroken = fakeRpc(CATALOG, () => Promise.reject(new Error('连接断了')))
     expect(
-      (await openChosenSession(titleBroken.rpc, 'here-7', {}, async () => 'new-7', 't')).fallbacks,
+      (await openChosenSession(titleBroken.rpc, 'here-7', {}, async () => 'new-7', { title: 't' }))
+        .fallbacks,
     ).toEqual([])
   })
 })

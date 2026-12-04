@@ -35,7 +35,12 @@ import { TriggerStore } from '../../src/host/triggers/store.ts'
 import type { InstanceView, RunStatus } from '../../src/shared/runState.ts'
 import { sessionTitle } from '../../src/shared/sessionTitle.ts'
 import { readTriggerData, settingsOf, withSettings } from '../../src/shared/trigger.ts'
-import type { SessionChoice, TriggerData, WorkflowDocument } from '../../src/shared/types.ts'
+import type {
+  SessionChoice,
+  TriggerData,
+  WorkflowDocument,
+  WorkflowSettings,
+} from '../../src/shared/types.ts'
 import { validateDocument } from '../../src/shared/validate.ts'
 import type { ChoiceFallback } from '../../src/shared/wire/host.ts'
 
@@ -48,7 +53,7 @@ let store: TriggerStore
 let database: PluginDatabase
 let clock: number
 let sent: { session: string; text: string }[]
-let opened: { cwd: string; title: string; choice?: SessionChoice }[]
+let opened: { cwd: string; title: string; choice?: SessionChoice; team?: boolean }[]
 let openFallbacks: ChoiceFallback[]
 let states: Map<string, { status?: RunStatus; at?: number } | null>
 let gone: Set<string>
@@ -129,7 +134,7 @@ async function saveGraph(
   name: string,
   data: Partial<TriggerData> = {},
   runState = true,
-  choice: SessionChoice = {},
+  choice: SessionChoice & Pick<WorkflowSettings, 'mode'> = {},
 ): Promise<void> {
   const settings = { ...(runState ? { runState: true as const } : {}), ...choice }
   const existing = await repository.load(name)
@@ -383,6 +388,17 @@ describe('到点触发、重叠控制与流控', () => {
     clock += 30 * MINUTE
     await triggers.tick()
     expect(sent.map((item) => item.session)).toEqual(['s1', 's1', 's2'])
+  })
+
+  it('执行方式是 Agent 团队的工作流新建会话时要求打开团队模式', async () => {
+    await saveGraph('patrol', {}, true, { mode: 'team' })
+    const triggers = service()
+    await triggers.set('patrol', 'tick', { enabled: true, workspace })
+    await own(triggers)
+    clock += 30 * MINUTE
+    await triggers.tick()
+    expect(opened).toHaveLength(1)
+    expect(opened[0]?.team).toBe(true)
   })
 
   it('queue 重叠排队、队列满跳过、取消与 waive 放行', async () => {

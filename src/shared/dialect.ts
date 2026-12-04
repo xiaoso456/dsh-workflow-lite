@@ -2,8 +2,10 @@
  * dsh-workflow-lite — 编译口径：计划里**跟执行环境有关**的那些话，各写两套。
  *
  * - **DSH 口径**（{@link DSH_DIALECT}）：插件里执行。可以点名 DSH 的工具和插件的动作——`subagent`、
- *   Agent Team 的 `spawn_teammate` / `send_message` / `wait_agent`、`create_goal` / `update_goal`、
+ *   `send_message` / `wait_agent`、Agent Team 的共享任务板（`team_task_*`）、`create_goal` / `update_goal`、
  *   skill 工具、`workflow_lite` 的 `state` / `resume`。运行状态由插件建好、经 `state` 动作改。
+ *   DSH 的 Agent Team 没有专门建队员的工具：队员就是 `subagent` 建的子代理，团队只多一块共享任务板和
+ *   一段团队规则（任务板怎么用由 DSH 自己交代），而且只在会话开了「使用智能体团队」时才有。
  * - **通用口径**（{@link PORTABLE_DIALECT}）：导出成 skill，在哪个 agent 里跑都行。不点名任何工具和方法，
  *   只说要做成什么（"用你的环境里派子代理的方式"）；运行状态是工作区里的一份 YAML，由模型自己建、自己改。
  *
@@ -183,11 +185,11 @@ export const DSH_DIALECT: Dialect = {
     serial:
       '串行。由你本人按批次顺序一次做一个步骤，不派子代理、不建团队；同一批次也逐个做完再做下一个。',
     subagent: `主 agent + 子代理。你是 leader，不亲自做步骤的活：每个步骤交给一个子代理（\`subagent\` 工具），prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容；等结果回来、核对产出，再推进。同一批次里互不依赖的步骤可以一起派。选分支、推进循环、最后汇报都由你负责。${DSH_MODE_FALLBACK}`,
-    team: `Agent Team。用户为这张工作流指定了 Agent Team，你是 Team Lead：用 \`spawn_teammate\` 给步骤建队员（一个步骤一名），用 \`send_message\` 派活（附上交接内容）、\`wait_agent\` 等回报，要求队员做完把产出路径发回给你。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。${DSH_MODE_FALLBACK}`,
+    team: `Agent Team。用户为这张工作流指定了 Agent Team，你是 Team Lead，队员就是子代理：用 \`subagent\` 给每个步骤建一名队员，prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容，要求它做完把产出路径报给你；每派一个步骤，在共享任务板上登记一条任务并指派给对应的队员。用 \`wait_agent\` 等回报，核对产出再推进。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。看不到 \`team_task_create\` 这些任务板工具，说明这个会话没开「使用智能体团队」：先告诉用户可以在模型菜单里打开，这次改成主 agent + 子代理的方式执行。${DSH_MODE_FALLBACK}`,
   },
   reuse: {
     reuse:
-      '优先复用。把步骤交给子代理或队员时，同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次做它的那一个——用 `send_message` 发这一轮的任务和交接内容，它带着之前的上下文接着做；只有第一次执行才新建。不同步骤不共用执行者。上次那个已经不在、或工具不支持继续对话时，再新建一个。',
+      '优先复用。把步骤交给子代理或队员时，新建就按步骤起名（`name` 用小写字母、数字和连字符，如 `step-scan`）；同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次做它的那一个——用 `send_message` 按名字把这一轮的任务和交接内容发给它，它带着之前的上下文接着做；只有第一次执行才新建。不同步骤不共用执行者。上次那个已经不在、或工具不支持继续对话时，再新建一个。',
     fresh:
       '每次新建。把步骤交给子代理或队员时，每次执行（包括循环的每一轮、重试）都新派一个，不沿用之前的执行者；上一轮的情况只通过交接内容和产出文件带过去。',
   },
@@ -300,7 +302,8 @@ export const DSH_ONLY_TERMS = [
   'create_goal',
   'update_goal',
   '`subagent`',
-  'spawn_teammate',
+  'subagent_fork',
+  'team_task_',
   'send_message',
   'wait_agent',
   '`state`',

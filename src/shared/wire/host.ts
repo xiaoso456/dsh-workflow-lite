@@ -135,12 +135,17 @@ export interface PermissionEntry {
   description?: string
 }
 
-/** `host/prepareSession`：给刚建好、还没发消息的会话起标题、装上模型、设好权限（画布「执行」新建会话后、发消息前）。 */
+/**
+ * `host/prepareSession`：给刚建好、还没发消息的会话起标题、装上模型、设好权限、打开团队模式
+ * （画布「执行」新建会话后、发消息前）。
+ */
 export interface HostPrepareSessionRequest {
   session: string
   title?: string
   model?: { provider: string; model: string; effort?: string }
   permission?: string
+  /** 打开团队模式（工作流的执行方式是 Agent 团队）。 */
+  team?: boolean
 }
 export interface HostPrepareSessionResponse {
   /** 没用上的那几项；全用上了是空的。 */

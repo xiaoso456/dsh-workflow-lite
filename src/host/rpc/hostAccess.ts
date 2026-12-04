@@ -78,6 +78,7 @@ export async function dispatchHost(
           ...(title === undefined || title.trim() === '' ? {} : { title }),
           ...(model === undefined ? {} : { model }),
           ...(permission === undefined || permission === '' ? {} : { permission }),
+          ...(input.team === true ? { team: true } : {}),
         }),
       })
     }

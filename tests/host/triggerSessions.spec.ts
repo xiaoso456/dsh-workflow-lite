@@ -8,12 +8,15 @@ function fakeDsh(options: {
   throws?: boolean
   presets?: { id: string; isDefault: boolean; broken?: string }[]
   permissions?: boolean
+  /** 有团队服务；`'throws'` = 打开时抛错。 */
+  teams?: boolean | 'throws'
 }) {
   const created: Record<string, unknown>[] = []
   const selected: unknown[] = []
   const permitted: { session: unknown; name: string }[] = []
   const renamed: { sessionId: string; title: string }[] = []
   const sent: UserMessage[] = []
+  const teamed: { agent: unknown; enabled: boolean }[] = []
   const warnings: string[] = []
   const session = { id: 's1' }
   const permissionPresets = {
@@ -48,10 +51,17 @@ function fakeDsh(options: {
         }
       : {}),
   }
+  const agentTeams = {
+    setEnabled: async (target: unknown, enabled: boolean) => {
+      if (options.teams === 'throws') throw new Error('不是根会话')
+      teamed.push({ agent: target, enabled })
+    },
+  }
   const ctx = {
     get: (name: string) =>
       ({
         workspaceRegistry: { create: async () => ({ id: 'w1' }) },
+        ...(options.teams === undefined || options.teams === false ? {} : { agentTeams }),
         ...(options.permissions === true ? { permissionPresets } : {}),
         agentPresets: {
           remoteExportList: async () => ({
@@ -107,6 +117,8 @@ function fakeDsh(options: {
     renamed,
     sent,
     session,
+    teamed,
+    agent,
     warnings,
   }
 }
@@ -196,5 +208,34 @@ describe('SessionPort', () => {
     expect(second.fallbacks).toEqual(first.fallbacks)
     expect(dsh.warnings).toHaveLength(2)
     expect((await dsh.port.catalog()).permissions).toBeUndefined()
+  })
+
+  it('团队模式：新建与 prepare 都给会话的 agent 打开团队模式，不要求时不碰', async () => {
+    const dsh = fakeDsh({ teams: true })
+    const opened = await dsh.port.open({ ...open, team: true })
+    expect(opened.fallbacks).toEqual([])
+    expect(dsh.teamed).toEqual([{ agent: dsh.agent, enabled: true }])
+    expect(await dsh.port.prepare('s1', { team: true })).toEqual([])
+    expect(dsh.teamed).toHaveLength(2)
+    await dsh.port.open(open)
+    await dsh.port.prepare('s1', { title: 't' })
+    expect(dsh.teamed).toHaveLength(2)
+    expect(dsh.warnings).toEqual([])
+  })
+
+  it('团队模式：没有团队服务或打开出错时照常建会话、不记回退，只告警', async () => {
+    const missing = fakeDsh({})
+    const opened = await missing.port.open({ ...open, team: true })
+    expect(opened).toEqual({ session: 's1', fallbacks: [] })
+    expect(missing.warnings).toHaveLength(1)
+
+    const broken = fakeDsh({ teams: 'throws', select: true })
+    const prepared = await broken.port.prepare('s1', {
+      team: true,
+      model: { provider: 'acme', model: 'small' },
+    })
+    expect(prepared).toEqual([])
+    expect(broken.selected).toEqual([{ provider: 'acme', model: 'small' }])
+    expect(broken.warnings).toEqual([expect.stringContaining('不是根会话')])
   })
 })

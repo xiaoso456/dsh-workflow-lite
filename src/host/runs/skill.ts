@@ -63,7 +63,7 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 |---|---|
 | 自动 / 串行 | 你（主 agent） |
 | 主 agent + 子代理 | 你（leader）。子代理不调用它；派发时让他们把结论、判定、产出路径报回来，你来记 |
-| Agent 团队 | 你（Team Lead）。队员不调用它，用 send_message 回报，你来记 |
+| Agent 团队 | 你（Team Lead）。队员不调用它；派发时让他们把结论、判定、产出路径报回来，你来记 |
 
 ## 什么时候记
 
