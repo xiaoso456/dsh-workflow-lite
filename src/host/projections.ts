@@ -24,12 +24,26 @@ export interface ProjectionCursor {
   time: number
 }
 
-/** 一份派生图投影：任务事实 + 游标 + 触发步骤 + 画好的图。 */
+/**
+ * 投影格式版本：**2** 起 `steps` 带 `at`（事件时间，甘特条据此给真实区间）。
+ * 版本不符（含旧文件没有 `version` 字段）按「没有投影」重算——旧投影的 `steps` 缺 `at`，
+ * 复用它会让历史任务甘特条零宽。
+ */
+export const PROJECTION_VERSION = 2
+
+/** 一份派生图投影：版本 + 任务事实 + 游标 + 触发步骤 + 画好的图。 */
 export interface DerivedProjection {
+  /** 格式版本，恒为 {@link PROJECTION_VERSION}（写盘时由 `saveProjection` 补）。 */
+  version: number
   task: TaskFact
   cursor: ProjectionCursor
   steps: ShownStep[]
   document: WorkflowDocument
+  /**
+   * 写这份投影的**跟随会话**（owner）：版本不符要重算时用它，不能拿「打开图的那个会话」
+   * 顶替——跨会话打开归档任务会把别的任务的步骤串进来（R1-1）。
+   */
+  session?: string
   /** 写入时刻（ISO 8601）。 */
   savedAt: string
 }
@@ -56,8 +70,8 @@ export function projectionPath(dataDir: string, taskRef: string): string {
 }
 
 /**
- * 读一份投影；没有 / 读不出 / 形状不对都回 `null`（调用方按「没有投影」回退）。
- * 只校验最小的形状（document + cursor），字段细节由画布自己容错。
+ * 读一份投影；没有 / 读不出 / 形状不对 / 版本不符都回 `null`（调用方按「没有投影」回退）。
+ * 只校验最小的形状（版本 + document + cursor），字段细节由画布自己容错。
  */
 async function readProjectionAt(dataDir: string, slug: string): Promise<DerivedProjection | null> {
   try {
@@ -70,6 +84,12 @@ async function readProjectionAt(dataDir: string, slug: string): Promise<DerivedP
     if (typeof parsed.cursor !== 'object' || parsed.cursor === null) return null
     if (typeof parsed.cursor.seq !== 'number' || typeof parsed.cursor.time !== 'number') return null
     if (!Array.isArray(parsed.steps)) return null
+    // 版本不符（含旧文件没有 `version`）：**document 仍可用于显示**（图是完整的），但 `steps`
+    // 缺 `at`、不能给甘特条用——清空它，让调用方按「要重算」处理（R1-1：不能整份作废，
+    // 否则跨会话打开归档任务会退回 phase 单步、甚至串进别的任务的步骤）。
+    if (parsed.version !== PROJECTION_VERSION) {
+      return { ...(parsed as DerivedProjection), steps: [] }
+    }
     return parsed as DerivedProjection
   } catch {
     return null
@@ -89,12 +109,18 @@ export async function readProjection(
   return readProjectionAt(dataDir, legacy)
 }
 
-/** 写一份投影（原子写：先写临时文件再 rename，读方不会读到半份）。 */
+/**
+ * 写一份投影（原子写：先写临时文件再 rename，读方不会读到半份）。
+ * 版本号由这里补，调用方不用传。
+ */
 export async function saveProjection(
   dataDir: string,
-  projection: DerivedProjection,
+  projection: Omit<DerivedProjection, 'version'>,
 ): Promise<void> {
   const target = projectionPath(dataDir, projection.task.taskRef)
   await mkdir(dirname(target), { recursive: true })
-  await writeFileAtomic(target, JSON.stringify(projection, null, 2))
+  await writeFileAtomic(
+    target,
+    JSON.stringify({ ...projection, version: PROJECTION_VERSION }, null, 2),
+  )
 }

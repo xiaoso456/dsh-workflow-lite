@@ -216,8 +216,13 @@ export async function ensureDerived(
     deps.dataDir === undefined ? null : await readProjection(deps.dataDir(), task.taskRef)
   let cachedSteps: ShownStep[] | null = null
   let cachedDocument: WorkflowDocument | null = null
-  if (projection !== null) {
-    const cursor = await readSessionCursor(query, session, task.taskDir, ENSURE_CACHE_MS)
+  // 版本不符的旧投影：`document` 还能用（图是完整的），`steps` 被清空——要重算。
+  // 重算必须用**写这份投影的那个会话**（`projection.session`），不能用「打开图的那个会话」：
+  // 跨会话打开归档任务会把别的任务的步骤串进来（R1-1）。
+  const outdated = projection !== null && projection.steps.length === 0
+  const source = outdated ? (projection.session ?? session) : session
+  if (projection !== null && !outdated) {
+    const cursor = await readSessionCursor(query, source, task.taskDir, ENSURE_CACHE_MS)
     if (
       cursor !== null &&
       cursor.seq === projection.cursor.seq &&
@@ -254,13 +259,14 @@ export async function ensureDerived(
     if (patch !== null) deps.derived.apply(follow.name, patch)
     return { name: follow.name, document, follow, steps }
   }
-  const triggered = await readTriggeredSteps(query, session, task.taskDir, {
+  // 重算也用 `source`：旧投影要拿它记录的 owner 会话重算，不是「打开图的那个会话」（R1-1）。
+  const triggered = await readTriggeredSteps(query, source, task.taskDir, {
     maxAgeMs: ENSURE_CACHE_MS,
   })
   const base = shownSteps(follow.steps, triggered, task.phase)
   const [step, active] = await Promise.all([
-    readCurrentStepAt(query, session, task.taskDir, ENSURE_CACHE_MS),
-    subagentActive(query, session, undefined, task.taskDir, ENSURE_CACHE_MS),
+    readCurrentStepAt(query, source, task.taskDir, ENSURE_CACHE_MS),
+    subagentActive(query, source, undefined, task.taskDir, ENSURE_CACHE_MS),
   ])
   const ids = base.map((entry) => entry.id)
   const ownStep = step !== null && ids.includes(step.id) ? step : null
@@ -302,6 +308,7 @@ export async function ensureDerived(
         cursor,
         steps,
         document,
+        ...(source === undefined ? {} : { session: source }),
         savedAt: new Date().toISOString(),
       })
     }

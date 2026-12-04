@@ -323,7 +323,7 @@ describe('graph/load', () => {
     expect(value.document.nodes.map((node) => node.id)).toEqual(['1.1', 'task-prd'])
   })
 
-  it('无投影时 graph/load 现场生成（读会话一次）并写投影（J）', async () => {
+  it('无投影时 graph/load 现场生成（读会话一次），不写投影（viewer 不污染历史，R1-1）', async () => {
     const steps = [
       { id: '1.0', title: '创建任务' },
       { id: '1.4', title: '激活任务' },
@@ -357,8 +357,8 @@ describe('graph/load', () => {
     })
     expect(result.ok).toBe(true)
     const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
-    // 没有投影（ensure 还没跑）：现场读会话生成一次（触发集合 1.0/1.4/2.1/2.2），并写投影；
-    // 下次打开直接读投影秒开。不能只 phase 回退（会「完全缺步骤」）。
+    // 没有投影（ensure 还没跑）：现场读会话生成一次（触发集合 1.0/1.4/2.1/2.2）；
+    // 不能只 phase 回退（会「完全缺步骤」）。**不写投影**：投影只由 owner 的 ensure 写。
     expect(value.document.nodes.map((node) => node.id)).toEqual([
       '1.0',
       '1.4',
@@ -366,6 +366,99 @@ describe('graph/load', () => {
       '2.2',
       'task-prd',
     ])
+  })
+
+  it('旧投影重算用投影里记录的 owner 会话，不是打开图的那个会话（R1-1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-stale-owner-'))
+    try {
+      const task = followTask()
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 旧投影：无 version、steps 无 at，但记了 owner 会话。
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [{ id: '1.0', via: 'main' }],
+          document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+          session: 'owner',
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      // owner 会话做过这个任务（带事件时间）；viewer 会话没有它的事件。
+      const call = (command: string, time: number): unknown => ({
+        type: 'tool/call',
+        time,
+        data: { name: 'bash', arguments: JSON.stringify({ command }) },
+      })
+      const deps = {
+        ...makeDeps({ dataDir: () => dir }),
+        sessionQuery: () => ({
+          readSession: async (id: string) =>
+            id === 'owner'
+              ? [
+                  call('specrune task create "演示任务" --slug 12-01-demo', 1000),
+                  call('specrune context --mode phase --step 2.1', 2000),
+                ]
+              : [],
+          traceSession: async () => ({ descendants: [] }),
+        }),
+      }
+      const result = await ensureDerived(deps as never, task.fact, 'viewer', { owner: false })
+      // 用 owner 会话重算：2.1 带 at；用 viewer 会退成 phase 单步（或空）。
+
+      expect(result?.steps.map((step) => step.id)).toContain('2.1')
+      expect(result?.steps.find((step) => step.id === '2.1')?.at).toBe(2000)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('旧投影（版本不符）：graph/load 用它的 document 显示，不重算、不覆盖（R1-1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-stale-proj-'))
+    try {
+      const task = followTask()
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 旧投影：没有 version、steps 没有 at；document 里有 3 步（历史图是完整的）。
+      const stale = {
+        task: task.fact,
+        cursor: { seq: 0, time: 1 },
+        steps: [{ id: '1.0', via: 'main' }],
+        document: {
+          nodes: [
+            {
+              id: '1.0',
+              type: 'step',
+              position: { x: 0, y: 0 },
+              data: { label: '1.0', prompt: '' },
+            },
+            {
+              id: '1.1',
+              type: 'step',
+              position: { x: 0, y: 100 },
+              data: { label: '1.1', prompt: '' },
+            },
+          ],
+          edges: [],
+          viewport: { x: 0, y: 0, zoom: 1 },
+        },
+        savedAt: new Date().toISOString(),
+      }
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(join(dir, 'projections', '12-01-demo.json'), JSON.stringify(stale))
+      const deps = makeDeps({ dataDir: () => dir })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 'other' })
+      expect(result.ok).toBe(true)
+      const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
+      // 用旧 document（完整图），不是「打开会话」现场生成的 phase 单步。
+      expect(value.document.nodes.map((node) => node.id)).toEqual(['1.0', '1.1'])
+      // 也不覆盖旧投影（viewer 不写）。
+      const after = JSON.parse(await readFile(join(dir, 'projections', '12-01-demo.json'), 'utf8'))
+      expect(after.version).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('文件图照旧读盘', async () => {

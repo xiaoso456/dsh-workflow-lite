@@ -13,7 +13,7 @@ import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { deriveDocument, shownSteps } from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
-import { readProjection, saveProjection } from '../projections.ts'
+import { readProjection } from '../projections.ts'
 import { applyLayout, layoutOf, readLayout, saveLayout } from '../store/layouts.ts'
 import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
@@ -149,8 +149,11 @@ export async function dispatchGraph(
         const task = follow.byName.get(name)
         if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
         // 打开图优先用**实例 document**（`ensure` 最新算好的图，内存），其次投影缓存（秒开）。
-        // 都没有（历史归档任务：归档后不再 assemble、没有投影）→ 现场读会话生成**一次**并写投影：
-        // 首次打开慢（读会话），之后秒开——不能只 phase 回退（会「完全缺步骤」）。
+        // 投影的 `document` 与格式版本无关：版本不符时 `steps` 被清空（要重算），图本身仍完整。
+        // 都没有（从没被跟随过的任务）→ 现场读**打开会话**生成。
+        // **不写投影**：投影只由 owner 的 `ensure` 写（带 `session`，重算时用得上）。viewer 写投影
+        // 会覆盖 owner 的历史记录——跨会话打开归档任务时，打开会话里可能根本没有这个任务的事件
+        //（甚至只有别的任务的），写下去就是永久污染（R1-1）。
         const instanceDoc = deps.derived.documentOf(name)
         const projection = await readProjection(deps.dataDir(), task.fact.taskRef)
         let generated = instanceDoc ?? projection?.document
@@ -165,17 +168,6 @@ export async function dispatchGraph(
             task: task.fact,
             steps: shownSteps(task.steps, triggered, task.fact.phase),
           })
-          // 写投影：下次打开直接读，秒开。**只在有 session 时写**：无 session 的 phase 回退
-          //（1 步）是临时兜底，写进投影会永久污染历史图缓存（历史任务不会再 ensure 覆盖）。
-          if (session !== undefined) {
-            await saveProjection(deps.dataDir(), {
-              task: task.fact,
-              cursor: { seq: 0, time: Date.now() },
-              steps: shownSteps(task.steps, triggered, task.fact.phase),
-              document: generated,
-              savedAt: new Date().toISOString(),
-            })
-          }
         }
         // 布局（用户摆的位置与视口）单独存盘；没有就按生成时的默认位置。
         const layout = await readLayout(deps.dataDir(), name)

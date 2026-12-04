@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowTask } from '../../src/host/followTasks.ts'
 import {
+  PROJECTION_VERSION,
   projectionPath,
   projectionSlug,
   readProjection,
@@ -16,6 +17,7 @@ import {
 } from '../../src/host/projections.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { DerivedRuns } from '../../src/host/runs/derived.ts'
+import { ensureDerived } from '../../src/host/specruneTask.ts'
 import { createRepository } from '../../src/host/store/repository.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
 
@@ -109,11 +111,71 @@ describe('projections', () => {
 
   it('旧 basename slug 的投影仍能读（兼容旧文件）', async () => {
     const value = projection()
-    // 手写一份旧命名的文件（只取最后一段）。
+    // 手写一份旧命名的文件（只取最后一段），格式仍是当前版本。
     await mkdir(join(dataDir, 'projections'), { recursive: true })
-    await writeFile(join(dataDir, 'projections', '12-03-demo.json'), JSON.stringify(value), 'utf8')
+    await writeFile(
+      join(dataDir, 'projections', '12-03-demo.json'),
+      JSON.stringify({ ...value, version: PROJECTION_VERSION }),
+      'utf8',
+    )
     const read = await readProjection(dataDir, '.specrune/tasks/archive/2026-12/12-03-demo')
     expect(read?.cursor).toEqual(value.cursor)
+  })
+
+  it('旧格式投影（没有 version 字段）：document 仍可用，steps 清空（要重算）', async () => {
+    const value = projection()
+    await mkdir(join(dataDir, 'projections'), { recursive: true })
+    await writeFile(projectionPath(dataDir, value.task.taskRef), JSON.stringify(value), 'utf8')
+    const read = await readProjection(dataDir, value.task.taskRef)
+    // 整份作废会让跨会话打开归档任务退回 phase 单步（R1-1）：图仍用旧 document，只清 steps。
+    expect(read).not.toBeNull()
+    expect(read?.document).toEqual(value.document)
+    expect(read?.steps).toEqual([])
+  })
+
+  it('新格式：saveProjection 写 version 2，读回 steps/document 正常（需求 1）', async () => {
+    const value = projection()
+    await saveProjection(dataDir, value)
+    const read = await readProjection(dataDir, value.task.taskRef)
+    expect(read?.version).toBe(2)
+    expect(read?.steps).toEqual(value.steps)
+    expect(read?.document).toEqual(value.document)
+  })
+
+  it('ensureDerived 对旧投影重算：steps 带 at，并把新投影写回（需求 2）', async () => {
+    const value = projection()
+    // 旧格式：没有 version，steps 也没有 at（甘特条改动前写的）。
+    await mkdir(join(dataDir, 'projections'), { recursive: true })
+    await writeFile(projectionPath(dataDir, value.task.taskRef), JSON.stringify(value), 'utf8')
+    // 会话游标与旧投影一致：没有版本校验时会被 fast path 直接复用（历史任务甘特条零宽）。
+    const deps = makeDeps(async () => [
+      {
+        type: 'tool/call',
+        seq: 41,
+        time: 1000,
+        data: {
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'specrune task create --title 演示任务' }),
+        },
+      },
+      {
+        type: 'tool/call',
+        seq: 42,
+        time: 1796000000000,
+        data: {
+          name: 'bash',
+          arguments: JSON.stringify({ command: 'specrune context --mode phase --step 2.1' }),
+        },
+      },
+    ])
+    const result = await ensureDerived(deps, value.task, 'session-a', { owner: true })
+    expect(result?.steps.map((step) => step.id)).toEqual(['1.0', '2.1'])
+    expect(result?.steps.some((step) => step.at !== undefined)).toBe(true)
+    expect(result?.steps.find((step) => step.id === '2.1')?.at).toBe(1796000000000)
+    // 重算后写回新投影：下次打开走 fast path。
+    const saved = await readProjection(dataDir, value.task.taskRef)
+    expect(saved?.version).toBe(PROJECTION_VERSION)
+    expect(saved?.steps).toEqual(result?.steps)
   })
 
   it('saveProjection 写的是新 slug 的文件名（R1-3）', async () => {
