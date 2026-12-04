@@ -132,6 +132,14 @@ describe('通用口径：导出成 skill 时不点名任何 DSH 工具、插件�
     expect(DSH_DIALECT.mode.team).not.toContain('spawn_teammate')
     expect(PORTABLE_DIALECT.mode.team).not.toBe(DSH_DIALECT.mode.team)
   })
+
+  it('DSH 口径的复用说清用哪些工具：按步骤起名、按名字发消息、记不清就查（命名规则由工具自己交代）', () => {
+    const text = DSH_DIALECT.reuse.reuse
+    expect(text).toContain('`name`')
+    expect(text).toContain('`send_message`')
+    expect(text).toContain('`list_agents`')
+    for (const term of DSH_ONLY_TERMS) expect(PORTABLE_DIALECT.reuse.reuse).not.toContain(term)
+  })
 })
 
 describe('通用与 DSH 口径差异', () => {

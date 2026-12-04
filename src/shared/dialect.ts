@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 编译口径：计划里**跟执行环境有关**的那些话，各写两套。
  *
  * - **DSH 口径**（{@link DSH_DIALECT}）：插件里执行。可以点名 DSH 的工具和插件的动作——`subagent`、
- *   `send_message` / `wait_agent`、Agent Team 的共享任务板（`team_task_*`）、`create_goal` / `update_goal`、
+ *   `send_message` / `wait_agent` / `list_agents`、Agent Team 的共享任务板（`team_task_*`）、`create_goal` / `update_goal`、
  *   skill 工具、`workflow_lite` 的 `state` / `resume`。运行状态由插件建好、经 `state` 动作改。
  *   DSH 的 Agent Team 没有专门建队员的工具：队员就是 `subagent` 建的子代理，团队只多一块共享任务板和
  *   一段团队规则（任务板怎么用由 DSH 自己交代），而且只在会话开了「使用智能体团队」时才有。
@@ -228,7 +228,7 @@ export const DSH_DIALECT: Dialect = {
   },
   reuse: {
     reuse:
-      '优先复用。把步骤交给子代理或队员时，新建就按步骤起名（`name` 用小写字母、数字和连字符，如 `step-scan`）；同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次做它的那一个——用 `send_message` 按名字把这一轮的任务和交接内容发给它，它带着之前的上下文接着做；只有第一次执行才新建。不同步骤不共用执行者。上次那个已经不在、或工具不支持继续对话时，再新建一个。',
+      '优先复用。把步骤交给子代理或队员时，新建就用 `name` 按步骤起名（如 `step-scan`）；同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次做它的那一个——用 `send_message` 按名字把这一轮的任务和交接内容发给它，它带着之前的上下文接着做，名字记不清就用 `list_agents` 查；只有第一次执行才新建。不同步骤不共用执行者。上次那个已经不在、或工具不支持继续对话时，再新建一个。',
     fresh:
       '每次新建。把步骤交给子代理或队员时，每次执行（包括循环的每一轮、重试）都新派一个，不沿用之前的执行者；上一轮的情况只通过交接内容和产出文件带过去。',
   },
@@ -347,6 +347,7 @@ export const DSH_ONLY_TERMS = [
   'team_task_',
   'send_message',
   'wait_agent',
+  'list_agents',
   '`state`',
   '`resume`',
   'resume`',
