@@ -254,7 +254,9 @@ const Scene = memo(function Scene(
               walked={walked}
               lit={lineLit(line)}
               active={lineActive(line)}
-              open={lineLit(line)}
+              // 实例视图（有 run）里换排回环始终展开：进度链要能一眼看全，
+              // 折叠成「只画两头」会被当成「线没连上」。模板视图仍按原设计（悬停才展开）。
+              open={lineLit(line) || run !== undefined}
               onHover={props.onHover}
               onLine={props.onLine}
             />
