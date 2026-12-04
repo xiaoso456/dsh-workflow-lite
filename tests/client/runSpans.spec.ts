@@ -55,7 +55,7 @@ describe('进程与刻度', () => {
     ])
   })
 
-  it('重跑拆段、跳过与坏时间戳收口在最后一次记录，横轴刻度选整分间隔', () => {
+  it('重跑拆段、跳过与坏时间戳收口在最后一次记录', () => {
     const spans = runSpans(
       state(
         'failed',
@@ -85,6 +85,34 @@ describe('进程与刻度', () => {
     expect(spans.steps.get('notes')?.[0]).toMatchObject({ to: T0 + 10 * MIN, status: 'stopped' })
 
     expect(spanTicks(T0, T0 + 12 * MIN).map((tick) => (tick - T0) / MIN)).toEqual([5, 10])
+  })
+
+  it('没标开始、直接标完成或失败的一步从前面最近一条记录算起', () => {
+    const spans = runSpans(
+      state('done', [
+        { at: at(0), event: 'start' },
+        { at: at(0), node: 'collect', event: 'start' },
+        { at: at(1), node: 'collect', event: 'done' },
+        { at: at(3), node: 'judge', event: 'done', round: 1 },
+        { at: at(14), node: 'fix', event: 'failed' },
+        { at: at(22), node: 'close', event: 'done' },
+        { at: at(22), event: 'done' },
+      ]),
+      T0,
+      T0 + 99 * MIN,
+    )
+    const of = (id: string) =>
+      spans.steps
+        .get(id)
+        ?.map((span) => [(span.from - T0) / MIN, (span.to - T0) / MIN, span.status])
+    expect(of('collect')).toEqual([[0, 1, 'done']])
+    expect(of('judge')).toEqual([[1, 3, 'done']])
+    expect(spans.steps.get('judge')?.[0]?.round).toBe(1)
+    expect(of('fix')).toEqual([[3, 14, 'failed']])
+    expect(of('close')).toEqual([[14, 22, 'done']])
+  })
+
+  it('横轴刻度选整分间隔', () => {
     const hour = spanTicks(T0 - 15 * MIN, T0 + 72 * MIN)
     expect(hour.length).toBeLessThanOrEqual(5)
     for (const tick of hour) expect(new Date(tick).getMinutes() % 15).toBe(0)
