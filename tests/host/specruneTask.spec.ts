@@ -794,17 +794,20 @@ describe('registerSpecruneFollow', () => {
       try {
         // 第一次：cursor 写进投影（1.1）。
         fire(env, taskFact(), 'session-a', { keepCache: true })
-        await flush()
-        await flush()
+        // `ensureDerived` 末尾 `await saveProjection(...)` 写盘 + `runSerial` 排队：
+        // 用 `waitFor` 等它落定，别用固定次数的 flush（会间歇性读太早，R1-1）。
+        await vi.waitFor(() => {
+          expect(env.derived.view(derivedId('演示任务'))?.document.nodes.length).toBeGreaterThan(0)
+        })
         // 推进 4 秒（>3 秒 ensure TTL、<5 分钟默认 TTL），会话新增 2.1。
         now.mockReturnValue(base + 4_000)
         env.setStep('2.1')
         fire(env, taskFact(), 'session-a', { keepCache: true })
-        await flush()
-        await flush()
-        const view = env.derived.view(derivedId('演示任务'))
         // 任一处透传回退成默认 5 分钟，新事件都读不到 → 2.1 缺失 → 红。
-        expect(view?.document.nodes.map((node) => node.id)).toContain('2.1')
+        await vi.waitFor(() => {
+          const view = env.derived.view(derivedId('演示任务'))
+          expect(view?.document.nodes.map((node) => node.id)).toContain('2.1')
+        })
       } finally {
         now.mockRestore()
       }
