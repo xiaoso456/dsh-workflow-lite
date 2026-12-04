@@ -399,6 +399,7 @@ span.memToggle {
 /* 能连的目标那张卡：Canvas 给它的节点挂 `.dropOn`。 */
 .wrap[data-drag] .dropOn .card::after,
 .wrap[data-drag] .dropOn .resCard::after {
+  --wl-ring: var(--wl-drag);
   border-color: var(--wl-drag);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--wl-drag) 18%, transparent);
   opacity: 1;

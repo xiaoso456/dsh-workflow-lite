@@ -244,7 +244,15 @@
   inset: calc(-1 * var(--wl-frame-out));
   border: 1.5px dashed var(--wl-line-strong);
   border-radius: calc(10px * var(--wl-round, 1));
+  background: none;
   box-shadow: none;
+  clip-path: none;
+}
+
+/* 毛玻璃四角都圆、没有折角：选中环不裁斜角。 */
+.card[data-display][data-board-look="glass"]::after {
+  background: none;
+  clip-path: none;
 }
 
 .card[data-display]:is([data-board-look="clear"], [data-board-look="bare"]):hover::after {

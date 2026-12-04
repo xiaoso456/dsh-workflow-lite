@@ -691,7 +691,7 @@ path.line[data-lit="true"] {
  * 交互的记号是标题行的「交互中 Esc」，这一圈只是框住是哪一块。
  */
 .board .boardCard::after {
-  border-width: 1.5px;
+  --wl-ring-w: 1.5px;
   box-shadow: none;
 }
 
