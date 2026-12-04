@@ -184,6 +184,7 @@ function AgentRows(props: { t: T; agent: AgentChoices }): React.JSX.Element {
         <Select<string>
           plain
           t={t}
+          search
           label={t('session.preset')}
           value={agent.preset.value}
           proseDesc

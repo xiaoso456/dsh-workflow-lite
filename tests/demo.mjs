@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DEMO_WORKFLOW, seedDemo } from './support/demo-data.mjs'
+import { DEMO_AGENT_PRESETS, DEMO_WORKFLOW, seedDemo } from './support/demo-data.mjs'
 import { REPO_ROOT, startShotsEnv } from './support/shots-env.mjs'
 
 const port = Number(process.argv[2] ?? 0)
@@ -18,6 +18,7 @@ const dataDir = join(root, 'data')
 const env = await startShotsEnv({
   dataDir,
   home: join(root, 'home'),
+  agentPresets: DEMO_AGENT_PRESETS,
   workspaceDir: join(root, 'ws'),
   port,
   ...(providers === undefined ? {} : { providers }),
@@ -29,7 +30,7 @@ const stopping = new Promise((resolve) => {
 try {
   const seeded = await seedDemo(dataDir, env)
   console.log(
-    `已创建 ${seeded.workflows} 个工作流、${seeded.runs} 个运行实例、${seeded.memories} 条记忆。`,
+    `已创建 ${seeded.workflows} 个工作流、${seeded.runs} 个运行实例、${seeded.memories} 条记忆、${DEMO_AGENT_PRESETS.length} 套 agent 预设。`,
   )
   console.log(`READY ${env.url}`)
   console.log(

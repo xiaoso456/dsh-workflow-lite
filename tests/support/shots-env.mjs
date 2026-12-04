@@ -50,7 +50,8 @@ export const SHOTS_BUNDLES = [
 /**
  * 生成（或重写）截图专用 profile：幂等，重复跑结果一致。
  * `providers`：另加的服务商（YAML，顶层键是服务商 id，写法同 `llm-pi-ai` 的 `providers`）；默认模型照旧是假模型。
- * @param {{ mockUrl: string, dataDir: string, theme?: 'light' | 'dark', profile?: string, providers?: string }} options
+ * `agentPresets`：另加的 agent 预设（`[id, 名字, 说明]`），只带人格，看预设下拉用。
+ * @param {{ mockUrl: string, dataDir: string, theme?: 'light' | 'dark', profile?: string, providers?: string, agentPresets?: readonly (readonly [string, string, string])[] }} options
  * @returns {string} profile 目录
  */
 export function prepareShotsProfile(options) {
@@ -100,6 +101,7 @@ function generatedPatch(options) {
           .split(/\r?\n/u)
           .map((line) => (line.trim() === '' ? '' : `      ${line}`))
           .join('\n')
+  const presets = agentPresetRows(options.agentPresets ?? [])
   return `# 由 tests/support/shots-env.mjs 生成，请勿手改：README 封面截图专用的接线。
 # 默认模型接到 tests/support/mock-llm.mjs，不发真实模型请求；只有另加的服务商（在会话里选了它）才会。
 
@@ -144,7 +146,34 @@ ${extra}
   name: "@deepseek-ai/dsh-permission-presets"
   config:
     defaultPreset: danger-full-access
-`
+${presets}`
+}
+
+/**
+ * 另加的 agent 预设：每套一条 `@deepseek-ai/dsh-agent-preset` 行，只带人格（假模型下不会真干活）。
+ * 名字、说明用 JSON 字符串写，YAML 照收，不用操心冒号和引号。
+ * @param {readonly (readonly [string, string, string])[]} presets
+ * @returns {string} YAML（没有就是空串）
+ */
+function agentPresetRows(presets) {
+  if (presets.length === 0) return ''
+  const rows = presets.map(([id, name, description], index) =>
+    [
+      `    - id: preset-${id}`,
+      "      name: '@deepseek-ai/dsh-agent-preset'",
+      '      config:',
+      `        id: ${id}`,
+      `        name: ${JSON.stringify(name)}`,
+      `        description: ${JSON.stringify(description)}`,
+      `        order: ${String(100 + index)}`,
+      '        plugins:',
+      '          - id: persona',
+      "            name: '@deepseek-ai/dsh-persona'",
+      '            config:',
+      `              prefix: ${JSON.stringify(`You are a demo agent preset: ${id}.`)}`,
+    ].join('\n'),
+  )
+  return `\n- insert:\n${rows.join('\n')}\n`
 }
 
 /**
@@ -446,7 +475,7 @@ export async function waitForShotsHost(rpc, timeoutMs = 60_000) {
  * **假模型必须在 try 之内关**：它是个监听中的 HTTP server，会让 Node 的事件循环一直活着。
  * 建完它之后的任何一步抛（profile 写不进去、实例起不来）如果不收，调用方就**永久挂住**——
  * 连报错都看不到。
- * @param {{ dataDir: string, workspaceDir: string, home: string, theme?: 'light' | 'dark', port?: number, providers?: string }} options
+ * @param {{ dataDir: string, workspaceDir: string, home: string, theme?: 'light' | 'dark', port?: number, providers?: string, agentPresets?: readonly (readonly [string, string, string])[] }} options
  * @returns {Promise<{ base: string, cookie: string, workspaceId: string, workspaceDir: string, adoptedWorkspace: boolean, sessionId: string, title: string, mock: object, stop: () => Promise<void> }>}
  */
 export async function startShotsEnv(options) {
@@ -472,6 +501,7 @@ export async function startShotsEnv(options) {
       ...(options.theme === undefined ? {} : { theme: options.theme }),
       ...(options.pluginRoot === undefined ? {} : { pluginRoot: options.pluginRoot }),
       ...(options.providers === undefined ? {} : { providers: options.providers }),
+      ...(options.agentPresets === undefined ? {} : { agentPresets: options.agentPresets }),
     })
     mkdirSync(options.workspaceDir, { recursive: true })
     instance = await startShotsInstance({
