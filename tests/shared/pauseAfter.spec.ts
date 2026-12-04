@@ -157,38 +157,67 @@ function tracked(): WorkflowDocument {
 }
 
 describe('编译：插件里执行与导出成 skill 各一套说法', () => {
-  it('DSH 口径：「流程」末尾有微停检查点，任务描述里有这一节', () => {
-    const document = tracked()
-    const plan = planFor(document)
-    expect(plan).toContain('**微停检查点**（这几步做完先停下，等用户确认再往下走）：')
-    expect(plan).toContain('`a` 做完**先停下**：用 `workflow_lite` 的 `state` 动作')
-    expect(plan).toContain('等待期间这次执行不算结束（结束只认 `done` / `failed` / `cancelled`）')
+  const RUN: PlanOptions = { runState: { instance: 'i1' } }
 
-    const paused = taskFor(document, 'a')
-    expect(paused).toContain('## 本步完成后微停')
-    expect(paused).toContain('把这一步改成 `waiting`、整体也改成 `waiting`')
-    // 不是检查点的步骤没有这一段。
-    expect(taskFor(document, 'b')).not.toContain('## 本步完成后微停')
+  it('DSH 口径：「流程」末尾的检查点交代主 agent 用 state 停下、确认后接着做', () => {
+    const plan = planFor(tracked(), RUN)
+    expect(plan).toContain('**微停检查点**：`a`（做完先停下，等用户确认再往下走）')
+    expect(plan).toContain('产出核对过之后**先停下**，不再派新的步骤')
+    expect(plan).toContain(
+      '用 `workflow_lite` 的 `state` 动作一次把整体 `status` 和这一步都改成 `waiting`',
+    )
+    expect(plan).toContain('等待期间这次执行不算结束（结束只认 `done` / `failed` / `cancelled`）')
   })
 
-  it('没开「记录运行状态」时改成把产出列给用户，不提置 waiting', () => {
-    const document = linear()
-    const plan = planFor(document)
-    expect(plan).toContain('`a` 做完**先停下**：把产出路径列给用户')
-    expect(plan).not.toContain('整体也改成 `waiting`')
-    expect(taskFor(document, 'a')).toContain('把产出路径列给用户')
+  it('派给子代理、队员时交代停下和问用户归主 agent；串行时不提他们', () => {
+    const delegated = planFor(
+      { ...tracked(), settings: { ...tracked().settings, mode: 'team' as const } },
+      RUN,
+    )
+    expect(delegated).toContain('- **谁来停**：子代理、队员照常只把结论报给你')
+    expect(delegated).toContain('问用户的这一次不算最终答复，派出去的执行者先留着')
+    expect(delegated).toContain('把用户的意见交回给做这一步的执行者改，改完再停一次')
+    const solo = planFor(
+      { ...tracked(), settings: { ...tracked().settings, mode: 'serial' as const } },
+      RUN,
+    )
+    expect(solo).not.toContain('**谁来停**')
+    expect(solo).toContain('这一步做完、产出核对过之后**先停下**，不再开始新的步骤。')
+    expect(solo).not.toContain('派出去')
+    expect(solo).toContain('照用户的意思改这一步的产出，改完再停一次')
+  })
+
+  it('任务描述只让执行者做完就停、列出要确认的事，不碰运行状态', () => {
+    for (const options of [RUN, { skill: SKILL, ...RUN }]) {
+      const paused = taskFor(tracked(), 'a', options)
+      expect(paused).toContain('## 本步完成后微停')
+      expect(paused).toContain('不要接着做下游的步骤')
+      // 派给子代理时也是这一份：停下、记状态归主 agent。
+      expect(paused).not.toContain('state')
+      expect(paused).not.toContain('waiting')
+    }
+    // 不是检查点的步骤没有这一段。
+    expect(taskFor(tracked(), 'b', RUN)).not.toContain('## 本步完成后微停')
+  })
+
+  it('这次不记运行状态（实例没开记录）时改成把产出列给用户，不提置 waiting', () => {
+    // 图上开着「记录运行状态」也一样：以这次计划里有没有「运行状态」段为准。
+    for (const document of [linear(), tracked()]) {
+      const plan = planFor(document)
+      expect(plan).toContain('**微停检查点**：`a`')
+      expect(plan).toContain('把产出路径列给用户')
+      expect(plan).not.toContain('`waiting`')
+    }
   })
 
   it('通用口径（导出成 skill）：同样交代微停，但不点名任何 DSH 工具', () => {
-    const document = tracked()
-    const options: PlanOptions = { skill: SKILL, runState: { instance: '{instance}' } }
-    const plan = planFor(document, options)
+    const options: PlanOptions = { skill: SKILL, ...RUN }
+    const plan = planFor(tracked(), options)
     expect(plan).toContain('**微停检查点**')
-    expect(plan).toContain('照「运行状态」把这一步改成 `waiting`')
-    expect(taskFor(document, 'a', options)).toContain('## 本步完成后微停')
+    expect(plan).toContain('照「运行状态」一次把整体 `status` 和这一步都改成 `waiting`')
     for (const term of DSH_ONLY_TERMS) {
       expect(plan).not.toContain(term)
-      expect(taskFor(document, 'a', options)).not.toContain(term)
+      expect(taskFor(tracked(), 'a', options)).not.toContain(term)
     }
   })
 })

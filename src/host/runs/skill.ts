@@ -104,19 +104,21 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 
 ## 微停：做完一步先停下等用户
 
-图里勾了「本步完成后微停」的步骤是检查点：产出都写完、状态也记好之后**停在这里**。把这一步和整体都改成 \`waiting\`，\`note\` 里写清在等什么——看哪份产出、确认哪件事：
+图里勾了「本步完成后微停」的步骤是检查点：这一步做完（派出去的就是结果拿回来）、产出核对过之后**停在这里**，先不记成 \`done\`，也不开始下一步。停下来、记状态都由你做；派给子代理、队员时，他们照常只把结论报给你。把这一步和整体都改成 \`waiting\`，\`note\` 里写清在等什么——看哪份产出、确认哪件事：
 
 \`\`\`json
 {"action": "state", "instance": "<实例 id>", "status": "waiting", "note": "等用户看过 out/review.md、确认要不要改公共接口", "nodes": [{"id": "review", "status": "waiting"}]}
 \`\`\`
 
-用户看过产出、说继续之后，把这一步改成 \`done\`（带 summary 与 outputs）、整体改回 \`running\`，再往下做：
+用户看过产出、说继续之后，把这一步改成 \`done\`（带 summary 与 outputs）、整体改回 \`running\`，\`note\` 写空串清掉，再往下做：
 
 \`\`\`json
-{"action": "state", "instance": "<实例 id>", "status": "running", "nodes": [{"id": "review", "status": "done", "summary": "……", "outputs": [".workflow-lite/runs/<实例 id>/out/review.md"]}]}
+{"action": "state", "instance": "<实例 id>", "status": "running", "note": "", "nodes": [{"id": "review", "status": "done", "summary": "……", "outputs": [".workflow-lite/runs/<实例 id>/out/review.md"]}]}
 \`\`\`
 
 - 这一步有条件出边的，\`verdict\` 等用户确认之后再写——用户可能就着产出改方向。
+- 派出去做的：同一批次里已经派出去的步骤照常收回、记下，只是不再开始新的；停下来问用户的那一次不算最终答复，派出去的执行者先留着。
+- 用户要改这一步的产出：派出去做的，把意见交回给做这一步的执行者；自己做的，照用户的意思改。改完再停一次；用户自己改了文件，就按改后的文件往下走。
 - **整体 \`waiting\` 不算结束**：结束只认 \`done\` / \`failed\` / \`cancelled\`。所以挂着「上次执行未结束时」跳过 / 排队的触发卡片，微停期间会一直跳过或排队。
 - 用户明确说不必停、或者这次就是要一口气跑完，照用户的意思把整体改回 \`running\` 接着做；不要自己把图里的检查点删掉。
 

@@ -4,7 +4,12 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { affectsPlan, describeGraphChange, graphChanges } from '../../src/shared/graphDiff.ts'
+import {
+  affectsPlan,
+  describeGraphChange,
+  type GraphChange,
+  graphChanges,
+} from '../../src/shared/graphDiff.ts'
 import { isStep } from '../../src/shared/model.ts'
 import { graphFacts, initialRunState, type RunState } from '../../src/shared/runState.ts'
 import { applySync, hasHistory, syncOps } from '../../src/shared/runSync.ts'
@@ -82,6 +87,18 @@ describe('graphChanges', () => {
     expect(describeGraphChange(changes[0] as never, BASE, next)).toBe(
       '步骤 review（审查）：改了描述、提示词',
     )
+  })
+
+  it('开关微停算改了这一步，要告诉模型', () => {
+    const on = patch('review', { pauseAfter: true })
+    const changes = graphChanges(BASE, on)
+    expect(changes).toEqual([
+      { object: 'step', kind: 'changed', id: 'review', fields: ['pauseAfter'] },
+    ])
+    expect(changes.every(affectsPlan)).toBe(true)
+    expect(describeGraphChange(changes[0] as GraphChange, BASE, on)).toContain('改了本步完成后微停')
+    // 关掉（字段去掉）也是一处。
+    expect(graphChanges(on, BASE).map((change) => change.fields)).toEqual([['pauseAfter']])
   })
 
   it('加步骤连同连它的线算一处；删步骤连带的线也不另算', () => {

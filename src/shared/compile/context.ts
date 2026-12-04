@@ -31,8 +31,6 @@ export interface RenderContext {
   document: WorkflowDocument
   /** 导出成 skill（见 {@link SkillPlan}）。 */
   skill: SkillPlan | undefined
-  /** 这个工作流记运行状态（`waiting` 有地方记；微停的说法跟着变）。 */
-  recordsState: boolean
   /** 跟执行环境有关的措辞（见 `shared/dialect.ts`）。 */
   dialect: Dialect
 }
@@ -81,7 +79,6 @@ export function buildContext(
     root,
     document: facts.document,
     skill,
-    recordsState: facts.document.settings?.runState === true,
     // 导出成 skill 就是通用口径；其余（插件里执行、预览、整卷版）都是 DSH 口径。
     dialect: skill === undefined ? DSH_DIALECT : PORTABLE_DIALECT,
   }
