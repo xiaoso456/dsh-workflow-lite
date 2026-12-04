@@ -33,14 +33,18 @@ function ringOf(data: StepData): string | undefined {
 /**
  * 开了「微停」的步骤挂在右沿的暂停图标：实心圆里两根竖条，圆心和标题行齐平，出口点在它正下方。
  * 只是标志、不能点；竖条落在整像素上（3 宽、中间空 2），两根才一样粗。
+ * 每张步骤卡都挂着，开关只翻 `data-on`，出现、消失走 CSS 过渡：挂上、卸掉元素在这个页面里是整页重算样式，
+ * 而且卸掉了就没有退场可放。`tip` 是 `null` 就是关着（藏起来、读屏不念、没有悬停提示）。
  */
-function PauseMark(props: { tip: string }): React.JSX.Element {
+function PauseMark(props: { tip: string | null }): React.JSX.Element {
+  const { tip } = props
   return (
     <span
       className={css.pauseMark}
-      role="img"
-      aria-label={props.tip}
-      data-wl-tip={props.tip}
+      data-on={tip !== null}
+      {...(tip !== null
+        ? { role: 'img', 'aria-label': tip, 'data-wl-tip': tip }
+        : { 'aria-hidden': true })}
       data-testid="wl-step-pause"
     >
       <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -146,7 +150,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
       ) : (
         <p className={face.body}>{data.excerpt}</p>
       )}
-      {data.pause !== null && <PauseMark tip={data.pause} />}
+      <PauseMark tip={data.pause} />
       <Handle
         id="out"
         type="source"
