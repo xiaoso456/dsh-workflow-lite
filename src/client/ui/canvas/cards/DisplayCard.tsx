@@ -26,7 +26,7 @@ import { shortTime } from '../../../model/time.ts'
 import { DisplayHead } from '../../display/DisplayHead.tsx'
 import { DisplayOptions, useDisplayFloat } from '../../display/DisplaySettings.tsx'
 import dcss from '../../display/display.module.css'
-import { DisplayContext, HistorySlotContext } from '../../display/displayEnv.ts'
+import { DisplayContext, displayContent, HistorySlotContext } from '../../display/displayEnv.ts'
 import { DisplayBody } from '../../display/ResourceDisplay.tsx'
 import paper from '../../faces/paper.module.css'
 import { cx } from '../../kit/cx.ts'
@@ -89,20 +89,14 @@ export function DisplayCard(
     if (closed && cardRef.current?.matches(':hover') !== true) onFocusFile(null)
   }, [settingsOpen, onFocusFile])
   const canInteract = display.info.kind !== 'image'
-  const stat = env?.run?.stats[displayKey(id, display.info.item)]
-  const hasRunOutput = display.made === true || (stat !== undefined && stat.versions > 0)
-  const canOpen =
-    env?.open !== undefined &&
-    (display.item.kind === 'text' || (env.run === null ? display.made === true : hasRunOutput))
+  // 有没有内容、能不能打开：和展示画布的看板同一套。「隐藏标题」只在有内容时生效（草图、读不了的说明藏了标题就认不出是哪张）。
+  const { filled, canOpen } = displayContent(env, id, display.info.item, display.item, display.made)
   // 模板画布上，展示的是最近一次执行生成的：标题行悬停时多一个钟，点了打开那个实例。
   const latest = env?.run === null ? env.latest : undefined
   const found =
     display.item.kind === 'file' || display.item.kind === 'folder'
       ? latest?.outputs[displayKey(id, display.info.item)]
       : undefined
-  // 有没有内容：「隐藏标题」只在有内容时生效（草图、读不了的说明藏了标题就认不出是哪张）。
-  const filled =
-    display.item.kind === 'text' || (env?.run === null ? found !== undefined : hasRunOutput)
   // 外观和展示画布的看板一样，草图也跟着换；换外观（这张卡自己改了、设置里改了默认）时新旧两个样子交叉淡。
   const look = useCrossfade<ViewLook>(display.info.look ?? fallbackLook, cardRef)
   const shown: Display = { ...display.info, ...live, look }

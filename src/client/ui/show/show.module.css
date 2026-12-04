@@ -686,6 +686,11 @@ path.line[data-lit="true"] {
   cursor: pointer;
 }
 
+/* 还没内容：点了没反应，不装成能点的样子。 */
+.boardCard[data-empty] {
+  cursor: default;
+}
+
 /*
  * 看板只在交互时亮选中环：比编辑画布的细一档（展示画布上步骤卡、触发卡也只换描边）。
  * 交互的记号是标题行的「交互中 Esc」，这一圈只是框住是哪一块。

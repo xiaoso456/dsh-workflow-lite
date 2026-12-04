@@ -475,6 +475,7 @@ const Scene = memo(function Scene(
             item={item}
             writer={writer !== undefined && isStep(writer) ? writer : null}
             writing={board.writers.some((id) => run?.nodes[id]?.status === 'running')}
+            made={run?.files[board.id]?.[board.display.item] ?? null}
             lit={lit.has(board.id)}
             live={props.live === board.id}
             from={props.enter?.get(board.id)}
