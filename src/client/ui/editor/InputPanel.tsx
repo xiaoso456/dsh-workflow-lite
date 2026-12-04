@@ -32,11 +32,12 @@ import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import { useResizeFlip } from '../motion/flip.ts'
-import { CheckMark, SwitchTrack } from '../motion/marks.tsx'
+import { CheckMark } from '../motion/marks.tsx'
 import { useRowKeys } from '../motion/stage.tsx'
 import { EDIT_VIEW, useSwap } from '../motion/swap.tsx'
 import { InputHead } from '../panel/NodeHeads.tsx'
 import ins from '../panel/panel.module.css'
+import { SwitchRow } from '../panel/SwitchRow.tsx'
 import css from './input.module.css'
 
 export interface InputPanelProps {
@@ -301,36 +302,22 @@ export function InputPanel(props: InputPanelProps): React.JSX.Element {
 
         <div className={css.switches}>
           {choice && (
-            <button
-              type="button"
-              role="switch"
-              aria-checked={data.other === true}
-              className={ins.required}
-              data-testid="wl-input-other"
-              onClick={() => patch({ other: data.other === true ? undefined : true })}
-            >
-              <SwitchTrack on={data.other === true} />
-              <span className={ins.requiredText}>
-                <span className={ins.requiredTitle}>{t('input.other')}</span>
-                <span className={ins.requiredDesc}>{t('input.otherDesc')}</span>
-              </span>
-            </button>
+            <SwitchRow
+              on={data.other === true}
+              title={t('input.other')}
+              desc={t('input.otherDesc')}
+              testId="wl-input-other"
+              onToggle={(on) => patch({ other: on ? true : undefined })}
+            />
           )}
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={data.required === true}
-            className={ins.required}
-            data-testid="wl-input-required"
-            onClick={() => patch({ required: data.required === true ? undefined : true })}
-          >
-            <SwitchTrack on={data.required === true} />
-            <span className={ins.requiredText}>
-              <span className={ins.requiredTitle}>{t('input.required')}</span>
-              <span className={ins.requiredDesc}>{t('input.requiredDesc')}</span>
-            </span>
-          </button>
+          <SwitchRow
+            on={data.required === true}
+            title={t('input.required')}
+            desc={t('input.requiredDesc')}
+            testId="wl-input-required"
+            onToggle={(on) => patch({ required: on ? true : undefined })}
+          />
         </div>
 
         <section className={css.private}>

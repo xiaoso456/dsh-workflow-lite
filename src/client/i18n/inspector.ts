@@ -25,9 +25,13 @@ export const zh = {
   'ins.output.rulePlaceholder': '这份产出怎么写：格式、必须包含什么、给谁看…',
   'ins.output.empty': '文件名不能为空',
   'ins.output.duplicate': '这个文件已经在上面声明过了',
-  'ins.pauseAfter': '本步完成后微停（等我确认再继续）',
-  'ins.pauseAfterHint':
-    '产出写完先把这一步和整次执行都置为「等待」，写清在等什么；我确认后才往下走。开着「设定目标」、或有触发器选了「上次执行未结束时 跳过 / 排队」时会冲突，工作流检查会报。',
+  'ins.runSettings': '执行设置',
+  'ins.pauseAfter': '微停',
+  'ins.pauseAfterDesc': '当前步骤做完后先停下，等我确认再往下走',
+  'ins.pauseAfterHelp':
+    '微停：这一步做完先停下，这一步和整次执行都改为「等待」，写清在等什么；确认后才往下走，要改就把意见交回给做这一步的执行者。',
+  'ins.pauseAfterConflict':
+    '微停和「设定目标」、触发器选了「上次执行未结束时 跳过 / 排队」冲突，工作流检查会提示。',
   'ins.description': '描述',
   'ins.descriptionPlaceholder': '一句话说明这一步做什么（给人看，不进计划）',
   'ins.links': '连接',
@@ -132,9 +136,13 @@ export const en: Record<keyof typeof zh, string> = {
     'How to write this output: format, what it must contain, who reads it…',
   'ins.output.empty': 'File name cannot be empty',
   'ins.output.duplicate': 'This file is already declared above',
-  'ins.pauseAfter': 'Pause after this step (wait for my confirmation)',
-  'ins.pauseAfterHint':
-    'Once the outputs are written, this step and the whole run go to Waiting with a note on what is awaited; it continues after you confirm. Conflicts with "Set goal" and with triggers set to skip or queue while a run is unfinished — the workflow check reports both.',
+  'ins.runSettings': 'Run settings',
+  'ins.pauseAfter': 'Pause',
+  'ins.pauseAfterDesc': 'After this step is done, stop and wait for my confirmation',
+  'ins.pauseAfterHelp':
+    'Pause: when this step is done, it stops; this step and the whole run go to Waiting with a note on what is awaited. It continues after you confirm; to ask for changes, your feedback goes back to whoever did this step.',
+  'ins.pauseAfterConflict':
+    'Pause conflicts with "Set a goal" and with triggers set to Skip or Queue under "If the last run hasn’t ended"; the workflow check flags both.',
   'ins.description': 'Description',
   'ins.descriptionPlaceholder': 'One line on what this step does (for people; not in the plan)',
   'ins.links': 'Connections',
