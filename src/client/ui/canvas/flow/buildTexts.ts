@@ -62,6 +62,7 @@ export function buildTexts(t: T) {
     displayOpen: t('display.open'),
     displayInteract: t('display.interact'),
     displayLeave: t('display.leave'),
+    displayLive: t('display.interacting'),
     displayResize: t('display.resize'),
     displayZoomTag: t('display.zoomTag'),
   }

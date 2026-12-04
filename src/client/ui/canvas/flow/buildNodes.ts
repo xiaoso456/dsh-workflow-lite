@@ -261,6 +261,7 @@ export function buildNodes({
               openText: texts.displayOpen,
               interactText: texts.displayInteract,
               leaveText: texts.displayLeave,
+              liveText: texts.displayLive,
               resizeText: texts.displayResize,
               zoomText: texts.displayZoomTag,
             }

@@ -131,6 +131,8 @@ export interface CardDisplay {
   openText: string
   interactText: string
   leaveText: string
+  /** 交互时标题行上的标签：「交互中」。 */
+  liveText: string
   resizeText: string
   /** 按住 Ctrl 拖着缩放时角上的读数：「缩放 {zoom}%」。 */
   zoomText: string

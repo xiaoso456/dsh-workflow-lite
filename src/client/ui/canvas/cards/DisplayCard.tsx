@@ -243,6 +243,7 @@ export function DisplayCard(
         tint={data.tint}
         title={data.title}
         tip={data.note}
+        liveText={display.liveText}
         onStatus={setStatus}
         onSlot={setSlot}
       >

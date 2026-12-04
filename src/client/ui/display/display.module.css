@@ -148,26 +148,61 @@
   display: none;
 }
 
+/*
+ * 「交互中 Esc」：进了交互（鼠标进到展示区里）才露出来，告诉人现在点的是里面、按 Esc 出来。
+ * 只有这一枚记号：展示区不另描内沿，卡框照各自的选中样子。标签不让位，标题太长时标题省略。
+ * 动效例外（登记）：露出来时淡入一下，只在进交互那一下放，视口动时不变。
+ */
+.liveTag {
+  display: none;
+  flex: none;
+  gap: 5px;
+  align-items: center;
+  height: 20px;
+  padding: 0 4px 0 7px;
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.card[data-interactive] .liveTag {
+  display: inline-flex;
+  animation: liveIn 140ms linear;
+}
+
+@keyframes liveIn {
+  from {
+    opacity: 0;
+  }
+}
+
+.liveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wl-accent);
+}
+
+.liveKey {
+  padding: 2px 4px;
+  border-radius: calc(4px * var(--wl-round, 1));
+  background: color-mix(in oklab, var(--wl-accent) 14%, transparent);
+  font-family: var(--wl-mono);
+  font-size: 10px;
+  font-weight: 600;
+}
+
 /* ── 展示区 ── */
 
 .window {
   position: relative;
   flex: none;
   overflow: hidden;
-  /* 卡的圆角 7、边框 1：里面这块的下边两角是 6。放进 `--wl-r-self` 给交互描边读（不用 `inherit`，见 faces/card.module.css）。 */
-  --wl-r-self: 0 0 calc(6px * var(--wl-round, 1)) calc(6px * var(--wl-round, 1));
-  border-radius: var(--wl-r-self);
-}
-
-/* 进了交互：展示区内沿描一圈强调色，告诉人「现在鼠标在里面」。 */
-.card[data-interactive] .window::after {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  border-radius: var(--wl-r-self);
-  box-shadow: inset 0 0 0 2px var(--wl-accent);
-  content: "";
-  pointer-events: none;
+  /* 卡的圆角 7、边框 1：里面这块的下边两角是 6。 */
+  border-radius: 0 0 calc(6px * var(--wl-round, 1)) calc(6px * var(--wl-round, 1));
 }
 
 /*
@@ -225,7 +260,11 @@
 }
 
 :global(.react-flow__node.selected)
-  .card[data-display]:is([data-board-look="clear"], [data-board-look="bare"])::after {
+  .card[data-display]:is([data-board-look="clear"], [data-board-look="bare"])::after,
+.card[data-display]:is(
+  [data-board-look="clear"],
+  [data-board-look="bare"]
+)[data-selected="true"]::after {
   border-color: var(--wl-accent);
   opacity: 1;
 }
@@ -250,9 +289,11 @@
   color: var(--wl-text-3);
 }
 
+/* 四角都圆、没有折角：圆角写进 `--wl-r-self`，选中环跟着四角圆（纸面的右上角是方的，等折角盖住）。 */
 .card[data-display][data-board-look="glass"] {
+  --wl-r-self: calc(10px * var(--wl-round, 1));
   border-color: color-mix(in oklab, var(--wl-line-strong) 70%, transparent);
-  border-radius: calc(10px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   background: color-mix(in oklab, var(--wl-file-surface) 55%, transparent);
   box-shadow: var(--wl-shadow-2);
   backdrop-filter: blur(10px);
@@ -1088,7 +1129,8 @@ button.tile:focus-visible {
 /* 「减少动态效果」：浮层、「调整」直接出现（放在最后，压得过上面同样具体的入场规则）。 */
 @media (prefers-reduced-motion: reduce) {
   .optionsPop[data-side],
-  .optionsPop[data-side][data-leaving="true"] {
+  .optionsPop[data-side][data-leaving="true"],
+  .card[data-interactive] .liveTag {
     animation: none;
   }
 

@@ -2,6 +2,8 @@
  * dsh-workflow-lite — 展示卡的标题行：类型签、名字、紧跟名字的状态位、看的是哪一版的版本位，后面接各自的标记和按钮。
  * 编辑画布的展示卡、展示画布的看板共用这一行（样子在 display.module.css）。
  *
+ * 「交互中」标签一直挂着，卡片进了交互（`data-interactive`）才露出来：进出交互只改属性，不插拔元素。
+ *
  * @module @xiaoso/dsh-workflow-lite/client/ui/display/DisplayHead
  */
 
@@ -23,6 +25,8 @@ export function DisplayHead(props: {
   tint: StepColor | null
   title: string
   tip?: string | undefined
+  /** 交互时标题行上的标签文字（「交互中」），后面跟着退出键 Esc。 */
+  liveText: string
   onStatus(element: HTMLElement | null): void
   onSlot(element: HTMLElement | null): void
   /** 版本位后面的东西：告警标记、操作按钮。 */
@@ -44,6 +48,11 @@ export function DisplayHead(props: {
         <span ref={props.onStatus} className={css.statusSlot} />
       </span>
       <span ref={props.onSlot} className={css.historySlot} />
+      <span className={css.liveTag} data-testid="wl-display-live">
+        <span className={css.liveDot} aria-hidden="true" />
+        {props.liveText}
+        <kbd className={css.liveKey}>Esc</kbd>
+      </span>
       {props.children}
     </span>
   )

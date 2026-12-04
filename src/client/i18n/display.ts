@@ -56,6 +56,7 @@ export const zh = {
   'display.open': '打开',
   'display.interact': '交互：在卡片里滚动、点击',
   'display.leave': '退出交互（Esc）',
+  'display.interacting': '交互中',
   'display.resize': '拖动改大小，按住 Ctrl 拖动是缩放（图片锁比例，按住 Shift 自由拉）',
   'display.zoomTag': '缩放 {zoom}%',
   'display.tooLarge': '文件太大，画布上放不下',
@@ -230,6 +231,7 @@ export const en: Record<keyof typeof zh, string> = {
   'display.open': 'Open',
   'display.interact': 'Interact: scroll and click inside the card',
   'display.leave': 'Leave interaction (Esc)',
+  'display.interacting': 'Interacting',
   'display.resize':
     'Drag to resize; hold Ctrl to zoom instead (images keep their ratio; hold Shift to stretch)',
   'display.zoomTag': 'Zoom {zoom}%',

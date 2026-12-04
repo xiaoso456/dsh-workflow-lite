@@ -78,6 +78,7 @@ export const ShowBoard = memo(function ShowBoard(props: {
           tint={resourceTint(props.node.data)}
           title={nodeTitle(props.node, null)}
           tip={tip}
+          liveText={t('display.interacting')}
           onStatus={setStatus}
           onSlot={setSlot}
         >

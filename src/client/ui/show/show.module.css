@@ -686,6 +686,15 @@ path.line[data-lit="true"] {
   cursor: pointer;
 }
 
+/*
+ * 看板只在交互时亮选中环：换成 1.5px 的一道强调色，不带编辑画布选中环的外晕（展示画布上步骤卡、触发卡也只换描边）。
+ * 交互的记号是标题行的「交互中 Esc」，这一圈只是框住是哪一块。
+ */
+.board .boardCard::after {
+  border-width: 1.5px;
+  box-shadow: none;
+}
+
 /* 内容按编辑时的尺寸排版，整体等比放大（左上角对齐）。 */
 .frameInner {
   position: absolute;
