@@ -223,6 +223,22 @@ describe('workflow_lite —— 工作流、步骤、模板与设置', () => {
 })
 
 describe('workflow_lite —— 文件、交接、输入节点、记忆与画布展示', () => {
+  it('pause_after：true 开微停（计划里出现检查点），false 取消', async () => {
+    await run({ action: 'create', workflow: 'p' })
+    await run({
+      action: 'write_node',
+      workflow: 'p',
+      node: 'a',
+      content: '做事',
+      pause_after: true,
+    })
+    const on = record(await run({ action: 'compile', workflow: 'p' }))
+    expect(String(on.plan)).toContain('**微停检查点**')
+    await run({ action: 'write_node', workflow: 'p', node: 'a', pause_after: false })
+    const off = record(await run({ action: 'compile', workflow: 'p' }))
+    expect(String(off.plan)).not.toContain('**微停检查点**')
+  })
+
   it('write_resource、update、交接说明/handoff=none 与非法连线/项校验', async () => {
     await run({ action: 'create', workflow: 'h' })
     await run({ action: 'write_node', workflow: 'h', node: 'review', content: '审' })

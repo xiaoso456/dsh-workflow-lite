@@ -42,6 +42,7 @@ export const DESCRIPTION = [
   '资源是独立的节点，一个资源里可以放好几项（file 文件、folder 文件夹、url 网址、skill、text 自定义）：',
   'connect 步骤 → 资源 = 写它（写其中的文件与文件夹；update 选在原文件上更新），资源 → 步骤 = 读它，一条线都没连的资源交给整个工作流；',
   'write_node 的 output/outputs 也会自动建好放着这个文件的资源并连上。步骤 → 步骤的线缺省交上游的执行结果（handoff / handoff_note 可改）。',
+  'write_node 的 pause_after 是微停：产出落盘后把这一步和整体都置 waiting、在 note 写等什么，用户确认后这一步 done、整体回 running 再往下走；等待期间这次执行不算结束（结束只认 done / failed / cancelled），所以挂着「上次执行未结束时」跳过 / 排队的触发卡片会一直跳过或排队，开着「设定目标」也跟它冲突（工作流检查里都会报）。',
   '记忆是跨多次执行攒下来的做法（一份 skill 文件夹，放在插件的记忆库里）：工作流记忆整个流程共用，步骤记忆只给那一步。',
   'write_resource 带 memory 加记忆卡（引用 list 里已有的一条，或新建一条）。只给大型、复杂、会反复执行的工作流加，加之前读 skill workflow-authoring 的「记忆」一节。',
   '资源卡可以在画布上直接展示其中一项：write_resource 或 write_node 的 outputs 带 display（什么适合展示、各项怎么配见 skill workflow-authoring 的「在画布上展示」）。',
@@ -203,6 +204,11 @@ export const PARAMETERS = {
     type: 'boolean',
     description: 'write_node：true ⇒ 显式声明本节点不产出文件（写 output: false）。',
   },
+  pause_after: {
+    type: 'boolean',
+    description:
+      'write_node：true ⇒ 本步完成后微停（产出落盘后把这一步置 waiting、整次执行也置 waiting 并在 note 写等什么，用户确认后再往下走）；false = 取消微停。缺省不动。只在用户要求「这一步先停一下、等我确认」时开。',
+  },
   from_template: {
     type: 'string',
     description:
@@ -324,12 +330,13 @@ export const PARAMETERS = {
   status: {
     type: 'string',
     enum: [...RUN_STATUSES],
-    description: 'state：整体状态。',
+    description:
+      'state：整体状态。waiting = 停下等用户（微停的步骤、等用户回答），这期间这次执行没结束；结束只认 done / failed / cancelled。',
   },
   note: {
     type: 'string',
     description:
-      'state：整体的一句说明（waiting 写等什么、failed / cancelled 写原因）；空串 = 清掉 / version 的 save、note：版本说明。',
+      'state：整体的一句说明（waiting 写等什么——微停写在等用户确认哪份产出、failed / cancelled 写原因）；空串 = 清掉 / version 的 save、note：版本说明。',
   },
   nodes: {
     type: 'array',

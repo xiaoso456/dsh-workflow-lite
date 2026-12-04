@@ -18,6 +18,7 @@ const FIELD_TEXT: Record<string, LocaleKey> = {
   description: 'draft.field.description',
   look: 'draft.field.look',
   prompt: 'draft.field.prompt',
+  pauseAfter: 'draft.field.pauseAfter',
   items: 'draft.field.items',
   question: 'draft.field.question',
   kind: 'draft.field.kind',

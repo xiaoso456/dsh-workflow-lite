@@ -92,6 +92,18 @@ describe('graphChanges', () => {
     expect(affectsPlan(viewOnly[0] as never)).toBe(false)
   })
 
+  it('开关微停算改了这一步，要告诉模型', () => {
+    const on = patch('review', { pauseAfter: true })
+    const changes = graphChanges(BASE, on)
+    expect(changes).toEqual([
+      { object: 'step', kind: 'changed', id: 'review', fields: ['pauseAfter'] },
+    ])
+    expect(changes.every(affectsPlan)).toBe(true)
+    expect(describeGraphChange(changes[0] as never, BASE, on)).toContain('改了本步完成后微停')
+    // 关掉（字段去掉）也是一处。
+    expect(graphChanges(on, BASE).map((change) => change.fields)).toEqual([['pauseAfter']])
+  })
+
   it('增删步骤连带边合成一处，不拆成多余边改动', () => {
     const added: WorkflowDocument = {
       ...BASE,

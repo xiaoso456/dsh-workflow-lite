@@ -375,6 +375,14 @@ describe('连线、设置、交接、资源、提问与记忆', () => {
     ).toEqual({ question: '目标 是' })
   })
 
+  it('微停：勾上写 true，取消把这一项去掉', () => {
+    const start = loaded(doc({ nodes: [node('a', { prompt: 'p' })] }))
+    const on = reduce(start, { type: 'patchNode', id: 'a', patch: { pauseAfter: true } })
+    expect(stepData(on.doc?.nodes[0])).toEqual({ prompt: 'p', pauseAfter: true })
+    const off = reduce(on, { type: 'patchNode', id: 'a', patch: { pauseAfter: undefined } })
+    expect(stepData(off.doc?.nodes[0])).toEqual({ prompt: 'p' })
+  })
+
   it('记忆：步骤记忆开关、连向记忆卡默认更新、资源↔记忆互换', () => {
     const on = { memory: { memory: 'g-a', type: 'step' } } as const
     const opened = run(loaded(doc({ nodes: [node('a')] })), {

@@ -27,6 +27,7 @@ export interface WorkflowLiteArgs {
   outputs?: { path: string; rule?: string; display?: DisplaySpec | null }[]
   description?: string
   no_output?: boolean
+  pause_after?: boolean
   from_template?: string
   to?: string
   source?: string
