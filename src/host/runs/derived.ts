@@ -229,13 +229,19 @@ export class DerivedRuns {
       }
       instance.state.nodes[id] = next
     }
-    // 状态没变：不推进 updatedAt、不重复写合成流水（viewer 与 owner 都会 apply 同一份 patch）。
-    if (!changed) return true
     // `updatedAt` 取本批事件时间的最大值（不是 `now`）：`runSpans` 非 live 时用它当横轴右端，
     // 用 `now` 会把「任务耗时」算成「从首个事件到打开实例」的墙钟时间（R1-1）。
     let latestAt = 0
     for (const nodePatch of Object.values(patch.nodes ?? {})) {
       if (nodePatch.at !== undefined && nodePatch.at > latestAt) latestAt = nodePatch.at
+    }
+    // 状态没变：不重复写合成流水（viewer 与 owner 都会 apply 同一份 patch）。但**时间要修正**：
+    // 旧实例是甘特条改动前 apply 的（`startedAt`/`finishedAt` 都是当时的 `now`），重启后状态
+    // 全是 done、`changed` 恒假，时间就永远停在旧值——甘特条一根长条、耗时算成「到那一刻」（R2-1）。
+    if (!changed) {
+      fixTimes(instance.state, patch)
+      if (latestAt > 0) instance.state.updatedAt = new Date(latestAt).toISOString()
+      return true
     }
     instance.state.updatedAt = latestAt > 0 ? new Date(latestAt).toISOString() : now
     return true
@@ -344,4 +350,63 @@ function earliestStartedAt(instance: DerivedInstance): number | undefined {
     if (earliest === undefined || at < earliest) earliest = at
   }
   return earliest
+}
+
+/**
+ * 把旧实例的步骤时间按事件时间修正一次（幂等）：只修**已经结束**（`done`/`failed`）的节点，
+ * 只修**最后一组**流水（最后一个 `start` 到最后一个结果），历史轮次不动（R1-2）。
+ *
+ * 不碰 `running`：它的 `finishedAt` 本来就不该有，`startedAt` 是真实开始时间——正常执行中
+ * `changed === false` 每轮都会发生，无条件写会把运行中的步骤标成「已结束」（R1-1）。
+ *
+ * @returns 有没有改到什么。
+ */
+function fixTimes(state: RunState, patch: StatePatch): boolean {
+  let fixed = false
+  for (const [id, nodePatch] of Object.entries(patch.nodes ?? {})) {
+    if (nodePatch.at === undefined) continue
+    if (nodePatch.status !== 'done' && nodePatch.status !== 'failed') continue
+    const node = state.nodes[id]
+    if (node === undefined) continue
+    if (node.status !== 'done' && node.status !== 'failed') continue
+    const at = new Date(nodePatch.at).toISOString()
+    const from = new Date(nodePatch.from ?? nodePatch.at).toISOString()
+    if (node.finishedAt !== at) {
+      node.finishedAt = at
+      fixed = true
+    }
+    // `startedAt` 也按事件时间写：旧实例是当时 apply 的「上一状态时间」（可能比事件时间早很多），
+    // 留着会让同页的「从 01:47 开始 · 耗时 2h21m」和甘特条的 85s 自相矛盾（R2-2）。
+    // 只对 `done`/`failed` 写（`running` 已被上面的过滤挡掉），不影响 R1-1。
+    if (node.startedAt !== from) {
+      node.startedAt = from
+      fixed = true
+    }
+    if (fixLastRound(state.log, id, from, at)) fixed = true
+  }
+  return fixed
+}
+
+/** 只改这个节点**最后一组**流水的时间（最后一个 `start` 到最后一个结果）；没有 `start` 就跳过。 */
+function fixLastRound(log: RunState['log'], id: string, from: string, at: string): boolean {
+  let startIndex = -1
+  for (let index = log.length - 1; index >= 0; index -= 1) {
+    const entry = log[index]
+    if (entry?.node === id && entry.event === 'start') {
+      startIndex = index
+      break
+    }
+  }
+  if (startIndex < 0) return false
+  let fixed = false
+  for (let index = startIndex; index < log.length; index += 1) {
+    const entry = log[index]
+    if (entry === undefined || entry.node !== id) continue
+    const next = entry.event === 'start' ? from : at
+    if (entry.at !== next) {
+      entry.at = next
+      fixed = true
+    }
+  }
+  return fixed
 }

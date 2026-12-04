@@ -1505,6 +1505,103 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
     expect(spans.end - spans.start).toBe(1500)
   })
 
+  it('旧 startedAt 早于事件时间也要修：与甘特条不再自相矛盾（R2-2）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    // 第一次：事件时间 1000 → startedAt = 1000（早于后面的事件时间）。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done', at: 1000, from: 1000 } } })
+    // 第二次（状态没变 → changed 假）：事件时间 4000→5000。
+    // 守卫版「旧值早于 at 就保留」会停在 1000，与甘特条的 1s 自相矛盾（R2-2）。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done', at: 5000, from: 4000 } } })
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    const node = view.state.nodes['1.1']
+    expect(node?.startedAt).toBe(new Date(4000).toISOString())
+    expect(node?.finishedAt).toBe(new Date(5000).toISOString())
+  })
+
+  it('running 节点不被时间修正碰：不写 finishedAt、startedAt 保持真实开始时间（R1-1）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    derived.apply(task.name, { nodes: { '1.1': { status: 'running' } } })
+    const running = derived.view(derivedId(task.name))
+    if (running === undefined || running.state === null) throw new Error('实例应该在')
+    const started = running.state.nodes['1.1']?.startedAt
+    expect(started).toBeDefined()
+    // 再 apply 一次（状态没变 → changed 假），带事件时间。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'running', at: 2000, from: 1000 } } })
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    const node = view.state.nodes['1.1']
+    // 运行中的步骤没有「结束」时间；开始时间也不该被改早。
+    expect(node?.finishedAt).toBeUndefined()
+    expect(node?.startedAt).toBe(started)
+  })
+
+  it('多轮流水只修最后一组：历史轮次的时间不动（R1-2）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    // 两轮：1000→2000、4000→5000（都是 done，第二次是 unchanged 的带 at apply）。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'running', at: 1000, from: 1000 } } })
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done', at: 2000, from: 1000 } } })
+    derived.apply(task.name, { nodes: { '1.1': { status: 'running', at: 4000, from: 4000 } } })
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done', at: 5000, from: 4000 } } })
+    // 再一次 unchanged apply：只该修最后一组。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done', at: 5000, from: 4000 } } })
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    const times = view.state.log.filter((entry) => entry.node === '1.1').map((entry) => entry.at)
+    // 第一轮（1000/2000）保留；不是全被改成 4000/5000。
+    expect(times[0]).toBe(new Date(1000).toISOString())
+    expect(times).toContain(new Date(2000).toISOString())
+    expect(times.at(-1)).toBe(new Date(5000).toISOString())
+  })
+
+  it('状态没变也按事件时间修正旧实例的时间：甘特条不停在旧时刻（R2-1）', () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    // 旧实例：甘特条改动前 apply 的——没有 at，时间是当时的 now。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done' } } })
+    const before = derived.view(derivedId(task.name))
+    if (before === undefined || before.state === null) throw new Error('实例应该在')
+    const stale = before.state.nodes['1.1']?.finishedAt
+    // 再 apply 一次（状态还是 done → changed 假），这次带事件时间。
+    derived.apply(task.name, { nodes: { '1.1': { status: 'done', at: 2000, from: 1000 } } })
+    const view = derived.view(derivedId(task.name))
+    if (view === undefined || view.state === null) throw new Error('实例应该在')
+    const node = view.state.nodes['1.1']
+    expect(node?.startedAt).toBe(new Date(1000).toISOString())
+    expect(node?.finishedAt).toBe(new Date(2000).toISOString())
+    expect(node?.finishedAt).not.toBe(stale)
+    // 合成流水也跟着改（甘特条按流水画段）。
+    const events = view.state.log.filter((entry) => entry.node === '1.1')
+    expect(events.map((entry) => entry.at)).toEqual([
+      new Date(1000).toISOString(),
+      new Date(2000).toISOString(),
+    ])
+    expect(Date.parse(view.state.updatedAt)).toBe(2000)
+  })
+
   it('viewer 先建实例、owner 后到（图没变）：owner 会话仍会写上（R1-1）', async () => {
     const task = followTask()
     const deps = {
