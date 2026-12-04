@@ -15,6 +15,7 @@ import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
 import { readProjection, saveProjection } from '../../src/host/projections.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
+import { dispatchPack } from '../../src/host/rpc/pack.ts'
 import { dispatchRun } from '../../src/host/rpc/run.ts'
 import type { RpcDeps } from '../../src/host/rpc/shared.ts'
 import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
@@ -1497,5 +1498,60 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
     expect((deps.sessions as unknown as { sends: { session: string }[] }).sends[0]?.session).toBe(
       'session-a',
     )
+  })
+})
+
+describe('派生图：版本 / 改名 / 导出都 blocked（不报 not_found）', () => {
+  /** 失败信封：返回 code 与文案。 */
+  const failure = (result: unknown): { code: string; message: string } => {
+    const failed = result as { ok: false; error: { code: string; message: string } }
+    expect(failed.ok).toBe(false)
+    return failed.error
+  }
+
+  it('graph/versionSave：派生图 blocked；文件图照常存成 v1', async () => {
+    expect(
+      failure(
+        await dispatchGraph(makeDeps(), 'graph/versionSave', { name: '演示任务', note: '存一版' }),
+      ),
+    ).toMatchObject({ code: 'blocked', message: '跟随 SpecRune 任务的派生图实时生成，不存版本' })
+
+    const saved = await dispatchGraph(makeDeps(), 'graph/versionSave', { name: '我的图', note: '' })
+    expect(saved.ok).toBe(true)
+    expect((saved as { ok: true; value: { version: { n: number } } }).value.version.n).toBe(1)
+  })
+
+  it('graph/versionLoad / graph/versionDelete / versionRestore / versionNote：派生图 blocked', async () => {
+    for (const endpoint of [
+      'graph/versionLoad',
+      'graph/versionDelete',
+      'graph/versionRestore',
+      'graph/versionNote',
+    ] as const) {
+      const error = failure(await dispatchGraph(makeDeps(), endpoint, { name: '演示任务', n: 1 }))
+      expect(error.code).toBe('blocked')
+      expect(error.message).toBe('跟随 SpecRune 任务的派生图实时生成，不存版本')
+    }
+  })
+
+  it('graph/rename：源是派生图 → blocked（名字由任务标题决定）；目标撞派生图名仍是 conflict', async () => {
+    expect(
+      failure(await dispatchGraph(makeDeps(), 'graph/rename', { name: '演示任务', to: '改个名' })),
+    ).toMatchObject({ code: 'blocked', message: '派生图名由任务标题决定，不能改名' })
+
+    // 目标名撞派生图：文件图改名照旧被挡（这条路径没变）。
+    const conflict = failure(
+      await dispatchGraph(makeDeps(), 'graph/rename', { name: '我的图', to: '演示任务' }),
+    )
+    expect(conflict.code).toBe('conflict')
+  })
+
+  it('pack/scan / pack/export：派生图 blocked（不报 not_found）', async () => {
+    for (const endpoint of ['pack/scan', 'pack/export'] as const) {
+      const error = failure(
+        await dispatchPack(makeDeps(), endpoint, { name: '演示任务', versions: [1] }),
+      )
+      expect(error).toMatchObject({ code: 'blocked', message: '派生图不能导出为包' })
+    }
   })
 })

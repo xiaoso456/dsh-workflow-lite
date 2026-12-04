@@ -252,7 +252,10 @@ export async function dispatchGraph(
       const input = asRecord(payload)
       const name = requireString(input, 'name')
       const to = requireString(input, 'to')
-      if ((await deps.follow.index()).byName.has(to)) {
+      const byName = (await deps.follow.index()).byName
+      // 派生图的名字由任务标题决定：改了下一轮扫描又变回去，所以源是派生图也挡住。
+      if (byName.has(name)) return fail('blocked', '派生图名由任务标题决定，不能改名')
+      if (byName.has(to)) {
         return fail('conflict', `图 ${to} 是跟随 SpecRune 任务的派生图，换一个名字`)
       }
       const outcome = await deps.repository.rename(name, to)
@@ -324,6 +327,11 @@ export async function dispatchGraph(
     case 'graph/versionSave': {
       const input = asRecord(payload)
       const name = requireString(input, 'name')
+      // 派生图的内容实时生成、没有图文件：版本（回滚）对它没有意义。挡在存之前，
+      // 不然读盘会报成误导性的「图 X 不存在」。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '跟随 SpecRune 任务的派生图实时生成，不存版本')
+      }
       const note = typeof input.note === 'string' ? input.note : ''
       const outcome = await deps.repository.saveVersion(name, note)
       if (input.memories !== true) {
@@ -341,47 +349,53 @@ export async function dispatchGraph(
 
     case 'graph/versionLoad': {
       const input = asRecord(payload)
-      const outcome = await deps.repository.readVersion(
-        requireString(input, 'name'),
-        requireVersion(input),
-      )
+      const name = requireString(input, 'name')
+      // 同上：派生图没有版本可读，别让读盘报成「图不存在」。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '跟随 SpecRune 任务的派生图实时生成，不存版本')
+      }
+      const outcome = await deps.repository.readVersion(name, requireVersion(input))
       if (!outcome.ok) return failFrom(outcome.error)
       return ok({ version: outcome.result.entry, document: outcome.result.document })
     }
 
     case 'graph/versionRestore': {
       const input = asRecord(payload)
+      const name = requireString(input, 'name')
+      // 派生图没有版本可恢复（同 versionLoad：别让读盘报成「图不存在」）。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '跟随 SpecRune 任务的派生图实时生成，不存版本')
+      }
       const switches = input.switches
       if (switches !== undefined && switches !== 'keep' && switches !== 'off') {
         throw new Error('switches must be keep or off')
       }
-      const outcome = await deps.repository.restoreVersion(
-        requireString(input, 'name'),
-        requireVersion(input),
-        switches,
-      )
+      const outcome = await deps.repository.restoreVersion(name, requireVersion(input), switches)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }
 
     case 'graph/versionNote': {
       const input = asRecord(payload)
+      const name = requireString(input, 'name')
+      // 同上：派生图没有版本说明可写。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '跟随 SpecRune 任务的派生图实时生成，不存版本')
+      }
       const note = typeof input.note === 'string' ? input.note : ''
-      const outcome = await deps.repository.noteVersion(
-        requireString(input, 'name'),
-        requireVersion(input),
-        note,
-      )
+      const outcome = await deps.repository.noteVersion(name, requireVersion(input), note)
       if (!outcome.ok) return failFrom(outcome.error)
       return ok({ version: outcome.result })
     }
 
     case 'graph/versionDelete': {
       const input = asRecord(payload)
-      const outcome = await deps.repository.deleteVersion(
-        requireString(input, 'name'),
-        requireVersion(input),
-      )
+      const name = requireString(input, 'name')
+      // 同上：派生图没有版本可删。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '跟随 SpecRune 任务的派生图实时生成，不存版本')
+      }
+      const outcome = await deps.repository.deleteVersion(name, requireVersion(input))
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
     }

@@ -15,6 +15,7 @@ import { exportSkill, previewSkill } from '../pack/skillExporter.ts'
 import { appendChunk, discard, readChunk } from '../pack/staging.ts'
 import {
   asRecord,
+  fail,
   failFrom,
   ok,
   optionalString,
@@ -162,8 +163,13 @@ export async function dispatchPack(
   switch (endpoint) {
     case 'pack/scan': {
       const input = asRecord(payload)
+      const name = requireString(input, 'name')
+      // 派生图的内容实时生成、没有版本：挡在挑版本之前，别让 readVersion 报成「图不存在」。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '派生图不能导出为包')
+      }
       const outcome = await scanPack(packDeps(deps), {
-        name: requireString(input, 'name'),
+        name,
         versions: requireNumbers(input, 'versions'),
         ...readScope(input),
       })
@@ -173,12 +179,17 @@ export async function dispatchPack(
 
     case 'pack/export': {
       const input = asRecord(payload)
+      const name = requireString(input, 'name')
+      // 同上：派生图没有版本，导出不成包。
+      if ((await deps.follow.index()).byName.has(name)) {
+        return fail('blocked', '派生图不能导出为包')
+      }
       const pack = input.pack ?? []
       if (!Array.isArray(pack) || !pack.every((key) => typeof key === 'string')) {
         throw new Error('pack must be a list of keys')
       }
       const outcome = await exportPack(packDeps(deps), {
-        name: requireString(input, 'name'),
+        name,
         versions: requireNumbers(input, 'versions'),
         pack: pack as string[],
         ...readExportPicks(input),
