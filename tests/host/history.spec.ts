@@ -2,7 +2,7 @@
  * 产出的各版：写它的步骤一轮做完存一版、更新前先存原样、判定记在最近一版上；读某一版、上限与清理。
  */
 
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
@@ -147,6 +147,20 @@ describe('产出历史版本', () => {
     expect(await text(id, 1)).toBe('第一稿')
     expect(await text(id, 2)).toBe('第二稿')
     expect((await runs.file(id, { node: 'notes', item: 0, version: 9 })).ok).toBe(false)
+
+    // 存下的一版带上它在数据目录里的那份（「用其他程序打开」打开它），现在的文件没有。
+    const first = await runs.file(id, { node: 'notes', item: 0, version: 1 })
+    const stored = first.ok ? first.result.stored : undefined
+    expect(stored?.startsWith(historyDir(dataDir, id))).toBe(true)
+    expect(await readFile(stored as string, 'utf8')).toBe('第一稿')
+    const current = await runs.file(id, { node: 'notes', item: 0 })
+    expect(current.ok && current.result.stored).toBeUndefined()
+    const lines = await runs.lines(
+      id,
+      { node: 'notes', item: 0, version: 1 },
+      { mode: 'head', limit: 10 },
+    )
+    expect(lines.ok && lines.result.stored).toBe(stored)
 
     const stat = await runs.stat(id, [{ node: 'notes', item: 0 }])
     expect(stat.ok && stat.result.stats[0]).toMatchObject({

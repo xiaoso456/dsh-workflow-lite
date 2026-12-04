@@ -356,15 +356,20 @@ export class RunReader {
     if (!located.ok) return located
     const { full, display } = located.result.found
     let source = full
+    let stored: string | undefined
     if (target.version !== undefined) {
       const kept = await this.core.history.locate(id, target.node, target.item, target.version)
       if (kept === null) return fail('not_found', `${display} 没有存下第 ${target.version} 版`)
       source = kept.full
+      stored = kept.full
     }
     this.scanner ??= new LineScanner()
     try {
       const read = await readRunLines(source, display, request, this.scanner)
-      return { ok: true, result: { ...read, path: full } }
+      return {
+        ok: true,
+        result: { ...read, path: full, ...(stored === undefined ? {} : { stored }) },
+      }
     } catch (error) {
       if (error instanceof SlowPatternError) return fail('invalid_args', error.message)
       return fail(
@@ -457,7 +462,7 @@ export class RunReader {
 
   /**
    * 找到并读出实例里的一份文件（连同实例记录，算图片路径要用它的工作区）。
-   * `source` 是真正读的那份：平时就是 `file.path`，看存下的旧版时是那一版的内容（`file` 里的路径还是原文件）。
+   * `source` 是真正读的那份：平时就是 `file.path`，看存下的旧版时是那一版的内容（`file` 里的路径还是原文件，那一版在 `stored`）。
    */
   private async locateFile(
     id: string,
@@ -475,7 +480,7 @@ export class RunReader {
         const read = await readRunFile(kept.full, resolved.display, options)
         if (!read.exists)
           return fail('not_found', `${resolved.display} 的第 ${target.version} 版不见了`)
-        const file = { ...read, path: resolved.full, mtime: kept.version.mtime }
+        const file = { ...read, path: resolved.full, mtime: kept.version.mtime, stored: kept.full }
         return { ok: true, result: { record, file, source: kept.full } }
       } catch (error) {
         return fail(
