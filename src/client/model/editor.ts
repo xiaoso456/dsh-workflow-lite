@@ -601,7 +601,15 @@ function applyEdit(doc: WorkflowDocument, selection: Selection, edit: Edit): App
       const node = findNode(doc, edit.id)
       if (node === undefined || !isStep(node)) return null
       const data: NodeData = { ...node.data, ...edit.patch }
-      for (const key of ['label', 'description', 'icon', 'color', 'prompt', 'output'] as const) {
+      for (const key of [
+        'label',
+        'description',
+        'icon',
+        'color',
+        'prompt',
+        'pauseAfter',
+        'output',
+      ] as const) {
         if (key in edit.patch && edit.patch[key] === undefined) delete data[key]
       }
       if ('output' in edit.patch) {

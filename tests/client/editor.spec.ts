@@ -532,6 +532,14 @@ describe('输入节点与步骤的样子', () => {
     expect(stepData(kept.doc?.nodes[3])).toMatchObject({ icon: 'bug', color: 'pink' })
   })
 
+  it('微停：勾上写 true，取消把这一项去掉', () => {
+    const start = loaded(doc({ nodes: [node('a', { prompt: 'p' })] }))
+    const on = reduce(start, { type: 'patchNode', id: 'a', patch: { pauseAfter: true } })
+    expect(stepData(on.doc?.nodes[0])).toEqual({ prompt: 'p', pauseAfter: true })
+    const off = reduce(on, { type: 'patchNode', id: 'a', patch: { pauseAfter: undefined } })
+    expect(stepData(off.doc?.nodes[0])).toEqual({ prompt: 'p' })
+  })
+
   it('改样子：patchNode 的 undefined 清掉图标与颜色', () => {
     const base = loaded(doc({ nodes: [node('a', { prompt: 'p', icon: 'bug', color: 'teal' })] }))
     const cleared = run(base, {

@@ -521,6 +521,11 @@ export interface NodeData {
   /** 提示词正文，逐字交给执行者。**缺失或为空串 = 编译级**（允许落盘、阻塞编译）。 */
   prompt?: string
   /**
+   * 本步完成后微停：产出写完先停下来等用户看过、说继续再往下走。
+   * 缺省 = 不停（不停时不写盘，只存开着时的 `true`）。
+   */
+  pauseAfter?: boolean
+  /**
    * 产出契约——**只在步骤模板里用**（模板放到画布上时展开成资源节点，每个产出一个文件项）；
    * 图里的产出是资源节点。
    * - 字符串 = 一个产出文件；数组 = 一个或多个，每个可带生成规则；`false` = 不产出文件。
@@ -677,6 +682,8 @@ export type ValidationCode =
   | 'input_options_placeholder'
   | 'memory_missing'
   | 'memory_misplaced'
+  | 'pause_after_goal_conflict'
+  | 'pause_after_trigger_overlap'
   | 'unknown_node_type'
   | 'unknown_fields_dropped'
   | 'tags_not_updated'

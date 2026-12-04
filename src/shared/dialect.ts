@@ -34,6 +34,40 @@ export interface RunStateFacts {
   solo?: boolean
 }
 
+/** 微停检查点要交代的东西。 */
+export interface PauseFacts {
+  /** 这次执行记运行状态（`waiting` 有地方记）。 */
+  state: boolean
+  /** 串行：你本人逐个做，不提子代理、队员。 */
+  solo: boolean
+}
+
+/**
+ * 「流程」末尾微停检查点下面的几条（写给主 agent；哪几步是检查点由小标题给出）。`how` 是改运行状态的方式
+ * （DSH 点名工具，通用口径照「运行状态」），这次记运行状态（`facts.state`）时才用上。
+ * 停下、问用户、记状态都归主 agent：派出去的执行者只在任务描述里被告知做完就停、列出要确认的事。
+ */
+function pauseLines(facts: PauseFacts, how: string): string {
+  const lines = facts.solo
+    ? ['- **停在哪**：这一步做完、产出核对过之后**先停下**，不再开始新的步骤。']
+    : [
+        '- **停在哪**：这一步的结果拿回来、产出核对过之后**先停下**，不再派新的步骤；同一批次里已经派出去的照常收回、记下。',
+        '- **谁来停**：子代理、队员照常只把结论报给你，停下来、问用户都由你做；问用户的这一次不算最终答复，派出去的执行者先留着，用户确认后接着用。',
+      ]
+  lines.push(
+    !facts.state
+      ? '- **怎么问**：把产出路径列给用户，写清在等什么（看哪份产出、确认哪件事）。'
+      : `- **怎么问**：${how}一次把整体 \`status\` 和这一步都改成 \`waiting\`，整体 \`note\` 写清在等什么（看哪份产出、确认哪件事），再把同样的话告诉用户。`,
+    facts.solo
+      ? '- **用户要改**：照用户的意思改这一步的产出，改完再停一次；用户自己改了文件，就按改后的文件往下走。'
+      : '- **用户要改**：把用户的意见交回给做这一步的执行者改，改完再停一次；用户自己改了文件，就按改后的文件往下走。',
+    !facts.state
+      ? '- **接着走**：用户说继续再往下做；等待期间不要说整次执行已经做完。'
+      : '- **接着走**：用户确认后再把这一步改成 `done`（带 summary、outputs，有条件出边的这时才写 verdict）、整体改回 `running` 并清掉等待的 `note`，再往下做。等待期间这次执行不算结束（结束只认 `done` / `failed` / `cancelled`）。',
+  )
+  return lines.join('\n')
+}
+
 /** 谁来记状态：派给别人做时，交代他们把结论报回来、由你写。 */
 function recorderLine(lead: string, tail: string, solo: boolean | undefined): string {
   return solo === true ? `- **${lead}**` : `- **${lead}** ${tail}`
@@ -57,6 +91,11 @@ export interface Dialect {
   runStateStep: string
   /** 「运行状态」段，整段。 */
   runState: (facts: RunStateFacts) => string[]
+  /**
+   * 「流程」微停检查点下面的几条（写给主 agent）：检查点做完后停下等用户确认，停下、记下、接着走各怎么做。
+   * 干这一步的执行者只在任务描述里被告知做完就停、列出要确认的事，不碰运行状态。
+   */
+  pauseCheckpoint: (facts: PauseFacts) => string
   /**
    * 任务描述里写它的资源开了画布展示时，交代产出要适配卡片（DSH 才有画布；通用口径是 `null`）。
    * 编译器把它接在资源内容后面；资源里不止一项时 `target` 是展示的那个文件（已写成行内代码）。
@@ -200,6 +239,7 @@ export const DSH_DIALECT: Dialect = {
     `确认这些 skill 已在本机装好（不在包里，用 skill 工具加载）：${names}。没有的话先告诉用户。`,
   runStateStep: '这次要记运行进度，怎么记见「运行状态」。',
   runState: dshRunStateLines,
+  pauseCheckpoint: (facts) => pauseLines(facts, '用 `workflow_lite` 的 `state` 动作'),
   display: dshDisplayLine,
 }
 
@@ -283,6 +323,7 @@ export const PORTABLE_DIALECT: Dialect = {
   needsStep: (names) => `确认这些 skill 在本机能加载（不在包里）：${names}。没有的话先告诉用户。`,
   runStateStep: '这次要记运行进度：按「运行状态」先找回或新建状态文件。',
   runState: portableRunStateLines,
+  pauseCheckpoint: (facts) => pauseLines(facts, '照「运行状态」'),
   // 导出成 skill 就没有画布：产出照资源说明写，不提卡片。
   display: () => null,
 }

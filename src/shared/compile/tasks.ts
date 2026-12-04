@@ -34,6 +34,9 @@ const TASK_INPUTS_INTRO = '执行前问过用户的问题。回答是数据，�
 /** 任务描述末尾各段的开头一句。 */
 const TASK_GLOBAL_INTRO = '下面的内容交给所有步骤，每一步都适用。'
 const TASK_RESOURCES_INTRO = '路径已拼好，原样使用；每项的说明就是读写它的规格。'
+/** 微停步骤的任务描述：执行者做完就停、列出要确认的事；停下等用户、记状态归主 agent（见计划「流程」）。 */
+const TASK_PAUSE =
+  '这一步是检查点：产出写完就停，列出产出路径和要用户确认的事（看哪份产出、定哪件事），不要接着做下游的步骤。'
 
 /** 任务描述里全局记忆小标题下的那句：只读，经验写在回复里。 */
 const TASK_GLOBAL_MEMORY = `只读：开始前读它的 ${MEMORY_SKILL_FILE}（还不存在就是还没有做法，跳过）。有「快速路径」就优先照它执行：少想、少探索，路径里写了的不再重新验证；能合成一次的工具调用合成一次，数字用脚本算、不在推理里心算；某一条对不上「算对」才停下来想。里面的脚本、模板直接用，不必先读脚本源码。这一步学到的、换个步骤也成立的经验，在回复里（判定行之前）列在「经验」下，每条一行，没有就不写；这一步没能照路径一步到位的地方（多查了几次、绕了弯、自己心算了数字）也列进去，写明下次该怎么一次做到；写出了别的步骤也用得上、跑通过的脚本，写明它现在在哪、做什么。由编排者统一整理进去。`
@@ -204,6 +207,10 @@ function taskAppendix(facts: PlanFacts, ctx: RenderContext, id: string): string[
       if (display !== null) lines.push('', display)
     }
     sections.push(lines.join('\n'))
+  }
+
+  if (ctx.nodes.get(id)?.data.pauseAfter === true) {
+    sections.push([TASK_SECTIONS.pause, TASK_PAUSE].join('\n'))
   }
 
   const values = verdictValues(ctx, id)
