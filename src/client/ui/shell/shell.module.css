@@ -100,6 +100,12 @@
   --wl-cat-back: light-dark(var(--wl-l-cat-back), var(--wl-d-cat-back));
   --wl-cat-eye: light-dark(var(--wl-l-cat-eye), var(--wl-d-cat-eye));
 
+  /* 开了「微停」的步骤：编辑画布的暂停图标、展示画布的小耳朵团子（每套主题同一组值）。 */
+  --wl-pause: light-dark(var(--wl-l-pause), var(--wl-d-pause));
+  --wl-pause-bar: light-dark(var(--wl-l-pause-bar), var(--wl-d-pause-bar));
+  --wl-pause-face: light-dark(var(--wl-l-pause-face), var(--wl-d-pause-face));
+  --wl-pause-eye: light-dark(var(--wl-l-pause-eye), var(--wl-d-pause-eye));
+
   /*
    * 资源卡：纸面接近面板色（干净），靠左侧的类型签、折角和平铺的描边和步骤卡分开；
    * 类型签与折角背面用一档很淡的石板色。它连着的线才有鲜明的颜色。

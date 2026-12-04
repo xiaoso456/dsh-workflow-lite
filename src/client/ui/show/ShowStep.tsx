@@ -1,6 +1,6 @@
 /**
  * dsh-workflow-lite — 展示画布上的一张步骤块：序号角片、标题行（外观、名字、运行状态）、可选的说明；
- * 记忆、文件没显示出来时，卡片上沿骑一朵记忆小云、下沿骑一只文件小猫。
+ * 记忆、文件没显示出来时，卡片上沿骑一朵记忆小云、下沿骑一只文件小猫；开了「微停」的右下角骑一只团子。
  *
  * 悬停、短卡开着、亮起都靠属性（`lit` / `peek` / `outLit`）：这几个没变的块不跟着重渲染，
  * 悬停一条线或一张卡时只有亮起、熄灭的那几块动。
@@ -23,6 +23,7 @@ import { LineFace } from '../kit/LineFace.tsx'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import { FadeRing } from '../motion/marks.tsx'
 import { ShowFilesCat } from './ShowFilesCat.tsx'
+import { ShowPauseDango } from './ShowPauseDango.tsx'
 import css from './show.module.css'
 import { type EnterOffset, NO_HOVER, placed, type ShowHover } from './showHover.ts'
 import { descOf, labelOf } from './showText.ts'
@@ -129,6 +130,13 @@ export const ShowStep = memo(function ShowStep(props: {
           count={marks.files}
           peek={props.peek}
           label={t('show.mark.files').replace('{n}', String(marks.files))}
+        />
+      )}
+      {marks.pause && (
+        <ShowPauseDango
+          label={t('node.pauseTip')}
+          peek={props.peek}
+          waiting={state?.status === 'waiting'}
         />
       )}
     </div>

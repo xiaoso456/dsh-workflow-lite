@@ -320,7 +320,8 @@ export function buildNodes({
             }
       const memoryOn = memorySteps.has(idKey(node.id))
       const memoryText = memoryOn ? texts.memOff : texts.memOn
-      signature = `${selected}|${tone}|${note}|${texts.addText}|${texts.fileText}|${role}|${dim}|${used.join(',')}|${memoryOn}|${memoryText}|${memoryToggle}|${stepRun === null ? '' : `${stepRun.status}/${stepRun.round}/${stepRun.edited}/${stepRun.label}/${stepRun.mark}`}`
+      const pause = node.data.pauseAfter === true ? texts.pauseText : null
+      signature = `${selected}|${tone}|${note}|${texts.addText}|${texts.fileText}|${role}|${dim}|${used.join(',')}|${memoryOn}|${memoryText}|${memoryToggle}|${pause}|${stepRun === null ? '' : `${stepRun.status}/${stepRun.round}/${stepRun.edited}/${stepRun.label}/${stepRun.mark}`}`
       build = () => ({
         id: node.id,
         type: 'wfNode',
@@ -348,6 +349,7 @@ export function buildNodes({
           memory: memoryOn,
           memoryText,
           onMemory: memoryToggle ? onMemory : null,
+          pause,
           run: stepRun,
           onRunStatus,
         },

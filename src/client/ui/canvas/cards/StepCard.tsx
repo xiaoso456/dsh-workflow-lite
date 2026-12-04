@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 步骤卡：标题、提示词摘要、运行状态小标、记忆开关与各个连接点。
+ * dsh-workflow-lite — 步骤卡：标题、提示词摘要、运行状态小标、记忆开关、「微停」的暂停图标与各个连接点。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/cards/StepCard
  */
@@ -28,6 +28,28 @@ function ringOf(data: StepData): string | undefined {
   const status = data.run?.status
   if (status === 'running' || status === 'failed' || status === 'waiting') return status
   return data.role ?? undefined
+}
+
+/**
+ * 开了「微停」的步骤挂在右沿的暂停图标：实心圆里两根竖条，圆心和标题行齐平，出口点在它正下方。
+ * 只是标志、不能点；竖条落在整像素上（3 宽、中间空 2），两根才一样粗。
+ */
+function PauseMark(props: { tip: string }): React.JSX.Element {
+  return (
+    <span
+      className={css.pauseMark}
+      role="img"
+      aria-label={props.tip}
+      data-wl-tip={props.tip}
+      data-testid="wl-step-pause"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle className={css.pauseDisc} cx={10} cy={10} r={10} />
+        <rect className={css.pauseBar} x={6} y={5.5} width={3} height={9} rx={1} />
+        <rect className={css.pauseBar} x={11} y={5.5} width={3} height={9} rx={1} />
+      </svg>
+    </span>
+  )
 }
 
 export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): React.JSX.Element {
@@ -124,6 +146,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
       ) : (
         <p className={face.body}>{data.excerpt}</p>
       )}
+      {data.pause !== null && <PauseMark tip={data.pause} />}
       <Handle
         id="out"
         type="source"

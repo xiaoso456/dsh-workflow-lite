@@ -106,6 +106,8 @@ export interface ShowMarks {
   memory: boolean
   /** 写了几个没显示出来的文件（资源、看板都没显示时）。 */
   files: number
+  /** 开了「微停」：右下角骑一只团子。 */
+  pause: boolean
 }
 
 export interface ShowStep extends Box {
@@ -343,7 +345,11 @@ function skeleton(
   const aboveH = (id: string): number =>
     Math.max((aboveStack.get(id) ?? NO_STACK).height, marksOf(id).memory ? G.markRise : 0)
   const belowH = (id: string): number =>
-    Math.max((belowStack.get(id) ?? NO_STACK).height, marksOf(id).files > 0 ? G.markDrop : 0)
+    Math.max(
+      (belowStack.get(id) ?? NO_STACK).height,
+      marksOf(id).files > 0 ? G.markDrop : 0,
+      marksOf(id).pause ? G.pauseDrop : 0,
+    )
   const center = new Map<string, number>()
   const columns: string[][] = []
   for (const id of order) {
@@ -636,6 +642,9 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
         const x = box.x + box.w - G.markRight - G.markW
         out.push({ x, y: box.y + box.h, w: G.markW, h: G.markDrop })
       }
+      if (marks.pause) {
+        out.push({ x: box.x + box.w - G.pauseIn, y: box.y + box.h, w: G.pauseW, h: G.pauseDrop })
+      }
     }
     return out
   }
@@ -663,6 +672,9 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     )
   // 几条回边的竖段错开一点，不叠在一起。
   const nudgeOf = (index: number): number => (index % 3) * 5
+  // 往下换行的线在出发步骤右边竖着走：右下角骑着「微停」团子的，再往右让开它。
+  const downJog = (id: string): number =>
+    G.wrapJog + (sk.sorted.marks.get(id)?.pause === true ? G.pauseJog : 0)
 
   // 断开画的线先定下来：两头占的地方要算进排距，上方的横段也要让开它们。
   const cutOf = new Map<FlowLine, CutRoute>()
@@ -680,7 +692,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const ni = ins.get(flow.target) ?? 0
     outs.set(flow.source, no + 1)
     ins.set(flow.target, ni + 1)
-    const outX = flow.back ? s.x + s.w + 18 + nudge : s.x + s.w + G.wrapJog + no * 10
+    const outX = flow.back ? s.x + s.w + 18 + nudge : s.x + s.w + downJog(flow.source) + no * 10
     const inX = flow.back ? t.x - G.loopDrop + nudge : t.x - G.wrapJog - ni * 10
     const row = rowOf(ss)
     const rowBusy = busy.get(row) ?? busyOf(row)
@@ -773,7 +785,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const chipW = chipWidth(line)
     if (rowOf(ss) !== rowOf(ts)) {
       // 换排（两排之间从左往右）：出发步骤右边竖下去，在目标那一排上方横过去，再从目标左边落下。
-      const outX = sx + G.wrapJog
+      const outX = sx + downJog(flow.source)
       const inX = t.x - G.wrapJog
       const row = rowOf(ts)
       const x1 = Math.min(outX, inX)
@@ -1091,6 +1103,7 @@ function boardExit(step: ShowStep, sk: Skeleton): Pt {
   const stack = sk.below.get(step.id) ?? NO_STACK
   const taken: [number, number][] = stack.slots.map(({ x, w }) => [x, x + w])
   if (step.marks.files > 0) taken.push([step.w - G.markRight - G.markW, step.w - G.markRight])
+  if (step.marks.pause) taken.push([step.w - G.pauseIn, step.w - G.pauseIn + G.pauseW])
   const clear = (x: number): boolean =>
     taken.every(([left, right]) => x < left - G.boardLinkPad || x > right + G.boardLinkPad)
   const mid = Math.round(step.w / 2)

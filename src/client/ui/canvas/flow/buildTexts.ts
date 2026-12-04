@@ -20,6 +20,7 @@ export function buildTexts(t: T) {
   return {
     noPromptText: t('node.noPrompt'),
     addText: t('node.add'),
+    pauseText: t('node.pauseTip'),
     fileText: t('node.fileHandle'),
     readText: t('res.connectHint'),
     askText: t('input.connectHint'),

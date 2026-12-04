@@ -115,3 +115,36 @@ p.cardBodyEmpty {
     animation: none;
   }
 }
+
+/*
+ * 「微停」的暂停图标：骑在卡片右沿，圆心和标题行齐平（卡片上内边距 10 + 标题行半高 13）。
+ * 外面一圈面板色把它和卡片描边、选中环隔开；亮色主题再垫一层很浅的投影，压住白底上偏弱的亮琥珀轮廓。
+ * 颜色每套主题同一组（--wl-pause*）；圆点不跟「瑞士」的直角走。
+ */
+.pauseMark {
+  position: absolute;
+  top: 13px;
+  right: -10px;
+  z-index: 2;
+  display: block;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2.5px var(--wl-panel),
+    0 1px 2px light-dark(rgb(20 24 44 / 22%), transparent);
+}
+
+.pauseMark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.pauseDisc {
+  fill: var(--wl-pause);
+}
+
+.pauseBar {
+  fill: var(--wl-pause-bar);
+}

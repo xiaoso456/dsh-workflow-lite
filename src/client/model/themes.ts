@@ -85,6 +85,11 @@ export interface ThemeTokens {
   cat: string
   catBack: string
   catEye: string
+  /** 开了「微停」的步骤：编辑画布的暂停图标（底、竖条），展示画布的小耳朵团子（身子、眼睛）。 */
+  pause: string
+  pauseBar: string
+  pauseFace: string
+  pauseEye: string
 }
 
 /**
@@ -92,6 +97,17 @@ export interface ThemeTokens {
  * 文件夹黄（OKLCH 0.85 / 0.15 / 88），和暗色「产出」金几乎同色；后面那只暗一档（ΔL −0.04），眼睛用同色相的深棕。
  */
 const CAT = { cat: '#f7c747', catBack: '#eaba36', catEye: '#5d4b1a' } as const
+
+/**
+ * 「微停」标志的颜色：和小猫一样每套主题同一组值。暂停图标是亮琥珀底、深色竖条（白底上靠外圈面板色和竖条撑住轮廓）；
+ * 团子是珊瑚粉（OKLCH 0.67 / 0.19 / 10），眼睛照小猫的规矩用同色相的深色（和身子 4.4 : 1）。
+ */
+const PAUSE = {
+  pause: '#f0b955',
+  pauseBar: '#1c1f26',
+  pauseFace: '#f2557a',
+  pauseEye: '#4d1321',
+} as const
 
 /** 晴白、瑞士共用的线色与步骤色（别的亮色主题按自己的底色另调，见各自的注释）。 */
 const LIGHT_LINES = {
@@ -169,6 +185,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#000000',
     tipOn: '#ffffff',
     ...CAT,
+    ...PAUSE,
   },
   /** 晴白：最早那套，冷调的浅灰画布配纯白卡面，对比最清楚。默认的亮色。 */
   white: {
@@ -218,6 +235,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#1e2029',
     tipOn: '#f4f5f8',
     ...CAT,
+    ...PAUSE,
   },
   /**
    * 雾蓝：底子是几乎不带色的冷白，蓝落在细节上——描边、网格点、悬停底、输入框底、卡片阴影都带一点蓝。
@@ -270,6 +288,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#1b2230',
     tipOn: '#f6f9fe',
     ...CAT,
+    ...PAUSE,
   },
   /**
    * 林间：底子是几乎不带色的暖白，绿落在细节上——描边、网格点、悬停底、输入框底、卡片阴影都带一点绿。
@@ -322,6 +341,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#1e2621',
     tipOn: '#f6faf6',
     ...CAT,
+    ...PAUSE,
   },
   /** 石板：带一点冷调的深石板灰，不是纯黑。默认的暗色。 */
   slate: {
@@ -357,6 +377,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#eceef3',
     tipOn: '#15171e',
     ...CAT,
+    ...PAUSE,
   },
   /**
    * 墨黑：纯黑的底、几乎不发灰的面，配饱和更高的强调色和线色，黑底上最鲜亮；OLED 屏也最省电。
@@ -409,6 +430,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#f5f5f7',
     tipOn: '#0f0f11',
     ...CAT,
+    ...PAUSE,
   },
   /**
    * 深海：带一点蓝的深色底（不是浓重的藏青），蓝色主要落在强调色、主干线和细节上。
@@ -461,6 +483,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#e6efff',
     tipOn: '#151d2b',
     ...CAT,
+    ...PAUSE,
   },
   /**
    * 暖夜：带一点暖褐的深色底，强调色换成一支琥珀橙，文字是米白——台灯下的书桌。
@@ -513,6 +536,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tip: '#f6e8d5',
     tipOn: '#221c17',
     ...CAT,
+    ...PAUSE,
   },
 }
 

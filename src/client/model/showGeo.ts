@@ -31,6 +31,12 @@ export const SHOW_GEO = {
   markW: 43,
   memoryLeft: 12,
   memoryW: 20,
+  /** 「微停」的团子骑在右下角：一半在卡里、一半在卡外，垂下去多深、从右边往里多远起、多宽。 */
+  pauseDrop: 8,
+  pauseIn: 11,
+  pauseW: 22,
+  /** 骑着团子的步骤，换行的线往下竖着走时再往右让多远（不从团子身上穿过去）。 */
+  pauseJog: 10,
   /** 镂空的看板，虚线框画在卡外多远（展示卡样式里的 `--wl-frame-out`）。 */
   boardFrameOut: 6,
   /** 写看板的线从步骤下沿垂下去时，离旁边的停靠条、小猫至少多远。 */

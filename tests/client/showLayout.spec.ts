@@ -331,8 +331,48 @@ describe('展示布局：停靠与标记', () => {
     const flowOnly = layout(base(), FLOW)
     expect(flowOnly.docks).toEqual([])
     expect(flowOnly.triggers).toEqual([])
-    expect(flowOnly.steps.find((s) => s.id === 'a')?.marks).toEqual({ memory: false, files: 1 })
-    expect(flowOnly.steps.find((s) => s.id === 'b')?.marks).toEqual({ memory: true, files: 0 })
+    expect(flowOnly.steps.find((s) => s.id === 'a')?.marks).toEqual({
+      memory: false,
+      files: 1,
+      pause: false,
+    })
+    expect(flowOnly.steps.find((s) => s.id === 'b')?.marks).toEqual({
+      memory: true,
+      files: 0,
+      pause: false,
+    })
+  })
+
+  it('开了微停的步骤右下角骑团子：记号里标出来，下面留出团子垂下去的地方', () => {
+    const paused: WorkflowNode = {
+      id: 'b',
+      type: 'wfNode',
+      position: { x: 0, y: 0 },
+      data: { prompt: 'b', pauseAfter: true },
+    }
+    const out = layout(doc([step('a'), paused, step('c')], [edge('a', 'b'), edge('b', 'c')]), FLOW)
+    expect(out.steps.find((s) => s.id === 'b')?.marks).toEqual({
+      memory: false,
+      files: 0,
+      pause: true,
+    })
+    expect(out.steps.find((s) => s.id === 'a')?.marks.pause).toBe(false)
+
+    // 折成两排：从骑着团子的步骤往下换行的线，竖段再往右让开团子。
+    const chain = (pauseB: boolean) =>
+      doc(
+        ['a', 'b', 'c', 'd'].map((id) => (id === 'b' && pauseB ? { ...paused } : step(id))),
+        [edge('a', 'b'), edge('b', 'c'), edge('c', 'd')],
+      )
+    const view = { w: 520, h: 900 }
+    const xs = (d: WorkflowDocument): number[] => {
+      const folded = layout(d, FLOW, view)
+      const b = folded.steps.find((s) => s.id === 'b')!
+      expect(folded.steps.find((s) => s.id === 'c')!.y).toBeGreaterThan(b.y)
+      const path = folded.lines.find((l) => l.id === 'b->c')!.path
+      return [...path.matchAll(/[ML]\s*(-?[\d.]+)/g)].map((m) => Number(m[1]) - (b.x + b.w))
+    }
+    expect(Math.max(...xs(chain(true)))).toBe(Math.max(...xs(chain(false))) + SHOW_GEO.pauseJog)
   })
 
   it('多排停靠窄宽码排与资源组拆开/合并开关', () => {
