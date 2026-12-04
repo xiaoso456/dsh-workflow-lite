@@ -150,32 +150,41 @@
 
 /*
  * 「交互中 Esc」：进了交互（鼠标进到展示区里）才露出来，告诉人现在点的是里面、按 Esc 出来。
- * 只有这一枚记号：展示区不另描内沿，卡框照各自的选中样子。标签不让位，标题太长时标题省略。
- * 动效例外（登记）：露出来时淡入一下，只在进交互那一下放，视口动时不变。
+ * 只有这一枚记号：展示区不另描内沿，卡框照各自的选中样子。放在右边、版本位前面，标签不让位，标题太长时标题省略。
+ * 动效例外（登记）：进出交互时淡入淡出、从 96% 放到原大（`display` 跟着离散过渡，出去时等淡完再收起），视口动时不变。
  */
 .liveTag {
   display: none;
   flex: none;
-  gap: 5px;
+  gap: 6px;
   align-items: center;
   height: 20px;
-  padding: 0 4px 0 7px;
+  padding: 0 8px 0 7px;
   border-radius: calc(10px * var(--wl-round, 1));
   background: var(--wl-accent-soft);
   color: var(--wl-accent-text);
   font-size: 11px;
   line-height: 1;
   white-space: nowrap;
+  opacity: 0;
+  scale: 0.96;
+  transform-origin: right center;
+  transition:
+    opacity 160ms linear,
+    scale 200ms var(--wl-ease-out),
+    display 200ms allow-discrete;
 }
 
 .card[data-interactive] .liveTag {
   display: inline-flex;
-  animation: liveIn 140ms linear;
+  opacity: 1;
+  scale: 1;
 }
 
-@keyframes liveIn {
-  from {
+@starting-style {
+  .card[data-interactive] .liveTag {
     opacity: 0;
+    scale: 0.96;
   }
 }
 
@@ -186,13 +195,12 @@
   background: var(--wl-accent);
 }
 
+/* 退出键：标签里的一个词，不再套一层框，压淡一档和「交互中」分开。 */
 .liveKey {
-  padding: 2px 4px;
-  border-radius: calc(4px * var(--wl-round, 1));
-  background: color-mix(in oklab, var(--wl-accent) 14%, transparent);
   font-family: var(--wl-mono);
   font-size: 10px;
   font-weight: 600;
+  opacity: 0.72;
 }
 
 /* ── 展示区 ── */
@@ -245,7 +253,6 @@
   border: 1.5px dashed var(--wl-line-strong);
   border-radius: calc(10px * var(--wl-round, 1));
   background: none;
-  box-shadow: none;
   clip-path: none;
 }
 
@@ -1137,9 +1144,12 @@ button.tile:focus-visible {
 /* 「减少动态效果」：浮层、「调整」直接出现（放在最后，压得过上面同样具体的入场规则）。 */
 @media (prefers-reduced-motion: reduce) {
   .optionsPop[data-side],
-  .optionsPop[data-side][data-leaving="true"],
-  .card[data-interactive] .liveTag {
+  .optionsPop[data-side][data-leaving="true"] {
     animation: none;
+  }
+
+  .liveTag {
+    transition: none;
   }
 
   .history,

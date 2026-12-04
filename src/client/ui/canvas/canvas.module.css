@@ -397,11 +397,15 @@ span.memToggle {
 }
 
 /* 能连的目标那张卡：Canvas 给它的节点挂 `.dropOn`。 */
-.wrap[data-drag] .dropOn .card::after,
-.wrap[data-drag] .dropOn .resCard::after {
-  --wl-ring: var(--wl-drag);
+.wrap[data-drag] .dropOn .card::after {
   border-color: var(--wl-drag);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--wl-drag) 18%, transparent);
+  opacity: 1;
+}
+
+/* 资源卡的环是纸面那一道线（不带外晕，见 faces/paper.module.css）：只换线色。 */
+.wrap[data-drag] .dropOn .resCard::after {
+  --wl-ring: var(--wl-drag);
   opacity: 1;
 }
 

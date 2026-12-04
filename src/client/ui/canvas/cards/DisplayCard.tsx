@@ -100,14 +100,11 @@ export function DisplayCard(
     display.item.kind === 'file' || display.item.kind === 'folder'
       ? latest?.outputs[displayKey(id, display.info.item)]
       : undefined
-  // 有内容了才换成卡片以外的样子：草图、读不了的说明还是放在卡面上。
+  // 有没有内容：「隐藏标题」只在有内容时生效（草图、读不了的说明藏了标题就认不出是哪张）。
   const filled =
     display.item.kind === 'text' || (env?.run === null ? found !== undefined : hasRunOutput)
-  // 换外观（这张卡自己改了、设置里改了默认、内容刚生成出来）时新旧两个样子交叉淡。
-  const look = useCrossfade<ViewLook>(
-    filled ? (display.info.look ?? fallbackLook) : 'card',
-    cardRef,
-  )
+  // 外观和展示画布的看板一样，草图也跟着换；换外观（这张卡自己改了、设置里改了默认）时新旧两个样子交叉淡。
+  const look = useCrossfade<ViewLook>(display.info.look ?? fallbackLook, cardRef)
   const shown: Display = { ...display.info, ...live, look }
   // 镂空 / 无框的左右连接点挪到卡外的虚线框上：换进换出这两种外观时点挪了、卡片尺寸没变，React Flow 不会自己重量。
   const framed = look === 'clear' || look === 'bare'
