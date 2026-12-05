@@ -38,6 +38,11 @@ export interface DerivedInstance {
   workflow: string
   /** 第一次跟随它的会话（暂停 / 继续落在这里）。 */
   session?: string
+  /**
+   * 从投影恢复的历史实例（`run/list` 重启后建回来）：**没有正在跟随的会话**。
+   * 暂停 / 继续对它没有意义——`follow/control` 会拒绝，别去停「打开列表的那个会话」。
+   */
+  restored?: true
   cwd?: string
   createdAt: number
   document: WorkflowDocument
@@ -67,6 +72,7 @@ export class DerivedRuns {
     document: WorkflowDocument
     session?: string
     cwd?: string
+    restored?: true
   }): DerivedInstance {
     const id = derivedId(input.workflow)
     const existing = this.instances.get(id)
@@ -101,6 +107,7 @@ export class DerivedRuns {
       workflow: input.workflow,
       ...(input.session === undefined ? {} : { session: input.session }),
       ...(input.cwd === undefined ? {} : { cwd: input.cwd }),
+      ...(input.restored === true ? { restored: true as const } : {}),
       createdAt: Date.now(),
       document: input.document,
       state: initialRunState({
@@ -285,7 +292,15 @@ export class DerivedRuns {
   list(session: string | undefined, all: boolean): InstanceSummary[] {
     const rows: InstanceSummary[] = []
     for (const instance of this.instances.values()) {
-      if (!all && session !== undefined && instance.session !== session) continue
+      // 无主实例（从投影恢复的旧实例）不过滤：它不属于任何会话，谁都该看得见。
+      if (
+        !all &&
+        session !== undefined &&
+        instance.session !== undefined &&
+        instance.session !== session
+      ) {
+        continue
+      }
       const view = this.view(instance.id)
       if (view !== undefined) rows.push(view.summary)
     }
@@ -295,6 +310,11 @@ export class DerivedRuns {
   /** 这张图的实例属于哪个会话（暂停 / 继续落在它上面）。 */
   sessionOf(workflow: string): string | undefined {
     return this.byWorkflow(workflow)?.session
+  }
+
+  /** 这张图的实例是不是「从投影恢复的历史实例」（`follow/control` 据此拒绝暂停 / 继续）。 */
+  restoredOf(workflow: string): boolean {
+    return this.byWorkflow(workflow)?.restored === true
   }
 
   /** 这个 id 是不是派生实例（`run/save` / `run/delete` 拒绝用）。 */

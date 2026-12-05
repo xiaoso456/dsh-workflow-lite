@@ -7,7 +7,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
 import { runSpans } from '../../src/client/model/runSpans.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
@@ -474,6 +474,56 @@ describe('graph/load', () => {
     }
   })
 
+  it('旧投影（无 session）恢复成无主实例：列表仍可见、暂停被拒（R2）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-orphan-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      // 旧投影：没有 session、没有 version。
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '1.0',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.0', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', {
+        session: 'viewer',
+      })
+      expect(listed.ok).toBe(true)
+      // 无主实例：归属为空（不会停错会话），但列表照样看得到。
+      expect(fresh.sessionOf(task.name)).toBeUndefined()
+      expect(fresh.restoredOf(task.name)).toBe(true)
+      const value = (listed as { ok: true; value: { instances: { workflow: string }[] } }).value
+      expect(value.instances.map((row) => row.workflow)).toEqual([task.name])
+      // 暂停被拒：不会去停「打开列表的会话」。
+      const paused = await dispatchFollow({ ...deps, derived: fresh }, 'follow/control', {
+        workflow: task.name,
+        action: 'pause',
+        session: 'viewer',
+      })
+      expect(paused.ok).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('恢复时按投影记的 repoRoot 校验：别的工作区同名任务不恢复（R5）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-repo-'))
     try {
@@ -495,6 +545,103 @@ describe('graph/load', () => {
       const deps = makeDeps({ dataDir: () => dir })
       await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
       expect(fresh.documentOf(task.name)).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('无投影的任务不出现在列表里（R3）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-none-'))
+    try {
+      const task = followTask()
+      // index 里有两个任务，只有 `演示任务` 有投影。
+      const other: FollowTask = {
+        ...task,
+        name: '没投影的任务',
+        fact: { ...task.fact, taskRef: '.specrune/tasks/99-99-other' },
+      }
+      index = {
+        tasks: [task, other],
+        byName: new Map([
+          [task.name, task],
+          [other.name, other],
+        ]),
+      }
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '1.0',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.0', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      const value = (listed as { ok: true; value: { instances: { workflow: string }[] } }).value
+      expect(value.instances.map((row) => row.workflow)).toEqual([task.name])
+      expect(fresh.documentOf(other.name)).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('恢复时单个任务抛错不影响其他行：run/list 仍 ok（R3）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-throw-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '1.0',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.0', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      // `ensure` 抛错：恢复循环必须吞掉，列表照常返回（不 500）。
+      const boom = vi.spyOn(fresh, 'ensure').mockImplementationOnce(() => {
+        throw new Error('boom')
+      })
+      try {
+        const deps = makeDeps({ dataDir: () => dir })
+        const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+        expect(listed.ok).toBe(true)
+        expect(boom).toHaveBeenCalled()
+      } finally {
+        boom.mockRestore()
+      }
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

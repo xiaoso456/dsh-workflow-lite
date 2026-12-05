@@ -427,9 +427,11 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
         workflow: task.name,
         document: projection.document,
         // 归属用**投影记录的 owner 会话**：`follow/control` 的暂停按 `sessionOf` 停会话，
-        // 设成「打开列表的会话」会让暂停停错人（R2）。旧投影没有 `session` 才回退当前会话。
-        session: projection.session ?? session,
+        // 设成「打开列表的会话」会让暂停停错人（R2）。旧投影没有 `session` 就**不设**——
+        // 无主实例在列表里不过滤，`restored` 让暂停 / 继续直接拒绝（别去停打开列表的会话）。
+        ...(projection.session === undefined ? {} : { session: projection.session }),
         cwd: task.fact.repoRoot,
+        restored: true,
       })
       // 有步骤（新投影）就按它推状态与时间；旧投影的 `steps` 是空的，只保留图。
       if (projection.steps.length > 0) {
