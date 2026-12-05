@@ -106,6 +106,10 @@
   --wl-pause-face: light-dark(var(--wl-l-pause-face), var(--wl-d-pause-face));
   --wl-pause-eye: light-dark(var(--wl-l-pause-eye), var(--wl-d-pause-eye));
 
+  /* 指定了执行者的步骤：编辑画布上沿的圆标、展示画布上沿的小机器人（每套主题同一组值）。 */
+  --wl-executor: light-dark(var(--wl-l-executor), var(--wl-d-executor));
+  --wl-executor-eye: light-dark(var(--wl-l-executor-eye), var(--wl-d-executor-eye));
+
   /*
    * 资源卡：纸面接近面板色（干净），靠左侧的类型签、折角和平铺的描边和步骤卡分开；
    * 类型签与折角背面用一档很淡的石板色。它连着的线才有鲜明的颜色。

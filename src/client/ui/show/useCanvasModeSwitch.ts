@@ -54,7 +54,11 @@ export interface CanvasModeSwitch {
   showFrom: Viewport | null
   lastEditViewport: Viewport | null
   containerSize: { width: number; height: number } | null
-  setCanvasMode(next: CanvasMode): void
+  /**
+   * 切换模式。切回编辑时可给 `landing`：编辑画布按这个视口出来（卡片从展示里的位置直接飞过去），
+   * 用于「从展示里点一条问题，回编辑定位到它」。
+   */
+  setCanvasMode(next: CanvasMode, landing?: Viewport): void
   onShowReady(): void
   onEditSettled(): void
   clearShowFrom(): void
@@ -186,7 +190,15 @@ export function useCanvasModeSwitch(options: UseCanvasModeSwitchOptions): Canvas
   }, [phase, slots.edit.hidden, slots.show.hidden, revealToEdit, revealToShow])
 
   const setCanvasMode = useCallback(
-    (next: CanvasMode): void => {
+    (next: CanvasMode, landing?: Viewport): void => {
+      if (next === 'edit' && landing !== undefined) {
+        lastEditViewportRef.current = landing
+        // 还没卸掉的编辑画布（展示还没露面就切回来）：首帧视口用不上了，直接滑过去。
+        const slots = canvasSlots(phaseRef.current)
+        if (slots.edit.mounted && !slots.edit.exiting) {
+          void editFlow.setViewport(landing, { duration: 360 })
+        }
+      }
       if (next === 'show') {
         setShowLegend(undefined)
         onBeforeShowRef.current?.()

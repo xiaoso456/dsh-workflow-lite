@@ -44,6 +44,7 @@ import type {
   WorkflowDocument,
   WorkflowEntry,
 } from '../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import { useStable } from '../../app/useStable.ts'
 import { recallViewport, rememberViewport } from '../../app/viewport.ts'
 import type { T } from '../../i18n.ts'
@@ -130,6 +131,8 @@ export interface CanvasProps {
   workflow?: string | null
   /** 当前工作流目录，用于显示接续触发的上游名称。 */
   workflows?: readonly WorkflowEntry[] | undefined
+  /** 预设、模型清单：步骤卡上执行者标志的提示里写名字；没读到是 `null`（写 id）。 */
+  agents?: HostAgentsResponse | null
   /** 资源卡的画布展示从哪读、怎么打开（实例视图给出实例）；缺省 = 模板（文件还没生成，只摆占位）。 */
   display?: Omit<DisplayEnv, 't'>
   /** 正在切到展示模式（保留在底层直至展示就绪，不占主 `wl-canvas` 标识与缩放条）。 */
@@ -421,12 +424,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
         memories: props.memories,
         workflow: props.workflow,
         workflows: props.workflows,
+        agents: props.agents ?? null,
         files,
         cache,
         sizes,
       }),
     [
       doc.nodes,
+      doc.settings?.mode,
       selection,
       tones,
       dragging,
@@ -445,6 +450,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
       props.memories,
       props.workflow,
       props.workflows,
+      props.agents,
     ],
   )
 

@@ -461,6 +461,21 @@ path.line[data-lit="true"] {
 }
 
 /*
+ * 指定了执行者的小机器人：和小云一样大、一样骑在上沿，固定在小云右边那一格（布局按 SHOW_GEO.executorLeft 留了位置）。
+ * 薄荷身子、深绿眼睛，每套主题同一组（--wl-executor*）。
+ */
+.executorMark {
+  position: absolute;
+  top: -10px;
+  left: 36px;
+  z-index: 1;
+  display: block;
+  color: var(--wl-executor);
+  --wl-face-gap: var(--wl-panel);
+  --wl-face-eye: var(--wl-executor-eye);
+}
+
+/*
  * 停靠条：中性的小箱子，只有图标按种类着色（`--wl-kind`，faces/kindTint.module.css，和编辑画布同一份）。宽度由布局按内容估出来，
  * 尺寸和 ShowDockBox.tsx 里的估宽一一对应。
  */

@@ -293,6 +293,18 @@ describe('write_node 写执行设置', () => {
     expect(record(bad.error).code).toBe('invalid_args')
   })
 
+  it('read 的索引里设了的步骤带预设、模型，没设的不带', async () => {
+    const index = record(await run({ action: 'read', workflow: 'cr' }))
+    const nodes = index.nodes as Record<string, unknown>[]
+    expect(nodes.find((node) => node.id === 'review')).toMatchObject({
+      preset: 'reviewer',
+      model: MODEL,
+    })
+    const scan = nodes.find((node) => node.id === 'scan')
+    expect(scan).not.toHaveProperty('preset')
+    expect(scan).not.toHaveProperty('model')
+  })
+
   it('这台机器上用不上的设置照样存，回一条警告', async () => {
     const result = record(
       await run({ action: 'write_node', workflow: 'cr', node: 'review', preset: 'nope' }),

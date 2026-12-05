@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { DEMO_AGENT_PRESETS, DEMO_WORKFLOW, seedDemo } from './support/demo-data.mjs'
+import { DEMO_AGENT_PRESETS, DEMO_WORKFLOW, demoProviders, seedDemo } from './support/demo-data.mjs'
 import { REPO_ROOT, startShotsEnv } from './support/shots-env.mjs'
 
 const port = Number(process.argv[2] ?? 0)
@@ -9,7 +9,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535)
 
 // 想在演示里选真模型：`DEMO_PROVIDERS=<yaml>` 另加服务商（密钥按各自的 `apiKeyEnv` 从环境变量读）；默认模型仍是假模型。
 const providersFile = process.env.DEMO_PROVIDERS
-const providers = providersFile === undefined ? undefined : await readFile(providersFile, 'utf8')
+const real = providersFile === undefined ? '' : await readFile(providersFile, 'utf8')
 
 const runs = join(REPO_ROOT, 'tests', 'runs')
 await mkdir(runs, { recursive: true })
@@ -21,7 +21,7 @@ const env = await startShotsEnv({
   agentPresets: DEMO_AGENT_PRESETS,
   workspaceDir: join(root, 'ws'),
   port,
-  ...(providers === undefined ? {} : { providers }),
+  providers: (mockUrl) => `${demoProviders(mockUrl)}\n${real}`,
 })
 const stopping = new Promise((resolve) => {
   process.once('SIGINT', resolve)

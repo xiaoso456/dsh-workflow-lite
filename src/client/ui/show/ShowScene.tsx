@@ -19,7 +19,9 @@ import type {
   WorkflowEntry,
   WorkflowNode,
 } from '../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { T } from '../../i18n.ts'
+import { executorTip } from '../../model/executorTip.ts'
 import { markParts } from '../../model/showLanes.ts'
 import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
@@ -61,6 +63,8 @@ export interface ShowSceneProps {
   memories: readonly MemoryEntry[] | null | undefined
   /** 工作流目录（接续触发写上游的名字）。 */
   workflows: readonly WorkflowEntry[] | undefined
+  /** 预设、模型清单：小机器人的提示里写名字；没读到是 `null`。 */
+  agents: HostAgentsResponse | null
   /** 短卡开着的那一张（步骤、停靠条或触发卡）。 */
   peek: string | null
   /** 短卡开着的那条线。 */
@@ -452,6 +456,7 @@ const Scene = memo(function Scene(
             peek={props.peek === step.id}
             outLit={outLit.has(step.id)}
             tail={tails.get(step.id)}
+            executor={step.marks.executor ? executorTip(t, props.agents, node.data, false) : null}
             from={props.enter?.get(step.id)}
             onHover={props.onHover}
             onStep={props.onStep}

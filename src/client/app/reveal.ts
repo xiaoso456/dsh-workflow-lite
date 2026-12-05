@@ -1,10 +1,11 @@
 /**
- * dsh-workflow-lite — 把被属性面板盖住的节点挪出来：模板编辑与实例视图共用。
+ * dsh-workflow-lite — 把被属性面板盖住的节点挪出来、定位到节点时的视口：模板编辑与实例视图共用。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/reveal
  */
 
 import type { ReactFlowInstance } from '@xyflow/react'
+import type { Viewport } from '../../shared/types.ts'
 import { expectCanvasMove } from '../ui/motion/canvasMoving.ts'
 
 export interface RevealOptions {
@@ -64,4 +65,19 @@ export function revealNode(options: RevealOptions): void {
   if (dx === 0 && dy === 0) return
   expectCanvasMove()
   void flow.setViewport({ ...viewport, x: viewport.x - dx, y: viewport.y - dy }, { duration: 280 })
+}
+
+/**
+ * 画布中心落在 `spot`（文档坐标）、缩放 `spot.zoom` 时的视口：和 React Flow 的 `setCenter` 同一个算法，
+ * 给还没挂上的编辑画布当首帧视口用（从展示切回编辑并定位）。`box` 是画布所在的容器。
+ */
+export function centeredViewport(
+  spot: { x: number; y: number; zoom: number },
+  box: { clientWidth: number; clientHeight: number },
+): Viewport {
+  return {
+    x: box.clientWidth / 2 - spot.x * spot.zoom,
+    y: box.clientHeight / 2 - spot.y * spot.zoom,
+    zoom: spot.zoom,
+  }
 }

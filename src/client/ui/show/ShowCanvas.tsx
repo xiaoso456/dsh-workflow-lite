@@ -40,6 +40,7 @@ import type {
   WorkflowDocument,
   WorkflowEntry,
 } from '../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
@@ -139,6 +140,8 @@ export interface ShowCanvasProps {
   runOrigin?: InstanceOrigin | undefined
   memories?: readonly MemoryEntry[] | null | undefined
   workflows?: readonly WorkflowEntry[] | undefined
+  /** 预设、模型清单：小机器人的提示里写名字；没读到是 `null`（写 id）。 */
+  agents?: HostAgentsResponse | null | undefined
   display: Omit<DisplayEnv, 't'>
   /** Skill 的说明（短卡里的预览、查看框）。 */
   host?: HostAccess | undefined
@@ -708,6 +711,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
                 answers={props.answers}
                 memories={props.memories}
                 workflows={props.workflows}
+                agents={props.agents ?? null}
                 peek={peekId}
                 peekLine={peekLine}
                 point={point}

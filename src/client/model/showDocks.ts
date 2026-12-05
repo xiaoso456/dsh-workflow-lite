@@ -7,6 +7,7 @@
 
 import type { Display } from '../../shared/display.ts'
 import { displayOf } from '../../shared/display.ts'
+import { dispatchedByPlugin } from '../../shared/executor.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { edgeKind, nodeIndex, resourceGraph } from '../../shared/resources.ts'
 import type { WorkflowDocument, WorkflowNode } from '../../shared/types.ts'
@@ -14,7 +15,7 @@ import { packRows } from './packRows.ts'
 import { SHOW_GEO } from './showGeo.ts'
 import type { DockKind, DockWidth, ShowMarks, ShowPick } from './showLayout.ts'
 
-export const EMPTY_MARKS: ShowMarks = { memory: false, files: 0, pause: false }
+export const EMPTY_MARKS: ShowMarks = { memory: false, files: 0, pause: false, executor: false }
 
 /** 一条停靠条停在哪：哪一步的哪一侧，或「全流程」。 */
 export interface Placed {
@@ -95,6 +96,9 @@ export function sortNodes(
   for (const node of doc.nodes) {
     if (isStep(node)) {
       if (node.data.pauseAfter === true) mark(node.id, (m) => ({ ...m, pause: true }))
+      if (dispatchedByPlugin(doc.settings, node.data)) {
+        mark(node.id, (m) => ({ ...m, executor: true }))
+      }
       continue
     }
     if (isTrigger(node)) {

@@ -13,7 +13,7 @@ import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
 import type { Point } from '../../../shared/types.ts'
-import { agentCatalog, useHostProblems } from '../../app/agents.ts'
+import { agentCatalog, useDocCatalog, useHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { readSessionPick, writeSessionPick } from '../../app/sessionPick.ts'
 import type { SessionBridge } from '../../app/sessions.ts'
@@ -322,7 +322,7 @@ function Shell(props: {
     return () => observer.disconnect()
   }, [])
 
-  const { toggleLibrary, focus, setFocus, insets, insetsRef } = useSidePanels({
+  const { toggleLibrary, focus, setFocus, insets, insetsRef, editLeft } = useSidePanels({
     state,
     narrow,
     libraryPref,
@@ -332,7 +332,7 @@ function Shell(props: {
     inspectorW,
   })
 
-  const { focusCanvas, fitAll, fitSoon, locate, relayout } = useViewport({
+  const { focusCanvas, fitAll, fitSoon, locate, landOn, relayout } = useViewport({
     flow,
     rootRef,
     insetsRef,
@@ -341,6 +341,7 @@ function Shell(props: {
     wf,
     narrow,
     inspectorW,
+    editLeft,
     docRef,
   })
 
@@ -410,6 +411,18 @@ function Shell(props: {
     },
   })
   const { setCanvasMode, showFit, showLegend } = modeSwitch
+  /** 「检查」里点一条：展示模式先切回编辑，画布直接落在定位好的地方。 */
+  const locateIssue = useCallback(
+    (nodeId: string): void => {
+      if (!showing) {
+        locate(nodeId)
+        return
+      }
+      const landing = landOn(nodeId)
+      setCanvasMode('edit', landing ?? undefined)
+    },
+    [showing, locate, landOn, setCanvasMode],
+  )
 
   const { focusFile, onFocusFile, focusLibrary, freeStepName, freshTemplateLook, addToCanvas } =
     usePanelLink({ wf, state, flow, rootRef, insetsRef, setFocus, addStep })
@@ -437,7 +450,8 @@ function Shell(props: {
     () => agentCatalog(props.rpc, props.session),
     [props.rpc, props.session],
   )
-  const hostProblems = useHostProblems(t, agents, doc)
+  const catalog = useDocCatalog(agents, doc)
+  const hostProblems = useHostProblems(t, catalog, doc)
   const live = state.phase === 'ready' || state.phase === 'loading'
   const openHub = (): void => {
     const workflow = shown?.name ?? state.name
@@ -548,6 +562,7 @@ function Shell(props: {
                             insets={insets}
                             memories={memories.entries}
                             workflows={wf.catalog?.workflows}
+                            agents={catalog}
                             display={canvasDisplay}
                             host={host}
                             desktop={props.desktop}
@@ -582,6 +597,7 @@ function Shell(props: {
                             t={t}
                             doc={shown.doc}
                             workflows={wf.catalog?.workflows}
+                            agents={catalog}
                             analysis={shown.analysis}
                             loadKey={shown.key}
                             {...(shown.name === null ? {} : { viewKey: shown.name })}
@@ -739,7 +755,7 @@ function Shell(props: {
                   libraryOpen={libraryOpen}
                   onToggleLibrary={toggleLibrary}
                   onTidy={relayout}
-                  onLocate={locate}
+                  onLocate={locateIssue}
                   onPreview={() => setPlanOpen(true)}
                   launch={{
                     blocked: launchBlocked,

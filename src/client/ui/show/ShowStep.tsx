@@ -1,6 +1,7 @@
 /**
  * dsh-workflow-lite — 展示画布上的一张步骤块：序号角片、标题行（外观、名字、运行状态）、可选的说明；
- * 记忆、文件没显示出来时，卡片上沿骑一朵记忆小云、下沿骑一只文件小猫；开了「微停」的右下角骑一只团子。
+ * 记忆、文件没显示出来时，卡片上沿骑一朵记忆小云、下沿骑一只文件小猫；开了「微停」的右下角骑一只团子；
+ * 由插件派出指定执行者的，上沿小云右边骑一只小机器人。
  *
  * 悬停、短卡开着、亮起都靠属性（`lit` / `peek` / `outLit`）：这几个没变的块不跟着重渲染，
  * 悬停一条线或一张卡时只有亮起、熄灭的那几块动。
@@ -46,6 +47,8 @@ export const ShowStep = memo(function ShowStep(props: {
   outLit: boolean
   /** 序号角片接线头的两块：有接出去的线时是「走没走到」，没有是 `undefined`。 */
   tail: boolean | undefined
+  /** 上沿小机器人的提示（设了什么执行者）；`step.marks.executor` 为假时是 `null`。 */
+  executor: string | null
   from: EnterOffset | undefined
   onHover(hover: ShowHover): void
   onStep(id: string, anchor: HTMLElement): void
@@ -123,6 +126,17 @@ export const ShowStep = memo(function ShowStep(props: {
           data-testid="wl-show-memory-mark"
         >
           <LineFace kind="memory" hot={props.peek} />
+        </span>
+      )}
+      {marks.executor && props.executor !== null && (
+        <span
+          className={css.executorMark}
+          role="img"
+          aria-label={props.executor}
+          data-wl-tip={props.peek ? undefined : props.executor}
+          data-testid="wl-show-executor-mark"
+        >
+          <LineFace kind="executor" selected={props.peek} />
         </span>
       )}
       {marks.files > 0 && (

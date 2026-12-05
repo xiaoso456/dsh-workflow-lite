@@ -90,6 +90,9 @@ export interface ThemeTokens {
   pauseBar: string
   pauseFace: string
   pauseEye: string
+  /** 指定了执行者的步骤：编辑画布上沿的圆标（底、图标），展示画布上沿的小机器人（身子、眼睛）。 */
+  executor: string
+  executorEye: string
 }
 
 /**
@@ -108,6 +111,12 @@ const PAUSE = {
   pauseFace: '#f2557a',
   pauseEye: '#4d1321',
 } as const
+
+/**
+ * 执行者标志的颜色：和小猫、微停一样每套主题同一组值。薄荷（OKLCH 0.73 / 0.15 / 158），和琥珀闪电、珊瑚团子、
+ * 黄猫、青色记忆小云都分得开；眼睛、圆标里的图标照小猫的规矩用同色相的深色（和身子 6.5 : 1）。
+ */
+const EXECUTOR = { executor: '#3fc48e', executorEye: '#08301f' } as const
 
 /** 晴白、瑞士共用的线色与步骤色（别的亮色主题按自己的底色另调，见各自的注释）。 */
 const LIGHT_LINES = {
@@ -186,6 +195,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#ffffff',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /** 晴白：最早那套，冷调的浅灰画布配纯白卡面，对比最清楚。默认的亮色。 */
   white: {
@@ -236,6 +246,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#f4f5f8',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /**
    * 雾蓝：底子是几乎不带色的冷白，蓝落在细节上——描边、网格点、悬停底、输入框底、卡片阴影都带一点蓝。
@@ -289,6 +300,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#f6f9fe',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /**
    * 林间：底子是几乎不带色的暖白，绿落在细节上——描边、网格点、悬停底、输入框底、卡片阴影都带一点绿。
@@ -342,6 +354,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#f6faf6',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /** 石板：带一点冷调的深石板灰，不是纯黑。默认的暗色。 */
   slate: {
@@ -378,6 +391,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#15171e',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /**
    * 墨黑：纯黑的底、几乎不发灰的面，配饱和更高的强调色和线色，黑底上最鲜亮；OLED 屏也最省电。
@@ -431,6 +445,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#0f0f11',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /**
    * 深海：带一点蓝的深色底（不是浓重的藏青），蓝色主要落在强调色、主干线和细节上。
@@ -484,6 +499,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#151d2b',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
   /**
    * 暖夜：带一点暖褐的深色底，强调色换成一支琥珀橙，文字是米白——台灯下的书桌。
@@ -537,6 +553,7 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     tipOn: '#221c17',
     ...CAT,
     ...PAUSE,
+    ...EXECUTOR,
   },
 }
 

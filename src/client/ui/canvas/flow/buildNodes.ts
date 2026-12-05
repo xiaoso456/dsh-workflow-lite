@@ -6,6 +6,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/flow/buildNodes
  */
 
+import { executorsApply } from '../../../../shared/executor.ts'
 import { inputKind } from '../../../../shared/inputs.ts'
 import { memoryTitle } from '../../../../shared/memoryLib.ts'
 import { idKey, isInput, isResource, isTrigger } from '../../../../shared/model.ts'
@@ -19,11 +20,13 @@ import {
 } from '../../../../shared/resources.ts'
 import { triggerName } from '../../../../shared/trigger.ts'
 import type { Point, WorkflowDocument, WorkflowNode } from '../../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../../shared/wire/host.ts'
 import { findMemory } from '../../../app/memories.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import type { SizeTable } from '../../../model/canvasGeometry.ts'
 import { displayOf } from '../../../model/display.ts'
 import type { Selection } from '../../../model/editor.ts'
+import { executorTip } from '../../../model/executorTip.ts'
 import { tabExt } from '../../../model/fileKind.ts'
 import { isCompactResource, RES_SHOWN } from '../../../model/layout.ts'
 import { samePlain } from '../../../model/samePlain.ts'
@@ -97,6 +100,8 @@ export interface NodesInput {
   /** `props.workflow`。 */
   workflow: CanvasProps['workflow']
   workflows?: CanvasProps['workflows']
+  /** 预设、模型清单（执行者标志的提示里写名字）；没读到是 `null`。 */
+  agents: HostAgentsResponse | null
   files: Map<string, ResourceInfo>
   /** 节点对象缓存（传 ref 本身：读写的是调用那一刻的 `.current`）。 */
   cache: React.MutableRefObject<Map<string, CacheEntry>>
@@ -125,11 +130,14 @@ export function buildNodes({
   memories,
   workflow,
   workflows,
+  agents,
   files,
   cache,
   sizes,
 }: NodesInput): FlowNode[] {
   const next = new Map<string, CacheEntry>()
+  // 执行方式不派执行者时，步骤上的执行设置留着但不生效：圆标换灰。
+  const executorIdle = !executorsApply(doc.settings?.mode)
   const selectedId = selection?.kind === 'node' ? idKey(selection.id) : null
   const list = doc.nodes.map((node): FlowNode => {
     const reported = tones.get(idKey(node.id))
@@ -321,7 +329,8 @@ export function buildNodes({
       const memoryOn = memorySteps.has(idKey(node.id))
       const memoryText = memoryOn ? texts.memOff : texts.memOn
       const pause = node.data.pauseAfter === true ? texts.pauseText : null
-      signature = `${selected}|${tone}|${note}|${texts.addText}|${texts.fileText}|${role}|${dim}|${used.join(',')}|${memoryOn}|${memoryText}|${memoryToggle}|${pause}|${stepRun === null ? '' : `${stepRun.status}/${stepRun.round}/${stepRun.edited}/${stepRun.label}/${stepRun.mark}`}`
+      const executor = executorTip(t, agents, node.data, executorIdle)
+      signature = `${selected}|${tone}|${note}|${texts.addText}|${texts.fileText}|${role}|${dim}|${used.join(',')}|${memoryOn}|${memoryText}|${memoryToggle}|${pause}|${executor}|${executorIdle}|${stepRun === null ? '' : `${stepRun.status}/${stepRun.round}/${stepRun.edited}/${stepRun.label}/${stepRun.mark}`}`
       build = () => ({
         id: node.id,
         type: 'wfNode',
@@ -350,6 +359,8 @@ export function buildNodes({
           memoryText,
           onMemory: memoryToggle ? onMemory : null,
           pause,
+          executor,
+          executorIdle,
           run: stepRun,
           onRunStatus,
         },

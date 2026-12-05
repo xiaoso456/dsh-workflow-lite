@@ -92,7 +92,7 @@ export function modelName(
   return findModel(catalog, choice)?.name ?? choice.model
 }
 
-function effortName(entry: ModelEntry | undefined, effort: string): string {
+export function effortName(entry: ModelEntry | undefined, effort: string): string {
   return entry?.efforts.find((level) => level.id === effort)?.name ?? effort
 }
 

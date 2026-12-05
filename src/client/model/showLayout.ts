@@ -108,6 +108,13 @@ export interface ShowMarks {
   files: number
   /** 开了「微停」：右下角骑一只团子。 */
   pause: boolean
+  /** 由插件派出指定的执行者（执行方式派得出、设了预设或模型）：上沿骑一只小机器人。 */
+  executor: boolean
+}
+
+/** 上沿骑着记号（记忆小云、小机器人）：上方要多留出它们冒出来的高。 */
+function rides(marks: ShowMarks): boolean {
+  return marks.memory || marks.executor
 }
 
 export interface ShowStep extends Box {
@@ -307,13 +314,13 @@ function skeleton(
     list.sort((a, b) => ABOVE_ORDER[a.kind] - ABOVE_ORDER[b.kind])
   }
   const marksOf = (id: string): ShowMarks => sorted.marks.get(id) ?? EMPTY_MARKS
-  // 上沿骑着记忆小云的步骤，上方的停靠条从小云顶上再起。
+  // 上沿骑着记忆小云、小机器人的步骤，上方的停靠条从它们顶上再起。
   const stack = (list: Placed[], start: number): Stack =>
     stackDocks(list, dockWidth, G.stepW, start)
   const aboveStack = new Map(
     [...above].map(([id, list]) => [
       id,
-      stack(list, G.dockOff + (marksOf(id).memory ? G.markRise : 0)),
+      stack(list, G.dockOff + (rides(marksOf(id)) ? G.markRise : 0)),
     ]),
   )
   const belowStack = new Map([...below].map(([id, list]) => [id, stack(list, G.dockOff)]))
@@ -343,7 +350,7 @@ function skeleton(
   const tileH = G.stepH + (pick.desc ? G.descH : 0)
   // 骑在卡边上的记号也占地方：没有停靠条时，上下至少留出小云、小猫的高。
   const aboveH = (id: string): number =>
-    Math.max((aboveStack.get(id) ?? NO_STACK).height, marksOf(id).memory ? G.markRise : 0)
+    Math.max((aboveStack.get(id) ?? NO_STACK).height, rides(marksOf(id)) ? G.markRise : 0)
   const belowH = (id: string): number =>
     Math.max(
       (belowStack.get(id) ?? NO_STACK).height,
@@ -637,6 +644,10 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       const marks = sk.sorted.marks.get(id) ?? EMPTY_MARKS
       if (marks.memory) {
         out.push({ x: box.x + G.memoryLeft, y: box.y - G.markRise, w: G.memoryW, h: G.markRise })
+      }
+      if (marks.executor) {
+        const x = box.x + G.executorLeft
+        out.push({ x, y: box.y - G.markRise, w: G.executorW, h: G.markRise })
       }
       if (marks.files > 0) {
         const x = box.x + box.w - G.markRight - G.markW

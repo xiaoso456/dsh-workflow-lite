@@ -65,6 +65,10 @@ export interface StepData extends Record<string, unknown> {
   onMemory: ((id: string, anchor: Element) => void) | null
   /** 开了「微停」：右沿挂暂停图标，这是它的提示；没开是 `null`。 */
   pause: string | null
+  /** 指定了执行者（预设、模型、思考强度）：上沿挂圆标，这是它的提示；没指定是 `null`。 */
+  executor: string | null
+  /** 这种执行方式下执行设置不生效：圆标换灰。 */
+  executorIdle: boolean
   /** 实例视图里的运行状态；模板编辑时为 `null`。 */
   run: StepRun | null
   onRunStatus: (id: string, anchor: Element) => void

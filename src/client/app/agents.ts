@@ -64,15 +64,22 @@ export function useAgentCatalog(
 }
 
 /**
- * 「检查」里这台机器才有的问题（见 `model/hostProblems`）：图里设了预设、模型才读清单。
- * 和图本身的问题并进同一个列表。
+ * 这张图要用的清单：图里设了预设、模型才读（「检查」里这台机器才有的问题、步骤卡上执行者标志的名字都看它）；
+ * 没设、还没读到是 `null`。
  */
-export function useHostProblems(
-  t: T,
+export function useDocCatalog(
   read: (() => Promise<HostAgentsResponse>) | undefined,
   doc: WorkflowDocument | null,
+): HostAgentsResponse | null {
+  return useAgentCatalog(needsCatalog(doc) ? read : undefined)
+}
+
+/** 「检查」里这台机器才有的问题（见 `model/hostProblems`）：和图本身的问题并进同一个列表。 */
+export function useHostProblems(
+  t: T,
+  catalog: HostAgentsResponse | null,
+  doc: WorkflowDocument | null,
 ): ValidationProblem[] {
-  const catalog = useAgentCatalog(needsCatalog(doc) ? read : undefined)
   return useMemo(() => hostProblems(t, catalog, doc), [t, catalog, doc])
 }
 

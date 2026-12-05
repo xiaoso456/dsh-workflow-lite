@@ -33,10 +33,10 @@ import type {
   WorkflowEntry,
 } from '../../../shared/types.ts'
 import { addOrigin } from '../../app/addStep.ts'
-import { useHostProblems, withHostProblems } from '../../app/agents.ts'
+import { useDocCatalog, useHostProblems, withHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../app/host.ts'
-import { afterPaint } from '../../app/reveal.ts'
+import { afterPaint, centeredViewport } from '../../app/reveal.ts'
 import { useShowPrefs } from '../../app/showPrefs.ts'
 import type { FileTarget } from '../../app/useRunFile.ts'
 import { useRunGraph } from '../../app/useRunGraph.ts'
@@ -261,7 +261,8 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     () => createHostAccess(props.rpc, { cwd, session: props.session, desktop: props.desktop }),
     [props.rpc, cwd, props.session, props.desktop],
   )
-  const hostProblems = useHostProblems(t, host.agents, doc)
+  const catalog = useDocCatalog(host.agents, doc)
+  const hostProblems = useHostProblems(t, catalog, doc)
 
   const edited = useMemo(() => {
     const set = editedNodes(current.draft)
@@ -364,28 +365,42 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     setQuick,
   })
 
-  /** 检查结果里点一条：选中那个节点、打开右栏，把它挪到右栏左边那块的正中间。 */
-  const locate = useCallback(
-    (nodeId: string): void => {
-      if (doc === null) return
+  /** 检查结果里点一条：选中那个节点、打开右栏，算出把它摆到右栏左边那块正中间的画布中心与缩放。 */
+  const locateSpot = useCallback(
+    (nodeId: string): { x: number; y: number; zoom: number } | null => {
+      if (doc === null) return null
       const node = findNode(doc, nodeId)
-      if (node === undefined) return
+      if (node === undefined) return null
       setFocusPrompt(false)
       select({ kind: 'node', id: node.id })
       onPanel(true)
       const right = narrow ? 0 : inspectorW + GAP
       const zoom = Math.max(flow.getZoom(), 0.9)
+      return {
+        x: node.position.x + NODE_W / 2 + right / 2 / zoom,
+        y: node.position.y + NODE_H / 2,
+        zoom,
+      }
+    },
+    [doc, select, onPanel, narrow, inspectorW, flow],
+  )
+  /** 编辑模式里点一条：滑过去。展示模式里点：切回编辑，编辑画布直接落在定位好的视口上（卡片从展示里飞过去）。 */
+  const locate = useCallback(
+    (nodeId: string): void => {
+      const spot = locateSpot(nodeId)
+      if (spot === null) return
+      if (showing) {
+        const box = canvasRef.current
+        setCanvasMode('edit', box === null ? undefined : centeredViewport(spot, box))
+        return
+      }
       // 选中、开右栏那一帧画完再滑（见 afterPaint）。
       afterPaint(() => {
         expectCanvasMove()
-        void flow.setCenter(
-          node.position.x + NODE_W / 2 + right / 2 / zoom,
-          node.position.y + NODE_H / 2,
-          { zoom, duration: 360 },
-        )
+        void flow.setCenter(spot.x, spot.y, { zoom: spot.zoom, duration: 360 })
       })
     },
-    [doc, select, onPanel, narrow, inspectorW, flow],
+    [locateSpot, showing, setCanvasMode, flow],
   )
 
   // 工作流中心「在画布上看这一步」：这个实例读到以后选中那一步、打开右栏；同一次请求只做一次。
@@ -536,6 +551,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 runOrigin={current.view?.origin}
                 memories={props.memories}
                 workflows={props.workflows}
+                agents={catalog}
                 display={display}
                 host={host}
                 desktop={props.desktop}
@@ -570,6 +586,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 t={t}
                 doc={held.doc}
                 workflows={props.workflows}
+                agents={catalog}
                 analysis={held.analysis}
                 loadKey={held.key}
                 selection={selection}

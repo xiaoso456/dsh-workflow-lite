@@ -864,8 +864,8 @@ export interface MemoryIndexEntry {
   usedBy: string[]
 }
 
-/** `read` 不给 `node` 时的索引——**绝不含 `prompt`**。 */
-export interface NodeIndexEntry {
+/** `read` 不给 `node` 时索引里的一个步骤——**绝不含 `prompt`**；设了执行者的带上 `preset` / `model`。 */
+export interface NodeIndexEntry extends ExecutorChoice {
   id: string
   label?: string
   /** 前置步骤（含回边）的 `id`，按 `id` 码位序。 */

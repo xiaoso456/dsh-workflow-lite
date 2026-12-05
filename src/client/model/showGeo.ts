@@ -31,6 +31,9 @@ export const SHOW_GEO = {
   markW: 43,
   memoryLeft: 12,
   memoryW: 20,
+  /** 指定了执行者的小机器人也骑在上沿，固定在小云右边那一格（没有小云也不挪，同一列的上下对齐）。 */
+  executorLeft: 36,
+  executorW: 20,
   /** 「微停」的团子骑在右下角：一半在卡里、一半在卡外，垂下去多深、从右边往里多远起、多宽。 */
   pauseDrop: 8,
   pauseIn: 11,

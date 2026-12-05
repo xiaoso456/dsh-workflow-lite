@@ -335,12 +335,41 @@ describe('展示布局：停靠与标记', () => {
       memory: false,
       files: 1,
       pause: false,
+      executor: false,
     })
     expect(flowOnly.steps.find((s) => s.id === 'b')?.marks).toEqual({
       memory: true,
       files: 0,
       pause: false,
+      executor: false,
     })
+  })
+
+  it('由插件派出执行者的步骤上沿骑小机器人：执行方式派得出才标，上方的停靠条从它顶上再起', () => {
+    const reviewer: WorkflowNode = {
+      id: 'b',
+      type: 'wfNode',
+      position: { x: 0, y: 0 },
+      data: { prompt: 'b', preset: 'reviewer' },
+    }
+    const make = (mode: 'subagent' | 'team' | 'serial'): WorkflowDocument => ({
+      ...doc([step('a'), reviewer, resource('spec')], [edge('a', 'b'), edge('spec', 'b')]),
+      settings: { mode },
+    })
+    const on = layout(make('subagent'))
+    const off = layout(make('serial'))
+    const marks = (out: ShowLayout, id: string) => out.steps.find((s) => s.id === id)?.marks
+    expect(marks(on, 'b')?.executor).toBe(true)
+    expect(marks(layout(make('team')), 'b')?.executor).toBe(true)
+    expect(marks(off, 'b')?.executor).toBe(false)
+    expect(marks(on, 'a')?.executor).toBe(false)
+    // 读的资源停在 b 上方：有小机器人时离卡片多出它冒出上沿的高。
+    const gap = (out: ShowLayout): number => {
+      const b = out.steps.find((s) => s.id === 'b')!
+      const dock = out.docks.find((d) => d.node === 'spec')!
+      return b.y - (dock.y + dock.h)
+    }
+    expect(gap(on) - gap(off)).toBe(SHOW_GEO.markRise)
   })
 
   it('开了微停的步骤右下角骑团子：记号里标出来，下面留出团子垂下去的地方', () => {
@@ -355,6 +384,7 @@ describe('展示布局：停靠与标记', () => {
       memory: false,
       files: 0,
       pause: true,
+      executor: false,
     })
     expect(out.steps.find((s) => s.id === 'a')?.marks.pause).toBe(false)
 

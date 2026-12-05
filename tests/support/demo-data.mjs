@@ -8,12 +8,15 @@ import { createRepository } from '../../src/host/store/repository.ts'
 import { newFireId, TriggerStore } from '../../src/host/triggers/store.ts'
 import { addGlobalMemory } from '../../src/shared/presets.ts'
 import { rpc } from '../lib/web-session.mjs'
+import { MOCK_KEY_ENV } from './shots-env.mjs'
 
 export const DEMO_WORKFLOW = '触发器一览'
 export const EXPORT_DEMO_WORKFLOW = '触发器导出演示'
 const UPSTREAM = '夜间巡检'
 const RELEASE = '发版检查'
 const REVIEW = '代码评审'
+const EXECUTORS = '竞品调研'
+const THINK = 'mock-think'
 
 const memories = [
   ['ops-notes', 'workflow', '巡检检查清单', '先查服务健康度，再按严重程度汇总异常。'],
@@ -52,6 +55,53 @@ export const DEMO_AGENT_PRESETS = [
     '这一套的说明故意写得很长，用来看下拉里两行的项怎么截断：标准模式全部能力，外加更严格的审批、更详细的计划和更多的自检步骤，适合需要反复确认的长任务。',
   ],
 ]
+
+/**
+ * 演示另加的服务商：两个模型也接假模型（不发真实请求），一个分档思考、一个不分档，
+ * 步骤的执行者设置里才有模型可换、有思考强度可选。
+ */
+export function demoProviders(mockUrl) {
+  return `${THINK}:
+  displayName: Mock 分档
+  apiKeyEnv: ${MOCK_KEY_ENV}
+  api: openai-completions
+  baseURL: ${mockUrl}
+  models:
+    - id: mock-thinker
+      name: 深思（演示）
+      contextWindow: 100000
+      input: [text]
+      reasoningEfforts:
+        low: low
+        medium: medium
+        high: high
+    - id: mock-fast
+      name: 快写（演示）
+      contextWindow: 100000
+      input: [text]`
+}
+
+/** 「竞品调研」各步的执行者：预设、模型、思考强度各种搭配，最后一步跟随主 agent。 */
+const executors = {
+  'step-1': {
+    preset: 'data-analyst',
+    model: { provider: THINK, model: 'mock-thinker', effort: 'high' },
+  },
+  'step-2': { preset: 'doc-writer', model: { provider: THINK, model: 'mock-fast' } },
+  'step-3': { model: { provider: THINK, model: 'mock-thinker', effort: 'low' } },
+}
+
+function withExecutors(document) {
+  return {
+    ...document,
+    nodes: document.nodes.map((node) =>
+      executors[node.id] === undefined
+        ? node
+        : { ...node, data: { ...node.data, ...executors[node.id] } },
+    ),
+    settings: { ...document.settings, mode: 'subagent' },
+  }
+}
 
 const daily = (time, weekdays) => ({
   kind: 'schedule',
@@ -255,6 +305,7 @@ async function seedWorkflows(session) {
       ['研发', '发版'],
     ],
     [REVIEW, workflow(['读改动', '列问题', '写审查结论'], []), ['研发']],
+    [EXECUTORS, withExecutors(workflow(['收集资料', '写初稿', '审稿', '汇总'], [])), ['调研']],
     [
       DEMO_WORKFLOW,
       switchOn(workflow(['扫描改动', '跑检查', '写报告'], triggers), session.cwd),
@@ -281,6 +332,8 @@ async function seedRuns(dataDir, session, documents) {
     [RELEASE, 'waiting', '等待发版审批'],
     [REVIEW, 'cancelled', '取消重复的评审'],
     [REVIEW, 'pending', '检查下一批改动'],
+    [EXECUTORS, 'done', '调研上季度的竞品'],
+    [EXECUTORS, 'running', '调研本季度的竞品'],
     [DEMO_WORKFLOW, 'running', '检查今天的改动'],
   ]
   for (const [name, status, goal] of examples) {

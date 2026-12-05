@@ -308,9 +308,41 @@
 /* ── 右侧工具 ─────────────────────────────────────────────── */
 
 /*
- * 展示模式里改图的那组按钮（data-gone）：它是右边一组里最左那颗，挪出排版后贴在这一组左边、原处缩一点淡出、点不到；
+ * 改图的那颗药丸（ToolsPill）：展示模式里只剩末尾的「检查」。左边那段（.toolsBody）挪出排版、
+ * 贴在「检查」左边原处，朝「检查」滑一点淡出、点不到；药丸变窄由 useGlide 把底面从右往左收（贴右的 scaleX）。
+ * 切回编辑时那段回到排版里（位置不变），底面展开、按钮稍晚一点淡回来。
+ * 没有「检查」（空图）时整颗淡出（data-gone）：挪出排版后贴在这一组左边、原处缩一点淡出；
  * 右边一组靠右排，它让出来的位置不挤动别的。
  */
+.toolsSurface {
+  transform-origin: 100% 50%;
+}
+
+.toolsBody {
+  display: flex;
+  flex: none;
+  align-items: center;
+  transition:
+    opacity 200ms linear 90ms,
+    transform 300ms var(--wl-ease-out);
+}
+
+.toolsBody[data-folded="true"] {
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  /* 药丸左内边距 5px：右边缘正好落在「检查」左边，和在排版里时同一处。 */
+  right: calc(100% - 5px);
+  visibility: hidden;
+  opacity: 0;
+  transform: translateX(14px);
+  transition:
+    opacity 110ms linear,
+    transform 300ms var(--wl-ease-out),
+    visibility 0s 300ms;
+  pointer-events: none;
+}
+
 .tools {
   gap: 0;
   transform-origin: 100% 50%;
@@ -344,6 +376,8 @@
 @media (prefers-reduced-motion: reduce) {
   .tools,
   .tools[data-gone="true"],
+  .toolsBody,
+  .toolsBody[data-folded="true"],
   .right,
   .rowMeta,
   .rowActions,

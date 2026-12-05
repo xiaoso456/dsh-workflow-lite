@@ -43,8 +43,16 @@ export function useViewportRestore({
   const initialAppliedRef = useRef(initialAppliedKey)
   const mountOwner = useRef(owner)
   const appliedOnce = useRef(false)
+  /**
+   * 已经摆好的那一份（图 + 视口记忆的名字）。挂上后 `flow`、`fitDoc` 会换一次引用，效果再跑一遍：
+   * 同一份图摆好了就不再摆——再摆会拿记住的视口盖掉刚给的首帧视口（从展示切回编辑并定位时就是那样）。
+   */
+  const placedKey = useRef<string | null>(null)
 
   useEffect(() => {
+    const key = `${owner}
+${viewKey ?? ''}`
+    if (placedKey.current === key) return
     const isMountOwner = !appliedOnce.current && mountOwner.current === owner
     appliedOnce.current = true
     const explicitInitial = isMountOwner ? (initialViewportRef.current ?? null) : null
@@ -57,6 +65,7 @@ export function useViewportRestore({
     /** 这一份图真的就绪了：视口写进去了、卡片量完了、连线也画出来了。这时才让画布露面、才撤幕布。 */
     const ready = (): void => {
       if (!live) return
+      placedKey.current = key
       setPlacedOn(owner)
       settled.current?.()
     }

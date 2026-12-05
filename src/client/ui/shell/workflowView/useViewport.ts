@@ -6,7 +6,8 @@
 
 import type { useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useRef } from 'react'
-import { afterPaint, revealNode } from '../../../app/reveal.ts'
+import type { Viewport } from '../../../../shared/types.ts'
+import { afterPaint, centeredViewport, revealNode } from '../../../app/reveal.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
 import { findNode } from '../../../model/editor.ts'
 import { NODE_H, NODE_W, tidy } from '../../../model/layout.ts'
@@ -23,6 +24,8 @@ export interface ViewportInput {
   wf: Workflow
   narrow: boolean
   inspectorW: number
+  /** 编辑模式里步骤库占掉的左边距（见 useSidePanels）。 */
+  editLeft: number
   /** 当前的图（异步排版回来时据此判断图是不是已经变了）。 */
   docRef: React.MutableRefObject<Workflow['state']['doc']>
 }
@@ -36,12 +39,14 @@ export function useViewport({
   wf,
   narrow,
   inspectorW,
+  editLeft,
   docRef,
 }: ViewportInput): {
   focusCanvas(): void
   fitAll(options?: { duration?: number; auto?: boolean }): void
   fitSoon(): void
   locate(nodeId: string): void
+  landOn(nodeId: string): Viewport | null
   relayout(): void
 } {
   const { fitDoc, sizeOf } = useCanvasGeometry()
@@ -70,29 +75,54 @@ export function useViewport({
   /** 由「定位」选中的步骤：它已经被摆到可见区中间了。 */
   const revealed = useRef<string | null>(null)
 
-  const locate = useCallback(
-    (nodeId: string): void => {
+  /**
+   * 定位到这一步时画布中心与缩放：把步骤放到"没被浮层盖住的那块"的正中间（选中之后右边会多出属性面板）。
+   * 选中它（交给 `revealed`，下面那条「挪出来」就不再叠一次）。
+   */
+  const target = useCallback(
+    (nodeId: string): { x: number; y: number; zoom: number } | null => {
       const doc = state.doc
-      if (doc === null) return
+      if (doc === null) return null
       const node = findNode(doc, nodeId)
-      if (node === undefined) return
+      if (node === undefined) return null
       revealed.current = node.id
       wf.select({ kind: 'node', id: node.id })
-      // 把步骤放到"没被浮层盖住的那块"的正中间（选中之后右边会多出属性面板）。
-      const left = insetsRef.current.left
       const right = narrow ? 0 : inspectorW + GAP
       const zoom = Math.max(flow.getZoom(), 0.9)
-      const shift = (right - left) / 2 / zoom
+      const shift = (right - editLeft) / 2 / zoom
+      return {
+        x: node.position.x + NODE_W / 2 + shift,
+        y: node.position.y + NODE_H / 2,
+        zoom,
+      }
+    },
+    [state.doc, wf, flow, narrow, inspectorW, editLeft],
+  )
+
+  const locate = useCallback(
+    (nodeId: string): void => {
+      const spot = target(nodeId)
+      if (spot === null) return
       // 选中、开右栏那一帧画完再滑（见 afterPaint）。
       afterPaint(() => {
         expectCanvasMove()
-        void flow.setCenter(node.position.x + NODE_W / 2 + shift, node.position.y + NODE_H / 2, {
-          zoom,
-          duration: 360,
-        })
+        void flow.setCenter(spot.x, spot.y, { zoom: spot.zoom, duration: 360 })
       })
     },
-    [state.doc, wf, flow, narrow, inspectorW],
+    [target, flow],
+  )
+
+  /**
+   * 从展示模式切回编辑并定位：选中这一步，回编辑画布切回来时该落在的视口（交给模式切换当首帧视口，
+   * 卡片从展示里的位置直接飞到定位好的地方，不先落回原处再滑一段）。
+   */
+  const landOn = useCallback(
+    (nodeId: string): Viewport | null => {
+      const root = rootRef.current
+      const spot = target(nodeId)
+      return spot === null || root === null ? null : centeredViewport(spot, root)
+    },
+    [target],
   )
 
   /*
@@ -135,5 +165,5 @@ export function useViewport({
       fitSoon()
     })
   }, [state.doc, analysis, wf, fitSoon, sizeOf])
-  return { focusCanvas, fitAll, fitSoon, locate, relayout }
+  return { focusCanvas, fitAll, fitSoon, locate, landOn, relayout }
 }

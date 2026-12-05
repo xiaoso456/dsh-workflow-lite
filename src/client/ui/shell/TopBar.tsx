@@ -17,6 +17,7 @@ import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { isDirty } from '../../model/editor.ts'
 import { Issues } from '../chrome/Issues.tsx'
+import { ToolsPill } from '../chrome/ToolsPill.tsx'
 import css from '../chrome/topbar.module.css'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -245,11 +246,18 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           data-busy={loading || undefined}
           {...(loading ? { inert: '' } : {})}
         >
-          <div
-            className={cx(ui.panel, css.pill, css.tools)}
-            data-gone={showing}
-            aria-hidden={showing}
-            {...(showing ? { inert: '' } : {})}
+          <ToolsPill
+            showing={showing}
+            issues={
+              // 空图的"没有步骤"不必亮红：画布中间的空态已经在说这件事。
+              view.doc !== null && view.doc.nodes.length > 0 ? (
+                <Issues
+                  t={t}
+                  problems={withHostProblems(view.problems, props.hostProblems)}
+                  onLocate={props.onLocate}
+                />
+              ) : null
+            }
           >
             <button
               type="button"
@@ -320,18 +328,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             >
               <Icon name="sliders" size={16} />
             </button>
-            {/* 空图的"没有步骤"不必亮红：画布中间的空态已经在说这件事。 */}
-            {view.doc !== null && view.doc.nodes.length > 0 && (
-              <>
-                <span className={ui.divider} />
-                <Issues
-                  t={t}
-                  problems={withHostProblems(view.problems, props.hostProblems)}
-                  onLocate={props.onLocate}
-                />
-              </>
-            )}
-          </div>
+          </ToolsPill>
 
           <Launch
             t={t}
