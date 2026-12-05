@@ -12,7 +12,7 @@ import { RUN_STAT_MAX, type RunLinesRequest } from '../../shared/wire/run.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { deriveDocument, shownSteps } from '../deriveGraph.ts'
 import type { FollowIndex } from '../followTasks.ts'
-import { listProjectionSlugs, projectionSlug } from '../projections.ts'
+import { listProjectionSlugs, projectionSlug, readProjection } from '../projections.ts'
 import {
   readDerivedDir,
   readDerivedFile,
@@ -395,8 +395,12 @@ export async function dispatchRun(
 }
 
 /**
- * 按投影把派生实例建回来（`run/list` 用）：只挑「有投影、还没有内存实例」的任务，
- * 串行 `ensureDerived`（viewer 身份：不写投影、不认领会话），单个失败只跳过。
+ * 按投影把派生实例建回来（`run/list` 用）：**只用投影的 document 建实例**——不读会话、不重算、
+ * 不写投影、不认领会话。
+ *
+ * - 不读会话：旧投影（无 `version`）按「打开列表的会话」重算会把图算错（少/多步骤），也慢（R1/R4）。
+ * - 不认领：`owner: true` 的 `claimSession` 会让「暂停」停掉打开列表的用户会话（R2）。
+ * - 新旧文件名都试：归档任务的旧投影用 basename 命名，只按新 slug 匹配会全部跳过（R6）。
  */
 async function restoreDerived(deps: RpcDeps, session: string | undefined): Promise<void> {
   if (session === undefined) return
@@ -409,14 +413,31 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
     return
   }
   for (const task of index.tasks) {
-    if (!slugs.has(projectionSlug(task.fact.taskRef))) continue
     if (deps.derived.documentOf(task.name) !== undefined) continue
+    const ref = task.fact.taskRef
+    const legacy = ref.split('/').at(-1) ?? ref
+    if (!slugs.has(projectionSlug(ref)) && !slugs.has(legacy)) continue
     try {
-      // 串行：几十个任务并发读会话会拖垮宿主（之前 475 个并发直接 OOM 过）。
-      // owner：实例归属当前会话（`run/list` 按它过滤）；write: false：不写投影（viewer 不覆盖历史）。
-      await ensureDerived(deps, task.fact, session, { owner: true, write: false })
+      const projection = await readProjection(deps.dataDir(), ref)
+      if (projection === null) continue
+      // 投影文件名不含工作区身份：同名任务（如各工作区的 `00-bootstrap-guidelines`）会共用一份。
+      // 用投影里记的 `repoRoot` 校验，别把别的工作区的图恢复成这个任务的实例（R5）。
+      if (projection.task.repoRoot !== task.fact.repoRoot) continue
+      deps.derived.ensure({
+        workflow: task.name,
+        document: projection.document,
+        // 归属用**投影记录的 owner 会话**：`follow/control` 的暂停按 `sessionOf` 停会话，
+        // 设成「打开列表的会话」会让暂停停错人（R2）。旧投影没有 `session` 才回退当前会话。
+        session: projection.session ?? session,
+        cwd: task.fact.repoRoot,
+      })
+      // 有步骤（新投影）就按它推状态与时间；旧投影的 `steps` 是空的，只保留图。
+      if (projection.steps.length > 0) {
+        const patch = followPatch({ steps: projection.steps }, task.fact, null, true)
+        if (patch !== null) deps.derived.apply(task.name, patch)
+      }
     } catch {
-      // 任务已删 / 会话读不到：跳过它，别让整个列表失败。
+      // 任务已删 / 投影读不出：跳过它，别让整个列表失败。
     }
   }
 }

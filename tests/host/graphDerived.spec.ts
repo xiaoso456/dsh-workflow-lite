@@ -447,6 +447,206 @@ describe('graph/load', () => {
     }
   })
 
+  it('恢复实例归属投影记录的 owner 会话，不是打开列表的会话（R2）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-owner-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+          session: 'owner-a',
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 'viewer' })
+      // 归属是 owner：`follow/control` 的暂停按 `sessionOf` 停会话，停错人就是事故。
+      expect(fresh.sessionOf(task.name)).toBe('owner-a')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('恢复时按投影记的 repoRoot 校验：别的工作区同名任务不恢复（R5）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-repo-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          // 投影来自**别的工作区**（repoRoot 不同）。
+          task: { ...task.fact, repoRoot: '/another/workspace' },
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(fresh.documentOf(task.name)).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('恢复失败只跳过那一个：坏投影 / 幽灵任务不影响其他行（R3）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-skip-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      // 好投影（本任务）。
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '1.0',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.0', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      // 坏投影（JSON 解析失败）与幽灵（index 里没有的任务）。
+      await writeFile(join(dir, 'projections', 'broken.json'), '{ not json')
+      await writeFile(
+        join(dir, 'projections', 'ghost.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: { nodes: [], edges: [] },
+          savedAt: '',
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      // 好投影照常恢复，坏的不抛错。
+      expect(fresh.documentOf(task.name)?.nodes.map((node) => node.id)).toEqual(['1.0'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('run/list 恢复旧投影时用它的 document，不按打开会话重算（R1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-stale-'))
+    try {
+      const task = followTask()
+      // 旧投影：没有 version，document 里有 2 步（历史图）。
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '1.0',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.0', prompt: '' },
+              },
+              {
+                id: '1.1',
+                type: 'step',
+                position: { x: 0, y: 100 },
+                data: { label: '1.1', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', {
+        session: 'other',
+      })
+      expect(listed.ok).toBe(true)
+      // 恢复出的实例用投影的 document（不是「打开会话」重算出来的 phase 单步）。
+      const doc = fresh.documentOf(task.name)
+      expect(doc?.nodes.map((node) => node.id)).toEqual(['1.0', '1.1'])
+      // 投影文件也没被改写（没有 version）。
+      const after = JSON.parse(await readFile(join(dir, 'projections', '12-01-demo.json'), 'utf8'))
+      expect(after.version).toBeUndefined()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('run/list 恢复归档任务的旧命名投影（basename，R6）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-legacy-'))
+    try {
+      // 任务的 taskRef 是**归档路径**（新 slug 会是 `archive-2026-12-12-01-demo`），
+      // 投影文件却叫旧 basename `12-01-demo.json`。
+      const base = followTask()
+      const task: FollowTask = {
+        ...base,
+        fact: { ...base.fact, taskRef: '.specrune/tasks/archive/2026-12/12-01-demo' },
+      }
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 归档任务的投影用的是旧 basename 文件名（不是 archive-... 新 slug）。
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '2.1',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '2.1', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      expect(fresh.documentOf(task.name)?.nodes.map((node) => node.id)).toEqual(['2.1'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('旧投影（版本不符）：graph/load 用它的 document 显示，不重算、不覆盖（R1-1）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-stale-proj-'))
     try {

@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowTask } from '../../src/host/followTasks.ts'
 import {
+  listProjectionSlugs,
   PROJECTION_VERSION,
   projectionPath,
   projectionSlug,
@@ -131,6 +132,15 @@ describe('projections', () => {
     expect(read).not.toBeNull()
     expect(read?.document).toEqual(value.document)
     expect(read?.steps).toEqual([])
+  })
+
+  it('listProjectionSlugs：列出有投影的任务 slug（没有目录回空集）', async () => {
+    expect(await listProjectionSlugs(dataDir)).toEqual(new Set())
+    const value = projection()
+    await saveProjection(dataDir, value)
+    expect(await listProjectionSlugs(dataDir)).toEqual(
+      new Set([projectionSlug(value.task.taskRef)]),
+    )
   })
 
   it('新格式：saveProjection 写 version 2，读回 steps/document 正常（需求 1）', async () => {
