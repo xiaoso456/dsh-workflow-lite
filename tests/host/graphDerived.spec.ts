@@ -525,7 +525,7 @@ describe('graph/load', () => {
     }
   })
 
-  it('owner 经真实 ensureDerived 跟随后（图没变）restored 也被清掉（R12）', async () => {
+  it('claimSession（图没变时 ensureDerived 只走这条）清掉 restored（R12）', async () => {
     const task = followTask()
     const document = deriveDocument({ task: task.fact, steps: task.steps })
     // 恢复出的旧实例（无主、标 restored）。
@@ -535,6 +535,26 @@ describe('graph/load', () => {
     derived.claimSession(task.name, 'owner-a')
     expect(derived.sessionOf(task.name)).toBe('owner-a')
     expect(derived.restoredOf(task.name)).toBe(false)
+  })
+
+  it('run/latest 建实例时记下打开图的会话：暂停不回退请求里的会话（R13）', async () => {
+    const deps = makeDeps()
+    const loaded = await dispatchRun(deps, 'run/latest', {
+      workflow: '演示任务',
+      session: 'viewer',
+      targets: [],
+    })
+    expect(loaded.ok).toBe(true)
+    // 归属是打开图的会话（不是无主实例）。
+    expect(deps.derived.sessionOf('演示任务')).toBe('viewer')
+    // 用别的会话请求暂停：要停 viewer（归属），不能回退成请求里的 other。
+    const paused = await dispatchFollow(deps, 'follow/control', {
+      workflow: '演示任务',
+      action: 'pause',
+      session: 'other',
+    })
+    expect(paused.ok).toBe(true)
+    expect((deps.sessions as unknown as { stops: string[] }).stops).toEqual(['viewer'])
   })
 
   it('run/list 的恢复有节流：连续调用只扫一次任务索引（R14）', async () => {
