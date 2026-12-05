@@ -231,6 +231,18 @@ describe('编译：DSH 口径交代插件派发，通用口径一字不提', () 
     expect(fresh).not.toContain('按这个名字发')
   })
 
+  it('有插件派发的步骤时，执行方式第一次点名 `subagent` 处就说明例外', () => {
+    expect(planFor(graph('subagent'))).toContain(
+      '（`subagent` 工具，下面「插件派发」里列的步骤除外）',
+    )
+    expect(planFor(graph('team'))).toContain(
+      '用 `subagent` 给每个步骤建一名队员（下面「插件派发」里列的步骤除外）',
+    )
+    expect(planFor(graph('team', {}))).not.toContain('插件派发」里列的步骤除外')
+    const skill = { bundled: new Set<string>(), needs: [], absolute: [] }
+    expect(planFor(graph('team'), { skill })).not.toContain('插件派发」里列的步骤除外')
+  })
+
   it('整卷版不写插件派发（不建实例、不写任务描述文件）', () => {
     const facts: PlanFacts = {
       name: 'exec',

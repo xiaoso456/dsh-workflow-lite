@@ -80,20 +80,23 @@ export function executionSection(facts: PlanFacts, ctx: RenderContext, inline: b
   const mode = facts.document.settings?.mode ?? 'auto'
   const reuse = facts.document.settings?.reuse ?? 'auto'
   const leader = mode === 'subagent' || mode === 'team'
-  const lines = [PLAN_SECTIONS.execution, `- **执行方式**：${ctx.dialect.mode[mode]}`]
-  // 复用只在同一个步骤之间（自动时不写，串行没有执行者也不写）。
-  if (mode !== 'serial' && reuse !== 'auto') {
-    lines.push(`- **复用执行者**：${ctx.dialect.reuse[reuse]}`)
-  }
-  lines.push(`- ${leader ? LEADER_ROLE : ONE_AT_A_TIME}`, `- ${DISPATCH_RULE}`)
   // 设了执行设置的步骤由插件派发（只在派得出执行者的执行方式下，且只有 DSH 口径有插件）。
   const dispatched =
-    leader && !inline
+    leader && !inline && ctx.dialect.dispatch !== null
       ? stepOrder(ctx).filter((id) => {
           const node = ctx.nodes.get(id)
           return node !== undefined && hasExecutor(node.data)
         })
       : []
+  const lines = [
+    PLAN_SECTIONS.execution,
+    `- **执行方式**：${ctx.dialect.mode(mode, dispatched.length > 0)}`,
+  ]
+  // 复用只在同一个步骤之间（自动时不写，串行没有执行者也不写）。
+  if (mode !== 'serial' && reuse !== 'auto') {
+    lines.push(`- **复用执行者**：${ctx.dialect.reuse[reuse]}`)
+  }
+  lines.push(`- ${leader ? LEADER_ROLE : ONE_AT_A_TIME}`, `- ${DISPATCH_RULE}`)
   const [first] = dispatched
   if (first !== undefined && ctx.dialect.dispatch !== null) {
     // 例子挑一个有上游的步骤（交接内容才有东西可写）；都没有上游就用第一个、不写交接内容。

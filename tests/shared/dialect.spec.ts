@@ -124,13 +124,14 @@ describe('通用口径：导出成 skill 时不点名任何 DSH 工具、插件�
 
   it('两套口径各自写全了所有设置（不共用 DSH 工具名）', () => {
     for (const mode of MODES) {
-      for (const term of DSH_ONLY_TERMS) expect(PORTABLE_DIALECT.mode[mode]).not.toContain(term)
+      for (const term of DSH_ONLY_TERMS)
+        expect(PORTABLE_DIALECT.mode(mode, false)).not.toContain(term)
     }
     // DSH 的 Agent Team 用普通子代理当队员，另有共享任务板；早就没有专门建队员的工具了。
-    expect(DSH_DIALECT.mode.team).toContain('`subagent`')
-    expect(DSH_DIALECT.mode.team).toContain('team_task_')
-    expect(DSH_DIALECT.mode.team).not.toContain('spawn_teammate')
-    expect(PORTABLE_DIALECT.mode.team).not.toBe(DSH_DIALECT.mode.team)
+    expect(DSH_DIALECT.mode('team', false)).toContain('`subagent`')
+    expect(DSH_DIALECT.mode('team', false)).toContain('team_task_')
+    expect(DSH_DIALECT.mode('team', false)).not.toContain('spawn_teammate')
+    expect(PORTABLE_DIALECT.mode('team', false)).not.toBe(DSH_DIALECT.mode('team', false))
   })
 
   it('DSH 口径的复用说清用哪些工具：按步骤起名、按名字发消息、记不清就查（命名规则由工具自己交代）', () => {

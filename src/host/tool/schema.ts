@@ -339,12 +339,11 @@ export const PARAMETERS = {
   message: {
     type: 'string',
     description:
-      'dispatch：交接内容——上游这一次的执行结果、线上附的交接说明、这一轮要交代的事；插件把它和任务描述路径、汇报要求一起发给新建的子代理。',
+      'dispatch：交接内容（上游这一次的结果、交接说明、这一轮的交代）；没有就不给。任务描述路径和汇报要求插件会带上。',
   },
   agent_name: {
     type: 'string',
-    description:
-      'dispatch：子代理的名字（小写字母、数字、连字符，字母开头，最长 32）；缺省由插件按步骤 id 和实例起。',
+    description: 'dispatch：子代理名字，一般不给（插件按步骤和实例起）。',
   },
   note: {
     type: 'string',

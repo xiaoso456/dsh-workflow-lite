@@ -91,8 +91,11 @@ function recorderLine(lead: string, tail: string, solo: boolean | undefined): st
 
 export interface Dialect {
   id: 'dsh' | 'portable'
-  /** 「怎么执行」的执行方式。 */
-  mode: Record<ExecutionMode, string>
+  /**
+   * 「怎么执行」的执行方式。`dispatched` = 图里有由插件派发的步骤（只有 DSH 口径会有）：
+   * 在第一次点名派子代理的工具处就说明这些步骤例外，不等读到「插件派发」那条才改口。
+   */
+  mode: (mode: ExecutionMode, dispatched: boolean) => string
   /** 「怎么执行」的复用执行者（`auto` 不写）。 */
   reuse: Record<Exclude<ReusePolicy, 'auto'>, string>
   /** 「开始之前」：把这次执行设成要完成的目标（设置里「设定目标」开着时）。 */
@@ -267,15 +270,23 @@ export function dshDispatchLine(facts: DispatchFacts): string {
   ].join('')
 }
 
-export const DSH_DIALECT: Dialect = {
-  id: 'dsh',
-  mode: {
+/** 插件派发的步骤不走 `subagent`（见 {@link dshDispatchLine}）。 */
+const DISPATCHED_EXCEPT = '下面「插件派发」里列的步骤除外'
+
+/** DSH 口径的执行方式；`except` 是插在 `subagent` 后面的例外说明（没有插件派发的步骤时为空）。 */
+function dshModes(except: string): Record<ExecutionMode, string> {
+  return {
     auto: '不限定——你可以派子代理、可以用 workflow 工具编排、也可以自己直接做。',
     serial:
       '串行。由你本人按批次顺序一次做一个步骤，不派子代理、不建团队；同一批次也逐个做完再做下一个。',
-    subagent: `主 agent + 子代理。你是 leader，不亲自做步骤的活：每个步骤交给一个子代理（\`subagent\` 工具），prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容；等结果回来、核对产出，再推进。同一批次里互不依赖的步骤可以一起派。选分支、推进循环、最后汇报都由你负责。${DSH_MODE_FALLBACK}`,
-    team: `Agent Team。用户为这张工作流指定了 Agent Team，你是 Team Lead，队员就是子代理：用 \`subagent\` 给每个步骤建一名队员，prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容，要求它做完把结论、判定和产出路径报给你；每派一个步骤，在共享任务板上登记一条任务并指派给对应的队员。用 \`wait_agent\` 等回报，核对产出再推进。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。看不到 \`team_task_create\` 这些任务板工具，说明这个会话没开「使用智能体团队」：先告诉用户可以在模型菜单里打开，这次改成主 agent + 子代理的方式执行；连 \`subagent\` 也不可用时，先告诉用户，再改成你本人逐个执行。`,
-  },
+    subagent: `主 agent + 子代理。你是 leader，不亲自做步骤的活：每个步骤交给一个子代理（\`subagent\` 工具${except ? `，${except}` : ''}），prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容；等结果回来、核对产出，再推进。同一批次里互不依赖的步骤可以一起派。选分支、推进循环、最后汇报都由你负责。${DSH_MODE_FALLBACK}`,
+    team: `Agent Team。用户为这张工作流指定了 Agent Team，你是 Team Lead，队员就是子代理：用 \`subagent\` 给每个步骤建一名队员${except ? `（${except}）` : ''}，prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容，要求它做完把结论、判定和产出路径报给你；每派一个步骤，在共享任务板上登记一条任务并指派给对应的队员。用 \`wait_agent\` 等回报，核对产出再推进。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。看不到 \`team_task_create\` 这些任务板工具，说明这个会话没开「使用智能体团队」：先告诉用户可以在模型菜单里打开，这次改成主 agent + 子代理的方式执行；连 \`subagent\` 也不可用时，先告诉用户，再改成你本人逐个执行。`,
+  }
+}
+
+export const DSH_DIALECT: Dialect = {
+  id: 'dsh',
+  mode: (mode, dispatched) => dshModes(dispatched ? DISPATCHED_EXCEPT : '')[mode],
   reuse: {
     reuse:
       '优先复用。把步骤交给子代理或队员时，新建就用 `name` 按步骤起名（如 `step-scan`）；同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次做它的那一个——用 `send_message` 按名字把这一轮的任务和交接内容发给它，它带着之前的上下文接着做，名字记不清就用 `list_agents` 查；只有第一次执行才新建。不同步骤不共用执行者。上次那个已经不在、或工具不支持继续对话时，再新建一个。',
@@ -355,14 +366,17 @@ function yamlKey(id: string): string {
   return /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/u.test(id) ? id : JSON.stringify(id)
 }
 
+/** 通用口径的执行方式（没有插件派发）。 */
+const PORTABLE_MODES: Record<ExecutionMode, string> = {
+  auto: '不限定——你可以自己逐个做，也可以把步骤交给子代理或其他 agent 去做（如果你的环境支持）。',
+  serial: dshModes('').serial,
+  subagent: `主 agent + 子代理。你是 leader，不亲自做步骤的活：每个步骤交给一个子代理（用你的环境里派子代理、子任务的方式），交代时写明它的任务描述路径、产出路径、产出要求与交接内容；等结果回来、核对产出，再推进。同一批次里互不依赖的步骤可以一起派。选分支、推进循环、最后汇报都由你负责。${PORTABLE_MODE_FALLBACK}`,
+  team: `Agent 团队。你是负责人：给每个步骤安排一名队员（用你的环境里建队员、发消息、等回报的方式），派活时附上交接内容，要求队员做完把结论、判定和产出路径报给你。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。${PORTABLE_MODE_FALLBACK}`,
+}
+
 export const PORTABLE_DIALECT: Dialect = {
   id: 'portable',
-  mode: {
-    auto: '不限定——你可以自己逐个做，也可以把步骤交给子代理或其他 agent 去做（如果你的环境支持）。',
-    serial: DSH_DIALECT.mode.serial,
-    subagent: `主 agent + 子代理。你是 leader，不亲自做步骤的活：每个步骤交给一个子代理（用你的环境里派子代理、子任务的方式），交代时写明它的任务描述路径、产出路径、产出要求与交接内容；等结果回来、核对产出，再推进。同一批次里互不依赖的步骤可以一起派。选分支、推进循环、最后汇报都由你负责。${PORTABLE_MODE_FALLBACK}`,
-    team: `Agent 团队。你是负责人：给每个步骤安排一名队员（用你的环境里建队员、发消息、等回报的方式），派活时附上交接内容，要求队员做完把结论、判定和产出路径报给你。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。${PORTABLE_MODE_FALLBACK}`,
-  },
+  mode: (mode) => PORTABLE_MODES[mode],
   reuse: {
     reuse:
       '优先复用。把步骤交给子代理或队员时，同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次做它的那一个——把这一轮的任务和交接内容发给它，它带着之前的上下文接着做；只有第一次执行才新建。不同步骤不共用执行者。上次那个已经不在、或你的环境不支持接着对话时，再新建一个。',
