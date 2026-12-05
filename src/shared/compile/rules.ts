@@ -196,7 +196,7 @@ function skillPathItems(ctx: RenderContext, runState: boolean): string[] {
     ? ''
     : `派给子代理或队员时，先把 ${code(SKILL_VAR)} 换成绝对路径再交出去——他们看不到这个目录。`
   return [
-    `- **${code(SKILL_VAR)}**：这个 skill 的目录（SKILL.md 所在的那一层，加载 skill 时给出的路径）。各步骤的任务描述、附带的资料${hasMemory(ctx) ? '、skill 和记忆' : '和 skill'}都写成 ${code(`${SKILL_VAR}/…`)}。${handOut}`,
+    `- **${code(SKILL_VAR)}**：这个 skill 的目录（SKILL.md 所在的那一层，加载 skill 时给出的路径）。各步骤的任务描述、附带的资料${hasMemory(ctx) ? '、skill 和记忆' : '和 skill '}都写成 ${code(`${SKILL_VAR}/…`)}。${handOut}`,
     ...(usesInstance
       ? [
           `- **${code(INSTANCE_VAR)}**：这次执行的编号。开始执行时取当前时间（${code('YYYYMMDD-HHmmss')}），路径里的 ${code(INSTANCE_VAR)} 都换成它，整次执行用同一个${resumed}。`,
