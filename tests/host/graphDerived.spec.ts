@@ -972,10 +972,14 @@ describe('graph/load', () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-times-'))
     try {
       const base = followTask()
+      // 任务的 `taskDir` 用 basename `12-01-demo`：`matchesTaskRef` 靠目录名认出「会话里做过这个任务」，
+      // 随机临时目录名匹配不上（跨任务的 R1-1 守卫会因此拒绝）。
+      const scopedDir = join(dir, '12-01-demo')
+      await mkdir(scopedDir, { recursive: true })
       // 历史实例：任务已完成（全部步骤 done，每步一段区间）。
       const task: FollowTask = {
         ...base,
-        fact: { ...base.fact, status: 'completed', phase: 'finish' },
+        fact: { ...base.fact, taskDir: scopedDir, status: 'completed', phase: 'finish' },
       }
       index = { tasks: [task], byName: new Map([[task.name, task]]) }
       // 旧投影：没有 version（`readProjection` 标 `stale`），steps 只有 id / title、**没有 at**。
@@ -1028,6 +1032,76 @@ describe('graph/load', () => {
       expect(spans.steps.get('2.1')).toEqual([
         { from: at, to: at + 600_000, status: 'done', round: 1 },
       ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('旧投影恢复：会话里只有别的任务的事件时，不把它的步骤时间贴上来（R1-1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-other-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      // 旧投影：v 缺失、steps 3 个、无 at。
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [
+            { id: '1.1', via: 'main' },
+            { id: '2.1', via: 'main' },
+          ],
+          document: {
+            nodes: [
+              {
+                id: '1.1',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.1', prompt: '' },
+              },
+              {
+                id: '2.1',
+                type: 'step',
+                position: { x: 0, y: 100 },
+                data: { label: '2.1', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      // 会话里只有**另一个任务**的 create/start 与 --step（没有任何本任务的命令）。
+      const call = (command: string, time: number): unknown => ({
+        type: 'tool/call',
+        time,
+        data: { name: 'bash', arguments: JSON.stringify({ command }) },
+      })
+      const base = 1_800_000_000_000
+      const deps = {
+        ...makeDeps({ dataDir: () => dir }),
+        sessionQuery: () => ({
+          readSession: async () => [
+            call('specrune task create "另一个任务" --slug 12-02-other', base),
+            call('specrune task start 12-02-other', base + 1_000),
+            call('specrune context --mode phase --step 1.1', base + 60_000),
+            call('specrune context --mode phase --step 2.1', base + 120_000),
+          ],
+          traceSession: async () => ({ descendants: [] }),
+        }),
+      }
+      const fresh = new DerivedRuns()
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      // 认不出本任务 → 不贴时间（回退 now），不是别的任务的 1 分钟跨度。
+      const view = fresh.view(derivedId(task.name))
+      if (view === undefined || view.state === null) throw new Error('实例应该在')
+      const node = view.state.nodes['1.1']
+      expect(node?.status).toBeDefined()
+      // `apply` 回退 now：不是那个任务的 base+60s。
+      expect(Date.parse(node?.finishedAt ?? '')).not.toBe(base + 60_000)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

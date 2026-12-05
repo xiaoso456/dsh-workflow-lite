@@ -468,8 +468,9 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
           deps.sessionQuery?.(),
           session,
           task.fact.taskDir,
-          // 只看主会话：恢复不为几十个子代理会话再读一遍（时间只需主会话的 `--step` / 命令）。
-          { skipChildren: true },
+          // 只看主会话（不为几十个子代理会话再读一遍）；且**只信本任务的记录**：
+          // 会话里认不出这个任务时返回空，别把别的任务的步骤时间贴到历史实例上（R1-1）。
+          { skipChildren: true, requireScoped: true },
         )
         if (triggered.length > 0) {
           const atById = new Map(triggered.map((step) => [step.id, step.at]))

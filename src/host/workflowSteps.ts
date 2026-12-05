@@ -674,11 +674,15 @@ export async function readTriggeredSteps(
   query: SessionQueryLike | undefined,
   sessionId: string | undefined,
   taskDir?: string,
-  options: { skipChildren?: boolean; maxAgeMs?: number } = {},
+  options: { skipChildren?: boolean; maxAgeMs?: number; requireScoped?: boolean } = {},
 ): Promise<TriggeredStep[]> {
   if (query === undefined || sessionId === undefined || sessionId === '') return []
   const main = await readSessionLog(query, sessionId, taskDir, options.maxAgeMs)
   if (main === null) return []
+  // 会话里没有**本任务**的 create / start 时，`hasTaskCommand` 为假，下面的边界会回退到整段会话——
+  // 那会把**别的任务**的 `--step` 时间当成本任务的（历史实例显示别的任务的耗时）。
+  // 调用方要「只信本任务的记录」时传 `requireScoped`：认不出就返回空。
+  if (options.requireScoped === true && !hasTaskCommand(main, taskDir)) return []
   const since = main.boundary < 0 ? null : eventTime(main.events[main.boundary])
   const steps = mainStepsFrom(main, since, taskDir)
   // 文件写入 / 技能 / add-context：agent 做事时必然留下的痕迹（不依赖 --step）。
