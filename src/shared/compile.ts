@@ -128,7 +128,7 @@ function renderPlan(
     overviewSection(facts, ctx, inline),
     runSection(facts, ctx, inline),
     beforeSection(facts, ctx, options),
-    executionSection(facts, ctx),
+    executionSection(facts, ctx, inline),
     conventionsSection(ctx, inline, options),
     flowSection(facts, ctx, inline, options),
     resourcesSection(ctx, inline),

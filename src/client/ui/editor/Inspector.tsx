@@ -231,7 +231,14 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
           }}
         />
 
-        <RunSettingsField t={t} id={node.id} data={node.data} onEdit={onEdit} />
+        <RunSettingsField
+          t={t}
+          id={node.id}
+          data={node.data}
+          mode={doc.settings?.mode}
+          host={props.host}
+          onEdit={onEdit}
+        />
 
         <StepResourcesField
           t={t}

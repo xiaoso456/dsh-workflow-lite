@@ -8,6 +8,7 @@
  */
 
 import type { ConnectionRpcResult } from '@deepseek-ai/dsh-client-connection'
+import type { ExecutorSupport } from '../../shared/wire/host.ts'
 import type { SkillViewer } from '../hostFs.ts'
 import type { LiveValues, SettingsPort } from '../pluginConfig.ts'
 import type { RunService } from '../runs/service.ts'
@@ -28,6 +29,8 @@ export interface RpcDeps {
   triggers: TriggerService
   /** 进会话：能选的预设与模型、给新建的会话装模型（`host/agents`、`host/prepareSession`）。 */
   sessions: SessionPort
+  /** 插件能不能建执行者、能不能指定预设与模型（随 `host/agents` 一起回）；没给就不回这一项。 */
+  executors?: () => ExecutorSupport
   /** 看 DSH 的 skill（选 Skill、预览 SKILL.md 用）；没给就当没装 skill 服务。 */
   skills?: SkillViewer
   /** 「设置」页：DSH 的设置服务（不在时回 `undefined`，页面只读）与活配置的现值。 */

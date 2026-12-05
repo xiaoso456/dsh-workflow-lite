@@ -7,13 +7,14 @@
  * @module @xiaoso/dsh-workflow-lite/shared/compile/rules
  */
 
+import { hasExecutor } from '../executor.ts'
 import { MEMORY_SKILL_FILE, PLAN_SECTIONS } from '../limits.ts'
 import { isAbsoluteRoot, resolveItemPath } from '../outputPaths.ts'
 import { hasInstanceVar, INSTANCE_VAR, SKILL_VAR } from '../pathVars.ts'
 import { memoryOf } from '../presets.ts'
 import { isShared, type ResourceInfo } from '../resources.ts'
 import type { PlanFacts, ResourceNode } from '../types.ts'
-import { isSolo, nonEmptyResources, type RenderContext } from './context.ts'
+import { isSolo, nonEmptyResources, type RenderContext, stepOrder } from './context.ts'
 import { specialHandoffs } from './flow.ts'
 import { code } from './format.ts'
 import type { PlanOptions } from './options.ts'
@@ -71,8 +72,11 @@ const UPDATE_RULE =
 const MEMORY_RULE_HEAD = `**记忆**：跨多次执行沉淀下来的做法，不是这一次的记录：一个文件夹就是一份 skill，${MEMORY_SKILL_FILE} 写怎么做，scripts/、templates/、references/ 放配套的东西。怎么读、什么时候改、怎么写，`
 const GLOBAL_MEMORY_RULE = `**全局记忆**：每个步骤开始前都读它的 ${MEMORY_SKILL_FILE}（还不存在就跳过），有「快速路径」就优先照它执行（少想、少探索，能合并的调用合并），只读不改，把换个步骤也成立的经验写在回复的「经验」里；整个工作流结束时（中途停下也一样）由你挑出来，照它的说明改进去（目录还不存在就新建），改完再收尾。`
 
-/** 怎么执行：执行方式、复用执行者、任务不是命令、派发、交接（只讲概念）、证据。 */
-export function executionSection(facts: PlanFacts, ctx: RenderContext): string {
+/**
+ * 怎么执行：执行方式、复用执行者、任务不是命令、派发、插件派发、交接（只讲概念）、证据。
+ * `inline`（整卷版）不写插件派发：整卷版不建实例、不写任务描述文件，照它调 `dispatch` 派不出去。
+ */
+export function executionSection(facts: PlanFacts, ctx: RenderContext, inline: boolean): string {
   const mode = facts.document.settings?.mode ?? 'auto'
   const reuse = facts.document.settings?.reuse ?? 'auto'
   const leader = mode === 'subagent' || mode === 'team'
@@ -82,6 +86,29 @@ export function executionSection(facts: PlanFacts, ctx: RenderContext): string {
     lines.push(`- **复用执行者**：${ctx.dialect.reuse[reuse]}`)
   }
   lines.push(`- ${leader ? LEADER_ROLE : ONE_AT_A_TIME}`, `- ${DISPATCH_RULE}`)
+  // 设了执行设置的步骤由插件派发（只在派得出执行者的执行方式下，且只有 DSH 口径有插件）。
+  const dispatched =
+    leader && !inline
+      ? stepOrder(ctx).filter((id) => {
+          const node = ctx.nodes.get(id)
+          return node !== undefined && hasExecutor(node.data)
+        })
+      : []
+  const [first] = dispatched
+  if (first !== undefined && ctx.dialect.dispatch !== null) {
+    // 例子挑一个有上游的步骤（交接内容才有东西可写）；都没有上游就用第一个、不写交接内容。
+    const hasUpstream = (id: string): boolean => (ctx.inEdges.get(id)?.length ?? 0) > 0
+    const example = dispatched.find(hasUpstream) ?? first
+    lines.push(
+      `- ${ctx.dialect.dispatch({
+        instance: facts.instance ?? INSTANCE_VAR,
+        steps: dispatched,
+        example: { step: example, upstream: hasUpstream(example) },
+        team: mode === 'team',
+        reuse,
+      })}`,
+    )
+  }
   if (ctx.analysis.nodeIds.length > 1) {
     // 只提这张图里真有的那几种线。
     const kinds = specialHandoffs(ctx)

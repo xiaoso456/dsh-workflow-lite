@@ -37,11 +37,13 @@ export const DESCRIPTION = [
   'save_as_template 把一个步骤存成节点模板（画布步骤库的「我的步骤」）/ ',
   'configure 改工作流设置（output_root 产出根目录、mode 执行方式、reuse 复用执行者、set_goal 设定目标、run_state 记录运行状态、preset / model / permission 新建会话用的 Agent 预设、模型、运行权限）/ write_resource 新建或修改资源节点（带 memory 是加一张记忆卡）/ ',
   'host_info 查本机能选的预设、模型、权限（configure 和触发卡片 launch 填的 id）、插件设置和 HTTP 触发的端口 / ',
-  'runs 列工作流实例 / resume 拿一个实例的计划接着跑 / state 看或改实例的运行状态（开了 run_state 的图按计划末尾「运行状态」段用它记进度，不要直接编辑状态文件；插件补时间、轮次、流水并校验）。',
+  'runs 列工作流实例 / resume 拿一个实例的计划接着跑 / state 看或改实例的运行状态（开了 run_state 的图按计划末尾「运行状态」段用它记进度，不要直接编辑状态文件；插件补时间、轮次、流水并校验）/ ',
+  'dispatch 按步骤设的预设、模型建一个子代理来做这一步（只在计划里写了「插件派发」时用；之后用 send_message 按回来的 name 跟它说话）。',
   '用户在画布上点「执行」时会发来一句带实例 id 的话：用 resume 拿那个实例的计划，照着执行。',
   '资源是独立的节点，一个资源里可以放好几项（file 文件、folder 文件夹、url 网址、skill、text 自定义）：',
   'connect 步骤 → 资源 = 写它（写其中的文件与文件夹；update 选在原文件上更新），资源 → 步骤 = 读它，一条线都没连的资源交给整个工作流；',
   'write_node 的 output/outputs 也会自动建好放着这个文件的资源并连上。步骤 → 步骤的线缺省交上游的执行结果（handoff / handoff_note 可改）。',
+  'write_node 的 preset / model 是这一步的执行设置：执行方式是 subagent / team 时，派它的子代理用这个预设和模型（serial / auto 时不生效）。',
   'write_node 的 pause_after 是微停：产出落盘后把这一步和整体都置 waiting、在 note 写等什么，用户确认后这一步 done、整体回 running 再往下走；等待期间这次执行不算结束（结束只认 done / failed / cancelled），所以挂着「上次执行未结束时」跳过 / 排队的触发卡片会一直跳过或排队，开着「设定目标」也跟它冲突（工作流检查里都会报）。',
   '记忆是跨多次执行攒下来的做法（一份 skill 文件夹，放在插件的记忆库里）：工作流记忆整个流程共用，步骤记忆只给那一步。',
   'write_resource 带 memory 加记忆卡（引用 list 里已有的一条，或新建一条）。只给大型、复杂、会反复执行的工作流加，加之前读 skill workflow-authoring 的「记忆」一节。',
@@ -158,7 +160,7 @@ export const PARAMETERS = {
   node: {
     type: 'string',
     description:
-      '节点 id（read / write_node / set_label / delete_node / save_as_template / write_trigger / test_trigger / trigger_queue）。',
+      '节点 id（read / write_node / set_label / delete_node / save_as_template / write_trigger / test_trigger / trigger_queue / dispatch）。',
   },
   content: {
     type: 'string',
@@ -325,13 +327,24 @@ export const PARAMETERS = {
   },
   instance: {
     type: 'string',
-    description: 'resume / state：实例 id（缺省 = 本会话当前的实例；用户从画布上执行时会给出）。',
+    description:
+      'resume / state / dispatch：实例 id（缺省 = 本会话当前的实例；用户从画布上执行时会给出，计划里也写着）。',
   },
   status: {
     type: 'string',
     enum: [...RUN_STATUSES],
     description:
       'state：整体状态。waiting = 停下等用户（微停的步骤、等用户回答），这期间这次执行没结束；结束只认 done / failed / cancelled。',
+  },
+  message: {
+    type: 'string',
+    description:
+      'dispatch：交接内容——上游这一次的执行结果、线上附的交接说明、这一轮要交代的事；插件把它和任务描述路径、汇报要求一起发给新建的子代理。',
+  },
+  agent_name: {
+    type: 'string',
+    description:
+      'dispatch：子代理的名字（小写字母、数字、连字符，字母开头，最长 32）；缺省由插件按步骤 id 和实例起。',
   },
   note: {
     type: 'string',
@@ -635,12 +648,12 @@ export const PARAMETERS = {
   preset: {
     type: 'string',
     description:
-      'configure：插件新建会话（画布「执行」、触发）用的 Agent 预设 id（host_info 的 presets）；空串 = 跟随 DSH 的默认。',
+      'configure：插件新建会话（画布「执行」、触发）用的 Agent 预设 id（host_info 的 presets）；空串 = 跟随 DSH 的默认 / write_node：派这一步的子代理用的预设；空串 = 清除。',
   },
   model: orNull({
     type: 'object',
     description:
-      'configure：插件新建会话用的模型（服务商 id + 模型 id，可带思考强度档位 id，都取自 host_info）；null = 跟随 DSH 的默认。',
+      'configure：插件新建会话用的模型（服务商 id + 模型 id，可带思考强度档位 id，都取自 host_info）；null = 跟随 DSH 的默认 / write_node：派这一步的子代理用的模型；null = 清除。',
     additionalProperties: false,
     properties: {
       provider: { type: 'string', required: true, description: '服务商 id。' },

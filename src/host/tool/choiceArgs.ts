@@ -2,12 +2,15 @@
  * dsh-workflow-lite — 新建会话用的 Agent 预设、模型、运行权限：`configure` 的参数怎么读，
  * 写下的值在这台机器上有没有（没有只提醒，照样存：执行时回退默认，换台机器可能就有了）。
  *
+ * `write_node` 的 `preset` / `model`（步骤的执行设置）同形，核对见 {@link executorWarnings}。
+ *
  * 可选的清单由 `host_info` 给出（见 `hostInfo.ts`），和画布上的选择框是同一份。
  * @module @xiaoso/dsh-workflow-lite/host/tool/choiceArgs
  */
 
+import { executorIssues } from '../../shared/choiceCheck.ts'
 import { readModelChoice } from '../../shared/sessionChoice.ts'
-import type { ModelChoice, SessionChoice, ToolWarning } from '../../shared/types.ts'
+import type { ExecutorChoice, ModelChoice, SessionChoice, ToolWarning } from '../../shared/types.ts'
 import type { HostAgentsResponse } from '../../shared/wire/host.ts'
 import type { SettingsPatch } from '../store/repoNodes.ts'
 
@@ -106,4 +109,38 @@ function modelWarnings(choice: ModelChoice, catalog: HostAgentsResponse): ToolWa
     return [warn(`模型 ${choice.model} 没有思考强度 ${choice.effort}，执行时用它的默认档`)]
   }
   return []
+}
+
+/**
+ * 步骤的执行设置这台机器上用不上的，各回一条警告（派发时去掉那一项）。
+ * @param catalog - 带上 `executors` 的清单；读不到（`null`）时不查。
+ */
+export function executorWarnings(
+  choice: ExecutorChoice,
+  catalog: HostAgentsResponse | null,
+): ToolWarning[] {
+  return executorIssues(catalog, choice).map((issue) => {
+    switch (issue.kind) {
+      case 'executorUnavailable':
+        return warn(
+          `插件在这个 DSH 上建不了执行者${issue.reason === undefined ? '' : `（${issue.reason}）`}，这一步照常用 subagent 派，执行设置不生效`,
+        )
+      case 'executorPreset':
+        return warn('这个 DSH 的子代理不能指定预设，派发时用默认预设')
+      case 'executorModel':
+        return warn('这个 DSH 的子代理不能指定模型，派发时用主 agent 的模型')
+      case 'preset':
+        return warn(`没有 Agent 预设 ${issue.preset}（或现在用不了），派发时用默认预设`)
+      case 'model':
+        return warn(
+          `没有模型 ${issue.model.provider}/${issue.model.model}，派发时用主 agent 的模型`,
+        )
+      case 'effort':
+        return warn(
+          `模型 ${issue.model.model} 没有思考强度 ${issue.model.effort ?? ''}，派发时用它的默认档`,
+        )
+      default:
+        return warn('执行设置在这台机器上用不上')
+    }
+  })
 }

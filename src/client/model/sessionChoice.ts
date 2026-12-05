@@ -8,16 +8,14 @@
  * @module @xiaoso/dsh-workflow-lite/client/model/sessionChoice
  */
 
+import { type ChoiceIssue, catalogModel } from '../../shared/choiceCheck.ts'
 import type { ModelChoice, SessionAgent, SessionChoice } from '../../shared/types.ts'
-import type {
-  ChoiceFallback,
-  HostAgentsResponse,
-  ModelEntry,
-  ModelProviderEntry,
-} from '../../shared/wire/host.ts'
+import type { ChoiceFallback, HostAgentsResponse, ModelEntry } from '../../shared/wire/host.ts'
 import type { LocaleKey, T } from '../i18n.ts'
 
 /** DSH 内置预设没有名字，界面上按 DSH 自己的叫法写。 */
+export { type ChoiceIssue, choiceIssues, executorIssues } from '../../shared/choiceCheck.ts'
+
 const BUILTIN_PRESETS: Record<string, LocaleKey> = {
   standard: 'session.preset.standard',
   ptc: 'session.preset.ptc',
@@ -44,12 +42,15 @@ export interface ChoiceOption {
 /** 下拉里「跟随」那一项的值。 */
 export const FOLLOW = ''
 
-/** 「跟随」的两种说法：工作流设置里跟随 DSH 的默认，触发卡片上跟随工作流。 */
-export type FollowKind = 'default' | 'workflow'
+/**
+ * 「跟随」的三种说法：工作流设置里跟随 DSH 的默认，触发卡片上跟随工作流，步骤的执行设置跟随主 agent。
+ */
+export type FollowKind = 'default' | 'workflow' | 'lead'
 
 const FOLLOW_TEXT: Record<FollowKind, LocaleKey> = {
   default: 'session.followDefault',
   workflow: 'session.followWorkflow',
+  lead: 'session.followLead',
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -77,18 +78,11 @@ export function permissionName(t: T, catalog: HostAgentsResponse | null, id: str
   return builtin === undefined ? id : t(builtin)
 }
 
-function findProvider(
-  catalog: HostAgentsResponse | null,
-  provider: string,
-): ModelProviderEntry | undefined {
-  return catalog?.providers.find((entry) => entry.id === provider)
-}
-
 export function findModel(
   catalog: HostAgentsResponse | null,
   choice: Pick<ModelChoice, 'provider' | 'model'>,
 ): ModelEntry | undefined {
-  return findProvider(catalog, choice.provider)?.models.find((entry) => entry.id === choice.model)
+  return catalogModel(catalog, choice)
 }
 
 export function modelName(
@@ -143,12 +137,15 @@ export function readModelKey(key: string): { provider: string; model: string } |
   return { provider: key.slice(0, cut), model: key.slice(cut + 1) }
 }
 
-/** 「跟随」那一项：名字下面写现在跟随的是什么（工作流那边设的；没有就是 DSH 的默认）。 */
+/**
+ * 「跟随」那一项：名字下面写现在跟随的是什么（工作流那边设的；没有就是 DSH 的默认）。
+ * 跟随主 agent 时不写：主 agent 用的是哪个，要到执行时才知道。
+ */
 function followOption(t: T, follow: FollowKind, now: string | undefined): ChoiceOption {
   return {
     value: FOLLOW,
     label: t(FOLLOW_TEXT[follow]),
-    ...(now === undefined
+    ...(now === undefined || follow === 'lead'
       ? {}
       : { desc: t('session.nowIs').replace('{name}', now), valueDesc: now }),
   }
@@ -320,56 +317,31 @@ export function withEffort(model: ModelChoice, effort: string): ModelChoice {
 // 用不了的
 // ─────────────────────────────────────────────────────────────
 
-/** 设了但这台机器上用不了的：执行时会回退默认。 */
-export type ChoiceIssue =
-  | { kind: 'preset'; preset: string }
-  | { kind: 'model'; model: ModelChoice }
-  | { kind: 'effort'; model: ModelChoice }
-  | { kind: 'unsupported' }
-  | { kind: 'permission'; permission: string }
-  | { kind: 'permissionUnsupported' }
-
 /**
- * 看一份设置在这台机器上能不能用。清单没读到、DSH 里没有会话服务、服务商读不出列表时不算用不了（不知道）。
+ * 一项用不了的，几行说明。`scope`：新建会话用的设置（回退 DSH 的默认）或步骤的执行设置（回退跟随主 agent）。
  */
-export function choiceIssues(
+export function issueLines(
+  t: T,
   catalog: HostAgentsResponse | null,
-  choice: SessionChoice,
-): ChoiceIssue[] {
-  if (catalog === null || catalog.unavailable !== undefined) return []
-  const issues: ChoiceIssue[] = []
-  const { preset, model, permission } = choice
-  if (preset !== undefined && catalog.presets.length > 0) {
-    const entry = catalog.presets.find((item) => item.id === preset)
-    if (entry === undefined || entry.broken !== undefined) issues.push({ kind: 'preset', preset })
-  }
-  if (model !== undefined) {
-    if (catalog.modelSelectable === false) issues.push({ kind: 'unsupported' })
-    else if (!catalog.failures.some((entry) => entry.id === model.provider)) {
-      const entry = findModel(catalog, model)
-      if (entry === undefined) issues.push({ kind: 'model', model })
-      else if (
-        model.effort !== undefined &&
-        !entry.efforts.some((level) => level.id === model.effort)
-      )
-        issues.push({ kind: 'effort', model })
-    }
-  }
-  if (permission !== undefined) {
-    const list = catalog.permissions
-    if (list === undefined) issues.push({ kind: 'permissionUnsupported' })
-    else if (!list.options.some((option) => option.id === permission))
-      issues.push({ kind: 'permission', permission })
-  }
-  return issues
-}
-
-export function issueLines(t: T, catalog: HostAgentsResponse | null, issue: ChoiceIssue): string[] {
+  issue: ChoiceIssue,
+  scope: 'session' | 'executor' = 'session',
+): string[] {
+  const executor = scope === 'executor'
   switch (issue.kind) {
     case 'preset':
-      return [t('session.issue.preset').replace('{name}', presetName(t, catalog, issue.preset))]
+      return [
+        t(executor ? 'session.issue.executorPresetMissing' : 'session.issue.preset').replace(
+          '{name}',
+          presetName(t, catalog, issue.preset),
+        ),
+      ]
     case 'model':
-      return [t('session.issue.model').replace('{name}', issue.model.model)]
+      return [
+        t(executor ? 'session.issue.executorModelMissing' : 'session.issue.model').replace(
+          '{name}',
+          issue.model.model,
+        ),
+      ]
     case 'effort':
       return [
         t('session.issue.effort')
@@ -387,6 +359,12 @@ export function issueLines(t: T, catalog: HostAgentsResponse | null, issue: Choi
       ]
     case 'permissionUnsupported':
       return [t('session.issue.permissionUnsupported'), t('session.issue.permissionVersion')]
+    case 'executorUnavailable':
+      return [t('session.issue.executorUnavailable'), t('session.issue.executorVersion')]
+    case 'executorPreset':
+      return [t('session.issue.executorPreset'), t('session.issue.executorVersion')]
+    case 'executorModel':
+      return [t('session.issue.executorModel'), t('session.issue.executorVersion')]
   }
 }
 

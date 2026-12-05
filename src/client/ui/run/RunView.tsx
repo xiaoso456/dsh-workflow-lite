@@ -33,6 +33,7 @@ import type {
   WorkflowEntry,
 } from '../../../shared/types.ts'
 import { addOrigin } from '../../app/addStep.ts'
+import { useHostProblems, withHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../app/host.ts'
 import { afterPaint } from '../../app/reveal.ts'
@@ -260,6 +261,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     () => createHostAccess(props.rpc, { cwd, session: props.session, desktop: props.desktop }),
     [props.rpc, cwd, props.session, props.desktop],
   )
+  const hostProblems = useHostProblems(t, host.agents, doc)
 
   const edited = useMemo(() => {
     const set = editedNodes(current.draft)
@@ -616,7 +618,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
           else onPanel(true)
         }}
         history={history}
-        problems={doc === null ? null : graph.report}
+        problems={doc === null ? null : withHostProblems(graph.report, hostProblems)}
         onTidy={relayout}
         onLocate={locate}
         slots={props.slots}

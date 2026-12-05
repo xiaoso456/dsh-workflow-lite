@@ -70,6 +70,20 @@ function pauseLines(facts: PauseFacts, how: string): string {
   return lines.join('\n')
 }
 
+/** 「怎么执行」里插件派发那一条要的东西。 */
+export interface DispatchFacts {
+  /** 实例 id（DSH：建好的实例；预览是 `{instance}`）。 */
+  instance: string
+  /** 设了执行设置、由插件派发的步骤 id，按执行顺序。 */
+  steps: readonly string[]
+  /** 例子里派的那一步；`upstream` = 它有上游（没有就不在例子里写交接内容）。 */
+  example: { step: string; upstream: boolean }
+  /** 执行方式是 Agent Team（任务板也指派给插件建的执行者）。 */
+  team: boolean
+  /** 复用执行者的设置：同一步骤再次执行时沿用上次那个、还是重新派。 */
+  reuse: ReusePolicy
+}
+
 /** 谁来记状态：派给别人做时，交代他们把结论报回来、由你写。 */
 function recorderLine(lead: string, tail: string, solo: boolean | undefined): string {
   return solo === true ? `- **${lead}**` : `- **${lead}** ${tail}`
@@ -98,6 +112,11 @@ export interface Dialect {
    * 干这一步的执行者只在任务描述里被告知做完就停、列出要确认的事，不碰运行状态。
    */
   pauseCheckpoint: (facts: PauseFacts) => string
+  /**
+   * 「怎么执行」：设了执行设置的步骤由插件派发、按设置建好执行者（DSH 才有；通用口径是 `null`，
+   * 这些步骤照执行方式派，设置不写进计划）。
+   */
+  dispatch: ((facts: DispatchFacts) => string) | null
   /**
    * 任务描述里写它的资源开了画布展示时，交代产出要适配卡片（DSH 才有画布；通用口径是 `null`）。
    * 编译器把它接在资源内容后面；资源里不止一项时 `target` 是展示的那个文件（已写成行内代码）。
@@ -217,6 +236,37 @@ export function dshDisplayLine(brief: DisplayBrief, target?: string): string {
   }
 }
 
+/**
+ * 插件派发的步骤再次执行（循环的下一轮、重试）时怎么办，跟着「复用执行者」走：
+ * 执行者的名字是插件起的（回执里给），优先复用时按它找回、不照复用那条另起名；每次新建时每次都 `dispatch`。
+ */
+const DSH_DISPATCH_AGAIN: Record<ReusePolicy, string> = {
+  auto: '同一个步骤再次执行（循环的下一轮、重试、用户要改）时，要沿用上次那个就用 `send_message` 按这个名字发；再调一次 `dispatch` 会新建一个。',
+  reuse:
+    '同一个步骤再次执行（循环的下一轮、重试、中断后继续）交回给上次那个：用 `send_message` 按回执里的名字发，不另起名；那个已经不在时再调一次 `dispatch` 新建。',
+  fresh: '同一个步骤每执行一次（包括循环的每一轮、重试）都调一次 `dispatch` 新建，不沿用上次那个。',
+}
+
+/**
+ * 插件派发（DSH）：设了执行设置的步骤用 `dispatch` 建执行者，之后的通信走 DSH 的子代理工具。
+ * 插件用不了子代理服务时 `dispatch` 回错误并附上拼好的派发内容，主 agent 照说明改用 `subagent`。
+ */
+export function dshDispatchLine(facts: DispatchFacts): string {
+  const steps = facts.steps.map(code).join('、')
+  const example = JSON.stringify({
+    action: 'dispatch',
+    instance: facts.instance,
+    node: facts.example.step,
+    ...(facts.example.upstream ? { message: '上游的结论：……' } : {}),
+  })
+  return [
+    `**插件派发**：步骤 ${steps} 设了执行者用的预设或模型，派它们不用 \`subagent\`，用 \`workflow_lite\` 的 \`dispatch\` 动作：给 \`instance\`、\`node\`（步骤 id）和 \`message\`（交接内容：上游这一次的执行结果、线上附的交接说明、这一轮要交代的事；没有就不给）。`,
+    `插件按设置建好执行者，把任务描述路径和汇报要求写进第一条消息，回它的 \`name\`${facts.team ? '；任务板上这一步的任务指派给这个名字' : ''}。例：\`${example}\`。`,
+    DSH_DISPATCH_AGAIN[facts.reuse],
+    '`dispatch` 回了错误并附上派发内容时，照错误里的说明改用 `subagent` 派这一步，把那段内容原样作为 prompt。',
+  ].join('')
+}
+
 export const DSH_DIALECT: Dialect = {
   id: 'dsh',
   mode: {
@@ -242,6 +292,7 @@ export const DSH_DIALECT: Dialect = {
   runStateStep: '这次要记运行进度，怎么记见「运行状态」。',
   runState: dshRunStateLines,
   pauseCheckpoint: (facts) => pauseLines(facts, '用 `workflow_lite` 的 `state` 动作'),
+  dispatch: dshDispatchLine,
   display: dshDisplayLine,
 }
 
@@ -326,6 +377,8 @@ export const PORTABLE_DIALECT: Dialect = {
   runStateStep: '这次要记运行进度：按「运行状态」先找回或新建状态文件。',
   runState: portableRunStateLines,
   pauseCheckpoint: (facts) => pauseLines(facts, '照「运行状态」'),
+  // 导出成 skill 没有插件：设了执行设置的步骤照执行方式派，设置不写。
+  dispatch: null,
   // 导出成 skill 就没有画布：产出照资源说明写，不提卡片。
   display: () => null,
 }
@@ -349,6 +402,7 @@ export const DSH_ONLY_TERMS = [
   'wait_agent',
   'list_agents',
   '`state`',
+  '`dispatch`',
   '`resume`',
   'resume`',
   'skill 工具',

@@ -122,6 +122,10 @@ export interface NodeUpsert {
    * 等用户看过产出说继续再往下走；`false` = 取消微停。`undefined` = 不动。
    */
   pauseAfter?: boolean
+  /** 执行者用的 Agent 预设（步骤的执行设置）；空串 = 清除。`undefined` = 不动。 */
+  preset?: string
+  /** 执行者用的模型（可带思考强度）；`null` = 清除。`undefined` = 不动。 */
+  model?: ModelChoice | null
   /** `true` ⇒ 不写任何文件（与 `output` 同时给出时以本字段为准）。 */
   noOutput?: boolean
   /** 卡片图标（图标库里的名字）；空串 = 回到按 id 猜。 */
@@ -228,7 +232,7 @@ function setLook(data: { icon?: string; color?: string }, key: 'icon' | 'color',
   else data[key] = value
 }
 
-function setLabelValue(data: NodeData, label: string | undefined): void {
+function setLabelValue(data: { label?: string }, label: string | undefined): void {
   if (label === undefined) delete data.label
   else data.label = label
 }
@@ -321,6 +325,12 @@ export class NodeWriter {
       }
       if (upsert.pauseAfter === true) data.pauseAfter = true
       else if (upsert.pauseAfter === false) delete data.pauseAfter
+      if (upsert.preset !== undefined) {
+        if (upsert.preset === '') delete data.preset
+        else data.preset = upsert.preset
+      }
+      if (upsert.model === null) delete data.model
+      else if (upsert.model !== undefined) data.model = upsert.model
       delete data.output
       setLook(data, 'icon', upsert.icon)
       setLook(data, 'color', upsert.color)

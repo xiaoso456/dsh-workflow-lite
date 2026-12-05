@@ -20,6 +20,7 @@ import {
   isTrigger,
 } from './model.ts'
 import { resourceTitle } from './resources.ts'
+import { sameModelChoice } from './sessionChoice.ts'
 import type { WorkflowDocument, WorkflowEdge, WorkflowNode } from './types.ts'
 
 export type ChangeObject = 'step' | 'resource' | 'input' | 'trigger' | 'edge' | 'layout'
@@ -107,6 +108,7 @@ function nodeFields(before: WorkflowNode, after: WorkflowNode): string[] {
     ...(a.icon === b.icon && a.color === b.color ? [] : ['look']),
     ...((a.prompt ?? '') === (b.prompt ?? '') ? [] : ['prompt']),
     ...((a.pauseAfter === true) === (b.pauseAfter === true) ? [] : ['pauseAfter']),
+    ...(a.preset === b.preset && sameModelChoice(a.model, b.model) ? [] : ['executor']),
   ]
 }
 
@@ -211,6 +213,7 @@ const FIELD_TEXT: Record<string, string> = {
   look: '图标与颜色',
   prompt: '提示词',
   pauseAfter: '本步完成后微停',
+  executor: '执行者用的预设与模型',
   items: '内容',
   question: '问题',
   kind: '题型',

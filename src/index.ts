@@ -31,6 +31,8 @@ import {
   WORKFLOW_LITE_ROW_ID,
   type WorkflowLiteSettings,
 } from './host/config.ts'
+import { DispatchService } from './host/executors/dispatch.ts'
+import { createExecutorPort } from './host/executors/subagents.ts'
 import type { SkillLister } from './host/hostFs.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
 import { registerWorkflowLiteRpc } from './host/rpc.ts'
@@ -133,6 +135,27 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     warn: (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
   })
   ctx.effect(() => triggers.start(), 'workflow-lite: triggers')
+
+  // 插件派发：按步骤的执行设置经 DSH 的子代理服务建执行者。服务可选、不写进依赖——
+  // 写进去的话版本对不上时宿主会整个跳过插件；不在时 `dispatch` 回错误，主 agent 改用 `subagent`。
+  // 和 skills、settings 一样经注入它的子上下文拿：服务卸下时这里跟着清掉。
+  let subagents: unknown
+  ctx.inject(['subagents'], (subagentsCtx) => {
+    subagents = (subagentsCtx as unknown as { subagents: unknown }).subagents
+    subagentsCtx.effect(
+      () => () => {
+        subagents = undefined
+      },
+      'workflow-lite: subagent service',
+    )
+  })
+  const executors = createExecutorPort(() => subagents)
+  const dispatch = new DispatchService({
+    locate: (id, session) => runs.locate(id, session),
+    catalog: () => sessions.catalog().catch(() => null),
+    port: executors,
+  })
+  const executorSupport = () => executors.support()
   const repository = wakeOnGraphWrites(stored, () => triggers.graphsChanged())
 
   // 按需 skill：怎么设计一张图（workflow-authoring），运行状态的字段与 `state` 动作的用法（workflow-run-state），
@@ -197,6 +220,8 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         triggers,
         sessions,
         config: liveConfig,
+        executors: executorSupport,
+        dispatch,
         pack: () => ({
           dataDir: dataDir(),
           repository,
@@ -237,6 +262,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       runs,
       triggers,
       sessions,
+      executors: executorSupport,
       skills: skillViewer,
       config: { port: () => settings, live: liveConfig },
       pack,

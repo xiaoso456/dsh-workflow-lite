@@ -82,6 +82,8 @@ export const zh = {
   'issues.level.compile': '需修复',
   'issues.level.warning': '警告',
   'issues.level.hint': '建议',
+  'issues.host.workflow': '工作流设置：{text}',
+  'issues.host.step': '步骤「{name}」的执行设置：{text}',
 } as const
 
 /** 英文。键与 `zh` 同构，少一个键或多一个键都过不了类型检查。 */
@@ -170,4 +172,6 @@ export const en: Record<keyof typeof zh, string> = {
   'issues.level.compile': 'Must fix',
   'issues.level.warning': 'Warning',
   'issues.level.hint': 'Suggestion',
+  'issues.host.workflow': 'Workflow settings: {text}',
+  'issues.host.step': 'Executor settings of step “{name}”: {text}',
 }

@@ -64,7 +64,10 @@ export interface WorkflowLiteArgs {
   body?: string
   queue?: string
   reason?: string
-  /** configure：新建会话用的 Agent 预设、模型、运行权限。 */
+  /** dispatch：交接内容、执行者的名字。 */
+  message?: string
+  agent_name?: string
+  /** configure：新建会话用的 Agent 预设、模型、运行权限（write_node：执行者用的预设、模型）。 */
   preset?: string
   model?: ModelArgs | null
   permission?: string

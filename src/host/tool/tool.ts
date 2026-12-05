@@ -22,9 +22,14 @@ import type { DisplaySpec } from '../../shared/display.ts'
 import { compareByCodepoint } from '../../shared/graph.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { memoryOf } from '../../shared/presets.ts'
-import { hasSessionChoice, readSessionChoice } from '../../shared/sessionChoice.ts'
+import {
+  hasSessionChoice,
+  readExecutorChoice,
+  readSessionChoice,
+} from '../../shared/sessionChoice.ts'
 import { commandOf } from '../../shared/trigger.ts'
 import type {
+  ExecutorChoice,
   MemoryIndexEntry,
   ReadIndexResult,
   ReadNodeResult,
@@ -36,6 +41,8 @@ import type {
 } from '../../shared/types.ts'
 import { type Action, TOOL_NAME, type TriggerNode } from '../../shared/types.ts'
 import type { PluginConfigValues } from '../../shared/wire/config.ts'
+import type { ExecutorSupport } from '../../shared/wire/host.ts'
+import type { DispatchService } from '../executors/dispatch.ts'
 import type { PackDeps } from '../pack/exporter.ts'
 import { compileDocument } from '../plan.ts'
 import type { SessionRef } from '../runs/runCore.ts'
@@ -55,7 +62,7 @@ import {
   toJsonValue,
   type WorkflowLiteArgs,
 } from './args.ts'
-import { choicePatchOf, choiceWarnings, hasChoiceArgs } from './choiceArgs.ts'
+import { choicePatchOf, choiceWarnings, executorWarnings, hasChoiceArgs } from './choiceArgs.ts'
 import { hostInfo } from './hostInfo.ts'
 import { indexEntry, inputEntries, resourceEntries } from './indexEntries.ts'
 import { tagAction, versionAction } from './manageActions.ts'
@@ -96,6 +103,10 @@ export interface ToolDeps {
   config?: () => PluginConfigValues
   /** 导入导出用到的那几样（`export_workflow` / `import_workflow` / `export_skill`）；不给就没有这块能力。 */
   pack?: () => PackDeps
+  /** 插件能不能按步骤的执行设置建子代理（`host_info`，写执行设置时核对）；不给就不列、不核对。 */
+  executors?: () => ExecutorSupport
+  /** 插件派发（`dispatch`）；不给就没有这块能力，`dispatch` 回错误让主 agent 改用 `subagent`。 */
+  dispatch?: DispatchService
 }
 
 /** 参数与返回值里的 `{ error }` 形状（工具返回它，不抛）。 */
@@ -167,11 +178,14 @@ function splitProblems(problems: readonly ValidationProblem[]): {
 
 /** `execute` 真正用到的那一小块执行上下文（完整 `ToolRunContext` 结构上兼容它）。 */
 export interface ToolExecView {
+  /** 调用的 agent：`dispatch` 把执行者登记在它名下（原样交给 DSH，不读别的字段）。 */
   agent?: {
     session?: {
       header?: { id?: string; cwd?: string; origin?: string; parentSession?: string }
     }
   }
+  /** 这次调用的中止信号（`dispatch` 建执行者时用）。 */
+  signal?: AbortSignal
 }
 
 /**
@@ -451,12 +465,31 @@ export function createWorkflowLiteHandler(
         if (args.description !== undefined) upsert.description = args.description
         if (args.no_output === true) upsert.noOutput = true
         if (args.pause_after !== undefined) upsert.pauseAfter = args.pause_after
+        if (args.permission !== undefined) {
+          return errorValue({
+            error: {
+              code: 'invalid_args',
+              message: '步骤不设运行权限（permission 只在 configure 里用）',
+            },
+          })
+        }
+        const executor = choicePatchOf({
+          ...(args.preset === undefined ? {} : { preset: args.preset }),
+          ...(args.model === undefined ? {} : { model: args.model }),
+        })
+        if (typeof executor === 'string') {
+          return errorValue({ error: { code: 'invalid_args', message: executor } })
+        }
+        Object.assign(upsert, executor)
         if (args.from_template !== undefined) upsert.fromTemplate = args.from_template
         if (args.icon !== undefined) upsert.icon = args.icon
         if (args.color !== undefined) upsert.color = args.color
         const outcome = await repository.writeNode(name, upsert)
         if (!outcome.ok) return errorValue(outcome)
-        return finish(outcome.result)
+        return finish(outcome.result, [
+          ...outcome.result.warnings,
+          ...(await checkExecutor(deps, readExecutorChoice({ ...executor }))),
+        ])
       }
 
       case 'set_label': {
@@ -753,11 +786,43 @@ export function createWorkflowLiteHandler(
         return finish({ declined: args.fire, next: '已记下，这次不执行工作流；到这里结束。' })
       }
 
+      case 'dispatch': {
+        if (args.node === undefined || args.node === '') {
+          return errorValue({
+            error: { code: 'invalid_args', message: 'dispatch 需要 node（步骤 id）' },
+          })
+        }
+        if (deps.dispatch === undefined || exec?.agent === undefined) {
+          return errorValue({
+            error: {
+              code: 'blocked',
+              message: '插件建不了执行者（这里没有派发这块能力）。改用 subagent 派这一步。',
+            },
+          })
+        }
+        const outcome = await deps.dispatch.dispatch({
+          ...(args.instance === undefined || args.instance === ''
+            ? {}
+            : { instance: args.instance }),
+          step: args.node,
+          ...(args.message === undefined ? {} : { handoff: args.message }),
+          ...(args.agent_name === undefined || args.agent_name === ''
+            ? {}
+            : { name: args.agent_name }),
+          ...(session.id === undefined ? {} : { session: session.id }),
+          parent: exec.agent,
+          signal: exec.signal ?? new AbortController().signal,
+        })
+        if (!outcome.ok) return errorValue(outcome)
+        return finish(outcome.result)
+      }
+
       case 'host_info': {
-        const { sessions, triggers, config } = deps
+        const { sessions, triggers, config, executors } = deps
         return finish(
           await hostInfo({
             ...(sessions === undefined ? {} : { catalog: () => sessions.catalog() }),
+            ...(executors === undefined ? {} : { executors }),
             ...(config === undefined ? {} : { config }),
             ...(triggers === undefined ? {} : { httpStatus: () => triggers.httpStatus() }),
           }),
@@ -885,6 +950,17 @@ async function checkChoice(deps: ToolDeps, choice: SessionChoice): Promise<ToolW
   if (deps.sessions === undefined || !hasSessionChoice(choice)) return []
   const catalog = await deps.sessions.catalog().catch(() => undefined)
   return choiceWarnings(choice, catalog)
+}
+
+/** 写下的执行设置在这台机器上用不用得上（用不上只提醒，照样存：派发时去掉那一项）。 */
+async function checkExecutor(deps: ToolDeps, choice: ExecutorChoice): Promise<ToolWarning[]> {
+  if (deps.sessions === undefined || deps.executors === undefined) return []
+  if (choice.preset === undefined && choice.model === undefined) return []
+  const catalog = await deps.sessions.catalog().catch(() => null)
+  return executorWarnings(
+    choice,
+    catalog === null ? null : { ...catalog, executors: deps.executors() },
+  )
 }
 
 function document0(): WorkflowDocument {

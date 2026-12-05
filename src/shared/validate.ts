@@ -13,6 +13,7 @@
  * @module @xiaoso/dsh-workflow-lite/shared/validate
  */
 
+import { executorsApply, hasExecutor } from './executor.ts'
 import {
   analyzeGraph,
   byId,
@@ -440,6 +441,20 @@ export function validateDocument(
           'warning',
           'mixed_conditional_edges',
           `节点 ${node.id} 混用了有/无条件出边——并行还是分支有歧义`,
+          { node: node.id },
+        ),
+      )
+    }
+  }
+  // 执行设置只在派得出执行者的执行方式下生效：串行、自动时留着，但这次不会用上。
+  if (!executorsApply(document.settings?.mode)) {
+    for (const node of steps) {
+      if (!hasExecutor(node.data)) continue
+      hint.push(
+        mk(
+          'hint',
+          'executor_mode_ignored',
+          `步骤 ${node.id} 设了执行者用的预设或模型，但执行方式不是「主 agent + 子代理」或「Agent 团队」，这次不会生效`,
           { node: node.id },
         ),
       )

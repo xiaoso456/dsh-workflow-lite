@@ -1,11 +1,11 @@
 /**
  * dsh-workflow-lite — `host_info`：这台机器上能选的 Agent 预设、模型、运行权限（`configure` 和触发卡片的
- * `launch` 填的就是这里的 id），插件设置（只读），以及 HTTP 触发的端口现在怎样。
+ * `launch` 填的就是这里的 id），步骤的执行设置能不能生效，插件设置（只读），以及 HTTP 触发的端口现在怎样。
  * @module @xiaoso/dsh-workflow-lite/host/tool/hostInfo
  */
 
 import type { PluginConfigValues } from '../../shared/wire/config.ts'
-import type { HostAgentsResponse } from '../../shared/wire/host.ts'
+import type { ExecutorSupport, HostAgentsResponse } from '../../shared/wire/host.ts'
 import type { TriggerHttpStatus } from '../../shared/wire/trigger.ts'
 
 /** 给模型看的样子：去掉界面才用的字段，id 在前。 */
@@ -51,6 +51,8 @@ function catalogView(catalog: HostAgentsResponse): Record<string, unknown> {
 
 export interface HostInfoSources {
   catalog?: () => Promise<HostAgentsResponse>
+  /** 插件能不能按步骤的执行设置建子代理。 */
+  executors?: () => ExecutorSupport
   config?: () => PluginConfigValues
   httpStatus?: () => Promise<TriggerHttpStatus>
 }
@@ -60,6 +62,7 @@ export async function hostInfo(sources: HostInfoSources): Promise<Record<string,
   const [catalog, http] = await Promise.all([sources.catalog?.(), sources.httpStatus?.()])
   return {
     ...(catalog === undefined ? {} : catalogView(catalog)),
+    ...(sources.executors === undefined ? {} : { executors: sources.executors() }),
     ...(sources.config === undefined ? {} : { plugin: sources.config() }),
     ...(http === undefined ? {} : { triggerHttp: http }),
   }

@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 触发卡片面板里的摘要列表（SummaryList / SummaryRow）：
+ * dsh-workflow-lite — 面板里的摘要列表（SummaryList / SummaryRow）：
  * 一组一个框，里面一项一行「名字 | 值 | 铅笔」，项之间不画线（行高和悬停的底色就分得开）；名字一列各行对齐（subgrid）。
  * 放控件的行（SummaryField）：值那两列交给控件（不带框的下拉，箭头落在铅笔的位置）。
  */
@@ -125,10 +125,16 @@
   white-space: nowrap;
 }
 
-/* 眼下用不上的一行（发进现成的会话时的预设、模型）：名字和控件淡一些，照样能改。 */
-.field[data-dim] > .title,
-.field[data-dim] > .control {
-  opacity: 0.55;
+/*
+ * 眼下用不上的一行（发进现成的会话时的预设、模型；串行、自动下步骤的执行者）：名字和控件淡一些，照样能改。
+ * 控件只淡它的触发块（Select plain 读 `--wl-field-dim`）：整格调透明度的话，点开的浮层也跟着透，底下的字会透上来。
+ */
+.field[data-dim] {
+  --wl-field-dim: 0.55;
+}
+
+.field[data-dim] > .title {
+  opacity: var(--wl-field-dim);
 }
 
 /* 控件下面的一行小字：说明（灰）或用不了的提醒（黄）。 */

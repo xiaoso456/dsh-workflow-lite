@@ -7,10 +7,18 @@
  * @module @xiaoso/dsh-workflow-lite/client/app/agents
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { hasSessionChoice, sessionAgent } from '../../shared/sessionChoice.ts'
-import type { ModelChoice, SessionAgent, SessionChoice } from '../../shared/types.ts'
+import type {
+  ModelChoice,
+  SessionAgent,
+  SessionChoice,
+  ValidationProblem,
+  WorkflowDocument,
+} from '../../shared/types.ts'
 import type { ChoiceFallback, HostAgentsResponse } from '../../shared/wire/host.ts'
+import type { T } from '../i18n.ts'
+import { hostProblems, needsCatalog } from '../model/hostProblems.ts'
 import { choiceIssues } from '../model/sessionChoice.ts'
 import type { WorkflowLiteRpc } from '../rpc.ts'
 
@@ -53,6 +61,27 @@ export function useAgentCatalog(
     }
   }, [read])
   return catalog
+}
+
+/**
+ * 「检查」里这台机器才有的问题（见 `model/hostProblems`）：图里设了预设、模型才读清单。
+ * 和图本身的问题并进同一个列表。
+ */
+export function useHostProblems(
+  t: T,
+  read: (() => Promise<HostAgentsResponse>) | undefined,
+  doc: WorkflowDocument | null,
+): ValidationProblem[] {
+  const catalog = useAgentCatalog(needsCatalog(doc) ? read : undefined)
+  return useMemo(() => hostProblems(t, catalog, doc), [t, catalog, doc])
+}
+
+/** 图本身的问题后面接上这台机器才有的（没有时原样回，不换引用）。 */
+export function withHostProblems(
+  problems: readonly ValidationProblem[],
+  host: readonly ValidationProblem[],
+): readonly ValidationProblem[] {
+  return host.length === 0 ? problems : [...problems, ...host]
 }
 
 /**

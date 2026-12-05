@@ -1,13 +1,13 @@
 /**
- * dsh-workflow-lite — 触发卡片面板里的摘要列表：一组一个框（{@link SummaryList}），里面一项一行
+ * dsh-workflow-lite — 面板里的摘要列表：一组一个框（{@link SummaryList}），里面一项一行
  * （{@link SummaryRow}）：左边名字、右边值，整行是按钮，点开那一项的详细设置对话框。
  *
- * 直接在面板上选的（会话方式、工作区）是同一个框里的 {@link SummaryField}：左边名字，右边放一个不带框的下拉。
+ * 直接在面板上选的（触发卡片的会话方式、工作区，步骤的执行者设置）是同一个框里的 {@link SummaryField}：左边名字，右边放一个不带框的下拉。
  *
- * 面板只放摘要，长的设置都在对话框里（`dialogs/`）。没设置的那项用浅字说「未设置」，设置过的自然显出来。
+ * 面板只放摘要，长的设置都在对话框里（触发卡片的 `trigger/dialogs/`）。没设置的那项用浅字说「未设置」，设置过的自然显出来。
  * 「触发方式」不用它：那一块是一张和画布卡片同样子的卡（WhenCard）。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/trigger/SummaryRow
+ * @module @xiaoso/dsh-workflow-lite/client/ui/panel/SummaryRow
  */
 
 import { cx } from '../kit/cx.ts'

@@ -76,6 +76,12 @@ export interface ModelChoice {
  * 缺省 = 跟随（触发卡片跟随工作流，工作流跟随 DSH 的默认）。新建的触发卡片权限直接写成 `TRIGGER_PERMISSION`。
  * 只在插件新建会话时用（触发器新建、画布「执行」新建），发进现成的会话时沿用那个会话的。
  */
+/**
+ * 一个步骤的执行者用什么跑（步骤的执行设置）：agent 预设、模型（含思考强度）。设了任何一项，
+ * 执行方式是「主 agent + 子代理」或「Agent Team」时这一步由插件派发（见 `shared/executor.ts`）。
+ */
+export type ExecutorChoice = Pick<SessionChoice, 'preset' | 'model'>
+
 export interface SessionChoice {
   preset?: string
   model?: ModelChoice
@@ -526,6 +532,13 @@ export interface NodeData {
    */
   pauseAfter?: boolean
   /**
+   * 执行者用的 agent 预设（执行设置）：执行方式是「主 agent + 子代理」或「Agent Team」时，插件按它派出这一步的执行者。
+   * 缺省 = 跟随主 agent。和 `model` 一起见 {@link ExecutorChoice}。
+   */
+  preset?: string
+  /** 执行者用的模型与思考强度（执行设置）；缺省 = 跟随主 agent。 */
+  model?: ModelChoice
+  /**
    * 产出契约——**只在步骤模板里用**（模板放到画布上时展开成资源节点，每个产出一个文件项）；
    * 图里的产出是资源节点。
    * - 字符串 = 一个产出文件；数组 = 一个或多个，每个可带生成规则；`false` = 不产出文件。
@@ -684,6 +697,7 @@ export type ValidationCode =
   | 'memory_misplaced'
   | 'pause_after_goal_conflict'
   | 'pause_after_trigger_overlap'
+  | 'executor_mode_ignored'
   | 'unknown_node_type'
   | 'unknown_fields_dropped'
   | 'tags_not_updated'
@@ -736,6 +750,7 @@ export const ACTIONS = [
   'runs',
   'resume',
   'state',
+  'dispatch',
   'decline',
   'host_info',
   'version',

@@ -32,6 +32,13 @@ export const zh = {
     '微停：这一步做完先停下，这一步和整次执行都改为「等待」，写清在等什么；确认后才往下走，要改就把意见交回给做这一步的执行者。',
   'ins.pauseAfterConflict':
     '微停和「设定目标」、触发器选了「上次执行未结束时 跳过 / 排队」冲突，工作流检查会提示。',
+  'ins.executorHelp':
+    '预设、模型、思考：派出去做这一步的子代理或队员用什么跑。设了任何一项，这一步由插件按设置建好执行者，之后主 agent 照常和它沟通。',
+  'ins.executorHelpMode':
+    '只在执行方式是「主 agent + 子代理」或「Agent 团队」时生效；「串行」「自动」下设置保留，但不生效。',
+  'ins.executorIdle': '当前执行方式下不生效，改成「主 agent + 子代理」或「Agent 团队」后才用',
+  'ins.executorPreset': '执行者的预设',
+  'ins.executorModel': '执行者的模型',
   'ins.description': '描述',
   'ins.descriptionPlaceholder': '一句话说明这一步做什么（给人看，不进计划）',
   'ins.links': '连接',
@@ -143,6 +150,14 @@ export const en: Record<keyof typeof zh, string> = {
     'Pause: when this step is done, it stops; this step and the whole run go to Waiting with a note on what is awaited. It continues after you confirm; to ask for changes, your feedback goes back to whoever did this step.',
   'ins.pauseAfterConflict':
     'Pause conflicts with "Set a goal" and with triggers set to Skip or Queue under "If the last run hasn’t ended"; the workflow check flags both.',
+  'ins.executorHelp':
+    'Preset, Model, Effort: what the subagent or teammate doing this step runs with. Once any is set, the plugin creates that executor with these settings; the main agent then talks to it as usual.',
+  'ins.executorHelpMode':
+    'Only applies when the execution mode is "Main agent + subagents" or "Agent team"; under "Serial" and "Auto" the settings are kept but not used.',
+  'ins.executorIdle':
+    'Not used in the current execution mode; switch to "Main agent + subagents" or "Agent team" to apply',
+  'ins.executorPreset': 'Executor preset',
+  'ins.executorModel': 'Executor model',
   'ins.description': 'Description',
   'ins.descriptionPlaceholder': 'One line on what this step does (for people; not in the plan)',
   'ins.links': 'Connections',

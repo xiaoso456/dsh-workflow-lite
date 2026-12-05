@@ -48,7 +48,7 @@ export function Select<V extends string>(props: {
   testId?: string
   /** 带搜索框时要（搜索框的占位字、搜不到时的一行）；不给就不带搜索框。 */
   t?: T
-  /** 不带自己的框和底（放在已经有框的列表行里，见 trigger/SummaryRow 的 SummaryField）。 */
+  /** 不带自己的框和底（放在已经有框的列表行里，见 panel/SummaryRow 的 SummaryField）。 */
   plain?: boolean
   /** 项少也带搜索框（要 `t`）。 */
   search?: boolean

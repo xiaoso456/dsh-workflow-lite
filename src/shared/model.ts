@@ -17,7 +17,12 @@ import { COORD_DECIMALS } from './limits.ts'
 import { isWorkflowId } from './naming.ts'
 import { normalizeRoot, WORKSPACE_ROOT } from './outputPaths.ts'
 import { memoryPath, upgradeWorkflowPath } from './pathVars.ts'
-import { readSessionChoice, sameSessionChoice } from './sessionChoice.ts'
+import {
+  readExecutorChoice,
+  readSessionChoice,
+  sameModelChoice,
+  sameSessionChoice,
+} from './sessionChoice.ts'
 import { canonicalTrigger, cloneTriggerData, readTriggerData } from './trigger.ts'
 import {
   type EdgeData,
@@ -72,6 +77,8 @@ const DATA_KEYS = [
   'color',
   'prompt',
   'pauseAfter',
+  'preset',
+  'model',
   'output',
 ] as const
 /** 输入节点的 data 键序。 */
@@ -190,6 +197,10 @@ export function readNodeData(raw: unknown): NodeData {
   if (typeof raw.prompt === 'string') data.prompt = raw.prompt
   // 微停只在开着时写盘：读进来只认 `true`，别的都当不停。
   if (raw.pauseAfter === true) data.pauseAfter = true
+  // 执行设置：认不出的预设、模型当没写（= 跟随主 agent）。
+  const executor = readExecutorChoice(raw)
+  if (executor.preset !== undefined) data.preset = executor.preset
+  if (executor.model !== undefined) data.model = executor.model
   if (typeof raw.output === 'string') data.output = raw.output
   else if (raw.output === false) data.output = false
   else if (Array.isArray(raw.output)) {
@@ -237,6 +248,8 @@ export function sameNodeData(a: NodeData, b: NodeData): boolean {
     a.color === b.color &&
     a.prompt === b.prompt &&
     Boolean(a.pauseAfter) === Boolean(b.pauseAfter) &&
+    a.preset === b.preset &&
+    sameModelChoice(a.model, b.model) &&
     JSON.stringify(canonicalOutput(a.output) ?? null) ===
       JSON.stringify(canonicalOutput(b.output) ?? null)
   )

@@ -9,6 +9,8 @@
  */
 
 import { useCallback, useLayoutEffect, useRef } from 'react'
+import type { ValidationProblem } from '../../../shared/types.ts'
+import { withHostProblems } from '../../app/agents.ts'
 import type { Runs } from '../../app/useRuns.ts'
 import type { Workflow } from '../../app/useWorkflow.ts'
 import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
@@ -66,6 +68,8 @@ export interface TopBarProps {
   onReloadRun(): void
   /** 模板的「编辑 / 展示」与「显示」（左边药丸后面单独一颗）；展示模式里右边改图的那组按钮收起来。 */
   canvas: ShowControlsProps
+  /** 「检查」里这台机器才有的问题（预设、模型用不了），接在图本身的问题后面。 */
+  hostProblems: readonly ValidationProblem[]
 }
 
 type SaveTone = 'loading' | 'saving' | 'error' | 'dirty' | 'saved'
@@ -320,7 +324,11 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             {view.doc !== null && view.doc.nodes.length > 0 && (
               <>
                 <span className={ui.divider} />
-                <Issues t={t} problems={view.problems} onLocate={props.onLocate} />
+                <Issues
+                  t={t}
+                  problems={withHostProblems(view.problems, props.hostProblems)}
+                  onLocate={props.onLocate}
+                />
               </>
             )}
           </div>

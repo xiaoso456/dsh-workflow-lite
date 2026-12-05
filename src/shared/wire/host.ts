@@ -126,6 +126,24 @@ export interface HostAgentsResponse {
   permissions?: { options: PermissionEntry[]; defaultId: string }
   /** 这个 DSH 里没有会话服务（列不出来）。 */
   unavailable?: string
+  /** 能不能按步骤的执行设置派出执行者；没有这个键 = 不知道（不报用不了）。 */
+  executors?: ExecutorSupport
+}
+
+/**
+ * 插件能不能按步骤的执行设置派出执行者（用 DSH 的子代理服务建）。
+ * 建不了（`available` 为假）时设了执行设置的步骤由主 agent 照常用 `subagent` 派，设置不生效；
+ * 建得了但不能指定预设或模型时只丢掉那一项。
+ */
+export interface ExecutorSupport {
+  /** 能建执行者。 */
+  available: boolean
+  /** 能给执行者指定 agent 预设。 */
+  preset: boolean
+  /** 能给执行者指定模型与思考强度。 */
+  model: boolean
+  /** 用不了（或只能用一部分）的原因，写给人看。 */
+  reason?: string
 }
 
 /** 一套权限：DSH 权限预设的名字（如 `workspace-write`）、显示名（没配时就是名字本身）、一句说明。 */

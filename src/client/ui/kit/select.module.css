@@ -37,6 +37,8 @@
   border-color: transparent;
   border-radius: 0;
   background: transparent;
+  /* 所在的列表行眼下用不上时淡一些（SummaryField 的 dim）；只淡触发块，浮层不跟着透。 */
+  opacity: var(--wl-field-dim, 1);
   --ring: -2px;
 }
 
