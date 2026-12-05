@@ -10,7 +10,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/projections
  */
 
-import { mkdir } from 'node:fs/promises'
+import { mkdir, readdir } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import type { WorkflowDocument } from '../shared/types.ts'
 import type { ShownStep, TaskFact } from './deriveGraph.ts'
@@ -57,6 +57,21 @@ export function projectionSlug(taskRef: string): string {
   const rel = match === null ? taskRef : (match[1] as string)
   const slug = rel.replace(/[\\/]+/gu, '-').replace(/^-+|-+$/gu, '')
   return slug === '' ? 'task' : slug
+}
+
+/**
+ * 有投影的任务 slug 集合（`run/list` 重启后按它把实例建回来）。
+ * 读不出目录（第一次运行）回空集合。
+ */
+export async function listProjectionSlugs(dataDir: string): Promise<Set<string>> {
+  try {
+    const names = await readdir(join(dataDir, 'projections'))
+    return new Set(
+      names.filter((name) => name.endsWith('.json')).map((name) => name.slice(0, -'.json'.length)),
+    )
+  } catch {
+    return new Set()
+  }
 }
 
 /** 旧版文件名（只取最后一段）：读不到新 slug 时回退它（兼容旧文件）。 */

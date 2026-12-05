@@ -202,7 +202,7 @@ export async function ensureDerived(
   deps: DerivedDeps,
   task: TaskFact,
   session: string | undefined,
-  options: { owner?: boolean } = {},
+  options: { owner?: boolean; write?: boolean } = {},
 ): Promise<DerivedResult | null> {
   if (task.stale) return null
   const index = await deps.follow.index()
@@ -300,7 +300,7 @@ export async function ensureDerived(
   if (patch !== null) deps.derived.apply(follow.name, patch)
   // 投影缓存：这次算完的图 + 主会话游标，`graph/load` 打开历史图时直接读（不调 readSession，J）。
   // **只 owner 写**：viewer（`run/latest`/`graph/load`）用别的会话重算会覆盖 owner 的历史投影（R1-1）。
-  if (options.owner === true && deps.dataDir !== undefined) {
+  if ((options.write ?? options.owner) === true && deps.dataDir !== undefined) {
     const cursor = await readSessionCursor(query, session, task.taskDir, ENSURE_CACHE_MS)
     if (cursor !== null) {
       await saveProjection(deps.dataDir(), {

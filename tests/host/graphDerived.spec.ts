@@ -415,6 +415,38 @@ describe('graph/load', () => {
     }
   })
 
+  it('run/list 按投影把派生实例建回来（重启后内存是空的）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-'))
+    try {
+      const task = followTask()
+      // 手写一份投影（版本 2 + 记了会话），内存实例是空的——模拟重启。
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [{ id: '1.0', via: 'main', signal: true }],
+          document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+          session: 'session-a',
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      expect(fresh.list('session-a', false)).toHaveLength(0)
+      const deps = makeDeps({ dataDir: () => dir })
+      const restored = await dispatchRun({ ...deps, derived: fresh }, 'run/list', {
+        session: 'session-a',
+      })
+      expect(restored.ok).toBe(true)
+      const value = (restored as { ok: true; value: { instances: { workflow: string }[] } }).value
+      expect(value.instances.map((row) => row.workflow)).toEqual([task.name])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('旧投影（版本不符）：graph/load 用它的 document 显示，不重算、不覆盖（R1-1）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-stale-proj-'))
     try {

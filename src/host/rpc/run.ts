@@ -11,6 +11,8 @@ import type { LineFilter } from '../../shared/types.ts'
 import { RUN_STAT_MAX, type RunLinesRequest } from '../../shared/wire/run.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { deriveDocument, shownSteps } from '../deriveGraph.ts'
+import type { FollowIndex } from '../followTasks.ts'
+import { listProjectionSlugs, projectionSlug } from '../projections.ts'
 import {
   readDerivedDir,
   readDerivedFile,
@@ -100,6 +102,9 @@ export async function dispatchRun(
       const input = asRecord(payload)
       const session = optionalString(input, 'session')
       const all = input.all === true || session === undefined
+      // 派生实例只在内存：重启后是空的。有投影的任务先建回来（fast path 命中 → 不读会话），
+      // 否则「运行实例」页要等某个任务被 ensure 才出现一行（用户反馈）。
+      await restoreDerived(deps, session)
       const instances = [
         ...(await deps.runs.list(session, all)),
         ...deps.derived.list(session, all),
@@ -385,6 +390,33 @@ export async function dispatchRun(
     default: {
       const exhaustive: never = endpoint
       throw new Error(`unknown endpoint ${String(exhaustive)}`)
+    }
+  }
+}
+
+/**
+ * 按投影把派生实例建回来（`run/list` 用）：只挑「有投影、还没有内存实例」的任务，
+ * 串行 `ensureDerived`（viewer 身份：不写投影、不认领会话），单个失败只跳过。
+ */
+async function restoreDerived(deps: RpcDeps, session: string | undefined): Promise<void> {
+  if (session === undefined) return
+  const slugs = await listProjectionSlugs(deps.dataDir())
+  if (slugs.size === 0) return
+  let index: FollowIndex
+  try {
+    index = await deps.follow.index()
+  } catch {
+    return
+  }
+  for (const task of index.tasks) {
+    if (!slugs.has(projectionSlug(task.fact.taskRef))) continue
+    if (deps.derived.documentOf(task.name) !== undefined) continue
+    try {
+      // 串行：几十个任务并发读会话会拖垮宿主（之前 475 个并发直接 OOM 过）。
+      // owner：实例归属当前会话（`run/list` 按它过滤）；write: false：不写投影（viewer 不覆盖历史）。
+      await ensureDerived(deps, task.fact, session, { owner: true, write: false })
+    } catch {
+      // 任务已删 / 会话读不到：跳过它，别让整个列表失败。
     }
   }
 }
