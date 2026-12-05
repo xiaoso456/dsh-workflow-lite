@@ -16,7 +16,7 @@ import { readProjection, saveProjection } from '../../src/host/projections.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { dispatchPack } from '../../src/host/rpc/pack.ts'
-import { dispatchRun } from '../../src/host/rpc/run.ts'
+import { dispatchRun, resetRestoreThrottle } from '../../src/host/rpc/run.ts'
 import type { RpcDeps } from '../../src/host/rpc/shared.ts'
 import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
 import { RunService } from '../../src/host/runs/service.ts'
@@ -114,6 +114,7 @@ const makeDeps = (
 }
 
 beforeEach(async () => {
+  resetRestoreThrottle()
   dataDir = await mkdtemp(join(tmpdir(), 'wl-graph-data-'))
   taskDir = await mkdtemp(join(tmpdir(), 'wl-graph-task-'))
   await mkdir(join(taskDir, 'nested'), { recursive: true })
@@ -522,6 +523,61 @@ describe('graph/load', () => {
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
+  })
+
+  it('新投影（有 owner 会话）恢复后暂停仍停 owner，不被 restored 挡住（R12）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-pause-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: '1.0',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.0', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          session: 'owner-a',
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 'viewer' })
+      // 有 owner 的恢复实例不该被标 restored：暂停要停 owner，不能一律拒绝。
+      expect(fresh.restoredOf(task.name)).toBe(false)
+      const paused = await dispatchFollow({ ...deps, derived: fresh }, 'follow/control', {
+        workflow: task.name,
+        action: 'pause',
+        session: 'viewer',
+      })
+      expect(paused.ok).toBe(true)
+      expect((deps.sessions as unknown as { stops: string[] }).stops).toEqual(['owner-a'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('owner 真正跟随后 restored 被清掉：暂停恢复正常（R12）', () => {
+    const task = followTask()
+    const document = deriveDocument({ task: task.fact, steps: task.steps })
+    derived.ensure({ workflow: task.name, document, restored: true })
+    expect(derived.restoredOf(task.name)).toBe(true)
+    // 真有人跟上了（owner 的 ensure）：标记清掉。
+    derived.ensure({ workflow: task.name, document, session: 'owner-a' })
+    expect(derived.restoredOf(task.name)).toBe(false)
   })
 
   it('恢复时按投影记的 repoRoot 校验：别的工作区同名任务不恢复（R5）', async () => {

@@ -99,6 +99,8 @@ export class DerivedRuns {
       if (existing.session === undefined && input.session !== undefined) {
         existing.session = input.session
       }
+      // 真有人跟上了（不是从投影恢复）：清掉标记，暂停 / 继续恢复正常（R12）。
+      if (input.restored !== true) delete existing.restored
       return existing
     }
     const steps = input.document.nodes.filter(isStep).map((node) => node.id)

@@ -52,6 +52,7 @@ export async function dispatchFollow(
       }
       // 派生实例记得自己属于哪个会话：用户在别的会话里打开工作流中心，也停 / 继续对的那个。
       // 请求里的 session 只作没有实例时的回退（客户端没有当前会话时也可以点）。
+      // 从投影恢复的实例（`restored`）上面已经挡掉了——它们没有正在跟随的会话。
       const session = deps.derived.sessionOf(workflow) ?? requested
       if (session === undefined) {
         return fail('blocked', '这个派生图还没有跟随的会话；先在对话里继续任务')

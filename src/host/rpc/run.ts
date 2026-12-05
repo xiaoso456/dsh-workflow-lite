@@ -402,8 +402,20 @@ export async function dispatchRun(
  * - 不认领：`owner: true` 的 `claimSession` 会让「暂停」停掉打开列表的用户会话（R2）。
  * - 新旧文件名都试：归档任务的旧投影用 basename 命名，只按新 slug 匹配会全部跳过（R6）。
  */
+/** 恢复节流：`run/list` 会被 UI 频繁调用，别每次都扫 489 个任务（宿主 CPU 会飙）。 */
+const RESTORE_INTERVAL_MS = 30_000
+let restoredAt = 0
+
+/** 测试用：清掉节流时间戳（否则同一进程里的第二个用例不会恢复）。 */
+export function resetRestoreThrottle(): void {
+  restoredAt = 0
+}
+
 async function restoreDerived(deps: RpcDeps, session: string | undefined): Promise<void> {
   if (session === undefined) return
+  const now = Date.now()
+  if (now - restoredAt < RESTORE_INTERVAL_MS) return
+  restoredAt = now
   const slugs = await listProjectionSlugs(deps.dataDir())
   if (slugs.size === 0) return
   let index: FollowIndex
@@ -431,7 +443,9 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
         // 无主实例在列表里不过滤，`restored` 让暂停 / 继续直接拒绝（别去停打开列表的会话）。
         ...(projection.session === undefined ? {} : { session: projection.session }),
         cwd: task.fact.repoRoot,
-        restored: true,
+        // 只有「没有 owner 会话」的旧投影才标 restored（暂停 / 继续无意义）；
+        // 新投影记了 owner，暂停该停它——标成 restored 会把暂停目标丢掉（R12）。
+        ...(projection.session === undefined ? { restored: true as const } : {}),
       })
       // 有步骤（新投影）就按它推状态与时间；旧投影的 `steps` 是空的，只保留图。
       if (projection.steps.length > 0) {
