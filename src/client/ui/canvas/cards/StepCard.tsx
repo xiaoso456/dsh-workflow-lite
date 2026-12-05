@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 步骤卡：标题、提示词摘要、运行状态小标、记忆开关与各个连接点。
+ * dsh-workflow-lite — 步骤卡：标题、提示词摘要、运行状态小标、记忆开关、「微停」的暂停图标、执行者圆标与各个连接点。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/cards/StepCard
  */
@@ -28,6 +28,54 @@ function ringOf(data: StepData): string | undefined {
   const status = data.run?.status
   if (status === 'running' || status === 'failed' || status === 'waiting') return status
   return data.role ?? undefined
+}
+
+/**
+ * 开了「微停」的步骤挂在右沿的暂停图标：实心圆里两根竖条，圆心和标题行齐平，出口点在它正下方。
+ * 只是标志、不能点；竖条落在整像素上（3 宽、中间空 2），两根才一样粗。
+ * 每张步骤卡都挂着，开关只翻 `data-on`，出现、消失走 CSS 过渡：挂上、卸掉元素在这个页面里是整页重算样式，
+ * 而且卸掉了就没有退场可放。`tip` 是 `null` 就是关着（藏起来、读屏不念、没有悬停提示）。
+ */
+function PauseMark(props: { tip: string | null }): React.JSX.Element {
+  const { tip } = props
+  return (
+    <span
+      className={css.pauseMark}
+      data-on={tip !== null}
+      {...(tip !== null
+        ? { role: 'img', 'aria-label': tip, 'data-wl-tip': tip }
+        : { 'aria-hidden': true })}
+      data-testid="wl-step-pause"
+    >
+      <svg viewBox="0 0 20 20" aria-hidden="true">
+        <circle className={css.pauseDisc} cx={10} cy={10} r={10} />
+        <rect className={css.pauseBar} x={6} y={5.5} width={3} height={9} rx={1} />
+        <rect className={css.pauseBar} x={11} y={5.5} width={3} height={9} rx={1} />
+      </svg>
+    </span>
+  )
+}
+
+/**
+ * 指定了执行者（预设、模型、思考强度）的步骤挂在上沿右边的圆标：和触发卡片的闪电圆标同一种，薄荷底、机器人图标。
+ * 只是标志、不能点，悬停看设了什么；执行方式不派执行者时换灰。
+ * 和暂停图标一样每张卡都挂着，开关只翻 `data-on`（不插拔元素）；`tip` 是 `null` 就是没指定。
+ */
+function ExecutorMark(props: { tip: string | null; idle: boolean }): React.JSX.Element {
+  const { tip } = props
+  return (
+    <span
+      className={css.executorMark}
+      data-on={tip !== null}
+      data-idle={props.idle || undefined}
+      {...(tip !== null
+        ? { role: 'img', 'aria-label': tip, 'data-wl-tip': tip }
+        : { 'aria-hidden': true })}
+      data-testid="wl-step-executor"
+    >
+      <Icon name="bot" size={12} />
+    </span>
+  )
 }
 
 export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): React.JSX.Element {
@@ -124,6 +172,8 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
       ) : (
         <p className={face.body}>{data.excerpt}</p>
       )}
+      <PauseMark tip={data.pause} />
+      <ExecutorMark tip={data.executor} idle={data.executorIdle} />
       <Handle
         id="out"
         type="source"

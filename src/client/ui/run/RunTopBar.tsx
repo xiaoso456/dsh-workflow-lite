@@ -23,6 +23,7 @@ import { HubRunStatus } from '../chrome/HubRunStatus.tsx'
 import { Issues } from '../chrome/Issues.tsx'
 import { RunKindMark, runTone } from '../chrome/KindMark.tsx'
 import { RUN_STATUS_TEXT, RunStatusBadge } from '../chrome/RunStatusBadge.tsx'
+import { ToolsPill } from '../chrome/ToolsPill.tsx'
 import top from '../chrome/topbar.module.css'
 import { copyText } from '../kit/clipboard.ts'
 import { cx } from '../kit/cx.ts'
@@ -62,7 +63,7 @@ export function RunTopBar(
     onTidy(): void
     onLocate(nodeId: string): void
     slots: TopSlots
-    /** 「编辑 / 展示」与「显示」（左边药丸后面单独一颗）；展示模式里右边改图的那组按钮收起来。 */
+    /** 「编辑 / 展示」与「显示」（左边药丸后面单独一颗）；展示模式里右边改图的那组按钮收成只剩「检查」。 */
     canvas: ShowControlsProps
   },
 ): React.JSX.Element {
@@ -118,12 +119,19 @@ export function RunTopBar(
         summary !== undefined &&
         createPortal(
           <div className={top.right}>
-            <div
-              className={cx(ui.panel, top.pill, top.tools)}
-              data-testid="wl-run-tools"
-              data-gone={showing}
-              aria-hidden={showing}
-              {...(showing ? { inert: '' } : {})}
+            <ToolsPill
+              showing={showing}
+              testId="wl-run-tools"
+              issues={
+                props.problems === null ? null : (
+                  <Issues
+                    t={t}
+                    problems={props.problems}
+                    noneBody="issues.noneBodyRun"
+                    onLocate={props.onLocate}
+                  />
+                )
+              }
             >
               <button
                 type="button"
@@ -158,18 +166,7 @@ export function RunTopBar(
               >
                 <Icon name="tidy" size={16} />
               </button>
-              {props.problems !== null && (
-                <>
-                  <span className={ui.divider} />
-                  <Issues
-                    t={t}
-                    problems={props.problems}
-                    noneBody="issues.noneBodyRun"
-                    onLocate={props.onLocate}
-                  />
-                </>
-              )}
-            </div>
+            </ToolsPill>
             <div className={cx(ui.panel, top.pill, top.tools)}>
               <button
                 type="button"
@@ -290,6 +287,8 @@ export function RunMenuRow(props: {
   /** 标准行高：名字下面一行写状态、进度、时间；紧凑时都挤在行尾。 */
   standard: boolean
   onOpen(event: React.MouseEvent): void
+  /** 按下就去开：手快连点时第二下常常等不到 click（那一行的 DOM 正在换）。 */
+  onPress?(event: React.PointerEvent): void
   onBind(): void
 }): React.JSX.Element {
   const { t, item } = props
@@ -318,6 +317,7 @@ export function RunMenuRow(props: {
         data-testid="wl-run-item"
         data-id={item.id}
         onClick={props.onOpen}
+        onPointerDown={props.onPress}
       >
         <RunKindMark item={item} className={top.rowMark} />
         {props.standard ? (

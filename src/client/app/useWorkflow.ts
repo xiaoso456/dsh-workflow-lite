@@ -67,6 +67,8 @@ export interface Workflow {
   /** 一次连续输入结束：断开撤销合并。 */
   seal(): void
   open(name: string): Promise<void>
+  /** 作废仍在路上的 `open` 读图（连点切图时避免旧图读完后挂载、卡住主线程）。不触发渲染。 */
+  cancelOpen(): void
   create(): Promise<void>
   /** 改名：`from` 可以是任意一张（不必先打开）；改的是正开着的这张时顶栏跟着换名字。 */
   rename(from: string, to: string): Promise<boolean>
@@ -304,11 +306,16 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
 
   // ── 打开 / 目录操作 ─────────────────────────────────────────
 
+  const cancelOpen = useCallback((): void => {
+    loadTicket.current += 1
+  }, [])
+
   const open = useCallback(
     async (name: string): Promise<void> => {
-      await flush()
       loadTicket.current += 1
       const ticket = loadTicket.current
+      await flush()
+      if (ticket !== loadTicket.current) return
       setConflict(null)
       setExternal(false)
       apply({ type: 'loading', name })
@@ -663,6 +670,7 @@ export function useWorkflow(rpc: WorkflowLiteRpc, t: T, prefer?: string): Workfl
     redo,
     seal,
     open,
+    cancelOpen,
     create,
     rename,
     remove,

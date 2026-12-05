@@ -1,5 +1,5 @@
 /*
- * dsh-workflow-lite — 排队的记号（QueueMark.tsx）：沙漏 + 数字，强调色的字，不加底色块。
+ * dsh-workflow-lite — 排队的记号（QueueMark.tsx）：平铺是沙漏 + 数字，强调色的字，不加底色块；小脸的样式在 queueTicket.module.css。
  */
 
 .queue {

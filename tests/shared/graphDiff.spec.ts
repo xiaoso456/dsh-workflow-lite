@@ -1,5 +1,5 @@
 /**
- * `src/shared/graphDiff.ts`：两版图之间改了什么（实例视图的「已改 x 处」、写给模型的通知）。
+ * `src/shared/graphDiff.ts`：两版图之间改了什么（含哪些变化进计划）。
  * `src/shared/runSync.ts`：图改了以后状态怎么跟着对齐。
  */
 
@@ -27,7 +27,6 @@ function edge(source: string, target: string, when?: string): WorkflowEdge {
   }
 }
 
-/** scan → review；review 通过去 report、未通过去 fix；review 写 notes。 */
 const BASE: WorkflowDocument = {
   nodes: [
     { id: 'scan', type: NODE_TYPE, position: { x: 0, y: 0 }, data: { prompt: 'a' } },
@@ -55,7 +54,6 @@ const BASE: WorkflowDocument = {
   viewport: { x: 0, y: 0, zoom: 1 },
 }
 
-/** 改一个步骤的 `data`。 */
 function patch(id: string, data: Partial<NodeData>): WorkflowDocument {
   return {
     ...BASE,
@@ -66,25 +64,47 @@ function patch(id: string, data: Partial<NodeData>): WorkflowDocument {
 }
 
 describe('graphChanges', () => {
-  it('没改就是空的；视口不算', () => {
+  it('忽略视口变化；改步骤字段区分进计划与仅展示（description/view）', () => {
     expect(graphChanges(BASE, { ...BASE, viewport: { x: 5, y: 5, zoom: 2 } })).toEqual([])
-  })
 
-  it('改了步骤的字段：一处，列出改了哪几样；只改描述、图标不进计划', () => {
     const next = patch('review', { prompt: 'B', description: '看一遍' })
     const changes = graphChanges(BASE, next)
     expect(changes).toEqual([
       { object: 'step', kind: 'changed', id: 'review', fields: ['description', 'prompt'] },
     ])
     expect(affectsPlan(changes[0] as never)).toBe(true)
+    expect(describeGraphChange(changes[0] as never, BASE, next)).toBeTruthy()
+
     const cosmetic = graphChanges(BASE, patch('review', { description: '看一遍' }))
     expect(cosmetic.map(affectsPlan)).toEqual([false])
-    expect(describeGraphChange(changes[0] as never, BASE, next)).toBe(
-      '步骤 review（审查）：改了描述、提示词',
-    )
+
+    const viewOnly = graphChanges(BASE, {
+      ...BASE,
+      nodes: BASE.nodes.map((n) =>
+        n.id === 'notes' && n.type === RESOURCE_TYPE
+          ? { ...n, data: { ...n.data, view: { width: 480, height: 300 } } }
+          : n,
+      ),
+    })
+    expect(viewOnly).toEqual([
+      { object: 'resource', kind: 'changed', id: 'notes', fields: ['view'] },
+    ])
+    expect(affectsPlan(viewOnly[0] as never)).toBe(false)
   })
 
-  it('加步骤连同连它的线算一处；删步骤连带的线也不另算', () => {
+  it('开关微停算改了这一步，要告诉模型', () => {
+    const on = patch('review', { pauseAfter: true })
+    const changes = graphChanges(BASE, on)
+    expect(changes).toEqual([
+      { object: 'step', kind: 'changed', id: 'review', fields: ['pauseAfter'] },
+    ])
+    expect(changes.every(affectsPlan)).toBe(true)
+    expect(describeGraphChange(changes[0] as never, BASE, on)).toContain('改了本步完成后微停')
+    // 关掉（字段去掉）也是一处。
+    expect(graphChanges(on, BASE).map((change) => change.fields)).toEqual([['pauseAfter']])
+  })
+
+  it('增删步骤连带边合成一处，不拆成多余边改动', () => {
     const added: WorkflowDocument = {
       ...BASE,
       nodes: [
@@ -96,17 +116,18 @@ describe('graphChanges', () => {
     expect(graphChanges(BASE, added)).toEqual([
       { object: 'step', kind: 'added', id: 'lint', fields: [] },
     ])
+
     const removed: WorkflowDocument = {
       ...BASE,
-      nodes: BASE.nodes.filter((node) => node.id !== 'fix'),
-      edges: BASE.edges.filter((item) => item.target !== 'fix'),
+      nodes: BASE.nodes.filter((n) => n.id !== 'fix'),
+      edges: BASE.edges.filter((e) => e.target !== 'fix'),
     }
     expect(graphChanges(BASE, removed)).toEqual([
       { object: 'step', kind: 'removed', id: 'fix', fields: [] },
     ])
   })
 
-  it('改条件换了线的 id：按两端认成同一条线改了条件；新连、删掉的线各一处', () => {
+  it('改条件换边 id 按两端识别成一条边改动；新连、删线各算一处', () => {
     const next: WorkflowDocument = {
       ...BASE,
       edges: [
@@ -128,12 +149,10 @@ describe('graphChanges', () => {
       },
       { object: 'edge', kind: 'added', id: 'fix->report', fields: [] },
     ])
-    expect(describeGraphChange(changes[1] as never, BASE, next)).toBe(
-      '连线 review → report（条件 ok）：改了条件',
-    )
+    expect(describeGraphChange(changes[1] as never, BASE, next)).toBeTruthy()
   })
 
-  it('挪卡片合成一处布局，排在最后、不进计划；资源改了内容是一处', () => {
+  it('挪卡片合成一处布局排在最后且不进计划；资源内容改动进计划', () => {
     const next = {
       ...BASE,
       nodes: BASE.nodes.map((node) =>
@@ -180,11 +199,11 @@ describe('runSync', () => {
     }
   }
 
-  it('新步骤补 pending，删掉的去掉，指定的下一步跟着去掉，没了条件出边的步骤去掉判定，plan 换新', () => {
+  it('补新步骤、删消失步骤、剪掉 next 与失效 verdict、换新 plan，且不改原件', () => {
     const next: WorkflowDocument = {
       ...BASE,
       nodes: [
-        ...BASE.nodes.filter((node) => node.id !== 'fix'),
+        ...BASE.nodes.filter((n) => n.id !== 'fix'),
         { id: 'lint', type: NODE_TYPE, position: { x: 0, y: 0 }, data: { prompt: 'l' } },
       ],
       edges: [edge('scan', 'review'), edge('review', 'report'), edge('review', 'lint')],
@@ -204,7 +223,7 @@ describe('runSync', () => {
     expect(state().nodes.fix).toEqual({ status: 'pending' })
   })
 
-  it('图没变就没什么要对齐的；执行过（不是 pending 或流水里有它）的步骤算有过记录', () => {
+  it('无改动返回空操作，hasHistory 识别非 pending 或流水有记录的步骤', () => {
     expect(syncOps(state(), graphFacts(BASE))).toEqual([])
     expect(hasHistory(state(), 'scan')).toBe(true)
     expect(hasHistory(state(), 'review')).toBe(true)

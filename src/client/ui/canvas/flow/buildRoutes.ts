@@ -9,7 +9,7 @@ import { idKey } from '../../../../shared/model.ts'
 import { edgeKind, nodeIndex } from '../../../../shared/resources.ts'
 import type { Point, WorkflowDocument, WorkflowNode } from '../../../../shared/types.ts'
 import { findBuses } from '../../../model/bus.ts'
-import { cardRect, type SizeTable } from '../../../model/canvasGeometry.ts'
+import { cardRect, type Size, type SizeTable } from '../../../model/canvasGeometry.ts'
 import { type Chip, nudge, placeChips, type Track } from '../../../model/nudge.ts'
 import { type Rect, stackChips } from '../../../model/route.ts'
 import { type Corridor, type EdgeRoute, routeEdge } from '../lines/route.ts'
@@ -20,6 +20,25 @@ export interface RouteBase {
   doc: WorkflowDocument
   sized: number
   routes: Map<string, EdgeRoute | null>
+}
+
+interface DocRouteCache {
+  sizes: ReadonlyMap<string, Size>
+  routes: Map<string, EdgeRoute | null>
+  result: CanvasRoutes
+}
+
+const docRouteCache = new WeakMap<WorkflowDocument, DocRouteCache>()
+
+function sameSizes(a: ReadonlyMap<string, Size>, b: SizeTable): boolean {
+  if (a.size !== b.size) return false
+  for (const [id, size] of a) {
+    const other = b.get(id)
+    if (other === undefined || other.width !== size.width || other.height !== size.height) {
+      return false
+    }
+  }
+  return true
 }
 
 export interface RoutesInput {
@@ -38,6 +57,14 @@ export interface RoutesInput {
  * 以及每张卡上哪些点挂着线（备用的点只有挂上线才显示）。拖动中的卡按临时坐标算，线实时换点。
  */
 export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesInput) {
+  const movedIds = new Set(Object.keys(dragging).map(idKey))
+  if (movedIds.size === 0) {
+    const hit = docRouteCache.get(doc)
+    if (hit !== undefined && sameSizes(hit.sizes, sizes)) {
+      routeBase.current = { doc, sized, routes: hit.routes }
+      return hit.result
+    }
+  }
   const index = nodeIndex(doc)
   const rectFor = (node: WorkflowNode): Rect => cardRect(node, sizes, dragging[node.id])
   const handles = new Map<string, { source: string; target: string }>()
@@ -57,7 +84,6 @@ export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesIn
   const directs = new Map<string, NonNullable<EdgeRoute['direct']>>()
   // 拖卡片时只给碰到的线重新挑路：两头有被拖的卡、或被拖的卡压到了它松手前的走法。
   // 其余的线沿用松手前那一份（被拖的卡离开后它们可能有更短的走法，松手时整张图重挑一次）。
-  const movedIds = new Set(Object.keys(dragging).map(idKey))
   const base = routeBase.current
   const reuse =
     movedIds.size > 0 && base !== null && base.doc === doc && base.sized === sized
@@ -145,7 +171,19 @@ export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesIn
       chipShifts.set(line.id, offsets[at] as number)
     })
   }
-  return { handles, used, lanes, bends, shifts, labels, chipShifts }
+  const result = { handles, used, lanes, bends, shifts, labels, chipShifts }
+  if (movedIds.size === 0) {
+    docRouteCache.set(doc, { sizes: new Map(sizes), routes: picked, result })
+  }
+  return result
 }
 
-export type CanvasRoutes = ReturnType<typeof buildRoutes>
+export interface CanvasRoutes {
+  handles: Map<string, { source: string; target: string }>
+  used: Map<string, string[]>
+  lanes: Map<string, number>
+  bends: Map<string, [number, number][]>
+  shifts: Map<string, LaneShift>
+  labels: Map<string, number>
+  chipShifts: Map<string, number>
+}

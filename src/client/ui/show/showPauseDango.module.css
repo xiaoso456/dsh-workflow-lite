@@ -1,0 +1,159 @@
+/**
+ * dsh-workflow-lite — 展示画布步骤卡右下角的「微停」团子（ShowPauseDango.tsx）。
+ *
+ * 骑在卡片右下角：一半在卡里、一半在卡外（布局按 SHOW_GEO 的 pauseDrop / pauseIn / pauseW 留了地方）。
+ * 颜色是 `--wl-pause-face`、`--wl-pause-eye`（每套主题同一组值）；隔开圈是面板色。
+ * 状态：自己被指着（`:hover`）是悬停的动效；短卡开着（`data-peek`）是选中；`data-waiting` 是停在这一步。
+ * 只动 transform 和 opacity。
+ */
+
+.dango {
+  position: absolute;
+  top: calc(100% - 14px);
+  right: -11px;
+  z-index: 1;
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.dango svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.gap {
+  fill: var(--wl-panel);
+  stroke: var(--wl-panel);
+  stroke-width: 3.2;
+  stroke-linejoin: round;
+}
+
+.body,
+.earL,
+.earR {
+  fill: var(--wl-pause-face);
+}
+
+.earL,
+.earR {
+  transform-box: fill-box;
+  transition: rotate 260ms var(--wl-spring);
+}
+
+/* 耳朵绕耳根转。 */
+.earL {
+  transform-origin: 80% 90%;
+}
+
+.earR {
+  transform-origin: 20% 90%;
+}
+
+.eyes {
+  fill: var(--wl-pause-eye);
+  transform-box: fill-box;
+  transform-origin: center;
+  transition:
+    translate 260ms var(--wl-spring),
+    opacity 120ms linear;
+}
+
+.smile {
+  fill: none;
+  stroke: var(--wl-pause-eye);
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0;
+  transition: opacity 120ms linear;
+}
+
+.fig {
+  transform-box: fill-box;
+  transform-origin: 50% 90%;
+  transition: scale 320ms var(--wl-spring);
+}
+
+/* ── 悬停：放大一点，往前瞟、眨一下眼，左耳抖一下 ── */
+
+.dango:hover .fig,
+.dango[data-peek] .fig {
+  scale: 1.14;
+}
+
+.dango:hover .eyes {
+  translate: 0.7px -0.3px;
+  animation: blink 520ms 1;
+}
+
+.dango:hover .earL {
+  animation: twitch 420ms 1;
+}
+
+/* ── 选中（短卡开着）：竖眼笑成 ^^ ── */
+
+.dango[data-peek] .eyes {
+  opacity: 0;
+}
+
+.dango[data-peek] .smile {
+  opacity: 1;
+}
+
+/* ── 停在这一步：抬眼看人、耳朵竖起来，静止 ── */
+
+.dango[data-waiting] .eyes {
+  translate: -0.6px -0.9px;
+}
+
+.dango[data-waiting] .earL {
+  rotate: 8deg;
+}
+
+.dango[data-waiting] .earR {
+  rotate: -8deg;
+}
+
+@keyframes blink {
+  0%,
+  60%,
+  100% {
+    scale: 1 1;
+  }
+
+  80% {
+    scale: 1 0.12;
+  }
+}
+
+@keyframes twitch {
+  0%,
+  100% {
+    rotate: 0deg;
+  }
+
+  35% {
+    rotate: -16deg;
+  }
+
+  70% {
+    rotate: 4deg;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fig,
+  .eyes,
+  .earL,
+  .earR {
+    transition: opacity 120ms linear;
+  }
+
+  .dango:hover .eyes,
+  .dango:hover .earL {
+    animation: none;
+  }
+}

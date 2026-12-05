@@ -22,7 +22,7 @@ const DESCRIPTION =
   '设计 workflow-lite 工作流图：步骤怎么拆、产出和更新怎么分、资源说明怎么写才不会越跑越长、输入节点的默认值怎么设、要不要加记忆、建完怎么自检（不靠编译）。'
 
 const WHEN_TO_USE =
-  '要用 workflow_lite 新建或修改工作流图（create / write_node / write_resource / connect …）、把一件事整理成工作流、或检查一张图有没有问题时。只执行现成的工作流不用读。'
+  '要用 workflow_lite 新建或修改工作流图（create / write_node / write_resource / connect …）、把一件事整理成工作流、检查一张图有没有问题，或要改工作流设置、存版本、管标签、导入导出、导出成 skill 时。只执行现成的工作流不用读。'
 
 const CONTENT = `# 设计工作流（workflow-lite）
 
@@ -333,6 +333,16 @@ SCOREBOARD.md（更新，只有 judge 写）。结构固定，不加别的节：
 - **\`reuse\`**（复用执行者）：循环里的步骤要记住上一轮试过什么（修复类）用 \`reuse\`；每轮都要不带偏见地重看（独立审查）用 \`fresh\`；拿不准留 \`auto\`。\`serial\` 时不起作用。
 - **\`set_goal\`**（设定目标，缺省开）：让主 agent 开始前把这次执行设成会话目标，长流程不会做一半就停。只有一两步的小流程可以关掉。
 - **\`run_state\`**：步骤多、有循环、可能中断或要在画布上看进度、回看各轮产出时打开。
+- **新建会话用的预设、模型、权限**（\`preset\` / \`model\` / \`permission\`）：插件自己新建会话时用（画布上点「执行」新开会话、触发卡片新建会话）；发进现成的会话时沿用那个会话的。用户没提就不设，跟随 DSH 的默认。
+  - id 先用 \`host_info\` 查（\`presets\`、\`models.providers\`、\`permissions.options\`），不要猜；写了这台机器上没有的，返回的 \`warnings\` 会说，执行时回退默认。
+  - 模型写成 \`{ provider, model, effort }\`，换模型时整组一起写（档位跟着模型走）；\`null\` 回到默认。预设、权限给空串回到默认。
+  - 权限是 DSH 的权限预设名（如 \`workspace-write\`）：要改文件、跑命令的流程别设成只读；没人守着的（触发执行）设成要逐次授权的会卡住。
+  - 触发卡片的 \`launch\` 里也能各写一份，没写的项跟随这里（见 skill \`workflow-trigger\`）。
+- **步骤的执行者**（\`write_node\` 的 \`preset\` / \`model\`）：派出去做这一步的子代理、队员用哪个预设、模型、思考强度。只在 \`mode\` 是 \`subagent\` / \`team\` 时生效（由插件派发）；\`serial\` / \`auto\` 下设置留着但不起作用，要生效得一起改 \`mode\`。用户要某一步换角色或换模型时才设，没提就不设，跟随主 agent。
+  - id 同样先用 \`host_info\` 查，写法同上（模型整组写，空串 / \`null\` 清除）；\`host_info\` 的 \`executors\` 说这台机器能不能派、能不能指定预设和模型。
+  - 哪几步设了：\`read\` 不给 \`node\` 的索引里，设了的步骤带 \`preset\` / \`model\`。
+  - 写完看返回的 \`warnings\`：预设、模型、档位这台机器上有没有，这台 DSH 能不能派，当前执行方式下生不生效，都会在里面说。没有相关告警就是会生效，不用再去别处核实。
+- **外观**：\`write_node\` 的 \`icon\` / \`color\`、\`write_resource\` 的 \`resource.color\` 只影响画布（新步骤会自动挑一个不重样的），用户要求时才改；空串回到缺省。
 
 ## 记忆
 
@@ -441,6 +451,42 @@ SCOREBOARD.md（更新，只有 judge 写）。结构固定，不加别的节：
 - 只有一两步用的 Skill 放进全局，每一步都要加载。
 - 给一次性的、几步就完的小流程加记忆，或者每一步都开步骤记忆。
 - 要先查才知道怎么填的问题做成必填、只给 placeholder 不给默认值，用户点执行前得自己去翻项目；或者默认值写了「先查再确认」，步骤提示词却没接住。
+
+## 管理工作流：版本、标签、导入导出
+
+用户要存版本、回到旧版本、整理标签、把工作流交给别人或导成 skill 时用，和工作流中心里的同名功能是同一套。
+
+**版本**（\`version\`）：
+
+- \`op: "list"\`：存下的版本，新的在前；\`current\` 是和现在一样的那版，\`unsaved: true\` 是现在的内容还没存过。
+- \`op: "save"\` 带 \`note\`：把现在的样子存一版（说明写这一版改了什么）。和已有某一版完全一样时不存，会报错。大改之前、用户说「这版不错」时存。
+- \`op: "restore"\` 带 \`version\`：切回那一版。现在的内容没存过会先自动存一份（返回的 \`saved\`）。那一版里有开着的触发卡片时，\`trigger_switches: "off"\` 全部关掉，缺省恢复成那一版的开关。切换会替换画布上的图，先和用户确认。
+- \`op: "note"\` 带 \`version\`、\`note\`：改版本说明。删版本在工作流中心由用户做。
+
+**标签**（\`tag\`）：\`list\` 看所有标签、颜色和打在哪些工作流上；\`set\` 带 \`workflow\`、\`tags\` 整份替换这个工作流的标签（先 \`list\` 看已有的，同一类用同一个名字）；\`rename\` 带 \`tag\`、\`to\`（新名字已有就合成一个）；\`color\` 带 \`tag\`、\`tag_color\`；\`delete\` 带 \`tag\`，从所有工作流上去掉。
+
+**导出工作流包**（\`export_workflow\`）：
+
+- 只带存下的版本：缺省带和现在一样的那一版。现在的内容还没存时会报错：问过用户后先 \`version\` 的 \`save\`，或用 \`versions\` 指定要带的版本。
+- 本机找得到的文件、文件夹、skill 和记忆都打进包。返回的 \`notPacked\` 是原样留在图里的引用（相对工作区的路径、内置 skill、本机找不到的），\`absoluteRoots\` 是绝对路径的产出根目录：告诉用户对方要自己备好。
+- 触发卡片的密钥和脚本自己记的数据不带（\`secretsLeftOut\` 列出有密钥的卡片）；要带请用户在工作流中心导出。
+- \`path\` 缺省写在会话工作区里；文件已经有了就换个名字，或问过用户后带 \`replace\`。
+
+**导入工作流包**（\`import_workflow\`）分两步：
+
+1. 不带 \`import.apply\` 先看：工作流名、版本、同名的在不在（\`exists\`、\`suggested\`）、要装的 skill（\`state\`：new 本机没有 / same 一样 / different 不一样）、记忆、触发卡片和本机缺的东西（\`gaps\`）、包里没带的引用（\`external\`，\`found\` 是本机有没有）。
+2. 把要选的告诉用户，再带 \`import: { apply: true, … }\` 导入：
+   - 本机已有同名工作流：\`as: "merge"\` 并入它（包里的版本接着编号，现在的内容换成包里的当前版；现在的内容没存过先 \`version\` 的 \`save\`），或 \`as: "new"\` 带 \`name\` 另存。
+   - 包里的 skill 缺省都不装：装了以后，本机的会话都会照它做事，用户同意后逐个写进 \`skills\`（本机已有不同的选 \`overwrite\` / \`rename\` / \`skip\`）。
+   - 触发卡片导入后全部关着：看过脚本、\`test_trigger\` 试过，再用 \`write_trigger\` 打开；用户明确要直接开的写进 \`enable\`。
+   - 本机已有同 id 的记忆：\`memories\` 里 \`use\` 用本机攒下的、\`copy\` 另存一份导入的（缺省：包里带了内容就 copy）。
+   - 并入时资料目录里同一路径内容不同的文件（\`clashes\`）缺省保留本机的，\`assets: "package"\` 用包里的。
+
+**导出成 skill**（\`export_skill\`）：
+
+- 把一版工作流（缺省和现在一样的那版）编成一份独立的 skill，没装这个插件的 agent 也能照着做。\`skill.name\` 用小写字母、数字和 \`-\`；\`skill.description\` 一句话说清做什么；\`skill.when_to_use\` 写什么时候该用它。
+- 缺省打成 zip 写到 \`path\`；\`skill.install: true\` 直接装进 \`~/.agents/skills\`，同名的已经在了要 \`replace\`，先问用户。
+- 图里有编译级问题导不出来，先修图。返回里 \`needsSkills\` 是要在用它的机器上另装的 skill，\`absolutePaths\` / \`absoluteRoots\` 换台机器可能没有，\`writtenAssets\` 是执行时会改写 skill 目录里的文件，\`runStateDropped\` 是运行状态不带进 skill：有就告诉用户。
 
 ## 改已有的图
 

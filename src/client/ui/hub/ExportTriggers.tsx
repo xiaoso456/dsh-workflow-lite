@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 导出清单里跟触发、新建会话有关的两类。
  *
- * - 「工作流设置」（{@link ChoiceCategory}）：工作流自己写的模型、Agent 预设、运行权限。
+ * - 「工作流设置」（{@link ChoiceCategory}）：工作流自己写的模型、Agent 预设、运行权限，连同各步骤执行者的预设、模型。
  * - 「触发器」（{@link TriggerCategory}）：缺省关闭，打开后可逐张勾选。展开卡片后各自勾选会话设置、密钥和脚本数据。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/ExportTriggers
@@ -297,6 +297,8 @@ function ChoiceRows(props: {
               text += ` · ${t('session.effortOf').replace('{name}', t('session.effortDefault'))}`
             }
           }
+          // 步骤的执行设置跟工作流设置同一组勾选：前面写上是哪一步的。
+          if (spot.step !== undefined) text = `${spot.label ?? spot.step} · ${text}`
           return spot.version === undefined ? text : `v${spot.version} · ${text}`
         })
         return (

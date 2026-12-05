@@ -3,18 +3,21 @@
  *
  * 都走 RPC（`host/list`、`host/skills`、`host/skill`）。Skill 清单按「会话 + 工作区」记一份，
  * 一页里只问一次——选 Skill 是顺手的事，不该每点一下都等一趟。看某个 skill 的全文时才去读它。
- * 顺带捎上桌面能力（用系统程序打开 SKILL.md、在文件管理器里显示）和记忆库。
+ * 顺带捎上桌面能力（用系统程序打开 SKILL.md、在文件管理器里显示）、记忆库，以及能选的预设、模型
+ * （步骤的执行设置用，和工作流设置读的是同一份清单）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/host
  */
 
 import type {
+  HostAgentsResponse,
   HostListResponse,
   HostMcpResponse,
   HostSkillResponse,
   HostSkillsResponse,
 } from '../../shared/wire/host.ts'
 import type { WorkflowLiteRpc } from '../rpc.ts'
+import { agentCatalog } from './agents.ts'
 import type { Desktop } from './desktop.ts'
 import { type MemoryStore, memoryStore } from './memories.ts'
 
@@ -33,6 +36,8 @@ export interface HostAccess {
   skill(name: string): Promise<HostSkillResponse>
   /** 插件的记忆库（记忆卡引用的就是它里面的一条）。 */
   memories: MemoryStore
+  /** 能选的预设、模型，以及插件能不能按步骤的执行设置建执行者（同一个会话只问一次）。 */
+  agents(): Promise<HostAgentsResponse>
 }
 
 const skillCache = new Map<string, Promise<HostSkillsResponse>>()
@@ -69,5 +74,6 @@ export function createHostAccess(
     // 不缓存：服务是会停用、启用的，灰着的状态每次现看。
     mcpServers: () => rpc.call('host/mcpServers', {}),
     memories: memoryStore(rpc),
+    agents: () => agentCatalog(rpc, session),
   }
 }

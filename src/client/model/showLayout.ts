@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 展示模式的布局：步骤排成骨架，其余的停在步骤上下，看板在流程下面摆成展台。
  *
- * - 位置：从左往右一个个位置，先是「全流程」框、触发卡（有才占），再是一列列步骤。列按执行先后（回边不算，
+ * - 位置：从左往右一个个位置，先是「全流程」框、触发卡（有才占；多了排到流程上方，见 showTriggers），再是一列列步骤。列按执行先后（回边不算，
  *   即执行批次），同一列按编辑画布上的上下顺序排；每一步尽量和它的前置齐平（直线最多），
  *   同一列里放不下时按顺序上下让开，挪动的总量最小。相邻两列之间的线挂着条件签时，那道空隙按签放宽
  *   （折行后各排同一位置一样宽，上下仍对齐）。
@@ -52,14 +52,24 @@ import {
   type LaneAsk,
   laneUp,
   markParts,
-  placeChip,
+  placeChipStack,
 } from './showLanes.ts'
 import { curve, leadPath, orthPath, type Pt, polyLength } from './showPaths.ts'
 import { placeStage } from './showStage.ts'
+import {
+  bandTriggers,
+  planTriggers,
+  type ShowTrigger,
+  type ShowTriggerBand,
+  sideTriggers,
+  type TriggerPlan,
+  triggerStackH,
+} from './showTriggers.ts'
 import { type WhenKind, whenKind } from './whenKind.ts'
 
 export type { ShowCut } from './showCuts.ts'
 export { type Box, SHOW_GEO } from './showGeo.ts'
+export type { ShowTrigger, ShowTriggerBand } from './showTriggers.ts'
 
 // ─────────────────────────────────────────────────────────────
 // 显示哪些类型
@@ -96,6 +106,15 @@ export interface ShowMarks {
   memory: boolean
   /** 写了几个没显示出来的文件（资源、看板都没显示时）。 */
   files: number
+  /** 开了「微停」：右下角骑一只团子。 */
+  pause: boolean
+  /** 由插件派出指定的执行者（执行方式派得出、设了预设或模型）：上沿骑一只小机器人。 */
+  executor: boolean
+}
+
+/** 上沿骑着记号（记忆小云、小机器人）：上方要多留出它们冒出来的高。 */
+function rides(marks: ShowMarks): boolean {
+  return marks.memory || marks.executor
 }
 
 export interface ShowStep extends Box {
@@ -138,12 +157,6 @@ export interface ShowBoard extends Box {
   scale: number
   /** 框（不含标题行）的上沿。 */
   frameY: number
-}
-
-export interface ShowTrigger extends Box {
-  id: string
-  /** 连到第一步入口的线。 */
-  feed: string
 }
 
 export interface ShowEntry {
@@ -195,6 +208,8 @@ export interface ShowLayout {
   docks: ShowDock[]
   boards: ShowBoard[]
   triggers: ShowTrigger[]
+  /** 触发卡排到流程上方时框住它们的那一框和整组的线；排在左边一列时是 `null`。 */
+  triggerBand: ShowTriggerBand | null
   entries: ShowEntry[]
   lines: ShowLine[]
   links: ShowLink[]
@@ -214,8 +229,11 @@ export type DockWidth = (dock: Pick<ShowDock, 'node' | 'item'>) => number
 // 骨架：和折不折行无关的部分
 // ─────────────────────────────────────────────────────────────
 
-/** 一个位置：「全流程」框、触发卡、一列步骤。 */
-type Slot = { kind: 'wide' } | { kind: 'trigger' } | { kind: 'column'; column: number }
+/** 一个位置：「全流程」框、触发卡、一列步骤，各自带着画布宽度。 */
+type Slot =
+  | { kind: 'wide'; width: number }
+  | { kind: 'trigger'; width: number }
+  | { kind: 'column'; column: number; width: number }
 
 interface FlowLine {
   edge: WorkflowEdge
@@ -239,8 +257,10 @@ interface Skeleton {
   top: Map<string, number>
   tileH: number
   slots: Slot[]
-  /** 步骤列之前有几个位置（「全流程」、触发）。 */
+  /** 步骤列之前有几个位置（「全流程」、排在左边一列的触发）。 */
   lead: number
+  /** 触发卡怎么摆；没有触发卡是 `null`。 */
+  triggers: TriggerPlan | null
   /** 每个位置占的上下范围（骨架坐标），线绕开它们。 */
   spans: (readonly [number, number])[][]
   /** 看板自己没选外观时按哪种画（悬停虚线接到它画出来的边上）。 */
@@ -294,13 +314,13 @@ function skeleton(
     list.sort((a, b) => ABOVE_ORDER[a.kind] - ABOVE_ORDER[b.kind])
   }
   const marksOf = (id: string): ShowMarks => sorted.marks.get(id) ?? EMPTY_MARKS
-  // 上沿骑着记忆小云的步骤，上方的停靠条从小云顶上再起。
+  // 上沿骑着记忆小云、小机器人的步骤，上方的停靠条从它们顶上再起。
   const stack = (list: Placed[], start: number): Stack =>
     stackDocks(list, dockWidth, G.stepW, start)
   const aboveStack = new Map(
     [...above].map(([id, list]) => [
       id,
-      stack(list, G.dockOff + (marksOf(id).memory ? G.markRise : 0)),
+      stack(list, G.dockOff + (rides(marksOf(id)) ? G.markRise : 0)),
     ]),
   )
   const belowStack = new Map([...below].map(([id, list]) => [id, stack(list, G.dockOff)]))
@@ -330,9 +350,13 @@ function skeleton(
   const tileH = G.stepH + (pick.desc ? G.descH : 0)
   // 骑在卡边上的记号也占地方：没有停靠条时，上下至少留出小云、小猫的高。
   const aboveH = (id: string): number =>
-    Math.max((aboveStack.get(id) ?? NO_STACK).height, marksOf(id).memory ? G.markRise : 0)
+    Math.max((aboveStack.get(id) ?? NO_STACK).height, rides(marksOf(id)) ? G.markRise : 0)
   const belowH = (id: string): number =>
-    Math.max((belowStack.get(id) ?? NO_STACK).height, marksOf(id).files > 0 ? G.markDrop : 0)
+    Math.max(
+      (belowStack.get(id) ?? NO_STACK).height,
+      marksOf(id).files > 0 ? G.markDrop : 0,
+      marksOf(id).pause ? G.pauseDrop : 0,
+    )
   const center = new Map<string, number>()
   const columns: string[][] = []
   for (const id of order) {
@@ -354,30 +378,44 @@ function skeleton(
   }
   const top = new Map(order.map((id) => [id, (center.get(id) ?? 0) - tileH / 2]))
 
-  // 「全流程」框底和第一步的底齐平（高了往上长），触发卡围着第一步的中线。
+  // 「全流程」框底和第一步的底齐平（高了往上长）；触发卡对着第一步的中线（摆法见 showTriggers）。
   const headTop = top.get(first) ?? 0
+  const columnSpans = columns.map((ids) =>
+    ids.map((id) => {
+      const y = top.get(id) ?? 0
+      return [y - aboveH(id), y + tileH + belowH(id)] as const
+    }),
+  )
+  const wideSpan =
+    wide === null
+      ? null
+      : ([headTop + tileH - (wide.height + G.groupPad), headTop + tileH] as const)
+  const flowSpans = [...columnSpans.flat(), ...(wideSpan === null ? [] : [wideSpan])]
+  const triggers =
+    sorted.triggers.length === 0
+      ? null
+      : planTriggers(
+          sorted.triggers.length,
+          {
+            top: Math.min(...flowSpans.map((span) => span[0])),
+            bottom: Math.max(...flowSpans.map((span) => span[1])),
+          },
+          headTop + tileH / 2,
+        )
   const slots: Slot[] = []
   const spans: (readonly [number, number])[][] = []
-  if (wide !== null) {
-    slots.push({ kind: 'wide' })
-    const h = wide.height + G.groupPad
-    spans.push([[headTop + tileH - h, headTop + tileH]])
+  if (wideSpan !== null) {
+    slots.push({ kind: 'wide', width: G.stepW })
+    spans.push([wideSpan])
   }
-  if (sorted.triggers.length > 0) {
-    slots.push({ kind: 'trigger' })
-    const total = triggerStackH(sorted.triggers.length)
-    const mid = headTop + tileH / 2
-    spans.push([[mid - total / 2, mid + total / 2]])
+  if (triggers?.kind === 'side') {
+    slots.push({ kind: 'trigger', width: G.triggerW })
+    spans.push([[triggers.top, triggers.top + triggerStackH(sorted.triggers.length)]])
   }
   const lead = slots.length
-  columns.forEach((ids, c) => {
-    slots.push({ kind: 'column', column: c })
-    spans.push(
-      ids.map((id) => {
-        const y = top.get(id) ?? 0
-        return [y - aboveH(id), y + tileH + belowH(id)] as const
-      }),
-    )
+  columns.forEach((_, c) => {
+    slots.push({ kind: 'column', column: c, width: G.stepW })
+    spans.push(columnSpans[c] ?? [])
   })
   return {
     order,
@@ -393,13 +431,11 @@ function skeleton(
     tileH,
     slots,
     lead,
+    triggers,
     spans,
     look,
   }
 }
-
-const triggerStackH = (count: number): number =>
-  count * SHOW_GEO.triggerH + (count - 1) * SHOW_GEO.triggerGap
 
 /**
  * 按顺序排的一列，每个想放在 `want`，相邻两个之间至少隔 `gaps[i]`：在不改顺序的前提下离想放的位置总体最近
@@ -542,9 +578,17 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   const rows = starts.length
   const widest = Math.max(...starts.map((from, row) => (starts[row + 1] ?? sk.slots.length) - from))
   const gaps = columnGaps(sk, starts, widest)
+  const slotW = (slot: number): number => sk.slots[slot]?.width ?? G.stepW
+  const colW = (pos: number): number =>
+    Math.max(
+      ...starts.map((from, row) => {
+        const end = starts[row + 1] ?? sk.slots.length
+        return from + pos < end ? slotW(from + pos) : G.stepW
+      }),
+    )
   const colX: number[] = [0]
   for (let pos = 1; pos < widest; pos += 1) {
-    colX.push((colX[pos - 1] as number) + G.stepW + (gaps[pos] as number))
+    colX.push((colX[pos - 1] as number) + colW(pos - 1) + (gaps[pos] as number))
   }
   const xOf = (slot: number): number => colX[posOf(slot)] ?? 0
   /** 这个位置左边那道空隙的一半（竖段走在空隙正中）。 */
@@ -553,12 +597,15 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     sk.slots.map((_, i) => i).filter((i) => rowOf(i) === row)
 
   /** 骨架坐标里的步骤卡（x 已经是最终的）。 */
-  const raw = (id: string): Box => ({
-    x: xOf(slotOf(id)),
-    y: sk.top.get(id) ?? 0,
-    w: G.stepW,
-    h: sk.tileH,
-  })
+  const raw = (id: string): Box => {
+    const slot = slotOf(id)
+    return {
+      x: xOf(slot),
+      y: sk.top.get(id) ?? 0,
+      w: slotW(slot),
+      h: sk.tileH,
+    }
+  }
   const spanTop = (from: number, to: number): number =>
     Math.min(...sk.spans.slice(from, to).flatMap((spans) => spans.map((span) => span[0])))
   /** 断开画的线两头占的地方（骨架坐标），按排记：排距、上方横段都要让开。 */
@@ -569,7 +616,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   /** 某一排里左右和 [x1, x2] 重叠的位置的最高处（都不重叠就是整排的最高处）。 */
   const rowTopOver = (row: number, x1: number, x2: number): number => {
     const all = slotsOfRow(row)
-    const hit = all.filter((i) => xOf(i) < x2 && xOf(i) + G.stepW > x1)
+    const hit = all.filter((i) => xOf(i) < x2 && xOf(i) + slotW(i) > x1)
     return Math.min(
       ...(hit.length > 0 ? hit : all).flatMap((i) => sk.spans[i]?.map((s) => s[0]) ?? []),
       ...(stubs[row] ?? []).filter((s) => s.x1 < x2 && s.x2 > x1).map((s) => s.top),
@@ -581,7 +628,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     for (const slot of slotsOfRow(row)) {
       if (sk.slots[slot]?.kind === 'column') continue
       for (const [top, bottom] of sk.spans[slot] ?? []) {
-        out.push({ x: xOf(slot), y: top, w: G.stepW, h: bottom - top })
+        out.push({ x: xOf(slot), y: top, w: slotW(slot), h: bottom - top })
       }
     }
     for (const id of sk.order) {
@@ -598,9 +645,16 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       if (marks.memory) {
         out.push({ x: box.x + G.memoryLeft, y: box.y - G.markRise, w: G.memoryW, h: G.markRise })
       }
+      if (marks.executor) {
+        const x = box.x + G.executorLeft
+        out.push({ x, y: box.y - G.markRise, w: G.executorW, h: G.markRise })
+      }
       if (marks.files > 0) {
         const x = box.x + box.w - G.markRight - G.markW
         out.push({ x, y: box.y + box.h, w: G.markW, h: G.markDrop })
+      }
+      if (marks.pause) {
+        out.push({ x: box.x + box.w - G.pauseIn, y: box.y + box.h, w: G.pauseW, h: G.pauseDrop })
       }
     }
     return out
@@ -629,6 +683,9 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     )
   // 几条回边的竖段错开一点，不叠在一起。
   const nudgeOf = (index: number): number => (index % 3) * 5
+  // 往下换行的线在出发步骤右边竖着走：右下角骑着「微停」团子的，再往右让开它。
+  const downJog = (id: string): number =>
+    G.wrapJog + (sk.sorted.marks.get(id)?.pause === true ? G.pauseJog : 0)
 
   // 断开画的线先定下来：两头占的地方要算进排距，上方的横段也要让开它们。
   const cutOf = new Map<FlowLine, CutRoute>()
@@ -646,7 +703,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const ni = ins.get(flow.target) ?? 0
     outs.set(flow.source, no + 1)
     ins.set(flow.target, ni + 1)
-    const outX = flow.back ? s.x + s.w + 18 + nudge : s.x + s.w + G.wrapJog + no * 10
+    const outX = flow.back ? s.x + s.w + 18 + nudge : s.x + s.w + downJog(flow.source) + no * 10
     const inX = flow.back ? t.x - G.loopDrop + nudge : t.x - G.wrapJog - ni * 10
     const row = rowOf(ss)
     const rowBusy = busy.get(row) ?? busyOf(row)
@@ -739,7 +796,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const chipW = chipWidth(line)
     if (rowOf(ss) !== rowOf(ts)) {
       // 换排（两排之间从左往右）：出发步骤右边竖下去，在目标那一排上方横过去，再从目标左边落下。
-      const outX = sx + G.wrapJog
+      const outX = sx + downJog(flow.source)
       const inX = t.x - G.wrapJog
       const row = rowOf(ts)
       const x1 = Math.min(outX, inX)
@@ -852,12 +909,13 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
   }
   const head = steps[0] as ShowStep
 
-  // 4. 「全流程」框、触发卡、入口。
+  // 4. 「全流程」框、排在左边一列的触发卡、入口。
   let wide: Box | null = null
   const wideSlot = sk.slots.findIndex((slot) => slot.kind === 'wide')
   if (sk.wide !== null && wideSlot >= 0) {
     const h = sk.wide.height + G.groupPad
-    wide = { x: xOf(wideSlot), y: head.y + head.h - h, w: G.stepW, h }
+    const w = slotW(wideSlot)
+    wide = { x: xOf(wideSlot), y: head.y + head.h - h, w, h }
     extent.add(wide.x, wide.y - 8, wide.w, wide.h + 8)
     for (const { item, off, x, w } of sk.wide.slots) {
       pushDock(item, 'above', head.id, {
@@ -872,29 +930,14 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     .filter((step) => step.entry)
     .map((step) => ({ step: step.id, x: step.x - G.entry, y: step.y + step.h / 2 }))
   for (const entry of entries) extent.add(entry.x - 8, entry.y - 8, 16, 16)
-  const triggers: ShowTrigger[] = []
+  const first = entries[0]
+  const into: Pt | undefined = first === undefined ? undefined : [first.x, first.y]
+  let triggers: ShowTrigger[] = []
   const triggerSlot = sk.slots.findIndex((slot) => slot.kind === 'trigger')
-  const into = entries[0]
-  if (triggerSlot >= 0) {
-    const ids = sk.sorted.triggers
-    const x = xOf(triggerSlot)
-    const top = head.y + head.h / 2 - triggerStackH(ids.length) / 2
-    ids.forEach((id, i) => {
-      const y = top + i * (G.triggerH + G.triggerGap)
-      const cy = y + G.triggerH / 2
-      const mx = x + G.stepW + 12
-      const feed =
-        into === undefined
-          ? ''
-          : orthPath([
-              [x + G.stepW, cy],
-              [mx, cy],
-              [mx, into.y],
-              [into.x - 5, into.y],
-            ])
-      triggers.push({ id, x, y, w: G.stepW, h: G.triggerH, feed })
-      extent.add(x, y, G.stepW, G.triggerH)
-    })
+  if (sk.triggers?.kind === 'side' && triggerSlot >= 0) {
+    const top = sk.triggers.top + shiftOf(triggerSlot)
+    triggers = sideTriggers(sk.sorted.triggers, xOf(triggerSlot), slotW(triggerSlot), top, into)
+    for (const box of triggers) extent.add(box.x, box.y, box.w, box.h)
   }
 
   // 5. 线：横段换成画布上的高度，补上路径和小字。
@@ -906,6 +949,16 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     const w = chipWidth(route.line) ?? 0
     chipsPlaced.push({ x, y: y + (shift[rowOf(slotOf(route.line.source))] ?? 0), w })
   }
+  interface BendItem {
+    line: ShowLine
+    chipW: number
+    sx: number
+    sy: number
+    tx: number
+    ty: number
+    mx: number
+  }
+  const bendBundles = new Map<string, BendItem[]>()
   for (const route of routes) {
     const line = route.line
     const s = stepOf.get(line.source) as ShowStep
@@ -944,6 +997,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
       const chipW = asks[route.row]?.[route.ask]?.chipW ?? null
       if (chipW !== null) {
         line.chip = { x: lane.chipX, y: ly }
+        chipsPlaced.push({ x: lane.chipX, y: ly, w: chipW })
         extent.add(lane.chipX - chipW / 2, ly - CHIP_H / 2, chipW, CHIP_H)
       }
       continue
@@ -966,14 +1020,27 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     line.drawn = leadPath(bend, G.leadIn)
     const chipW = chipWidth(line)
     if (chipW === null) continue
+    const key = `${line.source}\0${line.target}`
+    const item: BendItem = { line, chipW, sx, sy, tx, ty, mx }
+    const bundle = bendBundles.get(key)
+    if (bundle === undefined) bendBundles.set(key, [item])
+    else bundle.push(item)
+  }
+  for (const bundle of bendBundles.values()) {
+    const { sx, sy, tx, ty, mx } = bundle[0] as BendItem
+    const maxW = Math.max(...bundle.map((item) => item.chipW))
     const tail = { x: (mx + tx) / 2, y: ty }
     const headAt = { x: (sx + mx) / 2, y: sy }
-    const fits = (length: number): boolean => chipW + 8 <= length
+    const fits = (length: number): boolean => maxW + 8 <= length
     // 竖段短时小字也盖住两个拐角，总比压到卡片好（空隙按小字放宽过）。
     const upright = { x: mx, y: (sy + ty) / 2 }
     const candidates =
       sy === ty
-        ? [{ x: (sx + tx) / 2, y: ty }, tail, headAt]
+        ? [
+            { x: (sx + tx) / 2, y: ty },
+            ...(fits(tx - mx) ? [tail] : []),
+            ...(fits(mx - sx) ? [headAt] : []),
+          ]
         : [
             ...(fits(tx - mx) ? [tail] : []),
             ...(fits(mx - sx) ? [headAt] : []),
@@ -981,12 +1048,31 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
             tail,
             headAt,
           ]
-    line.chip = placeChip(candidates, chipW, chipsPlaced)
-    extent.add(line.chip.x - chipW / 2, line.chip.y - CHIP_H / 2, chipW, CHIP_H)
+    const spots = placeChipStack(
+      candidates,
+      bundle.map((item) => item.chipW),
+      chipsPlaced,
+    )
+    bundle.forEach((item, index) => {
+      const spot = spots[index] as { x: number; y: number }
+      item.line.chip = spot
+      extent.add(spot.x - item.chipW / 2, spot.y - CHIP_H / 2, item.chipW, CHIP_H)
+    })
   }
 
-  // 6. 展台：流程下面，一排不超过流程宽。
-  const flowW = (colX[widest - 1] ?? 0) + G.stepW
+  // 6. 触发卡多了：流程（连同线和小字）都摆好了，排到它上方。
+  let triggerBand: ShowTriggerBand | null = null
+  if (sk.triggers?.kind === 'band') {
+    const placed = bandTriggers(sk.sorted.triggers, extent.box(), into)
+    triggers = placed.triggers
+    triggerBand = placed.band
+    const box = placed.band.box
+    // 框顶压着「触发」几个字，往上多算一点。
+    extent.add(box.x, box.y - 8, box.w, box.h + 8)
+  }
+
+  // 7. 展台：流程下面，一排不超过流程宽。
+  const flowW = (colX[widest - 1] ?? 0) + colW(widest - 1)
   const boards = placeStage(
     [...sk.sorted.boards].sort(
       (a, b) =>
@@ -1004,6 +1090,7 @@ function arrange(sk: Skeleton, starts: readonly number[]): ShowLayout {
     docks,
     boards,
     triggers,
+    triggerBand,
     entries,
     lines,
     links: hoverLinks(sk, docks, boards, stepOf),
@@ -1027,6 +1114,7 @@ function boardExit(step: ShowStep, sk: Skeleton): Pt {
   const stack = sk.below.get(step.id) ?? NO_STACK
   const taken: [number, number][] = stack.slots.map(({ x, w }) => [x, x + w])
   if (step.marks.files > 0) taken.push([step.w - G.markRight - G.markW, step.w - G.markRight])
+  if (step.marks.pause) taken.push([step.w - G.pauseIn, step.w - G.pauseIn + G.pauseW])
   const clear = (x: number): boolean =>
     taken.every(([left, right]) => x < left - G.boardLinkPad || x > right + G.boardLinkPad)
   const mid = Math.round(step.w / 2)
@@ -1131,6 +1219,7 @@ const EMPTY: ShowLayout = {
   docks: [],
   boards: [],
   triggers: [],
+  triggerBand: null,
   entries: [],
   lines: [],
   links: [],

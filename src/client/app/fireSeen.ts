@@ -69,10 +69,16 @@ export function markFireSeen(workflow: string, node: string, at: number): void {
   for (const listener of listeners) listener()
 }
 
+const EMPTY: FiresSeen = {}
+
 /** 这张卡片看到哪儿了（没看过是 0），和「看到了这一条」。 */
 export function useFireSeen(workflow: string, node: string): [number, (at: number) => void] {
   const key = keyOf(workflow, node)
-  const seen = useSyncExternalStore(subscribe, () => current()[key] ?? 0)
+  const seen = useSyncExternalStore(
+    subscribe,
+    () => current()[key] ?? 0,
+    () => 0,
+  )
   const mark = useCallback((at: number) => markFireSeen(workflow, node, at), [workflow, node])
   return [seen, mark]
 }
@@ -81,7 +87,7 @@ export function useFireSeen(workflow: string, node: string): [number, (at: numbe
 export type FiresSeen = Readonly<Record<string, number>>
 
 export function useFiresSeen(): FiresSeen {
-  return useSyncExternalStore(subscribe, current)
+  return useSyncExternalStore(subscribe, current, () => EMPTY)
 }
 
 /** 在 {@link useFiresSeen} 那一份里查这张卡片看到哪儿了（没看过是 0）。 */

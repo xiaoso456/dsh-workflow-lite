@@ -94,7 +94,15 @@ async function setup(name: string) {
       }
       return testCard({
         workflow: 'demo',
-        trigger: { node: 'tick', name: '试', data, runState: true, choice: {}, workflowChoice: {} },
+        trigger: {
+          node: 'tick',
+          name: '试',
+          data,
+          runState: true,
+          choice: {},
+          workflowChoice: {},
+          team: false,
+        },
         now: Date.now(),
         spec: {
           command: bindWorkspaceVar(bindWorkflowVar(command, workflow), paths.workspace),

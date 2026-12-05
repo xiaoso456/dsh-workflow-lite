@@ -31,7 +31,7 @@ export const TWO_LINE_HEIGHT = 46
 const SEARCH_HEIGHT = 38
 const MENU_CHROME = 16
 /** 列表最高多少；地方再小也至少给这么高（宁可在滚动区里滚，也别只露一两项）。 */
-const LIST_MAX = 320
+export const LIST_MAX = 320
 const LIST_MIN = 120
 /** 浮层离滚动区边缘留的空。 */
 const EDGE = 8
@@ -48,7 +48,7 @@ export function Select<V extends string>(props: {
   testId?: string
   /** 带搜索框时要（搜索框的占位字、搜不到时的一行）；不给就不带搜索框。 */
   t?: T
-  /** 不带自己的框和底（放在已经有框的列表行里，见 trigger/SummaryRow 的 SummaryField）。 */
+  /** 不带自己的框和底（放在已经有框的列表行里，见 panel/SummaryRow 的 SummaryField）。 */
   plain?: boolean
   /** 项少也带搜索框（要 `t`）。 */
   search?: boolean

@@ -92,7 +92,8 @@ Describe the flow in one sentence in the conversation (see the use cases above f
 | View mode | Press E for a read-only canvas: steps line up in one flow, with materials, outputs and boards docked beside them; pick which kinds of cards to show; runs open in this mode by default |
 | Resources | Attach files, folders, URLs, Skills or MCP servers that a step reads or writes |
 | Pre-run questions | Collect the information a run needs from the user; answers are passed to the model with the plan |
-| Model co-editing | The model can create and edit workflows directly, and the canvas updates live |
+| Run settings | Turn on **Pause** for a step to stop after it and wait for your confirmation; when steps go to subagents or an agent team, pick the preset, model and reasoning effort for each step |
+| Model co-editing | The model can create and edit workflows directly, and the canvas updates live; it can also change session settings, save versions, import and export, and check trigger records |
 | Run state | Progress appears on the canvas as it happens; read each step's summary, adjust its state, and the model is notified |
 | Canvas display (beta) | Dashboards, images, documents, logs, tables and folders show right on the canvas and update during a run; review and compare each round of a loop |
 | File preview | Open a run's resources in place: Markdown, HTML pages (make one a dashboard updated every round to follow a loop's output), images; browse folders in a two-pane view |

@@ -3,6 +3,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/tool/indexEntries
  */
 
+import { executorOf } from '../../shared/executor.ts'
 import { analyzeGraph, compareByCodepoint } from '../../shared/graph.ts'
 import { inputKind, inputReaders, orderedInputs, stepInputs } from '../../shared/inputs.ts'
 import { idKey } from '../../shared/model.ts'
@@ -16,7 +17,7 @@ import type {
   WorkflowDocument,
 } from '../../shared/types.ts'
 
-/** 步骤的索引条目（不含正文）：前置步骤，以及它读、写的资源。 */
+/** 步骤的索引条目（不含正文）：前置步骤，它读、写的资源，设了的执行者。 */
 export function indexEntry(document: WorkflowDocument, node: StepNode): NodeIndexEntry {
   const analysis = analyzeGraph(document)
   const predecessors = (analysis.predecessors.get(node.id) ?? []).slice().sort(compareByCodepoint)
@@ -37,6 +38,7 @@ export function indexEntry(document: WorkflowDocument, node: StepNode): NodeInde
           ),
         }),
     ...(inputs.length === 0 ? {} : { inputs: inputs.map((input) => input.id) }),
+    ...executorOf(node.data),
   }
 }
 

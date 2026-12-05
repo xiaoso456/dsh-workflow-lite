@@ -4,7 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useHandlesMeasured
  */
 
-import { useStore } from '@xyflow/react'
+import { useNodesStore } from '@xyflow/react'
 
 /**
  * React Flow 在卡片挂上时量一次连接点（位置取 `getBoundingClientRect`，含 transform），之后只在卡片尺寸变了才重量。
@@ -15,7 +15,7 @@ import { useStore } from '@xyflow/react'
  * 只订阅一个布尔值：拖动、挪位置不会让卡片重画。
  */
 export function useHandlesMeasured(id: string): true | undefined {
-  const measured = useStore(
+  const measured = useNodesStore(
     (store) => store.nodeLookup.get(id)?.internals.handleBounds !== undefined,
   )
   return measured || undefined

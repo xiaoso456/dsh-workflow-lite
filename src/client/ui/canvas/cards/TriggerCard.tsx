@@ -21,17 +21,15 @@
 
 import type { NodeProps } from '@xyflow/react'
 import { memo, useRef } from 'react'
-import { stateBadge, stateNote, stateTone } from '../../../model/triggerText.ts'
+import { triggerCardStatus } from '../../../model/triggerText.ts'
 import face from '../../faces/card.module.css'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
-import { QueueMark } from '../../trigger/QueueMark.tsx'
-import tone from '../../trigger/stateTone.module.css'
+import { TriggerCardFoot, TriggerStatePill } from '../../trigger/TriggerCardParts.tsx'
 import { TriggerGlanceRow } from '../../trigger/TriggerGlanceRow.tsx'
-import { ModeChip, TriggerMark, triggerTint } from '../../trigger/TriggerMark.tsx'
+import { TriggerMark, triggerTint } from '../../trigger/TriggerMark.tsx'
 import { TriggerToolbar } from '../../trigger/TriggerToolbar.tsx'
 import { useTriggerEnv } from '../../trigger/triggerEnv.ts'
-import { UnseenFailures } from '../../trigger/UnseenFailures.tsx'
 import shared from '../canvas.module.css'
 import { useHandlesMeasured } from '../hooks/useHandlesMeasured.ts'
 import type { TriggerFlowNode } from '../types.ts'
@@ -44,15 +42,14 @@ export const TriggerCard = memo(function TriggerCard(
   const measured = useHandlesMeasured(id)
   const env = useTriggerEnv()
   const view = env?.triggers.view(id)
-  const queued = view?.queued ?? 0
-  const note = env === null || queued > 0 ? '' : stateNote(data.t, view, data.face)
+  const status = triggerCardStatus(data.t, data.face, view, { hasEnv: env !== null })
   return (
     <div
       className={cx(shared.card, face.card, css.card, selected && shared.cardSelected)}
       data-selected={selected}
       data-measured={measured}
       style={{ '--wl-kind': triggerTint(data.kind) } as React.CSSProperties}
-      data-state={env === null ? undefined : (view?.state ?? 'off')}
+      data-state={status.state}
       data-kind={data.kind}
       data-dim={data.dim}
       data-testid="wl-trigger"
@@ -71,16 +68,15 @@ export const TriggerCard = memo(function TriggerCard(
           </span>
         )}
         {env !== null && (
-          <UnseenFailures t={data.t} env={env} node={id} lastFailure={view?.lastFailure}>
-            <span
-              className={cx(tone.pill, tone.tone)}
-              data-tone={stateTone(view?.state ?? 'off', data.face)}
-              data-testid="wl-trigger-state"
-            >
-              <span className={tone.dot} aria-hidden="true" />
-              {stateBadge(data.t, view, data.face)}
-            </span>
-          </UnseenFailures>
+          <TriggerStatePill
+            t={data.t}
+            env={env}
+            node={id}
+            lastFailure={view?.lastFailure}
+            tone={status.tone}
+            badge={status.badge}
+            testId="wl-trigger-state"
+          />
         )}
       </div>
       {env === null ? (
@@ -95,18 +91,16 @@ export const TriggerCard = memo(function TriggerCard(
         </GlanceButton>
       )}
       {selected && env !== null && <TriggerToolbar t={data.t} env={env} node={id} />}
-      <div className={css.foot}>
-        <ModeChip t={data.t} kind={data.kind} named testId="wl-trigger-mode" />
-        <QueueMark t={data.t} count={queued} label testId="wl-trigger-queued" />
-        {/* 一直挂着（没话说时是空的）：状态变了只换字。 */}
-        <span
-          className={css.note}
-          data-testid="wl-trigger-note"
-          data-wl-tip={note === '' ? undefined : note}
-        >
-          {note}
-        </span>
-      </div>
+      <TriggerCardFoot
+        t={data.t}
+        kind={data.kind}
+        state={status.state}
+        queued={status.queued}
+        note={status.note}
+        modeTestId="wl-trigger-mode"
+        queuedTestId="wl-trigger-queued"
+        noteTestId="wl-trigger-note"
+      />
     </div>
   )
 })

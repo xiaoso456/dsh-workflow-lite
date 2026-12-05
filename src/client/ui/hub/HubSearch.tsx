@@ -16,10 +16,12 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubSearch
  */
 
+import { useLayoutEffect, useRef } from 'react'
 import type { T } from '../../i18n.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
+import { afterPaint } from '../motion/shared.ts'
 import hub from './hub.module.css'
 
 /** 生效着的筛选：框里一个小片写筛法，悬停看「筛法 · 几个」，点它回到「全部」。 */
@@ -63,23 +65,35 @@ export function HubSearch(props: {
   children?: React.ReactNode
   /** 挂上就把焦点放进框里（下拉一打开就是为了找）。 */
   autoFocus?: boolean
-  /** 放在菜单里：不留四周的空和滚动条的位置，和菜单里的行对齐。 */
+  /** 画后再聚焦；菜单已关闭就跳过，不在提交期逼整页重排。 */
+  deferFocus?: boolean
+  /** 挂在菜单里：不留四周的空和滚动条的位置，和菜单里的行对齐。 */
   flush?: boolean
   onChange(value: string): void
 }): React.JSX.Element {
   const { t, value, filter } = props
+  const input = useRef<HTMLInputElement>(null)
+  useLayoutEffect(() => {
+    if (!props.autoFocus || !props.deferFocus) return
+    const el = input.current
+    if (el === null) return
+    return afterPaint(() => {
+      if (el.isConnected) el.focus()
+    })
+  }, [props.autoFocus, props.deferFocus])
   const box = (
     <div className={hub.search}>
       <label className={hub.searchField}>
         <Icon name="search" size={13} />
         <input
+          ref={input}
           className={hub.searchInput}
           value={value}
           placeholder={props.placeholder}
           aria-label={props.placeholder}
           data-testid={props.testId ?? 'wl-hub-search'}
           // biome-ignore lint/a11y/noAutofocus: 只在下拉里给（打开下拉就是为了找）
-          autoFocus={props.autoFocus}
+          autoFocus={props.autoFocus === true && props.deferFocus !== true}
           onChange={(event) => props.onChange(event.currentTarget.value)}
           onKeyDown={(event) => {
             // 有搜索词时 Esc 先清掉它，不让它冒上去把工作流中心关了；没有就不拦。

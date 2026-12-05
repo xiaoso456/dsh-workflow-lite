@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCanvasSession } from '../../motion/canvasSession.tsx'
 import css from '../display.module.css'
 
 /** 纯文本在卡片里最多排多少行：卡片是预览，一屏只看得到几十行；整份在「打开」里看。表格同理。 */
@@ -21,6 +22,7 @@ export const WRAP_LINES = 1000
 export function useOverflow(
   pin: boolean,
 ): [React.RefObject<HTMLDivElement>, { x: boolean; y: boolean }] {
+  const session = useCanvasSession()
   const clip = useRef<HTMLDivElement>(null)
   const [over, setOver] = useState({ x: false, y: false })
   const pinned = useRef(pin)
@@ -34,12 +36,32 @@ export function useOverflow(
       setOver((last) => (last.x === x && last.y === y ? last : { x, y }))
       if (pinned.current) element.scrollTop = element.scrollHeight
     }
+    // 画布正在换：一批卡同时挂上，这会儿每张读一次尺寸会把整页样式连着重算好几遍。
+    // 换完再量一次就行——幕布还盖着，谁也看不见「有没有超出」这一下晚没晚。
+    let wait: (() => void) | null = null
+    const measureSoon = (): void => {
+      if (!session.isSwitching()) {
+        measure()
+        return
+      }
+      if (wait !== null) return
+      wait = session.subscribeSwitching(() => {
+        if (session.isSwitching()) return
+        wait?.()
+        wait = null
+        measure()
+      })
+    }
     // 量自己（卡片大小、进出交互）和里面那层（字号、图片加载完撑高）。
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(measureSoon)
     observer.observe(element)
     if (element.firstElementChild !== null) observer.observe(element.firstElementChild)
-    return () => observer.disconnect()
-  }, [])
+    return () => {
+      observer.disconnect()
+      wait?.()
+      wait = null
+    }
+  }, [session])
   return [clip, over]
 }
 

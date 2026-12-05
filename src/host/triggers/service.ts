@@ -782,6 +782,7 @@ export class TriggerService {
         enabled: data.enabled === true,
         ...(recent === undefined ? {} : { last: recent }),
         ...(lastFailure === undefined ? {} : { lastFailure }),
+        ...(run.failures === undefined ? {} : { failures: run.failures }),
         ...(await this.queuedOf(scene, trigger, run, recent)),
         ...(trigger.runState ? { runState: true as const } : {}),
         ...(hasSessionChoice(trigger.workflowChoice)
@@ -1400,7 +1401,7 @@ function liveView(
   kind: FilterKind,
   status: LiveFile['sources'][string][string] | undefined,
   live: LiveFile | null,
-): Pick<TriggerView, 'state' | 'next' | 'problem' | 'checked' | 'since' | 'line'> {
+): Pick<TriggerView, 'state' | 'next' | 'problem' | 'checked' | 'since' | 'line' | 'restarts'> {
   const port = live?.port
   if (kind === 'http' && port?.kind === 'error') return { state: 'error', problem: port.problem }
   // 负责的进程还没开起来（刚打开开关、刚接手）；HTTP 还要等端口真的开了，才收得到请求。
@@ -1419,6 +1420,9 @@ function liveView(
   const line = {
     ...(status.line === undefined ? {} : { line: status.line }),
     ...(status.output === undefined ? {} : { output: status.output }),
+    ...(status.restarts === undefined || status.restarts === 0
+      ? {}
+      : { restarts: status.restarts }),
   }
   if (status.state === 'restarting') {
     return {

@@ -225,6 +225,7 @@ export class Launcher {
           new Date(detail.record.at),
         ),
         choice: trigger.choice,
+        ...(trigger.team ? { team: true } : {}),
       }))
     } catch (error) {
       return {

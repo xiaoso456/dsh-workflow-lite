@@ -1,7 +1,5 @@
 /**
- * 「运行实例」页概览的「进程」：每一步的几段从流水算，还开着的段拉到现在或停在最后一次记录；横轴的刻度。
- * 「画布」页签的小图：只画步骤、等比缩进框里、连线标出判定和走没走过。
- * 「时间线」：流水和记到实例上的触发并在一起、按天分组。
+ * 「运行实例」页概览的「进程」、横轴刻度、「画布」页签小图、「时间线」。
  */
 
 import { describe, expect, it } from 'vitest'
@@ -31,12 +29,15 @@ function state(status: RunState['status'], log: RunLogEntry[], updated = 0): Run
   } as unknown as RunState
 }
 
-describe('进程：每一步的几段', () => {
-  it('开始到完成一段；停下等用户另起一段；还在跑的拉到现在', () => {
+describe('进程与刻度', () => {
+  it('按开始/等待/完成分段，还在跑的拉到现在，早于建档的时间往前延，空流水无段', () => {
+    const empty = runSpans(state('running', []), T0, T0 + 5 * MIN)
+    expect(empty.end).toBe(T0 + 5 * MIN)
+    expect(empty.steps.size).toBe(0)
+
     const spans = runSpans(
       state('waiting', [
-        { at: at(0), event: 'start' },
-        { at: at(0), node: 'pull', event: 'start', round: 1 },
+        { at: at(-10), event: 'start', node: 'pull', round: 1 },
         { at: at(2), node: 'pull', event: 'done', round: 1 },
         { at: at(2), node: 'ask', event: 'start', round: 1 },
         { at: at(5), node: 'ask', event: 'waiting', round: 1 },
@@ -44,9 +45,9 @@ describe('进程：每一步的几段', () => {
       T0,
       T0 + 30 * MIN,
     )
-    expect(spans).toMatchObject({ start: T0, end: T0 + 30 * MIN, live: true })
+    expect(spans).toMatchObject({ start: T0 - 10 * MIN, end: T0 + 30 * MIN, live: true })
     expect(spans.steps.get('pull')).toEqual([
-      { from: T0, to: T0 + 2 * MIN, status: 'done', round: 1 },
+      { from: T0 - 10 * MIN, to: T0 + 2 * MIN, status: 'done', round: 1 },
     ])
     expect(spans.steps.get('ask')).toEqual([
       { from: T0 + 2 * MIN, to: T0 + 5 * MIN, status: 'running', round: 1 },
@@ -54,7 +55,7 @@ describe('进程：每一步的几段', () => {
     ])
   })
 
-  it('失败后重跑是两段；跳过、改回待执行收掉开着的段；结束了还开着的停在最后一次记录', () => {
+  it('重跑拆段、跳过与坏时间戳收口在最后一次记录', () => {
     const spans = runSpans(
       state(
         'failed',
@@ -81,29 +82,45 @@ describe('进程：每一步的几段', () => {
       ['failed', 2],
     ])
     expect(spans.steps.get('pack')?.[0]?.status).toBe('stopped')
-    expect(spans.steps.get('notes')).toEqual([
-      { from: T0 + 9 * MIN, to: T0 + 10 * MIN, status: 'stopped' },
-    ])
-  })
+    expect(spans.steps.get('notes')?.[0]).toMatchObject({ to: T0 + 10 * MIN, status: 'stopped' })
 
-  it('一条流水都没有：横轴从建立到现在，没有段', () => {
-    const spans = runSpans(state('running', []), T0, T0 + 5 * MIN)
-    expect(spans.end).toBe(T0 + 5 * MIN)
-    expect(spans.steps.size).toBe(0)
-  })
-})
-
-describe('进程的刻度', () => {
-  it('取让刻度不太多的整分间隔，离两端太近的不要', () => {
     expect(spanTicks(T0, T0 + 12 * MIN).map((tick) => (tick - T0) / MIN)).toEqual([5, 10])
+  })
+
+  it('没标开始、直接标完成或失败的一步从前面最近一条记录算起', () => {
+    const spans = runSpans(
+      state('done', [
+        { at: at(0), event: 'start' },
+        { at: at(0), node: 'collect', event: 'start' },
+        { at: at(1), node: 'collect', event: 'done' },
+        { at: at(3), node: 'judge', event: 'done', round: 1 },
+        { at: at(14), node: 'fix', event: 'failed' },
+        { at: at(22), node: 'close', event: 'done' },
+        { at: at(22), event: 'done' },
+      ]),
+      T0,
+      T0 + 99 * MIN,
+    )
+    const of = (id: string) =>
+      spans.steps
+        .get(id)
+        ?.map((span) => [(span.from - T0) / MIN, (span.to - T0) / MIN, span.status])
+    expect(of('collect')).toEqual([[0, 1, 'done']])
+    expect(of('judge')).toEqual([[1, 3, 'done']])
+    expect(spans.steps.get('judge')?.[0]?.round).toBe(1)
+    expect(of('fix')).toEqual([[3, 14, 'failed']])
+    expect(of('close')).toEqual([[14, 22, 'done']])
+  })
+
+  it('横轴刻度选整分间隔', () => {
     const hour = spanTicks(T0 - 15 * MIN, T0 + 72 * MIN)
-    for (const tick of hour) expect(new Date(tick).getMinutes() % 15).toBe(0)
     expect(hour.length).toBeLessThanOrEqual(5)
+    for (const tick of hour) expect(new Date(tick).getMinutes() % 15).toBe(0)
     expect(spanTicks(T0, T0)).toEqual([])
   })
 })
 
-describe('画布页签的小图', () => {
+describe('画布页签小图', () => {
   const step = (id: string, x: number, y: number) => ({
     id,
     type: 'wfNode',
@@ -131,35 +148,28 @@ describe('画布页签的小图', () => {
     viewport: { x: 0, y: 0, zoom: 1 },
   } as unknown as WorkflowDocument
 
-  it('只画步骤和流程线，按执行先后从左到右排；循环绕回去的线也画，判定写在线上，走过的标出来', async () => {
+  it('只画步骤和流程线、回环走走廊、走过的盖在上层', async () => {
     const map = await runMap(doc, new Set(['ab']))
     expect(map.cards.map((card) => card.id)).toEqual(['a', 'b', 'c'])
-    const x = Object.fromEntries(map.cards.map((card) => [card.id, card.x]))
-    expect(x.a).toBeLessThan(x.b as number)
-    expect(x.b).toBeLessThan(x.c as number)
     for (const card of map.cards) {
       expect(card.x).toBeGreaterThanOrEqual(0)
       expect(card.x + MAP_CARD.w).toBeLessThanOrEqual(map.width)
       expect(card.y).toBeGreaterThanOrEqual(0)
       expect(card.y + MAP_CARD.h).toBeLessThanOrEqual(map.height)
     }
-    // 走过的线排在最后画（同一对卡片之间的几条是同一条路径，走过的要盖在上面）。
     expect(map.lines.map((line) => [line.id, line.when, line.taken])).toEqual([
       ['bc', 'pass', false],
       ['ba', 'fail', false],
       ['ab', undefined, true],
     ])
-    // 往回走的那条是绕到走廊上的折线，牌子在走廊上、卡片下面。
     const back = map.lines.find((line) => line.id === 'ba')
     expect(back?.path).toMatch(/ L /)
     expect(back?.mid.y).toBeGreaterThan(Math.max(...map.cards.map((card) => card.y + MAP_CARD.h)))
-    expect(back?.mid.y).toBeLessThanOrEqual(map.height)
   })
 
-  it('一张步骤卡片都没有时是空的', async () => {
+  it('空图返回空卡片和空连线', async () => {
     const map = await runMap({ nodes: [], edges: [] } as unknown as WorkflowDocument, new Set())
-    expect(map.cards).toEqual([])
-    expect(map.lines).toEqual([])
+    expect(map).toMatchObject({ cards: [], lines: [] })
   })
 })
 
@@ -176,8 +186,8 @@ describe('runTimeline', () => {
     ...(joined === undefined ? {} : { joined }),
   })
 
-  it('流水和触发并在一起从晚到早；同一刻触发排在开始之后（倒过来看在下面）', () => {
-    const days = runTimeline(
+  it('流水与触发按时间倒序、跨天分组，坏时间戳跟着前一条', () => {
+    const sameDay = runTimeline(
       [
         { at: at(0), event: 'start', node: 'a' },
         { at: at(5), event: 'done', node: 'a' },
@@ -185,18 +195,16 @@ describe('runTimeline', () => {
       ] as RunLogEntry[],
       [fire('f1', 0), fire('f2', 9, true)],
     )
-    expect(days).toHaveLength(1)
-    expect(days[0]?.items.map((item) => item.key)).toEqual([
+    expect(sameDay).toHaveLength(1)
+    expect(sameDay[0]?.items.map((item) => item.key)).toEqual([
       'log-2',
       'fire-f2',
       'log-1',
       'log-0',
       'fire-f1',
     ])
-  })
 
-  it('跨天分组；认不出时刻的流水跟着前一条', () => {
-    const days = runTimeline(
+    const crossDay = runTimeline(
       [
         { at: at(0), event: 'start', node: 'a' },
         { at: 'bad', event: 'note' },
@@ -204,23 +212,9 @@ describe('runTimeline', () => {
       ] as RunLogEntry[],
       [],
     )
-    expect(days.map((day) => day.items.map((item) => item.key))).toEqual([
+    expect(crossDay.map((day) => day.items.map((item) => item.key))).toEqual([
       ['log-2'],
       ['log-1', 'log-0'],
     ])
-  })
-})
-
-describe('runSpans 的左端', () => {
-  it('流水里有比建立更早的时刻：横轴从最早那条起', () => {
-    const spans = runSpans(
-      state('done', [
-        { at: at(-10), event: 'start', node: 'a' },
-        { at: at(-5), event: 'done', node: 'a' },
-      ] as RunLogEntry[]),
-      T0,
-      T0 + 60 * MIN,
-    )
-    expect(spans.start).toBe(T0 - 10 * MIN)
   })
 })

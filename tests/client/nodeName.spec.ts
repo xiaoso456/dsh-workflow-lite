@@ -18,35 +18,29 @@ const doc = {
   edges: [],
 } as unknown as WorkflowDocument
 
-describe('nodeTitle', () => {
-  it('names a step by label, then id; a resource by label; an input by question', () => {
+describe('节点标题与复制命名', () => {
+  it('nodeTitle 按标题/id/问题取值并截断过长文本；copyTitle 追加副本序号不叠缀', () => {
     expect(nodeTitle(doc.nodes[0] as never)).toBe('写周报')
     expect(nodeTitle(doc.nodes[1] as never)).toBe('b')
     expect(nodeTitle(doc.nodes[2] as never)).toBe('周报')
     expect(nodeTitle(doc.nodes[3] as never)).toBe('写给谁？')
-  })
+    expect(nodeTitle({ ...doc.nodes[0], data: { label: 'x'.repeat(60) } } as never)).toHaveLength(
+      28,
+    )
 
-  it('shortens a long name', () => {
-    const long = { ...doc.nodes[0], data: { label: 'x'.repeat(60) } }
-    expect(nodeTitle(long as never)).toHaveLength(28)
-  })
-})
-
-describe('copyTitle', () => {
-  it('appends the suffix, then numbers further copies, never stacking suffixes', () => {
     expect(copyTitle('写周报', '副本', new Set(['写周报']))).toBe('写周报 副本')
-    expect(copyTitle('写周报', '副本', new Set(['写周报', '写周报 副本']))).toBe('写周报 副本 2')
     expect(copyTitle('写周报 副本', '副本', new Set(['写周报', '写周报 副本']))).toBe(
       '写周报 副本 2',
     )
     expect(copyTitle('a.b', 'copy', new Set())).toBe('a.b copy')
   })
-})
 
-describe('duplicateEdit', () => {
-  it('renames a labelled step and resource, leaves an unlabelled step and an input alone', () => {
-    const step = duplicateEdit(doc, 'a', '副本')
-    expect(step).toMatchObject({ type: 'addNode', data: { label: '写周报 副本' } })
+  it('duplicateEdit 给有标题步骤与资源追加副本名，保留无标题步骤和输入节点，不存在返回 null', () => {
+    expect(duplicateEdit(doc, 'a', '副本')).toMatchObject({
+      type: 'addNode',
+      data: { label: '写周报 副本' },
+    })
+    expect(duplicateEdit(doc, 'a')).toMatchObject({ data: { label: '写周报' } })
     expect(duplicateEdit(doc, 'b', '副本')).toMatchObject({ data: { prompt: 'y' } })
     expect(duplicateEdit(doc, 'r', '副本')).toMatchObject({
       type: 'addResource',
@@ -56,13 +50,6 @@ describe('duplicateEdit', () => {
       type: 'addInput',
       data: { question: '写给谁？' },
     })
-  })
-
-  it('keeps the original name when no suffix is given', () => {
-    expect(duplicateEdit(doc, 'a')).toMatchObject({ data: { label: '写周报' } })
-  })
-
-  it('is null for a node that is not there', () => {
     expect(duplicateEdit(doc, 'zzz', '副本')).toBeNull()
   })
 })

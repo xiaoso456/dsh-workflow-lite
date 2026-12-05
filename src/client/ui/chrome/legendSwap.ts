@@ -11,8 +11,9 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/chrome/legendSwap
  */
 
-import { type RefObject, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { useCanvasSwitching } from '../motion/canvasSession.tsx'
 import { EASE, REDUCED } from '../motion/shared.ts'
 
 /** 挤动的项滑多久；收起的项缩多久；长出来的项长多久、晚多久起步（先让旁边的让开一点）。 */
@@ -64,39 +65,47 @@ function spread(slot: HTMLElement): boolean {
 /** 正在滑的项（再挤一次时从看上去的地方接着走）。 */
 const sliding = new WeakMap<HTMLElement, Animation>()
 
+interface Settled {
+  dockWidth: number
+  items: Map<string, Seen>
+}
+
 /**
  * `key` 是图例这一版的样子（哪种模式、有哪几种）；返回的 ref 挂到图例的座位上（它的父元素是定位的缩放条）。
  */
 export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
   const slot = useRef<HTMLSpanElement>(null)
-  const shown = useRef(key)
-  const before = useRef<Map<string, Seen> | null>(null)
-  // 渲染阶段 DOM 还是旧的：旧位置、要收起的影子只能在这里记（同 Staged）；提交之后就是新的一排了。
-  if (key !== shown.current) {
-    shown.current = key
-    const node = slot.current
-    const dock = node?.parentElement
-    const seen = new Map<string, Seen>()
-    if (node?.isConnected === true && dock && REDUCED?.matches !== true && spread(node)) {
-      for (const [id, el] of parts(node)) {
-        seen.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
-      }
-    }
-    before.current = seen
-  }
+  /**
+   * 上一版落定时的样子（位置 + 要收起的影子）。换版式时直接拿它当起点，
+   * 渲染阶段不再量：那会儿刚插完一批节点，一次 `getComputedStyle` 会把整页样式重算一遍，几百张卡时很贵。
+   */
+  const settled = useRef<Settled | null>(null)
+  const switching = useCanvasSwitching()
+  const switchingRef = useRef(switching)
+  switchingRef.current = switching
+
   useLayoutEffect(() => {
-    const was = before.current
-    before.current = null
+    // 消费即清空，防止连续切换期间同一组预克隆的影子被重复播放。
+    const was = settled.current
+    settled.current = null
     const node = slot.current
     const dock = node?.parentElement
-    if (was === null || node === null || !dock || REDUCED?.matches === true) return
+    if (
+      switchingRef.current ||
+      was === null ||
+      node === null ||
+      !dock ||
+      REDUCED?.matches === true
+    ) {
+      return
+    }
     const now = spread(node) ? parts(node) : new Map<string, HTMLElement>()
-    if (was.size === 0 && now.size === 0) return
+    if (was.items.size === 0 && now.size === 0) return
     // 先把要读的都读完（新位置、正在滑的项此刻的位移），再一起放动画。
     const moves: { el: HTMLElement; from: number }[] = []
     const grows: HTMLElement[] = []
     for (const [id, el] of now) {
-      const old = was.get(id)
+      const old = was.items.get(id)
       if (old === undefined) {
         grows.push(el)
         continue
@@ -125,13 +134,15 @@ export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
         ],
         {
           duration: IN_MS,
-          delay: was.size === 0 ? 0 : IN_LAG_MS,
+          delay: was.items.size === 0 ? 0 : IN_LAG_MS,
           easing: EASE,
           fill: 'backwards',
         },
       )
     }
-    for (const [id, old] of was) {
+    // 缩放条本身宽度变过时旧坐标已过期，跳过退出影子以免错位。
+    if (dock.offsetWidth !== was.dockWidth) return
+    for (const [id, old] of was.items) {
       if (now.has(id)) continue
       const { ghost } = old
       Object.assign(ghost.node.style, {
@@ -153,5 +164,19 @@ export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
       out.finished.then(drop, drop)
     }
   }, [key])
+  // 这一排落定了记一份，下次换版式直接用它当起点（换图期间先不记：那会儿量一次很贵，等画布好了再记）。
+  useEffect(() => {
+    if (switching) return
+    const node = slot.current
+    const dock = node?.parentElement
+    if (node === null || !dock) return
+    const items = new Map<string, Seen>()
+    if (REDUCED?.matches !== true && spread(node)) {
+      for (const [id, el] of parts(node)) {
+        items.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
+      }
+    }
+    settled.current = { dockWidth: dock.offsetWidth, items }
+  }, [key, switching])
   return slot
 }

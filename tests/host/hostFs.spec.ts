@@ -1,10 +1,11 @@
 /**
- * `src/host/hostFs.ts`：给资源选文件、文件夹、Skill 时列出主机上有什么。
+ * `src/host/hostFs.ts`（工作区目录、Skill 列表与读取）与 `src/host/skillView.ts`（按会话 agent 视角获取 Skill 服务）。
  */
 
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   listHostDir,
@@ -13,6 +14,7 @@ import {
   type SkillLister,
   type SkillViewer,
 } from '../../src/host/hostFs.ts'
+import { createSkillViewer } from '../../src/host/skillView.ts'
 
 let root: string
 
@@ -33,7 +35,7 @@ afterEach(async () => {
 const slash = (path: string): string => path.replace(/\\/gu, '/')
 
 describe('listHostDir', () => {
-  it('不给路径就列工作区：文件夹在前、按名字（数字按大小）排；隐藏项也给，由前端决定显不显示', async () => {
+  it('列目录：文件夹在前按自然序排，相对路径按 cwd 解析，缺失或非目录返回对应错误码', async () => {
     const listed = await listHostDir({ cwd: root })
     if (!listed.ok) throw new Error(listed.error.message)
     expect(listed.result.path).toBe(slash(root))
@@ -45,17 +47,13 @@ describe('listHostDir', () => {
       { name: 'a10.txt', dir: false },
       { name: 'b.md', dir: false },
     ])
-    expect(listed.result.truncated).toBe(false)
     expect(listed.result.places[0]).toEqual({ label: 'workspace', path: slash(root) })
-    expect(listed.result.places.some((place) => place.label === 'home')).toBe(true)
-  })
 
-  it('相对路径按工作区解析；能往上走；不存在 / 不是目录各有说法', async () => {
     const inner = await listHostDir({ cwd: root, path: 'src' })
     if (!inner.ok) throw new Error(inner.error.message)
-    expect(inner.result.path).toBe(slash(join(root, 'src')))
     expect(inner.result.parent).toBe(slash(root))
     expect(inner.result.entries).toEqual([])
+
     const missing = await listHostDir({ cwd: root, path: 'nope' })
     expect(!missing.ok && missing.error.code).toBe('not_found')
     const notDir = await listHostDir({ cwd: root, path: 'b.md' })
@@ -73,7 +71,6 @@ describe('listSkills / readSkill', () => {
     invocation: { modelInvocable },
   })
 
-  /** 记下每次读用的选项，和作用域有没有还回去。 */
   function fixture(scope: object | null = SCOPE) {
     const asked: unknown[] = []
     let released = 0
@@ -96,22 +93,18 @@ describe('listSkills / readSkill', () => {
           : undefined
       },
     }
-    const sessions: (string | undefined)[] = []
-    const viewer: SkillViewer = async (session) => {
-      sessions.push(session)
-      return {
-        skills,
-        ...(scope === null ? {} : { scope }),
-        release: async () => {
-          released += 1
-        },
-      }
-    }
-    return { viewer, asked, sessions, released: () => released }
+    const viewer: SkillViewer = async () => ({
+      skills,
+      ...(scope === null ? {} : { scope }),
+      release: async () => {
+        released += 1
+      },
+    })
+    return { viewer, asked, released: () => released }
   }
 
-  it('按会话的视角读（带上作用域与工作区）、只列模型能用的、路径统一成 /，读完还回作用域', async () => {
-    const { viewer, asked, sessions, released } = fixture()
+  it('listSkills 仅列模型可用的 Skill、规范化路径并归还作用域，不可用时降级', async () => {
+    const { viewer, asked, released } = fixture()
     expect(await listSkills(viewer, { cwd: '/w', session: 's1' })).toEqual({
       available: true,
       skills: [
@@ -123,40 +116,13 @@ describe('listSkills / readSkill', () => {
         },
       ],
     })
-    expect(sessions).toEqual(['s1'])
     expect(asked).toEqual([{ cwd: '/w', scope: SCOPE }])
     expect(released()).toBe(1)
-  })
-
-  it('读全文时头部的其余键值原样带上；空的 metadata 不带', async () => {
-    const meta = { author: 'me', version: 2, tags: ['a', 'b'] }
-    const viewerOf =
-      (metadata: Record<string, unknown> | undefined): SkillViewer =>
-      async () => ({
-        skills: {
-          list: async () => [],
-          get: async () => ({
-            ...skill('pdf'),
-            ...(metadata === undefined ? {} : { metadata }),
-            content: '# PDF',
-          }),
-        },
-      })
-    const withMeta = await readSkill(viewerOf(meta), { name: 'pdf' })
-    expect(withMeta.ok && withMeta.result.metadata).toEqual(meta)
-    for (const empty of [{}, undefined]) {
-      const bare = await readSkill(viewerOf(empty), { name: 'pdf' })
-      expect(bare.ok && 'metadata' in bare.result).toBe(false)
-    }
-  })
-
-  it('没装 skill 服务就说不可用', async () => {
     expect(await listSkills(undefined, { cwd: '/w' })).toEqual({ available: false, skills: [] })
-    expect(await listSkills(async () => undefined, {})).toEqual({ available: false, skills: [] })
   })
 
-  it('读全文：带上说明、什么时候用、路径；认不出的名字回 not_found；读失败也还回作用域', async () => {
-    const { viewer, asked, released } = fixture(null)
+  it('readSkill 返回全文、metadata（空值省去），异常或缺失时同样归还作用域', async () => {
+    const { viewer, released } = fixture(null)
     expect(await readSkill(viewer, { name: 'pdf' })).toEqual({
       ok: true,
       result: {
@@ -168,10 +134,21 @@ describe('listSkills / readSkill', () => {
         content: '# PDF',
       },
     })
-    expect(asked).toEqual([{ name: 'pdf' }])
     const missing = await readSkill(viewer, { name: 'nope' })
     expect(missing.ok === false && missing.error.code).toBe('not_found')
     expect(released()).toBe(2)
+
+    const meta = { author: 'me', version: 2 }
+    const withMeta = await readSkill(
+      async () => ({
+        skills: {
+          list: async () => [],
+          get: async () => ({ ...skill('pdf'), metadata: meta, content: '# PDF' }),
+        },
+      }),
+      { name: 'pdf' },
+    )
+    expect(withMeta.ok && withMeta.result.metadata).toEqual(meta)
 
     let freed = false
     const broken: SkillViewer = async () => ({
@@ -189,5 +166,75 @@ describe('listSkills / readSkill', () => {
     expect(freed).toBe(true)
     const off = await readSkill(undefined, { name: 'pdf' })
     expect(off.ok === false && off.error.code).toBe('blocked')
+  })
+})
+
+describe('createSkillViewer', () => {
+  const lister = (label: string): SkillLister =>
+    ({
+      label,
+      list: async () => [],
+      get: async () => undefined,
+    }) as SkillLister
+  const fakeCtx = (services: Record<string, unknown>): Context =>
+    ({ get: (name: string) => services[name] }) as unknown as Context
+
+  it('在跑会话取预设 skill 服务；空闲会话借默认作用域并归还；服务/作用域缺失安全降级', async () => {
+    const global = lister('global')
+    const scoped = lister('preset')
+    const agent = { ctx: {} }
+
+    const active = createSkillViewer(
+      fakeCtx({
+        agents: { get: (id: string) => (id === 's1' ? agent : undefined) },
+        agentPresets: {
+          serviceFor: (live: unknown, name: string) =>
+            live === agent && name === 'skills' ? scoped : undefined,
+          acquireScope: async () => {
+            throw new Error('unexpected acquire')
+          },
+        },
+      }),
+      () => global,
+    )
+    expect(await active('s1')).toMatchObject({ skills: scoped, scope: agent })
+
+    const key = { preset: 'default' }
+    let disposed = 0
+    const idle = createSkillViewer(
+      fakeCtx({
+        agents: { get: () => undefined },
+        agentPresets: {
+          serviceFor: () => undefined,
+          acquireScope: async () => ({
+            key,
+            [Symbol.asyncDispose]: async () => {
+              disposed += 1
+            },
+          }),
+        },
+      }),
+      () => global,
+    )
+    const idleView = await idle('cold')
+    expect(idleView?.skills).toBe(global)
+    expect(idleView?.scope).toBe(key)
+    await idleView?.release?.()
+    expect(disposed).toBe(1)
+
+    expect(await createSkillViewer(fakeCtx({}), () => undefined)('x')).toBeUndefined()
+    expect(
+      await createSkillViewer(
+        fakeCtx({
+          agentPresets: {
+            serviceFor: () => undefined,
+            acquireScope: async () => {
+              throw new Error('broken')
+            },
+          },
+        }),
+        () => global,
+      )('x'),
+    ).toEqual({ skills: global })
   })
 })

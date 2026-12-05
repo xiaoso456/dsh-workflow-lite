@@ -47,6 +47,8 @@
 
 触发器「时间线」的红点退场时只保留计数原先占的宽度，不显示旧数字；透明度过渡结束后才换布局，右侧页签在同一次提交里记下位移并交给浏览器过渡，不逐帧改宽度。
 
+编辑 / 展示模式切换时，新画布露面后旧画布藏着挂到新画布的进场放完才卸：卸一整块画布是一帧长帧（小图几十毫秒、400 张卡几百毫秒），放在进场途中会吃掉一截动画；进场途中切回去就直接接着用它，不重新挂。藏着的槽位必须带 `content-visibility: hidden`：只是透明的话，每帧绘制前的准备还要把它整棵走一遍，小图上一次切换主线程多约 90ms。两个方向中途切回完全对称：立即唤醒仍挂在 DOM 里的目标画布，批量读出当前画布卡片此刻的实时位置后，由目标画布自己的卡片直接起飞落位（切回展示时连线先收着、快到位再重长，长完才卸编辑画布），不存在停稳后再硬切画布的突变。性能场景里「切到展示模式」「切回编辑模式」等旧画布卸掉才停表，这一帧量得到。400 张卡量过（和改前交替，各取平均）：切到展示主线程合计 2471 → 2289ms；切回编辑 1448 → 1564ms，多出来的是落位飞行多画的十几帧，样式计算没有变多，最长一帧 958 → 755ms。
+
 ## 总览
 
 | 问题 | 做法 | 代码 |
@@ -64,6 +66,7 @@
 | 轮询、改完后的刷新叠在一起，旧结果盖掉新的 | 刷新排成一条队，路上有请求时只再排一次 | `app/refresher.ts`、`app/useRefresher.ts` |
 | 存完一张图，下次点开切换下拉时整列重排 | 存完就地把这一行记成刚存过 | `model/catalog.ts` |
 | 抓起卡片那一下打开右侧面板，头几帧卡住 | 拖动的卡片松手时才选中 | `ui/canvas/Canvas.tsx` |
+| 切编辑 / 展示时卸旧画布的长帧落在进场途中 | 旧画布藏着挂到进场放完再卸，藏着时跳过渲染 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/frame.module.css` |
 
 ## 只挂视口附近的
 
@@ -101,7 +104,7 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 `model/canvasGeometry.ts`（卡片矩形、整图外框）+ `ui/canvas/hooks/useCanvasGeometry.ts`。
 
 - **尺寸表**：React Flow 量出来的卡片尺寸记在一张按画布（`ReactFlowProvider` 的 store）区分的表里，卡片摘下后也留着；挂回来时带回给 React Flow，不用重新量、走线也不跳。
-  - 按 store 的 `getState` 认表，不按 `useStoreApi()` 的返回值：后者每处调用各包一层新对象，按它认的话画布、整理排版、看全图各拿一张表，画布外面读到的是空表、全按标称尺寸算。`tests/client/cardSizes.spec.ts` 钉着。
+  - 按 store 的 `getState` 认表，不按 `useStoreApi()` 的返回值：后者每处调用各包一层新对象，按它认的话画布、整理排版、看全图各拿一张表，画布外面读到的是空表、全按标称尺寸算。`tests/client/cull.spec.ts` 钉着。
   - 画布换了文档（`loadKey` 变了）先清空：模板和实例共用一个画布，不同工作流的卡片 id 也会重名，别的文档量的尺寸不能拿来排版、看全图。
 - **看全图**：`fitDoc` 按文档里的坐标和尺寸表求外框，用 `getViewportForBounds` 算视口，不调 `fitView`（它只认挂着的节点）。留空统一走 `fitPadding`、自动看全图的缩放范围是 `AUTO_FIT`。
 - **整理排版**：`sizeOf` 从尺寸表取，不问 `getInternalNode`。
@@ -169,9 +172,7 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 
 | 文件 | 管什么 |
 |---|---|
-| `tests/client/cull.spec.ts` | 视口换算、区域、三种时机；区域里挂哪些、钉住、长线、走廊、量过的尺寸；大图上逐个视口核对「挂着的线两头都挂着」 |
-| `tests/client/canvasGeometry.spec.ts` | 卡片矩形、整图外框 |
-| `tests/client/cardSizes.spec.ts` | 尺寸表同一画布各处共用一张、换文档清空 |
+| `tests/client/cull.spec.ts` | 视口换算、区域、三种时机；区域里挂哪些、钉住、长线、走廊、量过的尺寸；大图逐视口核对「挂着的线两头都挂着」；卡片矩形与整图外框；尺寸表同一画布共用与换文档清空 |
 | `tests/client/docShape.spec.ts` | 判成一样的，图分析、步骤事实、全图走线真的一样；动了相关输入的判成不同 |
 | `tests/client/samePlain.spec.ts` | 逐项比较与 JSON 口径一致；结构共享 |
 | `tests/client/readCache.spec.ts` | 目标 + 信号命中、条数 / 大小上限、最近用过的优先留 |

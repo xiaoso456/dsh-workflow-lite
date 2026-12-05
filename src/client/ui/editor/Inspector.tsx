@@ -34,6 +34,7 @@ import { WHEN_COLOR } from '../kit/lineColors.ts'
 import { stepName } from '../kit/resourceUi.ts'
 import { Segmented } from '../kit/Segmented.tsx'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import { Presence } from '../motion/exits.tsx'
@@ -51,6 +52,7 @@ import { TriggerPanel } from '../trigger/TriggerPanel.tsx'
 import { HandoffField } from './Handoff.tsx'
 import { InputPanel, StepInputsField } from './InputPanel.tsx'
 import local from './inspector.module.css'
+import { RunSettingsField } from './RunSettingsField.tsx'
 
 export interface InspectorProps {
   t: T
@@ -163,6 +165,7 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
   const key = idKey(node.id)
   // 换选中的东西：旧内容滑出、新内容按画布上的左右滑进来（面板按选中项挂键，见 useSwap）。
   const swap = useSwap<HTMLElement>(key, node.position.x, EDIT_VIEW)
+  const scrollFade = useScrollFade()
   // 画布上连了 / 断了一条线：清单里那一行浮出 / 淡出，其余的滑到新位置。
   const incomingRef = useResizeFlip({ exit: true, enter: true })
   const outgoingRef = useResizeFlip({ exit: true, enter: true })
@@ -187,7 +190,7 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
         onClose={() => onSelect(null)}
       />
 
-      <div className={cx(css.body, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(css.body, ui.scrollFade)}>
         <DescriptionField
           t={t}
           value={node.data.description ?? ''}
@@ -226,6 +229,15 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
               }),
             onSeal: props.onSeal,
           }}
+        />
+
+        <RunSettingsField
+          t={t}
+          id={node.id}
+          data={node.data}
+          mode={doc.settings?.mode}
+          host={props.host}
+          onEdit={onEdit}
         />
 
         <StepResourcesField
@@ -393,6 +405,7 @@ function EdgePanel(props: InspectorProps & { edge: WorkflowEdge }): React.JSX.El
   const { t, edge, doc, analysis, onEdit, onSelect } = props
   const spot = edgeSwap(doc, edge)
   const swapEdge = useSwap<HTMLElement>(spot.key, spot.at, EDIT_VIEW)
+  const scrollFade = useScrollFade()
   const when = edgeWhen(edge)
   const [mode, setMode] = useState<WhenKind>(whenKind(when))
   const [draft, setDraft] = useState(mode === 'custom' ? (when ?? '') : '')
@@ -444,7 +457,7 @@ function EdgePanel(props: InspectorProps & { edge: WorkflowEdge }): React.JSX.El
         extra={props.tabs}
         onClose={() => onSelect(null)}
       />
-      <div className={cx(css.body, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(css.body, ui.scrollFade)}>
         <div className={css.ends}>
           <button
             type="button"

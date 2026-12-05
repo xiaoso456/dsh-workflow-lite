@@ -4,7 +4,7 @@
  * 两块，和标题行右边的按钮一样，悬停卡片或选中时才出来：
  * - 卡片底边外的刻度盘（{@link HistoryDial}）：正中对着显示的那一版，悬停预览、点击 / 拖动 / 滚轮 / 方向键换版钉住。
  * - 标题行里写出看的是哪一版（「第 2 轮 · 审查后 3/6」），跟着刻度盘上悬停的那一点换字；点它下拉出各版列表
- *   （新的在上），悬停一项卡里临时换成那一版，点一下钉住。
+ *   （复用 {@link SelectMenu}：新的在上，限高 `LIST_MAX` 可滚动，项多时顶上带搜索框），悬停一项卡里临时换成那一版，点一下钉住。
  *   钉在旧版时旁边多一个 ✕ 回到最新（颜色不变）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/display/HistoryBar
@@ -13,10 +13,12 @@
 import { useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import type { T } from '../../i18n.ts'
-import { dotIndex, type HistoryLine, versionName } from '../../model/outputHistory.ts'
+import { dotIndex, type HistoryLine, toneWord, versionName } from '../../model/outputHistory.ts'
 import { shortTime } from '../../model/time.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { LIST_MAX, SEARCH_FROM } from '../kit/Select.tsx'
+import { type MenuOption, SelectMenu } from '../kit/SelectMenu.tsx'
 import ui from '../kit/ui.module.css'
 import { FLOAT_EXIT_MS, useFloat } from '../kit/useFloat.tsx'
 import { SwapText, useTrend } from '../motion/swapText.tsx'
@@ -53,12 +55,13 @@ export function HistoryBar(props: {
   const pinnedAt = props.pinned === null ? count - 1 : dotIndex(line, props.pinned)
   const old = props.pinned !== null
   const dir = useTrend(current)
-  /** 每一点在标题行里叫什么：最后一点（现在的文件）叫「最新」。 */
-  const labels = line.dots.map((dot, index) =>
-    index === count - 1 ? t('history.live') : versionName(t, dot.version, names),
+  /** 每一点在标题行和刻度盘里叫什么：当前文件（`v === null`）叫「最新」，存下的各版写步骤与轮次。 */
+  const labels = line.dots.map((dot) =>
+    dot.v === null ? t('history.live') : versionName(t, dot.version, names),
   )
 
   const stop = (event: React.SyntheticEvent): void => event.stopPropagation()
+  const searchable = count >= SEARCH_FROM
 
   // 各版列表：新的在上。悬停、方向键走到一项，卡里临时换成那一版；收起时不预览了。
   const menu = useFloat<HTMLButtonElement>({
@@ -66,17 +69,53 @@ export function HistoryBar(props: {
     closeMs: 0,
     width: MENU_W,
     exitMs: FLOAT_EXIT_MS,
-    // 打开后焦点落在钉住的那一项上，上下键能接着挑。
-    initialFocus: '[role="menuitemradio"][aria-checked="true"]',
+    // 项多带搜索框时焦点落在框里，否则落在钉住的那一项上，上下键能接着挑。
+    initialFocus: searchable
+      ? '[data-testid="wl-display-history-search"]'
+      : '[role="menuitemradio"][aria-checked="true"]',
   })
   const open = menu.state !== 'off'
-  const items = useRef<(HTMLButtonElement | null)[]>([])
   const wasOpen = useRef(false)
   useEffect(() => {
     if (wasOpen.current && !open) onPreview(undefined)
     wasOpen.current = open
   }, [open, onPreview])
-  const order = line.dots.map((_, index) => count - 1 - index)
+
+  const options: MenuOption<string>[] = []
+  for (let index = count - 1; index >= 0; index -= 1) {
+    const dot = line.dots[index]
+    if (dot === undefined) continue
+    // 现行文件恰好等于某轮存盘时，菜单里把对应的轮次名一起写出，搜轮次号时能直接看到命中原因。
+    const liveWithVersion = dot.v === null && dot.version !== null
+    const label = liveWithVersion
+      ? `${t('history.live')} · ${versionName(t, dot.version, names)}`
+      : (labels[index] ?? '')
+    const at = dot.version?.at
+    options.push({
+      value: dot.key,
+      label,
+      ...(at === undefined ? {} : { meta: shortTime(at) }),
+      searchText: toneWord(t, dot.tone),
+      lead: <span className={css.historyItemDot} />,
+      itemClassName: css.historyItem,
+      itemAttrs: {
+        'data-tone': dot.tone ?? undefined,
+        'data-live': dot.v === null || undefined,
+        'data-shown': index === current || undefined,
+      },
+      ...(index === 0 && line.dropped > 0
+        ? {
+            before: (
+              <span className={css.historyDropped}>
+                {t('history.dropped').replace('{n}', String(line.dropped))}
+              </span>
+            ),
+          }
+        : {}),
+    })
+  }
+  const byKey = new Map(line.dots.map((dot) => [dot.key, dot.v]))
+  const pinnedKey = line.dots[pinnedAt]?.key ?? ''
 
   if (props.slot === null || props.rail === null) return null
   return (
@@ -136,65 +175,29 @@ export function HistoryBar(props: {
       )}
       {menu.render({
         className: cx(ui.confirmPop, css.historyMenu),
-        role: 'menu',
+        role: 'dialog',
         label: t('history.title'),
         testId: 'wl-display-history-menu',
         children: (
-          // 指针离开整张列表才不预览（项与项之间的缝里不来回跳）。
-          <div className={css.historyList} onPointerLeave={() => onPreview(undefined)}>
-            {order.map((index, row) => {
-              const dot = line.dots[index]
-              if (dot === undefined) return null
-              const at = dot.version?.at
-              return (
-                <span key={dot.key} className={css.historyRow}>
-                  {/* 最老那版前面省略过几版：写在它上面。 */}
-                  {index === 0 && line.dropped > 0 && (
-                    <span className={css.historyDropped}>
-                      {t('history.dropped').replace('{n}', String(line.dropped))}
-                    </span>
-                  )}
-                  <button
-                    ref={(element) => {
-                      items.current[row] = element
-                    }}
-                    type="button"
-                    role="menuitemradio"
-                    aria-checked={index === pinnedAt}
-                    className={cx(ui.menuItem, css.historyItem)}
-                    data-active={index === pinnedAt}
-                    data-tone={dot.tone ?? undefined}
-                    data-live={dot.v === null || undefined}
-                    data-shown={index === current || undefined}
-                    data-testid="wl-display-history-item"
-                    style={{ '--i': row } as React.CSSProperties}
-                    onPointerEnter={() => onPreview(dot.v)}
-                    onFocus={() => onPreview(dot.v)}
-                    onClick={() => {
-                      props.onPin(dot.v)
-                      menu.setState('off')
-                      menu.anchorRef.current?.focus({ preventScroll: true })
-                    }}
-                    onKeyDown={(event) => {
-                      const step = event.key === 'ArrowDown' ? 1 : event.key === 'ArrowUp' ? -1 : 0
-                      if (step === 0) return
-                      event.preventDefault()
-                      items.current[(row + step + count) % count]?.focus()
-                    }}
-                  >
-                    <span className={css.historyItemDot} />
-                    <span className={ui.menuLabel}>{labels[index]}</span>
-                    {at !== undefined && (
-                      <span className={css.historyItemTime}>{shortTime(at)}</span>
-                    )}
-                    <span className={css.historyItemCheck} aria-hidden="true">
-                      {index === pinnedAt && <Icon name="check" size={13} />}
-                    </span>
-                  </button>
-                </span>
-              )
-            })}
-          </div>
+          <SelectMenu<string>
+            open={open}
+            label={t('history.title')}
+            options={options}
+            value={pinnedKey}
+            searchable={searchable}
+            autoFocus={false}
+            t={t}
+            listMax={LIST_MAX}
+            searchTestId="wl-display-history-search"
+            itemTestId="wl-display-history-item"
+            emptyTestId="wl-display-history-empty"
+            onHover={(key) => onPreview(key === undefined ? undefined : (byKey.get(key) ?? null))}
+            onPick={(key) => {
+              props.onPin(byKey.get(key) ?? null)
+              menu.setState('off')
+              menu.anchorRef.current?.focus({ preventScroll: true })
+            }}
+          />
         ),
       })}
       {createPortal(

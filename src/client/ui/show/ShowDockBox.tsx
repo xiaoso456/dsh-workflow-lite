@@ -109,6 +109,7 @@ export const DockBox = memo(function DockBox(props: {
       data-lit={props.lit}
       data-peek={props.peek}
       data-pending={pending || undefined}
+      data-glide={props.from !== undefined ? '' : undefined}
       data-testid="wl-show-dock"
       data-box={dock.node}
       data-id={dock.id}

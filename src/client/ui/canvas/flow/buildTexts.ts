@@ -20,6 +20,7 @@ export function buildTexts(t: T) {
   return {
     noPromptText: t('node.noPrompt'),
     addText: t('node.add'),
+    pauseText: t('node.pauseTip'),
     fileText: t('node.fileHandle'),
     readText: t('res.connectHint'),
     askText: t('input.connectHint'),
@@ -63,6 +64,7 @@ export function buildTexts(t: T) {
     displayOpen: t('display.open'),
     displayInteract: t('display.interact'),
     displayLeave: t('display.leave'),
+    displayLive: t('display.interacting'),
     displayResize: t('display.resize'),
     displayZoomTag: t('display.zoomTag'),
   }

@@ -10,11 +10,18 @@
  */
 
 import { upcomingFires } from '../../shared/schedule.ts'
+import { resolveSessionChoice } from '../../shared/sessionChoice.ts'
 import { filterOf, launchOf, mapAfterWorkflow, sourceText } from '../../shared/trigger.ts'
 import { hookPath } from '../../shared/triggerHttp.ts'
 import { TRIGGER_MARK } from '../../shared/triggerMark.ts'
 import type { TriggerIndexEntry, TriggerNode, TriggerSource } from '../../shared/types.ts'
-import type { FireRecord, TriggerListResponse, TriggerView } from '../../shared/wire/trigger.ts'
+import type {
+  FireRecord,
+  OutputFilter,
+  OutputLine,
+  TriggerListResponse,
+  TriggerView,
+} from '../../shared/wire/trigger.ts'
 import { assetsDir } from '../store/paths.ts'
 import type { Outcome } from '../store/repoResult.ts'
 import { fail, ok } from '../store/repoResult.ts'
@@ -24,6 +31,7 @@ import type { CardTestResult } from '../triggers/cardTest.ts'
 import type { TriggerService } from '../triggers/service.ts'
 import type { SettingsChange } from '../triggers/settings.ts'
 import type { TriggerLocalArgs, WorkflowLiteArgs } from './args.ts'
+import { stamp } from './stamp.ts'
 
 /** 工具用到的触发器服务那一面。 */
 export type TriggerPort = Pick<
@@ -43,10 +51,13 @@ export type TriggerPort = Pick<
   | 'waive'
   | 'clearQueue'
   | 'cancelQueued'
+  | 'httpStatus'
 >
 
 /** read 的 include 可选的几样。 */
 export const TRIGGER_INCLUDES = ['history', 'output', 'queue'] as const
+/** read 带 output 时只看哪一档：全部 / 触发了的 / 没跑成的。 */
+export const OUTPUT_FILTERS: readonly OutputFilter[] = ['all', 'met', 'fail']
 /** trigger_queue 的几种做法。 */
 export const QUEUE_OPS = ['waive', 'clear', 'cancel'] as const
 
@@ -56,6 +67,8 @@ const HISTORY_MAX = 50
 const OUTPUT_DEFAULT = 10
 const OUTPUT_WITH_LINES = 3
 const OUTPUT_TAIL = 20
+/** 按编号读一次输出时最多给最后几行（保留行数最多几千行，整份塞进一次返回太大）。 */
+const OUTPUT_ENTRY_MAX = 400
 /** 定时给接下来几次。 */
 const UPCOMING = 3
 
@@ -73,13 +86,6 @@ export function outputRule(source: TriggerSource): string | undefined {
   return undefined
 }
 
-/** 本机时间的「YYYY-MM-DD HH:mm:ss」。 */
-export function stamp(ms: number): string {
-  const date = new Date(ms)
-  const pad = (n: number): string => String(n).padStart(2, '0')
-  return `${String(date.getFullYear())}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`
-}
-
 /** 一条触发记录给模型看的样子。 */
 function fireOf(record: FireRecord): Record<string, unknown> {
   return {
@@ -92,6 +98,9 @@ function fireOf(record: FireRecord): Record<string, unknown> {
     ...(record.declined === undefined ? {} : { declined: record.declined }),
     ...(record.session === undefined ? {} : { session: record.session }),
     ...(record.instance === undefined ? {} : { instance: record.instance }),
+    ...(record.joined === true ? { joined: true } : {}),
+    // 新建会话时设的预设、模型、权限，和没用上、回退了默认的那几项（fallbacks）。
+    ...(record.agent === undefined ? {} : { agent: record.agent }),
     ...(record.preview === undefined ? {} : { preview: record.preview }),
   }
 }
@@ -123,10 +132,14 @@ async function localOf(
       : []
   const toEnable = await port.readiness(workflow, node.id)
   const retest = await port.untested(workflow, node.id)
+  // 新建会话实际用的：卡片写了的项用卡片的，否则跟随工作流；都没写的项不出现（= DSH 的默认）。
+  const choice = resolveSessionChoice(data.launch, view.workflowChoice)
   return {
     enabled: view.enabled,
     state: view.state,
     ...(view.problem === undefined ? {} : { problem: view.problem }),
+    ...(view.failures === undefined ? {} : { failures: view.failures }),
+    ...(view.lastFailure === undefined ? {} : { lastFailure: stamp(view.lastFailure) }),
     ...(toEnable.length === 0 ? {} : { toEnable }),
     ...(retest === null ? {} : { retest }),
     ...(data.workspace === undefined ? {} : { workspace: data.workspace }),
@@ -144,6 +157,12 @@ async function localOf(
         }
       : {}),
     ...(upcoming.length === 0 ? {} : { next: upcoming.map(stamp) }),
+    // 监视程序：这次启动的时刻；退出了在等重启时，下一次重启的时刻和连着重启了几次。
+    ...(view.since === undefined ? {} : { since: stamp(view.since) }),
+    ...(view.state === 'restarting' && view.next !== undefined
+      ? { restartAt: stamp(view.next) }
+      : {}),
+    ...(view.restarts === undefined ? {} : { restarts: view.restarts }),
     ...(view.checked === undefined
       ? {}
       : { checked: { at: stamp(view.checked.at), met: view.checked.met } }),
@@ -161,6 +180,18 @@ async function localOf(
             ...(view.waiting.status === undefined ? {} : { status: view.waiting.status }),
           },
         }),
+    // 接续触发：等的那个工作流（现在的名字）和它最新的实例。
+    ...(view.upstreamWorkflow === undefined ? {} : { upstreamWorkflow: view.upstreamWorkflow }),
+    ...(view.upstream === undefined
+      ? {}
+      : {
+          upstream: {
+            instance: view.upstream.id,
+            ...(view.upstream.status === undefined ? {} : { status: view.upstream.status }),
+            at: stamp(view.upstream.at),
+          },
+        }),
+    ...(Object.keys(choice).length === 0 ? {} : { choice }),
     cardDir: cardDir(assetsDir(dataDir, workflow), node.id),
     dataDir: cardDataDir(assetsDir(dataDir, workflow), node.id),
     secretsDir: cardSecretsDir(assetsDir(dataDir, workflow), node.id),
@@ -173,7 +204,7 @@ export async function readTrigger(
   repository: Repository,
   workflow: string,
   node: TriggerNode,
-  args: Pick<WorkflowLiteArgs, 'include' | 'limit' | 'fire'>,
+  args: Pick<WorkflowLiteArgs, 'include' | 'limit' | 'fire' | 'output_filter' | 'output_entry'>,
   now: number,
 ): Promise<Record<string, unknown>> {
   const list = await port.list(workflow)
@@ -198,7 +229,13 @@ export async function readTrigger(
     result.history = (await port.history(workflow, node.id, limit(HISTORY_DEFAULT))).map(fireOf)
   }
   if (include.has('output')) {
-    const { entries } = port.output(workflow, node.id, 'all', limit(OUTPUT_DEFAULT))
+    const filter = OUTPUT_FILTERS.find((candidate) => candidate === args.output_filter) ?? 'all'
+    const { entries, counts, more, dropped } = port.output(
+      workflow,
+      node.id,
+      filter,
+      limit(OUTPUT_DEFAULT),
+    )
     const newest = entries.slice(0, OUTPUT_WITH_LINES).map((entry) => entry.id)
     const lines = new Map(
       port
@@ -208,6 +245,7 @@ export async function readTrigger(
     result.output = entries.map((entry) => {
       const tail = lines.get(entry.id)
       return {
+        id: entry.id,
         kind: entry.kind,
         at: stamp(entry.at),
         ...(entry.last === undefined ? {} : { last: stamp(entry.last) }),
@@ -220,13 +258,15 @@ export async function readTrigger(
         ...(tail === undefined
           ? { preview: entry.preview }
           : {
-              lines: tail.lines.map(
-                (line) => `${line.stream === 'err' ? '[err] ' : ''}${line.text}`,
-              ),
+              lines: tail.lines.map(lineText),
               ...(tail.total > tail.lines.length ? { total: tail.total } : {}),
             }),
       }
     })
+    // 各档有几次、还有没给的、更早的输出因为超过保留行数丢掉过。
+    result.outputCounts = counts
+    if (more) result.outputMore = true
+    if (dropped) result.outputDropped = true
   }
   if (include.has('queue')) {
     const queued = (await port.history(workflow, node.id, HISTORY_MAX))
@@ -234,14 +274,47 @@ export async function readTrigger(
       .reverse()
     result.queue = queued.map(fireOf)
   }
+  if (args.output_entry !== undefined) {
+    result.outputEntry = outputEntry(port, workflow, node.id, args.output_entry)
+  }
   if (args.fire !== undefined && args.fire !== '') {
     result.fire = { id: args.fire, ...(await port.detail(args.fire)) }
   }
   return result
 }
 
+/** 一行输出给模型看的样子：错误输出带 `[err]`，连着重复的标次数，截断的标原来多大。 */
+function lineText(line: OutputLine): string {
+  return [
+    line.stream === 'err' ? '[err] ' : '',
+    line.text,
+    line.size === undefined ? '' : `…（截断，原 ${line.size} 字节）`,
+    line.repeat === undefined ? '' : `（×${line.repeat}）`,
+  ].join('')
+}
+
+/** 按编号读一次输出的行（最多最后 {@link OUTPUT_ENTRY_MAX} 行）；已经被挤掉、清空了的说一声。 */
+function outputEntry(
+  port: TriggerPort,
+  workflow: string,
+  node: string,
+  id: number,
+): Record<string, unknown> {
+  if (!Number.isInteger(id)) return { id, missing: 'output_entry 要是 output 里某一次的 id' }
+  const [found] = port.outputLinesOf(workflow, node, [id], OUTPUT_ENTRY_MAX).entries
+  if (found === undefined) {
+    return { id, missing: '没有这一次的输出（编号不对，或已经超出保留行数、被清空）' }
+  }
+  return {
+    id,
+    total: found.total,
+    ...(found.total > found.lines.length ? { omitted: found.total - found.lines.length } : {}),
+    lines: found.lines.map(lineText),
+  }
+}
+
 /**
- * `list` 里的触发卡片总览：这台机器上所有工作流的卡片各一行（开没开、状态、问题），
+ * `list` 里的触发卡片总览：这台机器上所有工作流的卡片各一行（开没开、状态、问题、排队、失败、最近一次），
  * 用户问「哪个触发器出问题了」时不用逐个工作流去读。没有卡片时是 `undefined`。
  */
 export async function triggerOverview(
@@ -258,10 +331,36 @@ export async function triggerOverview(
       enabled: view.enabled,
       state: view.state,
       ...(view.problem === undefined ? {} : { problem: view.problem }),
+      ...(view.queued === undefined ? {} : { queued: view.queued }),
+      ...(view.failures === undefined ? {} : { failures: view.failures }),
+      ...(view.lastFailure === undefined ? {} : { lastFailure: stamp(view.lastFailure) }),
+      ...(view.last === undefined
+        ? {}
+        : {
+            last: {
+              at: stamp(view.last.at),
+              outcome: view.last.outcome,
+              ...(view.last.reason === undefined ? {} : { reason: view.last.reason }),
+            },
+          }),
     })),
     ...(all.paused === undefined ? {} : { paused: stamp(all.paused) }),
     ...(all.owner !== undefined && !all.owner.mine ? { elsewhere: all.owner.pid } : {}),
   }
+}
+
+/** 不带 node 的 `read` 带 `include: ["history"]`：这个工作流所有卡片的触发记录，新的在前。 */
+export async function workflowHistory(
+  port: TriggerPort,
+  workflow: string,
+  limit: number | undefined,
+): Promise<Record<string, unknown>[]> {
+  const count = Math.min(Math.max(Math.trunc(limit ?? HISTORY_DEFAULT), 1), HISTORY_MAX)
+  return (await port.history(workflow, undefined, count)).map((record) => ({
+    node: record.node,
+    name: record.name,
+    ...fireOf(record),
+  }))
 }
 
 /** 不带 node 的 `read`：每张触发卡片的定义和设置，加上现在什么状态。 */
@@ -284,6 +383,8 @@ export async function triggerIndex(
         : {
             state: view.state,
             ...(view.problem === undefined ? {} : { problem: view.problem }),
+            ...(view.queued === undefined ? {} : { queued: view.queued }),
+            ...(view.failures === undefined ? {} : { failures: view.failures }),
           }),
     }
   })

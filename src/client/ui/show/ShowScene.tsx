@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 展示画布上画的东西：流程线与回边（换排的大回环断开画）、入口、触发标签、步骤块、停靠条、
+ * dsh-workflow-lite — 展示画布上画的东西：流程线与回边（换排的大回环断开画）、入口、触发卡（多了框在流程上方）、步骤块、停靠条、
  * 看板展台、悬停时的虚线。线和编辑画布同一副样子：实心箭头，活起来（悬停、实例里通往正在执行的步骤）时
  * 描粗、垫光晕、跑光带。
  *
@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo, useId, useMemo, useState } from 'react'
+import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
@@ -19,20 +19,17 @@ import type {
   WorkflowEntry,
   WorkflowNode,
 } from '../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { T } from '../../i18n.ts'
+import { executorTip } from '../../model/executorTip.ts'
 import { markParts } from '../../model/showLanes.ts'
 import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
-import { presentTriggerSource, sourceText } from '../../model/triggerText.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
-import face from '../faces/card.module.css'
 import { FlowArrowDefs } from '../faces/FlowArrows.tsx'
 import { FlowStreaks } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
-import { tipWhenCut } from '../kit/cutTip.ts'
 import { cx } from '../kit/cx.ts'
 import { lookOf } from '../kit/StepMark.tsx'
-import tone from '../trigger/stateTone.module.css'
-import { TriggerMark } from '../trigger/TriggerMark.tsx'
 import { type LinePaint, linePaint, tintedBy } from './linePaint.ts'
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
@@ -41,9 +38,11 @@ import { ShowFlowLine } from './ShowFlowLine.tsx'
 import { ShowLineMark } from './ShowLineMark.tsx'
 import { ShowLink } from './ShowLink.tsx'
 import { ShowStep } from './ShowStep.tsx'
+import { ShowTrigger } from './ShowTrigger.tsx'
+import { ShowTriggerBand } from './ShowTriggerBand.tsx'
 import css from './show.module.css'
-import { NO_HOVER, placed, type ShowHover } from './showHover.ts'
-import { chipText, nodeTitle } from './showText.ts'
+import { NO_HOVER, type ShowHover } from './showHover.ts'
+import { chipText } from './showText.ts'
 import type { LineFx } from './useLineStages.ts'
 
 export { NO_HOVER, type ShowHover } from './showHover.ts'
@@ -64,7 +63,9 @@ export interface ShowSceneProps {
   memories: readonly MemoryEntry[] | null | undefined
   /** 工作流目录（接续触发写上游的名字）。 */
   workflows: readonly WorkflowEntry[] | undefined
-  /** 短卡开着的那一张（步骤或停靠条）。 */
+  /** 预设、模型清单：小机器人的提示里写名字；没读到是 `null`。 */
+  agents: HostAgentsResponse | null
+  /** 短卡开着的那一张（步骤、停靠条或触发卡）。 */
   peek: string | null
   /** 短卡开着的那条线。 */
   peekLine: string | null
@@ -72,13 +73,19 @@ export interface ShowSceneProps {
   point: ShowPoint | null
   /** 正在交互的看板。 */
   live: string | null
-  /** 进场：每个块从哪儿滑过来（画布坐标的位移）；`null` = 已经到位。 */
+  /** 进场：每个块从哪儿滑过来（画布坐标的位移）；`null` = 不滑（新图淡入）。 */
   enter: ReadonlyMap<string, { dx: number; dy: number }> | null
+  /** 滑动关键帧阶段（`'a' | 'b'` 交替触发 CSS `@keyframes`，无需二次渲染）。 */
+  glidePhase: 'a' | 'b' | null
+  /** 滑动起步延迟（毫秒，重排时先等旧线收起）。 */
+  glideDelay: number
   /** 换布局时线的先后（先收、再长）。 */
   fx: LineFx
   onStep(id: string, anchor: HTMLElement): void
   /** 点停靠条：直接弹它的短卡。 */
   onDock(id: string): void
+  /** 点触发卡：弹它的短卡。 */
+  onTrigger(id: string): void
   onStatus(id: string, anchor: Element): void
   /** 点一条线或线上的牌子：弹它的短卡（卡片摆在固定的地方）。 */
   onLine(id: string): void
@@ -92,13 +99,44 @@ function stepColor(byId: ReadonlyMap<string, WorkflowNode>, id: string): StepCol
 }
 
 /**
+ * 同一类展示元素在图之间复用 DOM 槽位：同 id 保留原槽，消失的 id 释放，新 id 取最小空槽。
+ * 只给内容完全由 props 决定、没有跨图动画状态的元素用；宿主的一次插拔会触发整页样式重算。
+ */
+function useSlots(items: readonly { id: string }[]): ReadonlyMap<string, number> {
+  const previousRef = useRef<ReadonlyMap<string, number>>(new Map())
+  const slots = useMemo(() => {
+    const previous = previousRef.current
+    const map = new Map<string, number>()
+    const used = new Set<number>()
+    for (const item of items) {
+      const slot = previous.get(item.id)
+      if (slot === undefined) continue
+      map.set(item.id, slot)
+      used.add(slot)
+    }
+    let next = 0
+    for (const item of items) {
+      if (map.has(item.id)) continue
+      while (used.has(next)) next += 1
+      map.set(item.id, next)
+      used.add(next)
+    }
+    return map
+  }, [items])
+  useLayoutEffect(() => {
+    previousRef.current = slots
+  }, [slots])
+  return slots
+}
+
+/**
  * 悬停的状态放在这一层：指针在块、线上扫过时只有这一层和里面真的变了的块重渲染，
  * 外面的画布（短卡、视口）和没亮起、没熄灭的块都不动。
  */
-export function ShowScene(props: ShowSceneProps): React.JSX.Element {
+export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.JSX.Element {
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
   return <Scene {...props} hover={hover} onHover={setHover} />
-}
+})
 
 const Scene = memo(function Scene(
   props: ShowSceneProps & { hover: ShowHover; onHover(hover: ShowHover): void },
@@ -147,6 +185,11 @@ const Scene = memo(function Scene(
   )
   /** 光带挂的那一层（和编辑画布的标签层一样，画布坐标）。 */
   const [streakLayer, setStreakLayer] = useState<HTMLElement | null>(null)
+  // 触发卡的短卡开着：它连到入口的线（顶带里是整组那根）和第一步一起亮。
+  const peekTrigger =
+    props.peek !== null && layout.triggers.some((box) => box.id === props.peek) ? props.peek : null
+  const firstStep = layout.entries[0]?.step
+  if (peekTrigger !== null && firstStep !== undefined) lit.add(firstStep)
   if (hover.step !== null) {
     lit.add(hover.step)
     for (const link of layout.links) if (link.step === hover.step) lit.add(link.to)
@@ -201,6 +244,19 @@ const Scene = memo(function Scene(
     () => new Set(props.fx.before?.lines.filter((line) => line.cut !== null).map((l) => l.id)),
     [props.fx.before],
   )
+  const lineSlots = useSlots(layout.lines)
+  const linkSlots = useSlots(layout.links)
+  const dockSlots = useSlots(layout.docks)
+  const triggerSlots = useSlots(layout.triggers)
+  /** 顶带框上数各状态几个用的触发卡（图不变时保持同一个数组，框不跟着悬停重渲染）。 */
+  const triggerNodes = useMemo(
+    () =>
+      layout.triggers.flatMap((box) => {
+        const node = byId.get(box.id)
+        return node !== undefined && isTrigger(node) ? [node] : []
+      }),
+    [byId, layout.triggers],
+  )
   /** 一条不断开的线。`old` 是它换布局之前的路径；`leaving` 是新布局里已经没有、只为演完收回去才留着的。 */
   const drawLine = (
     line: ShowLine,
@@ -211,7 +267,7 @@ const Scene = memo(function Scene(
     const { color, arrow } = paintOf(line)
     return (
       <ShowFlowLine
-        key={leaving ? `gone-${line.id}` : line.id}
+        key={leaving ? `gone-${line.id}` : `line-${lineSlots.get(line.id) ?? line.id}`}
         line={line}
         color={color}
         arrow={arrow}
@@ -231,7 +287,12 @@ const Scene = memo(function Scene(
     <div
       ref={props.fx.attach}
       className={css.scene}
-      data-entering={props.enter !== null || undefined}
+      data-glide={props.glidePhase ?? undefined}
+      style={
+        props.glideDelay > 0
+          ? ({ '--wl-glide-delay': `${props.glideDelay}ms` } as React.CSSProperties)
+          : undefined
+      }
     >
       <svg
         className={css.lines}
@@ -240,15 +301,16 @@ const Scene = memo(function Scene(
         aria-hidden="true"
       >
         <FlowArrowDefs />
-        {layout.lines.map((line, index) => {
+        {layout.lines.map((line) => {
           if (line.cut === null) return null
+          const slot = lineSlots.get(line.id) ?? line.id
           const walked = run === undefined || run.taken.has(line.id)
           return (
             <ShowCutLine
-              key={line.id}
+              key={`cut-${slot}`}
               line={line}
               cut={line.cut}
-              maskId={`${maskBase}-cut-${index}`}
+              maskId={`${maskBase}-cut-${slot}`}
               paint={paintOf(line)}
               area={area}
               walked={walked}
@@ -269,8 +331,16 @@ const Scene = memo(function Scene(
         </g>
         {layout.triggers.map((trigger) =>
           trigger.feed === '' ? null : (
-            <path key={`feed-${trigger.id}`} className={css.feed} d={trigger.feed} />
+            <path
+              key={`feed-${triggerSlots.get(trigger.id) ?? trigger.id}`}
+              className={css.feed}
+              d={trigger.feed}
+              data-lit={trigger.id === peekTrigger}
+            />
           ),
+        )}
+        {layout.triggerBand !== null && layout.triggerBand.feed !== '' && (
+          <path className={css.feed} d={layout.triggerBand.feed} data-lit={peekTrigger !== null} />
         )}
         {layout.entries.map((entry) => (
           <g key={entry.step} className={css.entry}>
@@ -300,7 +370,7 @@ const Scene = memo(function Scene(
         const parts = markParts(line)
         return (
           <ShowLineMark
-            key={`chip-${line.id}`}
+            key={`chip-${lineSlots.get(line.id) ?? line.id}`}
             line={line}
             color={paintOf(line).color}
             walked={run === undefined || run.taken.has(line.id)}
@@ -323,43 +393,27 @@ const Scene = memo(function Scene(
       {layout.triggers.map((box) => {
         const node = byId.get(box.id)
         if (node === undefined || !isTrigger(node)) return null
-        const brief = sourceText(t, presentTriggerSource(node.data.source, props.workflows))
-        const on = node.data.enabled === true
         return (
-          <div
-            key={box.id}
-            className={cx(css.box, face.card, css.trigger)}
-            style={placed(box, props.enter?.get(box.id))}
-            data-on={on}
-            data-testid="wl-show-trigger"
-            data-box={box.id}
-          >
-            {/* 和编辑画布的触发卡同一副样子：触发源的图标块、名字、开关状态的小标，下面一行是怎么触发。 */}
-            <div className={face.head}>
-              <TriggerMark kind={node.data.source.kind} />
-              <span
-                className={face.title}
-                onPointerOverCapture={(event) =>
-                  tipWhenCut(event.currentTarget, event.currentTarget, nodeTitle(node, null))
-                }
-              >
-                {nodeTitle(node, null)}
-              </span>
-              <span className={cx(tone.pill, tone.tone)} data-tone={on ? 'armed' : 'off'}>
-                <span className={tone.dot} aria-hidden="true" />
-                {on ? t('show.trigger.on') : t('show.trigger.off')}
-              </span>
-            </div>
-            <p className={cx(face.body, css.stepDesc)} data-wl-tip={brief}>
-              {brief}
-            </p>
-          </div>
+          <ShowTrigger
+            key={`trigger-${triggerSlots.get(box.id) ?? box.id}`}
+            t={t}
+            box={box}
+            node={node}
+            workflows={props.workflows}
+            from={props.enter?.get(box.id)}
+            peek={props.peek === box.id}
+            onOpen={props.onTrigger}
+          />
         )
       })}
 
+      {layout.triggerBand !== null && (
+        <ShowTriggerBand t={t} box={layout.triggerBand.box} nodes={triggerNodes} />
+      )}
+
       {layout.wide !== null && (
         <div
-          className={css.wideBox}
+          className={css.groupBox}
           style={{
             transform: `translate(${layout.wide.x}px, ${layout.wide.y}px)`,
             width: layout.wide.w,
@@ -367,13 +421,13 @@ const Scene = memo(function Scene(
           }}
           data-testid="wl-show-wide"
         >
-          <span className={css.wideLabel}>{t('show.wide')}</span>
+          <span className={css.groupLabel}>{t('show.wide')}</span>
         </div>
       )}
 
       {layout.docks.map((dock) => (
         <DockBox
-          key={dock.id}
+          key={`dock-${dockSlots.get(dock.id) ?? dock.id}`}
           dock={dock}
           node={byId.get(dock.node)}
           memories={props.memories}
@@ -402,6 +456,7 @@ const Scene = memo(function Scene(
             peek={props.peek === step.id}
             outLit={outLit.has(step.id)}
             tail={tails.get(step.id)}
+            executor={step.marks.executor ? executorTip(t, props.agents, node.data, false) : null}
             from={props.enter?.get(step.id)}
             onHover={props.onHover}
             onStep={props.onStep}
@@ -425,6 +480,7 @@ const Scene = memo(function Scene(
             item={item}
             writer={writer !== undefined && isStep(writer) ? writer : null}
             writing={board.writers.some((id) => run?.nodes[id]?.status === 'running')}
+            made={run?.files[board.id]?.[board.display.item] ?? null}
             lit={lit.has(board.id)}
             live={props.live === board.id}
             from={props.enter?.get(board.id)}
@@ -444,15 +500,18 @@ const Scene = memo(function Scene(
       >
         {/* 悬停的虚线：顺着东西流动的方向长出来（读：资料 → 步骤；产出：步骤 → 资料），移开时从流入的一头沿着线收回去。每条线自己一块遮罩（共用一块的话，长到一条时旁边
             挤在一起的几条也会露出一截）；只改属性，不插拔元素。 */}
-        {layout.links.map((link, index) => (
-          <ShowLink
-            key={link.id}
-            link={link}
-            maskId={`${maskBase}-link-${index}`}
-            area={area}
-            on={linkOn(link)}
-          />
-        ))}
+        {layout.links.map((link) => {
+          const slot = linkSlots.get(link.id) ?? link.id
+          return (
+            <ShowLink
+              key={`link-${slot}`}
+              link={link}
+              maskId={`${maskBase}-link-${slot}`}
+              area={area}
+              on={linkOn(link)}
+            />
+          )
+        })}
       </svg>
     </div>
   )

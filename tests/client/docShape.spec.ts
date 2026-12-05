@@ -21,7 +21,6 @@ async function laidOut(): Promise<WorkflowDocument> {
   }
 }
 
-/** 走线结果转成能比的普通对象。 */
 function routesOf(doc: WorkflowDocument): unknown {
   const routes = buildRoutes({
     doc,
@@ -49,7 +48,6 @@ function mapNode(
   }
 }
 
-/** 改第一张步骤卡的文字（提示词、标题、描述）。 */
 function retext(doc: WorkflowDocument): WorkflowDocument {
   return mapNode(
     doc,
@@ -69,7 +67,6 @@ function retext(doc: WorkflowDocument): WorkflowDocument {
   )
 }
 
-/** 图分析、步骤事实转成能比的普通对象。 */
 function structureOf(doc: WorkflowDocument): unknown {
   const analysis = analyzeGraph(doc)
   return JSON.parse(
@@ -79,43 +76,38 @@ function structureOf(doc: WorkflowDocument): unknown {
   )
 }
 
-describe('sameStructure', () => {
-  it('只改文字、挪卡片：判成相同，图分析和步骤事实也确实一样', async () => {
+describe('sameStructure 与 sameRouting', () => {
+  it('sameStructure：改文字与挪卡片判相同且图分析一致；换线对象、增删节点或改 id 判不同', async () => {
     const doc = await laidOut()
     const edited = retext(doc)
     expect(sameStructure(doc, edited)).toBe(true)
     expect(structureOf(edited)).toEqual(structureOf(doc))
+
     const moved = mapNode(
       doc,
       (node) => node.type === 'wfNode',
       (node) => ({ ...node, position: { x: node.position.x + 40, y: node.position.y } }),
     )
     expect(sameStructure(doc, moved)).toBe(true)
-  })
 
-  it('连线换了对象、增删节点、换了种类：不同', async () => {
-    const doc = await laidOut()
     const [first] = doc.edges
-    if (first === undefined) throw new Error('图里没有线')
+    const [node] = doc.nodes
+    if (first === undefined || node === undefined) throw new Error('图为空')
     expect(sameStructure(doc, { ...doc, edges: [{ ...first }, ...doc.edges.slice(1)] })).toBe(false)
     expect(sameStructure(doc, { ...doc, nodes: doc.nodes.slice(1) })).toBe(false)
-    const [node] = doc.nodes
-    if (node === undefined) throw new Error('图里没有卡片')
     expect(
       sameStructure(doc, { ...doc, nodes: [{ ...node, id: 'other' }, ...doc.nodes.slice(1)] }),
     ).toBe(false)
   })
-})
 
-describe('sameRouting', () => {
-  it('只改文字（提示词、标题、描述）：判成相同，走线也确实一样', async () => {
+  it('sameRouting：只改文字判相同且走线完全一致', async () => {
     const doc = await laidOut()
     const edited = retext(doc)
     expect(sameRouting(doc, edited)).toBe(true)
     expect(routesOf(edited)).toEqual(routesOf(doc))
   })
 
-  it('挪了卡片：不同', async () => {
+  it('sameRouting：挪卡片或改变资源卡高度判不同', async () => {
     const doc = await laidOut()
     const moved = mapNode(
       doc,
@@ -123,10 +115,7 @@ describe('sameRouting', () => {
       (node) => ({ ...node, position: { x: node.position.x + 1, y: node.position.y } }),
     )
     expect(sameRouting(doc, moved)).toBe(false)
-  })
 
-  it('资源卡换了尺寸（多了一项）：不同', async () => {
-    const doc = await laidOut()
     const grown = mapNode(
       doc,
       (node) => node.type === 'wfResource',
@@ -141,11 +130,10 @@ describe('sameRouting', () => {
             }
           : node,
     )
-    expect(grown.nodes).not.toEqual(doc.nodes)
     expect(sameRouting(doc, grown)).toBe(false)
   })
 
-  it('连线：改条件、换终点、多一条都不同', async () => {
+  it('sameRouting：浅拷贝未改连线判相同，改条件、改终点或增删连线判不同', async () => {
     const doc = await laidOut()
     const [first] = doc.edges
     if (first === undefined) throw new Error('图里没有线')
@@ -153,6 +141,7 @@ describe('sameRouting', () => {
       ...doc,
       edges: [edge, ...doc.edges.slice(1)],
     })
+    expect(sameRouting(doc, withEdge({ ...first }))).toBe(true)
     expect(sameRouting(doc, withEdge({ ...first, data: { ...first.data, when: '通过了' } }))).toBe(
       false,
     )
@@ -160,6 +149,5 @@ describe('sameRouting', () => {
     expect(sameRouting(doc, { ...doc, edges: [...doc.edges, { ...first, id: 'extra' }] })).toBe(
       false,
     )
-    expect(sameRouting(doc, withEdge({ ...first }))).toBe(true)
   })
 })

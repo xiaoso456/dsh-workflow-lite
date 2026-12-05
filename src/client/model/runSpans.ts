@@ -3,6 +3,7 @@
  *
  * 流水的时刻是插件改状态时自己记的（不靠模型写），一步从「开始」到「完成 / 失败」是一段；停下等用户是另一段；
  * 重跑就是新的一段。还开着的段：实例还在跑（执行中、等待用户）就拉到现在，否则停在最后一次记录（模型没收尾）。
+ * 模型没标「开始」、直接标完成 / 失败的一步，从它前面最近的一条记录算起（那时上一件事刚做完）。
  * 纯计算，不碰界面。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/runSpans
@@ -55,9 +56,10 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
     list.push(span)
     steps.set(id, list)
   }
-  const close = (id: string, at: number, status: SpanStatus): void => {
+  /** 收掉这一步开着的段；没有开着的就不画，返回 false。 */
+  const close = (id: string, at: number, status: SpanStatus): boolean => {
     const open = opened.get(id)
-    if (open === undefined) return
+    if (open === undefined) return false
     opened.delete(id)
     push(id, {
       from: open.from,
@@ -65,11 +67,14 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
       status,
       ...(open.round === undefined ? {} : { round: open.round }),
     })
+    return true
   }
 
   for (const entry of state.log) {
     const at = Date.parse(entry.at)
     if (Number.isNaN(at)) continue
+    // 这一条之前最近的时刻（没标开始的一步从这里算起）。
+    const before = Math.min(last, at)
     first = Math.min(first, at)
     last = Math.max(last, at)
     const id = entry.node
@@ -92,7 +97,14 @@ export function runSpans(state: RunState, createdAt: number, now: number): RunSp
       }
       case 'done':
       case 'failed':
-        close(id, at, entry.event)
+        if (!close(id, at, entry.event)) {
+          push(id, {
+            from: before,
+            to: at,
+            status: entry.event,
+            ...(entry.round === undefined ? {} : { round: entry.round }),
+          })
+        }
         break
       case 'skipped':
         close(id, at, 'stopped')

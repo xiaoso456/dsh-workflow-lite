@@ -5,6 +5,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/tool/schema
  */
 
+import { STEP_COLORS, STEP_ICONS } from '../../shared/appearance.ts'
 import { FOLDER_ORDER_CHOICES, LOOK_CHOICES, VIEW_SIZE_KEYS } from '../../shared/display.ts'
 import { DEFAULT_OUTPUT_ROOT, WORKSPACE_ROOT } from '../../shared/outputPaths.ts'
 import { INSTANCE_VAR } from '../../shared/pathVars.ts'
@@ -22,6 +23,8 @@ import {
   VIEW_FITS,
   VIEW_FROMS,
 } from '../../shared/types.ts'
+import { TAG_OPS, VERSION_OPS } from './manageActions.ts'
+import { OUTPUT_FILTERS } from './triggerActions.ts'
 
 export const DESCRIPTION = [
   '管理轻量工作流的图文件：一张图 = 一个 JSON（React Flow 原生 nodes/edges/viewport），',
@@ -32,12 +35,16 @@ export const DESCRIPTION = [
   'create 新建一张空图 / write_node 新建或覆盖一个节点 / set_label 改显示名（id 不可改）/ ',
   'delete_node 删节点（连带删边）/ connect、disconnect 增删边 / rename_workflow、delete_workflow 改名删图 / ',
   'save_as_template 把一个步骤存成节点模板（画布步骤库的「我的步骤」）/ ',
-  'configure 改工作流设置（output_root 产出根目录、mode 执行方式、reuse 复用执行者、set_goal 设定目标、run_state 记录运行状态）/ write_resource 新建或修改资源节点（带 memory 是加一张记忆卡）/ ',
-  'runs 列工作流实例 / resume 拿一个实例的计划接着跑 / state 看或改实例的运行状态（开了 run_state 的图按计划末尾「运行状态」段用它记进度，不要直接编辑状态文件；插件补时间、轮次、流水并校验）。',
+  'configure 改工作流设置（output_root 产出根目录、mode 执行方式、reuse 复用执行者、set_goal 设定目标、run_state 记录运行状态、preset / model / permission 新建会话用的 Agent 预设、模型、运行权限）/ write_resource 新建或修改资源节点（带 memory 是加一张记忆卡）/ ',
+  'host_info 查本机能选的预设、模型、权限（configure 和触发卡片 launch 填的 id）、插件设置和 HTTP 触发的端口 / ',
+  'runs 列工作流实例 / resume 拿一个实例的计划接着跑 / state 看或改实例的运行状态（开了 run_state 的图按计划末尾「运行状态」段用它记进度，不要直接编辑状态文件；插件补时间、轮次、流水并校验）/ ',
+  'dispatch 按步骤设的预设、模型建一个子代理来做这一步（只在计划里写了「插件派发」时用；之后用 send_message 按回来的 name 跟它说话）。',
   '用户在画布上点「执行」时会发来一句带实例 id 的话：用 resume 拿那个实例的计划，照着执行。',
   '资源是独立的节点，一个资源里可以放好几项（file 文件、folder 文件夹、url 网址、skill、text 自定义）：',
   'connect 步骤 → 资源 = 写它（写其中的文件与文件夹；update 选在原文件上更新），资源 → 步骤 = 读它，一条线都没连的资源交给整个工作流；',
   'write_node 的 output/outputs 也会自动建好放着这个文件的资源并连上。步骤 → 步骤的线缺省交上游的执行结果（handoff / handoff_note 可改）。',
+  'write_node 的 preset / model 是这一步的执行设置：执行方式是 subagent / team 时，派它的子代理用这个预设和模型（serial / auto 时不生效）。',
+  'write_node 的 pause_after 是微停：产出落盘后把这一步和整体都置 waiting、在 note 写等什么，用户确认后这一步 done、整体回 running 再往下走；等待期间这次执行不算结束（结束只认 done / failed / cancelled），所以挂着「上次执行未结束时」跳过 / 排队的触发卡片会一直跳过或排队，开着「设定目标」也跟它冲突（工作流检查里都会报）。',
   '记忆是跨多次执行攒下来的做法（一份 skill 文件夹，放在插件的记忆库里）：工作流记忆整个流程共用，步骤记忆只给那一步。',
   'write_resource 带 memory 加记忆卡（引用 list 里已有的一条，或新建一条）。只给大型、复杂、会反复执行的工作流加，加之前读 skill workflow-authoring 的「记忆」一节。',
   '资源卡可以在画布上直接展示其中一项：write_resource 或 write_node 的 outputs 带 display（什么适合展示、各项怎么配见 skill workflow-authoring 的「在画布上展示」）。',
@@ -46,6 +53,7 @@ export const DESCRIPTION = [
   '触发卡片让工作流到点、条件满足、收到通知时自动执行：write_trigger 写定义（trigger）和开关、运行设置（local）/ ',
   'read 带 node 看一张卡片的定义与本机情况（include 再带触发记录、最近的输出、排队）/ test_trigger 试一张卡片（跑一次脚本、看会不会触发）/ trigger_queue 处理排着的。',
   '试好之后用 local.enabled 打开；动手前读 skill workflow-trigger。',
+  'version 管存下的版本（op：list / save / restore / note）/ tag 管工作流中心的标签 / export_workflow、import_workflow 导出、导入工作流包 / export_skill 导出成 skill；用前读 skill workflow-authoring 的「管理工作流」。',
   '收到触发卡片发来的消息、消息里有「触发条件」时，先判断要不要执行：不需要就用 decline 带 fire 和 reason 回报，然后结束。',
   '节点定位一律用 id。',
   '写入（write_node / write_resource / write_trigger / configure）：新建时没给的用缺省，修改时没给的不动；对象按字段合并，数组整份替换，对象给 null 恢复缺省，文字给空串清除。',
@@ -152,7 +160,7 @@ export const PARAMETERS = {
   node: {
     type: 'string',
     description:
-      '节点 id（read / write_node / set_label / delete_node / save_as_template / write_trigger / test_trigger / trigger_queue）。',
+      '节点 id（read / write_node / set_label / delete_node / save_as_template / write_trigger / test_trigger / trigger_queue / dispatch）。',
   },
   content: {
     type: 'string',
@@ -184,9 +192,24 @@ export const PARAMETERS = {
     type: 'string',
     description: 'write_node：一句话说明这一步做什么（给人看，不进计划）；空串 = 清除。',
   },
+  icon: {
+    type: 'string',
+    enum: ['', ...STEP_ICONS],
+    description: 'write_node：步骤卡片的图标；空串 = 按 id 猜。',
+  },
+  color: {
+    type: 'string',
+    enum: ['', ...STEP_COLORS],
+    description: 'write_node：步骤卡片的颜色；空串 = 按 id 猜。',
+  },
   no_output: {
     type: 'boolean',
     description: 'write_node：true ⇒ 显式声明本节点不产出文件（写 output: false）。',
+  },
+  pause_after: {
+    type: 'boolean',
+    description:
+      'write_node：true ⇒ 本步完成后微停（产出落盘后把这一步置 waiting、整次执行也置 waiting 并在 note 写等什么，用户确认后再往下走）；false = 取消微停。缺省不动。只在用户要求「这一步先停一下、等我确认」时开。',
   },
   from_template: {
     type: 'string',
@@ -195,7 +218,8 @@ export const PARAMETERS = {
   },
   to: {
     type: 'string',
-    description: 'rename_workflow：新图名 / save_as_template：节点模板名（缺省 = 步骤 id）。',
+    description:
+      'rename_workflow：新图名 / save_as_template：节点模板名（缺省 = 步骤 id）/ tag 的 rename：新标签名。',
   },
   source: { type: 'string', description: 'connect / disconnect：源节点 id。' },
   target: { type: 'string', description: 'connect / disconnect：目标节点 id。' },
@@ -248,6 +272,11 @@ export const PARAMETERS = {
     properties: {
       label: { type: 'string', description: '名字（计划里称呼它）；空串 = 清除。' },
       description: { type: 'string', description: '一句话描述（给人看，不进计划）；空串 = 清除。' },
+      color: {
+        type: 'string',
+        enum: ['', ...STEP_COLORS],
+        description: '卡片颜色；空串 = 按类型的颜色。',
+      },
       items: {
         type: 'array',
         description:
@@ -298,17 +327,28 @@ export const PARAMETERS = {
   },
   instance: {
     type: 'string',
-    description: 'resume / state：实例 id（缺省 = 本会话当前的实例；用户从画布上执行时会给出）。',
+    description:
+      'resume / state / dispatch：实例 id（缺省 = 本会话当前的实例；用户从画布上执行时会给出，计划里也写着）。',
   },
   status: {
     type: 'string',
     enum: [...RUN_STATUSES],
-    description: 'state：整体状态。',
+    description:
+      'state：整体状态。waiting = 停下等用户（微停的步骤、等用户回答），这期间这次执行没结束；结束只认 done / failed / cancelled。',
+  },
+  message: {
+    type: 'string',
+    description:
+      'dispatch：交接内容（上游这一次的结果、交接说明、这一轮的交代）；没有就不给。任务描述路径和汇报要求插件会带上。',
+  },
+  agent_name: {
+    type: 'string',
+    description: 'dispatch：子代理名字，一般不给（插件按步骤和实例起）。',
   },
   note: {
     type: 'string',
     description:
-      'state：整体的一句说明（waiting 写等什么、failed / cancelled 写原因）；空串 = 清掉。',
+      'state：整体的一句说明（waiting 写等什么——微停写在等用户确认哪份产出、failed / cancelled 写原因）；空串 = 清掉 / version 的 save、note：版本说明。',
   },
   nodes: {
     type: 'array',
@@ -506,6 +546,25 @@ export const PARAMETERS = {
             type: 'number',
             description: '连续失败几次自动停用（缺省 3，0 = 不停用）。',
           },
+          preset: {
+            type: 'string',
+            description: '新建会话用的 Agent 预设 id；空串 = 跟随工作流。',
+          },
+          model: orNull({
+            type: 'object',
+            description:
+              '新建会话用的模型（服务商 id + 模型 id，可带思考强度档位 id，都取自 host_info）；null = 跟随工作流。',
+            additionalProperties: false,
+            properties: {
+              provider: { type: 'string', required: true, description: '服务商 id。' },
+              model: { type: 'string', required: true, description: '模型 id。' },
+              effort: { type: 'string', description: '思考强度档位 id；不写用模型的默认档。' },
+            },
+          }),
+          permission: {
+            type: 'string',
+            description: '新建会话的运行权限 id；空串 = 跟随工作流。',
+          },
         },
       }),
     },
@@ -546,7 +605,7 @@ export const PARAMETERS = {
     type: 'array',
     items: { type: 'string', enum: ['history', 'output', 'queue', 'shells'] },
     description:
-      'read 工作流时用 shells 获取触发器默认及可用的 shell；read 触发卡片时可带 history 触发记录、output 最近的命令输出、queue 排着的。',
+      'read 工作流时可带 shells 触发器默认及可用的 shell、history 所有卡片的触发记录；read 触发卡片时可带 history 触发记录、output 最近的命令输出、queue 排着的。',
   },
   limit: { type: 'number', description: 'read 的 history / output 带几条（缺省 10，最多 50）。' },
   workspace: {
@@ -584,5 +643,153 @@ export const PARAMETERS = {
     type: 'boolean',
     description:
       'configure：设定目标（缺省开）。开着时计划让主 agent 开始前用 create_goal 把这次执行设成会话目标，做完标记完成；长流程不会做一半就停。',
+  },
+  preset: {
+    type: 'string',
+    description:
+      'configure：插件新建会话（画布「执行」、触发）用的 Agent 预设 id（host_info 的 presets）；空串 = 跟随 DSH 的默认 / write_node：派这一步的子代理用的预设；空串 = 清除。',
+  },
+  model: orNull({
+    type: 'object',
+    description:
+      'configure：插件新建会话用的模型（服务商 id + 模型 id，可带思考强度档位 id，都取自 host_info）；null = 跟随 DSH 的默认 / write_node：派这一步的子代理用的模型；null = 清除。',
+    additionalProperties: false,
+    properties: {
+      provider: { type: 'string', required: true, description: '服务商 id。' },
+      model: { type: 'string', required: true, description: '模型 id。' },
+      effort: { type: 'string', description: '思考强度档位 id；不写用模型的默认档。' },
+    },
+  }),
+  permission: {
+    type: 'string',
+    description:
+      'configure：插件新建会话的运行权限 id（host_info 的 permissions）；空串 = 跟随 DSH 的默认。',
+  },
+  output_filter: {
+    type: 'string',
+    enum: [...OUTPUT_FILTERS],
+    description: 'read 触发卡片带 output 时只看：all 全部（缺省）/ met 触发了的 / fail 没跑成的。',
+  },
+  output_entry: {
+    type: 'number',
+    description:
+      'read 触发卡片：读某一次输出的行（output 里那一次的 id；最多给最后 400 行，omitted 是前面没给的行数）。',
+  },
+  op: {
+    type: 'string',
+    enum: [...new Set([...VERSION_OPS, ...TAG_OPS])],
+    description: `version：${VERSION_OPS.join(' / ')}（缺省 list）/ tag：${TAG_OPS.join(' / ')}（缺省 list）。`,
+  },
+  version: {
+    type: 'number',
+    description:
+      'version 的 restore / note：版本号 / export_skill：导出哪一版（缺省 = 和现在一样的那版）。',
+  },
+  versions: {
+    type: 'array',
+    items: { type: 'number' },
+    description: 'export_workflow：带哪几个版本（缺省 = 和现在一样的那版）。',
+  },
+  trigger_switches: {
+    type: 'string',
+    enum: ['keep', 'off'],
+    description:
+      'version 的 restore：触发卡片的开关恢复成那一版的（keep，缺省）或全部关掉（off）。',
+  },
+  tags: {
+    type: 'array',
+    items: { type: 'string' },
+    description: 'tag 的 set：这个工作流的全部标签（整份替换，[] = 去掉全部）。',
+  },
+  tag: { type: 'string', description: 'tag 的 rename / color / delete：哪个标签。' },
+  tag_color: {
+    type: 'string',
+    enum: ['', ...STEP_COLORS],
+    description: 'tag 的 color：标签颜色；空串 = 按名字自动。',
+  },
+  path: {
+    type: 'string',
+    description:
+      'export_workflow / export_skill：zip 写到哪（文件路径或已有的目录；相对路径按会话工作区，缺省放在工作区里）/ import_workflow：包文件。',
+  },
+  replace: {
+    type: 'boolean',
+    description: 'export_workflow / export_skill：目标文件或装好的 skill 已经有了时覆盖。',
+  },
+  import: {
+    type: 'object',
+    description: 'import_workflow：不带 apply 只看包里有什么；带 apply 按这里的选择导入。',
+    additionalProperties: false,
+    properties: {
+      apply: { type: 'boolean', description: 'true = 真的导入。' },
+      as: {
+        type: 'string',
+        enum: ['new', 'merge'],
+        description: 'new 新建（缺省）/ merge 并入本机同名的工作流。',
+      },
+      name: { type: 'string', description: 'new：工作流名（缺省用包里的）。' },
+      skills: {
+        type: 'array',
+        description: '包里的 skill 怎么办（缺省都不装）。',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            name: { type: 'string', required: true, description: 'skill 名。' },
+            action: {
+              type: 'string',
+              required: true,
+              enum: ['install', 'skip', 'overwrite', 'rename'],
+              description: '装 / 不装 / 覆盖本机的 / 换名装。',
+            },
+          },
+        },
+      },
+      memories: {
+        type: 'array',
+        description: '本机已有同 id 的记忆怎么办。',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', required: true, description: '记忆 id。' },
+            action: {
+              type: 'string',
+              required: true,
+              enum: ['use', 'copy'],
+              description: 'use 用本机的 / copy 另存一份导入的。',
+            },
+          },
+        },
+      },
+      enable: {
+        type: 'array',
+        items: { type: 'string' },
+        description: '导入后打开的触发卡片 id（缺省全关）。',
+      },
+      assets: {
+        type: 'string',
+        enum: ['package', 'local'],
+        description: 'merge 时资料目录里同名文件用包里的还是本机的（缺省 local）。',
+      },
+    },
+  },
+  skill: {
+    type: 'object',
+    description: 'export_skill：skill 的头部和去处。',
+    additionalProperties: false,
+    properties: {
+      name: {
+        type: 'string',
+        required: true,
+        description: 'skill 名（小写字母、数字、- 连接）。',
+      },
+      description: { type: 'string', required: true, description: '一句话说明它做什么。' },
+      when_to_use: { type: 'string', description: '什么时候用它。' },
+      install: {
+        type: 'boolean',
+        description: 'true = 直接装到 ~/.agents/skills；缺省打成 zip 写到 path。',
+      },
+    },
   },
 } as const

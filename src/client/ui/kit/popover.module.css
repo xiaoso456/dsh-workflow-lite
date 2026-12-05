@@ -27,7 +27,8 @@
   background: var(--wl-panel);
   box-shadow: var(--wl-shadow-2);
   transform-origin: top left;
-  animation: pop 380ms var(--wl-spring) both;
+  /* 只填「开始之前」：`both` 会让浮层放完还留在动画里，整页每次算样式都要捎上它（大图上就是 100ms 级的卡顿）。 */
+  animation: pop 380ms var(--wl-spring) backwards;
 }
 
 /* 焦点只是暂放在浮层上（里面的按钮被删掉之后），不画框。 */

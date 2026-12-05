@@ -52,6 +52,7 @@ import { Icon } from '../kit/Icon.tsx'
 import { KIND_ICON, KIND_LABEL } from '../kit/resourceUi.ts'
 import { Segmented } from '../kit/Segmented.tsx'
 import { Steps } from '../kit/Steps.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
 import { Presence } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
@@ -87,6 +88,7 @@ export function HubExport(props: {
 }): React.JSX.Element {
   const { t, rpc, name } = props
   const { cwd, session } = props.scope
+  const scrollFade = useScrollFade()
   const [kind, setKind] = useState<ExportKind>('pack')
   const [step, setStep] = useState<0 | 1 | 2>(0)
   const [draft, setDraft] = useState<SkillDraft>(() => ({
@@ -348,7 +350,7 @@ export function HubExport(props: {
             </div>
           ) : (
             <>
-              <div className={cx(pack.scroll, ui.scrollFade)}>
+              <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
                 {unsaved && (
                   <Callout tone="warn" testId="wl-pack-unsaved">
                     {t('pack.unsaved')}
@@ -533,6 +535,7 @@ function Resources(props: {
   const workflowChoices = scan.choices.filter((spot) => spot.node === undefined)
   // 展开、收起：下面的分类滑到新位置，像版本列表那样。
   const listRef = useResizeFlip()
+  const scrollFade = useScrollFade()
   const over = total > scan.limit
   const left = leftAbsolute(scan, effective)
   /** 展开着的分类：缺省有东西的都展开；和开关无关。 */
@@ -641,7 +644,7 @@ function Resources(props: {
           {t('skillExport.noTriggers')}
         </Callout>
       )}
-      <div className={cx(pack.scroll, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
         <div ref={listRef} className={pack.cats}>
           {!skill && (
             <ChoiceCategory

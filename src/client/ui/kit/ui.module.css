@@ -807,23 +807,14 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
 
 /*
  * 滚动区的上下边缘渐隐（macOS / GNOME 的做法）：往下滚了，顶上一条渐隐、告诉你上面还有；还没到底，底下一条渐隐。
- * 用滚动驱动动画（animation-timeline: scroll）把两个注册过的长度变量从 0 推到 24px，再喂给 mask——
- * 不用 JS 监听滚动；不能滚的容器时间线不起作用，变量保持 0，一点渐隐也没有。
- * 不认滚动驱动动画的内核上就是没有渐隐。
+ * 两个长度由 kit/scrollFade.ts 在滚动或尺寸变化时写进来（`useScrollFade`）。
+ * 原来这里是两条滚动驱动的 CSS 动画——那两条动画一直在跑，页面每算一次样式都要捎上它们，
+ * 400 张卡时按一下就是 100ms 以上（见 scrollFade.ts 的说明）。
  */
-@property --wl-fade-top {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --wl-fade-bottom {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 .scrollFade {
+  --wl-fade-top: 0px;
+  --wl-fade-bottom: 0px;
+
   mask-image: linear-gradient(
     to bottom,
     transparent 0,
@@ -831,47 +822,6 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
     #000 calc(100% - var(--wl-fade-bottom)),
     transparent 100%
   );
-}
-
-@supports (animation-timeline: scroll()) {
-  .scrollFade {
-    animation:
-      fadeTop linear both,
-      fadeBottom linear both;
-  }
-}
-
-/*
- * 时间线和范围单独写、条件也换一句：压缩器会把同一个选择器里的 animation-* 合并回 `animation` 简写，
- * 简写里夹着 `scroll()` 当前的内核不认，整条声明会被丢掉。
- */
-@supports (animation-range-start: 0) {
-  .scrollFade {
-    animation-timeline: scroll(self), scroll(self);
-    animation-range:
-      0 24px,
-      calc(100% - 24px) 100%;
-  }
-}
-
-@keyframes fadeTop {
-  from {
-    --wl-fade-top: 0px;
-  }
-
-  to {
-    --wl-fade-top: 24px;
-  }
-}
-
-@keyframes fadeBottom {
-  from {
-    --wl-fade-bottom: 24px;
-  }
-
-  to {
-    --wl-fade-bottom: 0px;
-  }
 }
 
 /* ── 杂项 ─────────────────────────────────────────────────── */
@@ -963,10 +913,6 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
   .switch::before,
   .knob {
     transition: none;
-  }
-
-  .scrollFade {
-    animation: none;
   }
 
   .rise,

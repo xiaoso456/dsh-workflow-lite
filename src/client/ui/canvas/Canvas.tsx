@@ -12,8 +12,24 @@
  */
 
 import '@xyflow/react/dist/base.css'
-import { Background, BackgroundVariant, ReactFlow, useReactFlow, useStore } from '@xyflow/react'
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  Background,
+  BackgroundVariant,
+  getViewportForBounds,
+  ReactFlow,
+  useOptionsStore,
+  useReactFlow,
+} from '@xyflow/react'
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { GraphAnalysis } from '../../../shared/graph.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { idKey } from '../../../shared/model.ts'
@@ -24,12 +40,15 @@ import type {
   Point,
   ResourceView,
   ValidationProblem,
+  Viewport,
   WorkflowDocument,
   WorkflowEntry,
 } from '../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import { useStable } from '../../app/useStable.ts'
-import { rememberViewport } from '../../app/viewport.ts'
+import { recallViewport, rememberViewport } from '../../app/viewport.ts'
 import type { T } from '../../i18n.ts'
+import { boundsOf } from '../../model/canvasGeometry.ts'
 import { linkAllowed } from '../../model/connect.ts'
 import { sameRouting } from '../../model/docShape.ts'
 import { type Edit, type FocusFile, freeFilePath, type Selection } from '../../model/editor.ts'
@@ -42,6 +61,11 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import {
+  keepFrozenCanvas,
+  useCanvasReadiness,
+  useCanvasZoomBridge,
+} from '../motion/canvasSession.tsx'
 import { useCanvasExits } from '../motion/exits.tsx'
 import css from './canvas.module.css'
 import { InputCard } from './cards/InputCard.tsx'
@@ -52,7 +76,7 @@ import { buildEdges } from './flow/buildEdges.ts'
 import { buildNodes, type CacheEntry } from './flow/buildNodes.ts'
 import { buildRoutes, type RouteBase } from './flow/buildRoutes.ts'
 import { buildTexts } from './flow/buildTexts.ts'
-import { useCardSizes } from './hooks/useCanvasGeometry.ts'
+import { AUTO_FIT, fitPadding, useCardSizes } from './hooks/useCanvasGeometry.ts'
 import { useConnectionDrag } from './hooks/useConnectionDrag.ts'
 import { useCulledFlow } from './hooks/useCulling.ts'
 import { useNodeChanges } from './hooks/useNodeChanges.ts'
@@ -107,8 +131,18 @@ export interface CanvasProps {
   workflow?: string | null
   /** 当前工作流目录，用于显示接续触发的上游名称。 */
   workflows?: readonly WorkflowEntry[] | undefined
+  /** 预设、模型清单：步骤卡上执行者标志的提示里写名字；没读到是 `null`（写 id）。 */
+  agents?: HostAgentsResponse | null
   /** 资源卡的画布展示从哪读、怎么打开（实例视图给出实例）；缺省 = 模板（文件还没生成，只摆占位）。 */
   display?: Omit<DisplayEnv, 't'>
+  /** 正在切到展示模式（保留在底层直至展示就绪，不占主 `wl-canvas` 标识与缩放条）。 */
+  exiting?: boolean | undefined
+  /** 外层容器尺寸（切回编辑时直接给出，首帧即可按正确视口裁剪与适配）。 */
+  initialSize?: { width: number; height: number } | null | undefined
+  /** 切回编辑时沿用的上次编辑视口（尤其是实例视图没有持久化 `viewKey` 时）。 */
+  initialViewport?: Viewport | null | undefined
+  /** 当前仅作切走时的退场旧层：冻结选区与让边，避免退场帧白重算节点与连线。 */
+  frozen?: boolean | undefined
 }
 
 /** 实例视图给画布的装饰。 */
@@ -146,10 +180,9 @@ const EDGE_TYPES = { wfEdge: LinkLine, wfFileLink: FileLine }
 // 画布
 // ─────────────────────────────────────────────────────────────
 
-export function Canvas(props: CanvasProps): React.JSX.Element {
+export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Element {
   const {
     t,
-    selection,
     focusFile: hoveredFile,
     onEdit,
     onSeal,
@@ -158,6 +191,12 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
     onDropSource,
     run,
   } = props
+  const frozenInsetsRef = useRef(props.insets)
+  if (props.frozen !== true) frozenInsetsRef.current = props.insets
+  const activeInsets = props.frozen === true ? frozenInsetsRef.current : props.insets
+  const frozenSelectionRef = useRef(props.selection)
+  if (props.frozen !== true) frozenSelectionRef.current = props.selection
+  const selection = props.frozen === true ? frozenSelectionRef.current : props.selection
   // 只改了文字（打字改提示词、标题……）时画布晚一拍跟上：按键那一帧照旧画上一版，
   // 新的一版放到空闲时重画（React 会在下一次按键时让路）。挪了卡片、改了连线、换了图的照常当场画。
   const live = useMemo(
@@ -175,7 +214,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   const flow = useReactFlow<FlowNode, FlowEdge>()
   const wrapRef = useRef<HTMLDivElement>(null)
   /** 连线标签层：找一次发给各条线（见 LabelLayer.tsx）。 */
-  const flowRoot = useStore((store) => store.domNode)
+  const flowRoot = useOptionsStore((store) => store.domNode)
   const labelLayer = useMemo(
     () => flowRoot?.querySelector<HTMLElement>('.react-flow__edgelabel-renderer') ?? null,
     [flowRoot],
@@ -192,6 +231,39 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   useEffect(() => () => setCanvasMoving(false), [])
   /** React Flow 量出来的卡片尺寸：带回给它，重建节点对象时就不用重新量；走线、看全图也按它算。 */
   const sizes = useCardSizes(props.loadKey)
+  useCanvasZoomBridge(props.exiting !== true)
+  // 首帧视口：恢复上次编辑视口 / 持久化视口 / 已知尺寸下的看全图，同时用于首帧裁剪区域，避免先挂 (0,0) 再换一批。
+  const [mountView] = useState<{ key: string; viewport: Viewport; exact: boolean } | null>(() => {
+    const explicit = props.initialViewport ?? null
+    const saved =
+      explicit ??
+      (props.viewKey === undefined ? null : recallViewport(props.viewKey)) ??
+      props.doc.viewport
+    const untouched = explicit === null && saved.x === 0 && saved.y === 0 && saved.zoom === 1
+    if (!untouched) {
+      return { key: props.loadKey, viewport: saved, exact: true }
+    }
+    if (props.doc.nodes.length === 0 || props.initialSize == null) return null
+    const { width, height } = props.initialSize
+    const bounds = boundsOf(props.doc.nodes, sizes)
+    if (bounds === null || width === 0 || height === 0) return null
+    const pad = fitPadding(activeInsets)
+    const viewport = getViewportForBounds(
+      { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h },
+      width,
+      height,
+      AUTO_FIT.minZoom,
+      AUTO_FIT.maxZoom,
+      {
+        top: `${pad.top}px`,
+        right: `${pad.right}px`,
+        bottom: `${pad.bottom}px`,
+        left: `${pad.left}px`,
+      },
+    )
+    const exact = props.doc.nodes.every((node) => sizes.has(node.id))
+    return { key: props.loadKey, viewport, exact }
+  })
   const cache = useRef(new Map<string, CacheEntry>())
   const edgeCache = useRef({
     t,
@@ -352,12 +424,14 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
         memories: props.memories,
         workflow: props.workflow,
         workflows: props.workflows,
+        agents: props.agents ?? null,
         files,
         cache,
         sizes,
       }),
     [
       doc.nodes,
+      doc.settings?.mode,
       selection,
       tones,
       dragging,
@@ -376,6 +450,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
       props.memories,
       props.workflow,
       props.workflows,
+      props.agents,
     ],
   )
 
@@ -409,6 +484,10 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
     selection,
     dragging,
     dragFrom,
+    initialView:
+      mountView !== null && props.initialSize != null
+        ? { viewport: mountView.viewport, size: props.initialSize }
+        : null,
   })
   const flowNodes = useMemo(
     () => markDragEnds(shown.nodes, dragFrom, dropOn),
@@ -433,7 +512,21 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
   })
 
   const viewKey = props.viewKey
-  useViewportRestore({ flow, docRef, props, viewKey })
+  // 摆好之前整层藏着（见 canvas.module.css 的 `[data-view='pending']`）：先画出来的那帧是默认视口，
+  // 卡片按名义尺寸摆在 100%，露出来就是「先小小一张、再跳成该有的样子」。
+  const viewPlaced = useViewportRestore({
+    flow,
+    docRef,
+    props,
+    viewKey,
+    initialViewport: props.initialViewport,
+    initialAppliedKey: mountView?.exact === true ? mountView.key : null,
+  })
+  const reportReadiness = useCanvasReadiness()
+  // 告诉缩放条这份画布摆好了没有：没摆好时它保持上一份的数字，不跟着缺省视口闪一下 100%。
+  useLayoutEffect(() => {
+    reportReadiness(viewPlaced, flow.getViewport().zoom)
+  }, [viewPlaced, flow, reportReadiness])
 
   const { onDragOver, onDrop } = useStepDrop({ wrapRef, flow, onDropSource })
 
@@ -448,10 +541,11 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
       ref={wrapRef}
       // tabIndex=-1：可被脚本/点击聚焦从而收到键盘事件，但不进 Tab 序。
       tabIndex={-1}
-      data-testid="wl-canvas"
+      data-testid={props.exiting ? undefined : 'wl-canvas'}
       data-drag={drag?.kind ?? undefined}
+      data-view={viewPlaced ? undefined : 'pending'}
       style={drag === null ? undefined : ({ '--wl-drag': drag.color } as React.CSSProperties)}
-      data-inset-right={props.insets.right}
+      data-inset-right={activeInsets.right}
       onDragOver={onDragOver}
       onDrop={onDrop}
       onContextMenu={(event) => {
@@ -473,6 +567,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 edges={shown.edges}
                 nodeTypes={NODE_TYPES}
                 edgeTypes={EDGE_TYPES}
+                defaultViewport={mountView?.viewport}
                 minZoom={MIN_ZOOM}
                 maxZoom={MAX_ZOOM}
                 // 选中、删除、键盘都由我们自己的状态机管，关掉内置的那几套免得两边各说各话。
@@ -484,8 +579,9 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 zoomOnDoubleClick={false}
                 zoomOnScroll={false}
                 elevateNodesOnSelect={false}
+                elevateEdgesOnSelect={false}
                 nodeDragThreshold={2}
-                paneClickDistance={CLICK_SLOP}
+                paneDragThreshold={CLICK_SLOP}
                 connectionRadius={28}
                 connectionLineComponent={ConnectionLine}
                 proOptions={{ hideAttribution: true }}
@@ -548,6 +644,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
                 onMoveEnd={(event, viewport) => {
                   setCanvasMoving(false)
                   publishZoom(wrapRef.current, viewport.zoom)
+                  reportReadiness(true, viewport.zoom)
                   // 只记人动的视口；程序触发的移动（看全图、定位）事件参数是 null。
                   // 视口只记在浏览器里：浏览不改图，不会变成「待保存」。
                   if (event !== null && viewKey !== undefined) rememberViewport(viewKey, viewport)
@@ -584,7 +681,7 @@ export function Canvas(props: CanvasProps): React.JSX.Element {
       )}
     </div>
   )
-}
+}, keepFrozenCanvas)
 
 /**
  * 拖线时给两头的卡片挂上类：起点那张藏起别的点（不能连自己），能连的目标那张整张亮起来。

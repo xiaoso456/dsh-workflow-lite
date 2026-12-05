@@ -109,6 +109,11 @@ export class RunService {
     return this.reader.currentOf(session)
   }
 
+  /** 派发一个步骤要找的实例（见 {@link RunReader.locate}）。 */
+  locate(id: string | undefined, session: string | undefined): ReturnType<RunReader['locate']> {
+    return this.reader.locate(id, session)
+  }
+
   /** 读一个实例给画布。`since` 等于文件当前的修改时间时只回"没变"。 */
   view(
     id: string,

@@ -24,6 +24,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Skeleton } from '../kit/Skeleton.tsx'
 import { StepMark } from '../kit/StepMark.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
 import { AppearancePicker } from '../panel/AppearancePicker.tsx'
 import { DescriptionField } from '../panel/DescriptionField.tsx'
@@ -59,6 +60,7 @@ export function StepPanel(props: StepPanelProps): React.JSX.Element | null {
 
 function PresetView(props: StepPanelProps & { id: string }): React.JSX.Element | null {
   const { t } = props
+  const scrollFade = useScrollFade()
   const preset = PRESETS.find((candidate) => candidate.id === props.id)
   if (preset === undefined) return null
   const data = presetData(preset, t)
@@ -84,7 +86,7 @@ function PresetView(props: StepPanelProps & { id: string }): React.JSX.Element |
       </header>
       <p className={css.subtitle}>{t(preset.descKey)}</p>
 
-      <div className={cx(ins.body, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(ins.body, ui.scrollFade)}>
         <PreviewCard
           t={t}
           label={t('ins.prompt')}
@@ -159,6 +161,7 @@ function MineEditor(
   const [saving, setSaving] = useState(false)
   const remove = useConfirm<HTMLButtonElement>()
   const nameRef = useRef<HTMLInputElement>(null)
+  const scrollFade = useScrollFade()
 
   // 已存在的：从磁盘读一份（提示词空着的半成品也读得出来）。
   useEffect(() => {
@@ -295,7 +298,7 @@ function MineEditor(
         </button>
       </header>
 
-      <div className={cx(ins.body, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(ins.body, ui.scrollFade)}>
         <section className={ins.field}>
           <div className={ins.label}>
             <span>{t('step.id')}</span>

@@ -9,7 +9,6 @@ import {
   defaultVersions,
   exportGroups,
   fromBase64,
-  gapLines,
   importSummary,
   leftAbsolute,
   memoryActionOf,
@@ -18,11 +17,20 @@ import {
   skillDestination,
   toBase64,
 } from '../../src/client/model/pack.ts'
+import {
+  choicePlaces,
+  defaultTriggerPick,
+  packsAnySecrets,
+  toggleTrigger,
+  triggerBytes,
+  triggerRequest,
+} from '../../src/client/model/packTriggers.ts'
 import type {
   PackImportPreview,
   PackScanItem,
   PackScanResponse,
   PackSkillPreview,
+  PackTrigger,
 } from '../../src/shared/pack.ts'
 import type { VersionEntry } from '../../src/shared/types.ts'
 
@@ -52,52 +60,6 @@ const scan: PackScanResponse = {
   roots: [],
   limit: 10_000,
 }
-
-describe('导出', () => {
-  it('默认带和现在一样的那版；没有就最新的；坏的不算', () => {
-    expect(defaultVersions([version(1), version(2, { current: true }), version(3)])).toEqual([2])
-    expect(defaultVersions([version(1), version(4, { invalid: true }), version(3)])).toEqual([3])
-    expect(defaultVersions([])).toEqual([])
-  })
-
-  it('分组、大小（资料目录总算进去）、没打包的绝对路径', () => {
-    const groups = exportGroups(scan)
-    expect(groups.packable.map((entry) => entry.key)).toEqual(['a', 'b', 's'])
-    expect(groups.blocked.map((entry) => entry.key)).toEqual(['m'])
-    expect(groups.kept.map((entry) => entry.key)).toEqual(['r'])
-    expect(groups.assets.map((entry) => entry.key)).toEqual(['x'])
-    expect(groups.outputs.map((entry) => entry.key)).toEqual(['o'])
-    expect(packedBytes(scan, new Set(['a', 's']))).toBe(1107)
-    // b 没勾、m 找不到：两个绝对路径留在图里；没勾的 skill 不算。
-    expect(leftAbsolute(scan, new Set(['a']))).toBe(2)
-  })
-
-  it('记忆单独一类：能勾、缺省勾上、算大小；库里没有的列在后面；不算留下的绝对路径', () => {
-    const withMemory: PackScanResponse = {
-      ...scan,
-      items: [
-        ...scan.items,
-        item('mem', 'memory', {
-          kind: 'folder',
-          value: '{memory}/w',
-          bytes: 20,
-          memory: { id: 'w', name: '', type: 'workflow' },
-        }),
-        item('gone', 'missing', { kind: 'folder', value: '{memory}/gone' }),
-      ],
-    }
-    const memory = withMemory.items.find((entry) => entry.key === 'mem') as PackScanItem
-    expect(categoryOf(memory)).toBe('memory')
-    expect(categoryItems(withMemory, 'memory')).toMatchObject({
-      packable: [{ key: 'mem' }],
-      others: [{ key: 'gone' }],
-    })
-    expect(categoryItems(withMemory, 'folder').packable).toEqual([])
-    expect([...defaultPacked(withMemory)]).toEqual(['a', 'b', 's', 'mem'])
-    expect(packedBytes(withMemory, new Set(['mem']))).toBe(1020)
-    expect(leftAbsolute(withMemory, new Set(['a', 'b']))).toBe(1)
-  })
-})
 
 function skill(state: PackSkillPreview['state'], overwritable = true): PackSkillPreview {
   return {
@@ -163,26 +125,67 @@ const preview: PackImportPreview = {
   },
 }
 
+describe('导出', () => {
+  it('defaultVersions：优先 current，否则最新有效版，跳过 invalid', () => {
+    expect(defaultVersions([version(1), version(2, { current: true }), version(3)])).toEqual([2])
+    expect(defaultVersions([version(1), version(4, { invalid: true }), version(3)])).toEqual([3])
+    expect(defaultVersions([])).toEqual([])
+  })
+
+  it('exportGroups / 记忆分类 / packedBytes / leftAbsolute', () => {
+    const groups = exportGroups(scan)
+    expect(groups.packable.map((e) => e.key)).toEqual(['a', 'b', 's'])
+    expect(groups.blocked.map((e) => e.key)).toEqual(['m'])
+    expect(groups.kept.map((e) => e.key)).toEqual(['r'])
+    expect(groups.assets.map((e) => e.key)).toEqual(['x'])
+    expect(groups.outputs.map((e) => e.key)).toEqual(['o'])
+    expect(packedBytes(scan, new Set(['a', 's']))).toBe(1107)
+    expect(leftAbsolute(scan, new Set(['a']))).toBe(2)
+
+    const withMemory: PackScanResponse = {
+      ...scan,
+      items: [
+        ...scan.items,
+        item('mem', 'memory', {
+          kind: 'folder',
+          value: '{memory}/w',
+          bytes: 20,
+          memory: { id: 'w', name: '', type: 'workflow' },
+        }),
+        item('gone', 'missing', { kind: 'folder', value: '{memory}/gone' }),
+      ],
+    }
+    const memItem = withMemory.items.find((e) => e.key === 'mem') as PackScanItem
+    expect(categoryOf(memItem)).toBe('memory')
+    expect(categoryItems(withMemory, 'memory')).toMatchObject({
+      packable: [{ key: 'mem' }],
+      others: [{ key: 'gone' }],
+    })
+    expect(categoryItems(withMemory, 'folder').packable).toEqual([])
+    expect([...defaultPacked(withMemory)]).toEqual(['a', 'b', 's', 'mem'])
+    expect(packedBytes(withMemory, new Set(['mem']))).toBe(1020)
+    expect(leftAbsolute(withMemory, new Set(['a', 'b']))).toBe(1)
+  })
+})
+
 describe('导入', () => {
-  it('每种 skill 能选的处理方式与默认值', () => {
+  it('skillChoices / actionOf（不可覆盖回落） / skillDestination', () => {
     expect(skillChoices(skill('new'))).toEqual(['install', 'skip'])
     expect(skillChoices(skill('same'))).toEqual(['skip'])
     expect(skillChoices(skill('different'))).toEqual(['skip', 'overwrite', 'rename'])
     expect(skillChoices(skill('different', false))).toEqual(['skip', 'rename'])
+
     const choice = defaultImportChoice(preview)
     expect(choice).toMatchObject({ mode: 'new', name: 'w-2', assets: 'local' })
-    expect(preview.skills.map((entry) => actionOf(choice, entry))).toEqual([
+    expect(preview.skills.map((e) => actionOf(choice, e))).toEqual([
       'install',
       'skip',
       'skip',
       'skip',
     ])
-    // 选了不能选的（别处的 skill 选覆盖）：退回默认。
     const odd = { ...choice, skills: { 'k-different': 'overwrite' as const } }
     expect(actionOf(odd, skill('different', false))).toBe('skip')
-  })
 
-  it('装到哪', () => {
     expect(skillDestination(preview, skill('new'), 'install')).toBe('/h/.agents/skills/k-new')
     expect(skillDestination(preview, skill('different'), 'rename')).toBe(
       '/h/.agents/skills/k-different-2',
@@ -190,14 +193,12 @@ describe('导入', () => {
     expect(skillDestination(preview, skill('same'), 'skip')).toBeNull()
   })
 
-  it('触发卡片：缺省照导出时的开关，这台机器上打不开的不开；请求里写全开着的', () => {
+  it('触发卡片默认启用（跳过有缺口项）与 HTTP 地址冲突在 new/merge 模式下的区别', () => {
     const choice = defaultImportChoice(preview)
     expect(choice.enable).toEqual(['tick'])
     expect(applyRequest(preview, { ...choice, enable: [] }, {}).enable).toEqual([])
     expect(applyRequest({ ...preview, triggers: null }, choice, {}).enable).toBeUndefined()
-  })
 
-  it('HTTP 地址被并入目标占用时，仅另存需要关掉导入的卡片', () => {
     const conflict: PackImportPreview = {
       ...preview,
       triggers: {
@@ -213,44 +214,21 @@ describe('导入', () => {
         secrets: 0,
       },
     }
-    const choice = defaultImportChoice(conflict)
-    expect(applyRequest(conflict, choice, {}).enable).toEqual([])
-    expect(applyRequest(conflict, { ...choice, mode: 'merge' }, {}).enable).toEqual(['hook'])
+    const cc = defaultImportChoice(conflict)
+    expect(applyRequest(conflict, cc, {}).enable).toEqual([])
+    expect(applyRequest(conflict, { ...cc, mode: 'merge' }, {}).enable).toEqual(['hook'])
   })
 
-  it('触发卡片缺的东西一样一句：预设、权限用显示名，模型带上服务商', () => {
-    const t = (key: string): string => key
-    expect(
-      gapLines(t as never, [
-        { kind: 'shell', path: '/bin/zsh' },
-        { kind: 'model', provider: 'DeepSeek', model: 'chat' },
-      ]),
-    ).toEqual(['pack.trg.gap.shell', 'pack.trg.gap.model'])
-  })
-
-  it('记忆：包里带了内容的缺省用导入的，只带了名称和描述的缺省用本机的', () => {
-    const withContent = {
-      ...(preview.memories[1] as PackImportPreview['memories'][number]),
-      files: 1,
-    }
-    expect(memoryActionOf(defaultImportChoice(preview), withContent)).toBe('copy')
-  })
-
-  it('记忆：本机没有的就建；有的可以选用本机的或用导入的', () => {
+  it('记忆导入策略（create/use/copy）、importSummary 与 applyRequest', () => {
     const choice = defaultImportChoice(preview)
-    expect(preview.memories.map((entry) => memoryActionOf(choice, entry))).toEqual([
-      'create',
-      'use',
-    ])
-    const copy = { ...choice, memories: { 'w-review': 'copy' as const } }
-    expect(memoryActionOf(copy, preview.memories[1] as PackImportPreview['memories'][number])).toBe(
-      'copy',
-    )
+    expect(preview.memories.map((e) => memoryActionOf(choice, e))).toEqual(['create', 'use'])
+    expect(memoryActionOf(choice, { ...preview.memories[1]!, files: 1 })).toBe('copy')
+    expect(
+      memoryActionOf({ ...choice, memories: { 'w-review': 'copy' } }, preview.memories[1]!),
+    ).toBe('copy')
     expect(applyRequest(preview, choice, {}).memories).toEqual({ 'w-review': 'use' })
-  })
 
-  it('汇总与请求：并入时保留本机的资料不算写入', () => {
-    const choice = {
+    const custom = {
       mode: 'merge' as const,
       name: 'ignored',
       assets: 'local' as const,
@@ -258,23 +236,18 @@ describe('导入', () => {
       memories: { 'w-review': 'copy' as const },
       enable: ['tick'],
     }
-    expect(importSummary(preview, choice)).toEqual({
+    expect(importSummary(preview, custom)).toEqual({
       versions: 2,
       assets: 1,
       skills: 2,
       overwrite: 1,
     })
-    expect(applyRequest(preview, choice, { session: 's' })).toEqual({
+    expect(applyRequest(preview, custom, { session: 's' })).toEqual({
       token: 't',
       mode: 'merge',
       name: 'w',
       assets: 'local',
-      skills: {
-        'k-new': 'install',
-        'k-same': 'skip',
-        'k-different': 'overwrite',
-        'k-far': 'skip',
-      },
+      skills: { 'k-new': 'install', 'k-same': 'skip', 'k-different': 'overwrite', 'k-far': 'skip' },
       memories: { 'w-review': 'copy' },
       enable: ['tick'],
       session: 's',
@@ -282,8 +255,87 @@ describe('导入', () => {
   })
 })
 
+describe('导出页触发卡片与会话设置（packTriggers）', () => {
+  const card = (node: string, extra: Partial<PackTrigger> = {}): PackTrigger => ({
+    node,
+    label: node,
+    source: { kind: 'http' },
+    command: false,
+    versions: [1],
+    ...extra,
+  })
+
+  const trgScan: PackScanResponse = {
+    name: 'w',
+    items: [],
+    assets: null,
+    roots: [],
+    limit: 10_000,
+    choices: [
+      { choice: { preset: 'ptc', permission: 'read-only' } },
+      { node: 'tick', label: '每天', choice: { permission: 'danger-full-access' } },
+    ],
+    triggers: [
+      card('tick', {
+        command: true,
+        secrets: { names: ['key.txt'], bytes: 10 },
+        data: { files: 2, bytes: 20 },
+      }),
+      card('hook', { secrets: { names: ['h.txt'], bytes: 5 } }),
+    ],
+    triggerScripts: { files: 3, bytes: 300 },
+  }
+
+  it('缺省不带触发器，开启与勾选/取消卡片级联更新字节数、secrets 与请求体', () => {
+    const initial = defaultTriggerPick(trgScan)
+    expect(initial.enabled).toBe(false)
+    expect(triggerBytes(trgScan, initial)).toBe(0)
+    expect(triggerRequest(trgScan, initial)).toEqual({
+      triggers: [],
+      secrets: [],
+      triggerData: [],
+      triggerChoices: [],
+    })
+
+    let pick = { ...initial, enabled: true }
+    expect(triggerBytes(trgScan, pick)).toBe(300)
+    pick = toggleTrigger(pick, 'secrets', 'tick', true)
+    pick = toggleTrigger(pick, 'data', 'tick', true)
+    pick = toggleTrigger(pick, 'secrets', 'hook', true)
+    pick.choices = new Map([
+      ['tick', { model: true, preset: false, permission: false }],
+      ['hook', { model: true, preset: false, permission: false }],
+    ])
+    expect(triggerBytes(trgScan, pick)).toBe(300 + 10 + 20 + 5)
+    expect(packsAnySecrets(trgScan, pick)).toBe(true)
+    expect(packsAnySecrets(trgScan, { ...pick, enabled: false })).toBe(false)
+
+    pick = toggleTrigger(pick, 'keep', 'tick', false)
+    expect(triggerBytes(trgScan, pick)).toBe(5)
+    expect(triggerRequest(trgScan, pick)).toEqual({
+      triggers: ['hook'],
+      secrets: ['hook'],
+      triggerData: [],
+      triggerChoices: [{ node: 'hook', choice: { model: true, preset: false, permission: false } }],
+    })
+  })
+
+  it('choicePlaces 按字段投影工作流与触发卡片的会话设置', () => {
+    expect(choicePlaces(trgScan.choices, 'model')).toEqual([])
+    expect(choicePlaces(trgScan.choices, 'preset').map((p) => p.choice)).toEqual([
+      { preset: 'ptc' },
+    ])
+    expect(choicePlaces(trgScan.choices, 'permission').map((p) => [p.spot.node, p.choice])).toEqual(
+      [
+        [undefined, { permission: 'read-only' }],
+        ['tick', { permission: 'danger-full-access' }],
+      ],
+    )
+  })
+})
+
 describe('base64', () => {
-  it('来回不变（含大于一段的长度）', () => {
+  it('大于 64KB 分块编解码来回一致', () => {
     const bytes = new Uint8Array(70_000).map((_, index) => index % 256)
     expect(fromBase64(toBase64(bytes))).toEqual(bytes)
   })

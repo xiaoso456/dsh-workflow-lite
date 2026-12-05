@@ -154,6 +154,8 @@ export interface RunFileResponse {
   limit: number
   /** 带 `tail` 读、文件太大时：前面没读的字节数（`text` 是从这之后到末尾）。 */
   cut?: number
+  /** 读的是存下的一版时：那一版在数据目录里的绝对路径（文件名是内容哈希；「用其他程序打开」打开它）。 */
+  stored?: string
 }
 
 /** `run/lines` 一次最多要多少行。 */
@@ -206,6 +208,8 @@ export interface RunLine {
 export interface RunLinesResponse {
   path: string
   display: string
+  /** 同 {@link RunFileResponse.stored}。 */
+  stored?: string
   exists: boolean
   size: number
   mtime: number

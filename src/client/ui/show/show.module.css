@@ -9,9 +9,12 @@
   position: absolute;
   inset: 0;
   outline: none;
+  /* 与编辑画布同一边界：只隔离样式，不改变布局、绘制和尺寸。 */
+  contain: style;
 }
 
 .wrap :global(.react-flow) {
+  color-scheme: inherit;
   --xy-background-color: transparent;
   background: transparent;
 }
@@ -30,9 +33,17 @@
   left: 0;
 }
 
-/* 视口摆好之前不露出来（React Flow 挂上那一帧还是缺省视口）。 */
-.wrap:not([data-ready]) .scene {
-  visibility: hidden;
+/*
+ * 视口摆好之前盖一块画布底色（React Flow 挂上那一帧还是缺省视口）。
+ * 用盖的、不用 `visibility: hidden`：被藏起来的层浏览器常常先不光栅化，露出来的头一帧会缺连线、缺卡片内容。
+ */
+.wrap:not([data-ready])::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--wl-canvas);
+  pointer-events: none;
 }
 
 /* ── 线 ─────────────────────────────────────────────────── */
@@ -188,6 +199,11 @@ path.line[data-lit="true"] {
   stroke-width: 1.8;
 }
 
+/* 触发卡的短卡开着：它连到入口的线亮起。 */
+.feed[data-lit="true"] {
+  stroke: var(--wl-accent);
+}
+
 .entry circle {
   fill: var(--wl-panel);
   stroke: var(--wl-line-strong);
@@ -204,8 +220,9 @@ path.line[data-lit="true"] {
     opacity 320ms var(--wl-ease-out) 160ms;
 }
 
+/* 实例里没走到的牌子调淡线色而不是整体半透：保留小脸底圈与牌子底色，不让底下穿过的线透成重影。 */
 .chip[data-walked="false"] {
-  opacity: 0.55;
+  --wl-chip: color-mix(in srgb, var(--wl-chip-base) 55%, var(--wl-canvas));
 }
 
 /*
@@ -236,10 +253,6 @@ path.line[data-lit="true"] {
 .chip[data-fold="shown"]:active {
   opacity: 1;
   scale: 1;
-}
-
-.chip[data-fold="shown"][data-walked="false"] {
-  opacity: 0.55;
 }
 
 /* ── 块：步骤、停靠条、触发 ───────────────────────────────── */
@@ -448,6 +461,21 @@ path.line[data-lit="true"] {
 }
 
 /*
+ * 指定了执行者的小机器人：和小云一样大、一样骑在上沿，固定在小云右边那一格（布局按 SHOW_GEO.executorLeft 留了位置）。
+ * 薄荷身子、深绿眼睛，每套主题同一组（--wl-executor*）。
+ */
+.executorMark {
+  position: absolute;
+  top: -10px;
+  left: 36px;
+  z-index: 1;
+  display: block;
+  color: var(--wl-executor);
+  --wl-face-gap: var(--wl-panel);
+  --wl-face-eye: var(--wl-executor-eye);
+}
+
+/*
  * 停靠条：中性的小箱子，只有图标按种类着色（`--wl-kind`，faces/kindTint.module.css，和编辑画布同一份）。宽度由布局按内容估出来，
  * 尺寸和 ShowDockBox.tsx 里的估宽一一对应。
  */
@@ -513,10 +541,12 @@ path.line[data-lit="true"] {
 }
 
 /*
- * 「全流程」：没有哪一步专门读写的停靠条框在一起，停在第一步上方最外面；框顶写一次「全流程」（压在虚线上）。
+ * 成组的虚线框，框顶压着一行小字：
+ * - 「全流程」：没有哪一步专门读写的停靠条框在一起，停在第一步上方最外面；
+ * - 「触发 N」：触发卡多了排到流程上方，框住它们，小字后面跟着各状态几个。
  * 框只是个记号：不接鼠标，跟着排版挪（transform），进场时和线一起淡入。
  */
-.wideBox {
+.groupBox {
   position: absolute;
   top: 0;
   left: 0;
@@ -529,10 +559,13 @@ path.line[data-lit="true"] {
     opacity 320ms var(--wl-ease-out) 160ms;
 }
 
-.wideLabel {
+.groupLabel {
   position: absolute;
   top: -8px;
   left: 8px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
   padding: 0 5px;
   background: var(--wl-canvas);
   color: var(--wl-text-3);
@@ -541,13 +574,104 @@ path.line[data-lit="true"] {
   white-space: nowrap;
 }
 
-/* 触发卡：长相是 faces/card.module.css（和编辑画布的触发卡同一套），排法和步骤卡一样。 */
+/* 「触发 N」后面各状态几个：一直挂着，个数为 0 的藏起来（轮询时只改字和属性，不插拔元素）。 */
+.bandCount {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.bandCount[data-none] {
+  display: none;
+}
+
+.bandDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tone);
+}
+
+/*
+ * 触发卡：长相是 faces/card.module.css（和步骤卡同一副外壳），和步骤卡同高的双行条：
+ * 图标块 | 名字（+ 排队胶囊）/「● 状态 · 说明」。
+ */
 .trigger {
   display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 0 9px 0 8px;
+  cursor: pointer;
+}
+
+/* 和步骤一样：悬停不上浮（压过卡片外壳的 translate），只换描边。 */
+.trigger:hover {
+  translate: none;
+}
+
+.trigger:is(:hover, [data-peek="true"]) {
+  border-color: var(--wl-accent);
+}
+
+.trigger .triggerMark {
+  width: 24px;
+  height: 24px;
+  border-radius: calc(7px * var(--wl-round, 1));
+}
+
+.triggerText {
+  display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 2px;
-  justify-content: center;
-  padding: 0 8px;
+  min-width: 0;
+}
+
+.triggerTitle {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  line-height: 16px;
+}
+
+/* 取号小票 20 高，上下各伸出 2px：这一行仍是 16 高，排上队、排完时字不跳。 */
+.triggerQueue {
+  margin-block: -2px;
+}
+
+.triggerState {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  min-width: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  line-height: 15px;
+}
+
+.triggerBadge {
+  flex: none;
+  color: var(--tone-text);
+  font-weight: 600;
+}
+
+.triggerNote {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.triggerNote:not(:empty)::before {
+  margin-right: 5px;
+  content: "·";
+}
+
+/* 出了问题、停着等人处理：说明跟着状态色（原因要读得到）。 */
+.triggerState[data-tone="bad"] .triggerNote,
+.triggerState[data-tone="warn"] .triggerNote {
+  color: var(--tone-text);
 }
 
 /* ── 看板 ───────────────────────────────────────────────── */
@@ -563,11 +687,31 @@ path.line[data-lit="true"] {
   animation: boxIn 320ms var(--wl-ease-out) backwards;
 }
 
+/* 悬停、交互或聚焦刻度盘时把看板抬到兄弟看板与悬停虚线（z-index: 1）之上，底边外挂的时间线不被遮住。 */
+.board:hover,
+.board[data-live],
+.board:focus-within {
+  z-index: 2;
+}
+
 /* 看板的卡面是编辑画布的展示卡（paper + display 的 .card）：这里只补编辑画布上由节点外壳给的版式。 */
 .boardCard {
   display: flex;
   box-sizing: border-box;
   cursor: pointer;
+}
+
+/* 还没内容：点了没反应，不装成能点的样子。 */
+.boardCard[data-empty] {
+  cursor: default;
+}
+
+/*
+ * 看板只在交互时亮选中环：比编辑画布的细一档（展示画布上步骤卡、触发卡也只换描边）。
+ * 交互的记号是标题行的「交互中 Esc」，这一圈只是框住是哪一块。
+ */
+.board .boardCard::after {
+  --wl-ring-w: 1.5px;
 }
 
 /* 内容按编辑时的尺寸排版，整体等比放大（左上角对齐）。 */
@@ -613,10 +757,60 @@ path.line[data-lit="true"] {
 
 /* ── 进场 ───────────────────────────────────────────────── */
 
-/* 进场、换布局时的那一帧直接摆在旧位置（不过渡）；下一帧位移去掉，过渡把块带过来。 */
-.scene[data-entering] .box,
-.scene[data-entering] .board {
+/* 视口摆好露出前不放块动画；露出来时带着 `data-glide` 的块按 `@keyframes` 从旧位置一次滑到位（无需二次渲染）。 */
+.wrap:not([data-ready]) :is(.box, .board) {
+  animation: none;
+}
+
+.scene[data-glide] .box {
+  transition:
+    height 300ms var(--wl-ease-out),
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+}
+
+.scene[data-glide] .step {
+  transition:
+    height 300ms var(--wl-ease-out),
+    border-color 120ms linear,
+    opacity 160ms linear;
+}
+
+.scene[data-glide] .dock {
+  transition:
+    translate 160ms var(--wl-ease-out),
+    border-color 120ms linear,
+    box-shadow 160ms linear;
+}
+
+.scene[data-glide] .board {
   transition: none;
+}
+
+.wrap[data-ready] .scene[data-glide="a"] :is(.box, .board)[data-glide] {
+  animation: showGlideA 420ms var(--wl-ease-out) var(--wl-glide-delay, 0ms) backwards;
+}
+
+.wrap[data-ready] .scene[data-glide="b"] :is(.box, .board)[data-glide] {
+  animation: showGlideB 420ms var(--wl-ease-out) var(--wl-glide-delay, 0ms) backwards;
+}
+
+@keyframes showGlideA {
+  from {
+    translate: var(--wl-dx, 0px) var(--wl-dy, 0px);
+  }
+  to {
+    translate: 0 0;
+  }
+}
+
+@keyframes showGlideB {
+  from {
+    translate: var(--wl-dx, 0px) var(--wl-dy, 0px);
+  }
+  to {
+    translate: 0 0;
+  }
 }
 
 /*
@@ -745,25 +939,24 @@ path.line[data-lit="true"] {
  * 它们自己的位置过渡（transform）同理要关掉，否则会从旧的画布坐标慢慢滑到新坐标，一路相对线和卡片漂移。
  */
 .scene:is([data-lines="retract"], [data-lines="hold"])
-:is(.cut, .feed, .entry, .chip, .wideBox, .streakLayer) {
+:is(.cut, .feed, .entry, .chip, .groupBox, .streakLayer) {
   opacity: 0;
   transition: none;
 }
 
 /*
- * 展示切回编辑（flyBack.ts，类挂在视图的容器上，只管编辑画布）：编辑画布先藏着等它摆好视口（landWait）；
+ * 展示切回编辑（flyBack.ts，类挂在编辑画布的槽位容器上）：编辑画布先藏着等它摆好视口（landWait）；
  * 卡片飞回来时只露卡片，连线、线上的小牌子、画布上的浮层先藏着（landFly）；落定后淡入（landEnd）。
- * 要藏的几层按类名点出来，不写 `> :not(.react-flow__nodes)`：类挂在视图根上，选择器最右边是 `:not()` 时
- * 浏览器认不出会碰到哪些元素，换一次类就把整个视图重算一遍（一次几十毫秒）；点了类名就只算这几层。
+ * 要藏的几层按类名点出来，不写 `> :not(.react-flow__nodes)`：选择器最右边是 `:not()` 时
+ * 浏览器认不出会碰到哪些元素，换一次类就把整个视图重算一遍；点了类名就只算这几层。
  */
-.landWait :global([data-testid="wl-canvas"] .react-flow__viewport) {
+.landWait :global(.react-flow__viewport) {
   opacity: 0;
 }
 
 .landFly
   :global(
-    [data-testid="wl-canvas"]
-      .react-flow__viewport
+    .react-flow__viewport
       > :is(.react-flow__edges, .react-flow__edgelabel-renderer, .react-flow__viewport-portal)
   ) {
   opacity: 0;
@@ -771,14 +964,17 @@ path.line[data-lit="true"] {
 
 .landEnd
   :global(
-    [data-testid="wl-canvas"]
-      .react-flow__viewport
+    .react-flow__viewport
       > :is(.react-flow__edges, .react-flow__edgelabel-renderer, .react-flow__viewport-portal)
   ) {
   transition: opacity 220ms linear;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .wrap[data-ready] .scene[data-glide] :is(.box, .board)[data-glide] {
+    animation: none;
+  }
+
   .box,
   .board,
   .chip,
@@ -792,7 +988,7 @@ path.line[data-lit="true"] {
   .numEdge,
   .peek,
   .step,
-  .wideBox {
+  .groupBox {
     animation: none;
     transition: none;
   }

@@ -63,6 +63,12 @@ export interface StepData extends Record<string, unknown> {
   memoryText: string
   /** 一键开关记忆；实例视图里是 `null`（只显示开着的标记）。 */
   onMemory: ((id: string, anchor: Element) => void) | null
+  /** 开了「微停」：右沿挂暂停图标，这是它的提示；没开是 `null`。 */
+  pause: string | null
+  /** 指定了执行者（预设、模型、思考强度）：上沿挂圆标，这是它的提示；没指定是 `null`。 */
+  executor: string | null
+  /** 这种执行方式下执行设置不生效：圆标换灰。 */
+  executorIdle: boolean
   /** 实例视图里的运行状态；模板编辑时为 `null`。 */
   run: StepRun | null
   onRunStatus: (id: string, anchor: Element) => void
@@ -131,6 +137,8 @@ export interface CardDisplay {
   openText: string
   interactText: string
   leaveText: string
+  /** 交互时标题行上的标签：「交互中」。 */
+  liveText: string
   resizeText: string
   /** 按住 Ctrl 拖着缩放时角上的读数：「缩放 {zoom}%」。 */
   zoomText: string
