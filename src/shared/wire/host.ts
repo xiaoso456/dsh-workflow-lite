@@ -1,9 +1,10 @@
 /**
- * dsh-workflow-lite — 线格式：`host/*` 端点形状：列主机上的目录与 skill（资源节点选文件、文件夹、skill 用）。
+ * dsh-workflow-lite — 线格式：`host/*` 端点形状：列主机上的目录、skill、MCP 服务（资源节点选用），新建会话用什么跑。
  *
  * @module @xiaoso/dsh-workflow-lite/shared/wire/host
  */
 
+import type { McpCatalog } from '../mcp/catalog.ts'
 import type { ChoiceFallback } from '../types.ts'
 
 export type { ChoiceFallback } from '../types.ts'
@@ -72,21 +73,9 @@ export interface HostSkillResponse extends HostSkillEntry {
   content: string
 }
 
-/** `host/mcpServers`：这个 DSH 配了哪些 MCP 服务（资源节点选服务、校验警告用）。 */
+/** `host/mcpServers`：这个 DSH 配了哪些 MCP 服务（资源里选服务、「检查」里提醒用）。 */
 export type HostMcpRequest = Record<string, never>
-/** 一个 MCP 服务。`source`：从哪看出来——loader 条目，还是已注册工具的 `mcp__<服务>__` 前缀。 */
-export interface HostMcpServer {
-  name: string
-  enabled: boolean
-  /** mcp-client 的传输方式（`stdio` / `streamable-http`）；看不出来就不带。 */
-  transport?: string
-  source: 'loader' | 'tools'
-}
-export interface HostMcpResponse {
-  servers: HostMcpServer[]
-  /** 这一侧读不到 loader 与工具表时为假（前端只能手写服务名）。 */
-  available: boolean
-}
+export type HostMcpResponse = McpCatalog
 
 // ── 新建会话用什么跑（agent 预设、模型）─────────
 

@@ -18,6 +18,7 @@ import { readdir } from 'node:fs/promises'
 import { basename, dirname } from 'node:path'
 import { zipSync } from 'fflate'
 import { normalize } from 'pathe'
+import type { McpCatalog } from '../../shared/mcp/catalog.ts'
 import type { MemoryMeta } from '../../shared/memoryLib.ts'
 import { isResource } from '../../shared/model.ts'
 import { isAbsoluteRoot, normalizeRoot } from '../../shared/outputPaths.ts'
@@ -85,6 +86,8 @@ export interface PackDeps {
   validate?: DocumentValidator
   /** 这台机器上能选的服务商、模型、预设、权限（导入时看触发卡片要用的在不在）；没给就不查。 */
   catalog?: () => Promise<HostAgentsResponse>
+  /** 这台 DSH 配的 MCP 服务（导入时看包里用到的在不在）；没给就不查。 */
+  mcp?: () => McpCatalog
   now?: () => number
 }
 
@@ -167,8 +170,8 @@ export async function scanState(
       const written = info.writers.length > 0
       for (const item of info.resource.data.items) {
         if (item.value.trim() === '') continue
-        // 网址、MCP 服务、自定义文本写在图里，本来就跟着走，不是外部资源。
-        if (item.kind === 'url' || item.kind === 'mcp' || item.kind === 'text') continue
+        // 网址、自定义文本写在图里，本来就跟着走，不是外部资源。
+        if (item.kind === 'url' || item.kind === 'text') continue
         const key = itemKey(item.kind, item.value)
         const seen = items.get(key)
         if (seen !== undefined) {
@@ -186,6 +189,11 @@ export async function scanState(
           continue
         }
         const base = { key, kind: item.kind, value: item.value.trim(), versions: [entry.n] }
+        // MCP 服务配在这台 DSH 里，打不进包：列出来提醒对方配好同名服务。
+        if (item.kind === 'mcp') {
+          items.set(key, { ...base, state: 'host' })
+          continue
+        }
         if (item.kind === 'skill') {
           const found = skills.get(base.value)
           if (found === undefined) {
@@ -458,18 +466,20 @@ export async function exportPack(
     const chosen = item.state === 'pack' && wanted.has(item.key)
     if (!chosen) {
       if (item.state === 'output' || item.state === 'assets') continue
-      if (item.kind === 'url' || item.kind === 'mcp' || item.kind === 'text') continue
+      if (item.kind === 'url' || item.kind === 'text') continue
       external.push({
         kind: item.kind,
         value: item.value,
         why:
           item.state === 'builtin'
             ? 'builtin'
-            : item.state === 'relative'
-              ? 'relative'
-              : item.state === 'missing'
-                ? 'missing'
-                : 'not-packed',
+            : item.state === 'host'
+              ? 'host'
+              : item.state === 'relative'
+                ? 'relative'
+                : item.state === 'missing'
+                  ? 'missing'
+                  : 'not-packed',
       })
       continue
     }

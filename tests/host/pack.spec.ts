@@ -232,6 +232,57 @@ describe('导出盘点与参数校验', () => {
 })
 
 describe('导出 → 导入（新工作流与合并）', () => {
+  it('MCP 服务不随包带走：盘点时列为本机服务，清单里记下，导入时看这台 DSH 有没有', async () => {
+    const from = await side('mcp-from')
+    await makeWorkflow(from.repository, 'lit', [
+      graph([
+        { kind: 'mcp', value: 'pubmed' },
+        { kind: 'mcp', value: 'tmdb' },
+      ]),
+    ])
+    const scan = expectOk(await scanPack(from.deps, { name: 'lit', versions: [1] }))
+    expect(scan.items.filter((item) => item.kind === 'mcp')).toMatchObject([
+      { value: 'pubmed', state: 'host' },
+      { value: 'tmdb', state: 'host' },
+    ])
+    const exported = expectOk(await exportPack(from.deps, { name: 'lit', versions: [1], pack: [] }))
+    const zip = await download(from.dataDir, exported.token)
+    expect(expectOk(openPack(zip)).manifest.external).toEqual([
+      { kind: 'mcp', value: 'pubmed', why: 'host' },
+      { kind: 'mcp', value: 'tmdb', why: 'host' },
+    ])
+
+    const to = await side('mcp-to')
+    to.deps.mcp = () => ({
+      available: true,
+      complete: true,
+      servers: [{ name: 'pubmed', enabled: false, source: 'manager' }],
+    })
+    const preview = expectOk(await inspectPack(to.deps, { token: await upload(to.dataDir, zip) }))
+    expect(preview.external.map(({ value, found }) => [value, found])).toEqual([
+      ['pubmed', true],
+      ['tmdb', false],
+    ])
+
+    // 清单没列全（只看得到在跑的）：没列出来的说不准
+    to.deps.mcp = () => ({
+      available: true,
+      complete: false,
+      servers: [{ name: 'pubmed', enabled: true, source: 'tools' }],
+    })
+    const partial = expectOk(await inspectPack(to.deps, { token: await upload(to.dataDir, zip) }))
+    expect(partial.external.map(({ value, found }) => [value, found])).toEqual([
+      ['pubmed', true],
+      ['tmdb', null],
+    ])
+
+    const blind = await side('mcp-blind')
+    const unknown = expectOk(
+      await inspectPack(blind.deps, { token: await upload(blind.dataDir, zip) }),
+    )
+    expect(unknown.external.every((entry) => entry.found === null)).toBe(true)
+  })
+
   it('完整往返：版本、资料、skill、标签与颜色落盘且计划编译成绝对路径，同名冲突需另存', async () => {
     const { from } = await sourceSide()
     expectOk(await from.repository.setTags('review', ['周报', '写作']))

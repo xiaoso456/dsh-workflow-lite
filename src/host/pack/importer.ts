@@ -16,6 +16,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { unzipSync } from 'fflate'
 import { normalize } from 'pathe'
+import { mcpState } from '../../shared/mcp/check.ts'
 import { idKey, isResource, isTrigger } from '../../shared/model.ts'
 import { checkName, normalizeName } from '../../shared/naming.ts'
 import { isAbsoluteRoot } from '../../shared/outputPaths.ts'
@@ -361,6 +362,10 @@ export async function inspectPack(
     let found: boolean | null = null
     if (entry.kind === 'skill') {
       found = visible.has(entry.value)
+    } else if (entry.kind === 'mcp') {
+      // 配了就算有（停用的导入后在「检查」里提醒）；说不准就不知道。
+      const state = mcpState(deps.mcp?.() ?? null, entry.value)
+      found = state === null ? null : state !== 'missing'
     } else if (entry.why !== 'relative' && isAbsoluteRoot(normalize(entry.value))) {
       found = await exists(normalize(entry.value))
     }

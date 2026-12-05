@@ -269,6 +269,10 @@ a.where:hover {
   transition: background-color 120ms linear;
 }
 
+.row[data-static] {
+  cursor: default;
+}
+
 .row:hover,
 .row[data-on] {
   background: var(--wl-hover);

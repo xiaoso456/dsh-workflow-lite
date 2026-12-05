@@ -11,14 +11,15 @@
 
 /*
  * 行与行之间留 2px：相邻两行都选中时是两块，不糊成一片。
- * 悬停、选中的底色是一块缩进的圆角：左边离弹窗边 16px，右边离滚动条 6px（滚动条自己占 10px，
- * 所以两边的底色边缘都落在离弹窗边 17px 处）；名字、勾选框、小眼睛在底色里各留 8px。
+ * 悬停、选中的底色和上面的筛选框左右对齐：两边都落在内容边（`--wl-sheet-inset`）上，
+ * 右边扣掉滚动条占的宽（`--wl-scrollbar`，见 kit/scrollbarWidth.ts）；勾选框在底色里留 10px，和筛选框里的放大镜对齐。
  */
 ul.skillList {
   gap: 2px;
   margin-top: 0;
   margin-bottom: 0;
-  padding: 4px 6px 8px 16px;
+  padding: 4px calc(var(--wl-sheet-inset, 16px) - var(--wl-scrollbar, 10px)) 8px
+    var(--wl-sheet-inset, 16px);
   list-style: none;
 }
 
@@ -43,7 +44,7 @@ ul.skillList {
   gap: 10px;
   align-items: center;
   min-width: 0;
-  padding: 6px 6px 6px 8px;
+  padding: 6px 6px 6px 10px;
   border: 0;
   border-radius: var(--wl-r-control);
   background: transparent;

@@ -20,6 +20,8 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { DisplaySpec } from '../../shared/display.ts'
 import { compareByCodepoint } from '../../shared/graph.ts'
+import type { McpCatalog } from '../../shared/mcp/catalog.ts'
+import { mcpItemIssues } from '../../shared/mcp/check.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { memoryOf } from '../../shared/presets.ts'
 import {
@@ -33,6 +35,7 @@ import type {
   MemoryIndexEntry,
   ReadIndexResult,
   ReadNodeResult,
+  ResourceItem,
   SessionChoice,
   StepNode,
   ToolWarning,
@@ -107,6 +110,8 @@ export interface ToolDeps {
   executors?: () => ExecutorSupport
   /** 插件派发（`dispatch`）；不给就没有这块能力，`dispatch` 回错误让主 agent 改用 `subagent`。 */
   dispatch?: DispatchService
+  /** 这台 DSH 配的 MCP 服务（`host_info`，写资源时核对）；不给就不列、不核对。 */
+  mcp?: () => McpCatalog
 }
 
 /** 参数与返回值里的 `{ error }` 形状（工具返回它，不抛）。 */
@@ -664,7 +669,10 @@ export function createWorkflowLiteHandler(
         }
         const outcome = await repository.writeResource(name, upsert)
         if (!outcome.ok) return errorValue(outcome)
-        return finish(outcome.result)
+        return finish(outcome.result, [
+          ...outcome.result.warnings,
+          ...mcpWarnings(deps, upsert.items ?? []),
+        ])
       }
 
       case 'write_trigger': {
@@ -818,11 +826,12 @@ export function createWorkflowLiteHandler(
       }
 
       case 'host_info': {
-        const { sessions, triggers, config, executors } = deps
+        const { sessions, triggers, config, executors, mcp } = deps
         return finish(
           await hostInfo({
             ...(sessions === undefined ? {} : { catalog: () => sessions.catalog() }),
             ...(executors === undefined ? {} : { executors }),
+            ...(mcp === undefined ? {} : { mcp }),
             ...(config === undefined ? {} : { config }),
             ...(triggers === undefined ? {} : { httpStatus: () => triggers.httpStatus() }),
           }),
@@ -961,6 +970,19 @@ async function checkExecutor(deps: ToolDeps, choice: ExecutorChoice): Promise<To
     choice,
     catalog === null ? null : { ...catalog, executors: deps.executors() },
   )
+}
+
+/** 资源里写的 MCP 服务在这台 DSH 上用不用得上（用不上只提醒，照样存：执行时它的工具不会出现）。 */
+function mcpWarnings(deps: ToolDeps, items: readonly ResourceItem[]): ToolWarning[] {
+  if (deps.mcp === undefined || !items.some((item) => item.kind === 'mcp')) return []
+  return mcpItemIssues(deps.mcp(), items).map(({ name, kind }) => ({
+    level: 'warning',
+    code: 'mcp_unavailable',
+    message:
+      kind === 'missing'
+        ? `这台 DSH 没有配 MCP 服务 ${name}（或名字不对，以 host_info 的 mcp 为准），执行时它的工具不会出现`
+        : `MCP 服务 ${name} 在这台 DSH 里停用了，执行时它的工具不会出现`,
+  }))
 }
 
 function document0(): WorkflowDocument {

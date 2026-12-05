@@ -102,7 +102,7 @@ function briefItem(ctx: RenderContext, item: ResourceItem, written: boolean): st
         ? `Skill ${code(value)}（在包里）`
         : `Skill ${code(value)}`
     case 'mcp':
-      return value.startsWith('@') ? `MCP 分组 ${code(value)}` : `MCP ${code(value)}`
+      return `MCP ${code(value)}`
     default:
       return '自定义内容（附在任务描述里）'
   }
@@ -125,7 +125,7 @@ function itemHead(ctx: RenderContext, item: ResourceItem, written: boolean): str
       return `Skill：${code(value)}（在包里：先读 ${code(`${dir}/SKILL.md`)}，它里面的相对路径相对 ${code(`${dir}/`)}）`
     }
     case 'mcp':
-      return ctx.dialect.mcp(value, value.startsWith('@'))
+      return ctx.dialect.mcp(value)
     default:
       return `自定义：${value}`
   }

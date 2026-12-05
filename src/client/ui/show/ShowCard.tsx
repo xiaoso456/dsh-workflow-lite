@@ -756,8 +756,8 @@ function ItemRow(props: {
   const sub =
     item.kind === 'text'
       ? t('show.card.lines').replace('{n}', String(item.value.split(/\r?\n/u).length))
-      : item.kind === 'skill'
-        ? t(KIND_LABEL.skill)
+      : item.kind === 'skill' || item.kind === 'mcp'
+        ? t(KIND_LABEL[item.kind])
         : where.text
   const on = (env.pointed?.node === node.id && env.pointed.item === index) || undefined
   const inner = (
@@ -806,6 +806,11 @@ function ItemRow(props: {
         >
           {inner}
         </a>
+      ) : item.kind === 'mcp' ? (
+        // MCP 服务没有能看的内容：指着照样亮线，不给点。
+        <div className={css.row} data-on={on} data-static="" {...hover}>
+          {inner}
+        </div>
       ) : (
         <button
           type="button"

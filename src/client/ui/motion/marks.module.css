@@ -104,6 +104,8 @@
   --wl-on: var(--wl-ok);
 }
 
+/* 点都是实心的：是时绿、否时灰，靠颜色分（不用空心圈）。 */
+.dotState .fadeMarkOff > *,
 .dotState .fadeMarkOn > * {
   background: currentcolor;
 }

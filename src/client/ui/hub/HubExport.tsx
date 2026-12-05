@@ -37,6 +37,8 @@ import {
   type PackSwitch,
   type PackSwitches,
   packedBytes,
+  shownCategories,
+  usesMcp,
 } from '../../model/pack.ts'
 import {
   defaultTriggerPick,
@@ -620,7 +622,13 @@ function Resources(props: {
     return (
       <PackRow
         key={item.key}
-        title={item.kind === 'text' ? textPreview(item.value) : pathTitle(item.value)}
+        title={
+          item.kind === 'text'
+            ? textPreview(item.value)
+            : item.kind === 'mcp'
+              ? item.value
+              : pathTitle(item.value)
+        }
         meta={[used(item)]}
         lead={lead}
         tip={item.value}
@@ -644,6 +652,11 @@ function Resources(props: {
           {t('skillExport.noTriggers')}
         </Callout>
       )}
+      {usesMcp(scan) && (
+        <Callout tone="warn" testId="wl-pack-mcp">
+          {t('pack.mcpHint')}
+        </Callout>
+      )}
       <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
         <div ref={listRef} className={pack.cats}>
           {!skill && (
@@ -655,7 +668,7 @@ function Resources(props: {
               onKeep={props.onChoice}
             />
           )}
-          {PACK_CATEGORIES.map((kind) => {
+          {shownCategories(scan).map((kind) => {
             const { packable, others } = categoryItems(scan, kind)
             const count = packable.length + others.length
             const on = isSwitchable(kind) && switches[kind]

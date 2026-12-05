@@ -1,9 +1,11 @@
 /**
  * dsh-workflow-lite — `host_info`：这台机器上能选的 Agent 预设、模型、运行权限（`configure` 和触发卡片的
- * `launch` 填的就是这里的 id），步骤的执行设置能不能生效，插件设置（只读），以及 HTTP 触发的端口现在怎样。
+ * `launch` 填的就是这里的 id），步骤的执行设置能不能生效，资源里能写哪些 MCP 服务，插件设置（只读），
+ * 以及 HTTP 触发的端口现在怎样。
  * @module @xiaoso/dsh-workflow-lite/host/tool/hostInfo
  */
 
+import type { McpCatalog } from '../../shared/mcp/catalog.ts'
 import type { PluginConfigValues } from '../../shared/wire/config.ts'
 import type { ExecutorSupport, HostAgentsResponse } from '../../shared/wire/host.ts'
 import type { TriggerHttpStatus } from '../../shared/wire/trigger.ts'
@@ -49,10 +51,25 @@ function catalogView(catalog: HostAgentsResponse): Record<string, unknown> {
   }
 }
 
+/** MCP 服务：名字（资源里 `mcp` 项填它）和停没停用；看不出配置时只说一句，没列全时标出来。 */
+function mcpView(catalog: McpCatalog): Record<string, unknown> {
+  if (!catalog.available) return { available: false }
+  return {
+    servers: catalog.servers.map((server) => ({
+      name: server.name,
+      ...(server.enabled ? {} : { disabled: true }),
+    })),
+    // 只列出了在跑的：没列出来的不一定没配。
+    ...(catalog.complete ? {} : { partial: true }),
+  }
+}
+
 export interface HostInfoSources {
   catalog?: () => Promise<HostAgentsResponse>
   /** 插件能不能按步骤的执行设置建子代理。 */
   executors?: () => ExecutorSupport
+  /** 这台 DSH 配的 MCP 服务。 */
+  mcp?: () => McpCatalog
   config?: () => PluginConfigValues
   httpStatus?: () => Promise<TriggerHttpStatus>
 }
@@ -63,6 +80,7 @@ export async function hostInfo(sources: HostInfoSources): Promise<Record<string,
   return {
     ...(catalog === undefined ? {} : catalogView(catalog)),
     ...(sources.executors === undefined ? {} : { executors: sources.executors() }),
+    ...(sources.mcp === undefined ? {} : { mcp: mcpView(sources.mcp()) }),
     ...(sources.config === undefined ? {} : { plugin: sources.config() }),
     ...(http === undefined ? {} : { triggerHttp: http }),
   }

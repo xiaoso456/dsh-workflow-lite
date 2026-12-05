@@ -150,6 +150,7 @@ function packDeps(deps: RpcDeps): PackDeps {
     skillsRoot: deps.pack.skillsRoot,
     plugin: deps.pack.plugin,
     ...(deps.pack.validate === undefined ? {} : { validate: deps.pack.validate }),
+    ...(deps.pack.mcp === undefined ? {} : { mcp: deps.pack.mcp }),
     catalog: () => deps.sessions.catalog(),
   }
 }

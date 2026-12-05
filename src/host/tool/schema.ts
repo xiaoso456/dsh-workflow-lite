@@ -36,7 +36,7 @@ export const DESCRIPTION = [
   'delete_node 删节点（连带删边）/ connect、disconnect 增删边 / rename_workflow、delete_workflow 改名删图 / ',
   'save_as_template 把一个步骤存成节点模板（画布步骤库的「我的步骤」）/ ',
   'configure 改工作流设置（output_root 产出根目录、mode 执行方式、reuse 复用执行者、set_goal 设定目标、run_state 记录运行状态、preset / model / permission 新建会话用的 Agent 预设、模型、运行权限）/ write_resource 新建或修改资源节点（带 memory 是加一张记忆卡）/ ',
-  'host_info 查本机能选的预设、模型、权限（configure 和触发卡片 launch 填的 id）、插件设置和 HTTP 触发的端口 / ',
+  'host_info 查本机能选的预设、模型、权限（configure 和触发卡片 launch 填的 id）、配好的 MCP 服务、插件设置和 HTTP 触发的端口 / ',
   'runs 列工作流实例 / resume 拿一个实例的计划接着跑 / state 看或改实例的运行状态（开了 run_state 的图按计划末尾「运行状态」段用它记进度，不要直接编辑状态文件；插件补时间、轮次、流水并校验）/ ',
   'dispatch 按步骤设的预设、模型建一个子代理来做这一步（只在计划里写了「插件派发」时用；之后用 send_message 按回来的 name 跟它说话）。',
   '用户在画布上点「执行」时会发来一句带实例 id 的话：用 resume 拿那个实例的计划，照着执行。',
@@ -290,7 +290,7 @@ export const PARAMETERS = {
               enum: [...RESOURCE_KINDS],
               required: true,
               description:
-                'file 文件 / folder 文件夹（value 是路径：绝对路径原样用；相对路径有步骤写它时在产出根目录下，只被读时相对工作区）/ url 网址 / skill（value 是 skill 名）/ mcp（value 是 MCP 服务名，@ 开头是一组服务；执行时会提示先确认已挂上）/ text 自定义（value 是用户自己写的一段提示词，原样交给读它的步骤）。',
+                'file 文件 / folder 文件夹（value 是路径：绝对路径原样用；相对路径有步骤写它时在产出根目录下，只被读时相对工作区）/ url 网址 / skill（value 是 skill 名）/ mcp（value 是 MCP 服务名，取自 host_info 的 mcp）/ text 自定义（value 是用户自己写的一段提示词，原样交给读它的步骤）。',
             },
             value: {
               type: 'string',

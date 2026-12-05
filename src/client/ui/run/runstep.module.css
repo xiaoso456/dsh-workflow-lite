@@ -62,11 +62,10 @@
   font-size: var(--wl-fs-micro);
 }
 
-/* 经过没有：实心绿点 / 空心圈（颜色、渐变见 marks.module.css 的 dotState）。 */
+/* 经过没有：绿点 / 灰点，都是实心（颜色、渐变见 marks.module.css 的 dotState）。 */
 .takenDot {
   width: 7px;
   height: 7px;
-  border: 1.5px solid currentcolor;
   border-radius: 50%;
 }
 

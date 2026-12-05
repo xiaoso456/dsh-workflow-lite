@@ -62,7 +62,7 @@ export async function dispatchHost(
     }
 
     case 'host/mcpServers': {
-      return ok(deps.mcp?.() ?? { available: false, servers: [] })
+      return ok(deps.mcp?.() ?? { available: false, complete: false, servers: [] })
     }
 
     case 'host/agents': {

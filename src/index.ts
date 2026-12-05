@@ -34,7 +34,7 @@ import {
 import { DispatchService } from './host/executors/dispatch.ts'
 import { createExecutorPort } from './host/executors/subagents.ts'
 import type { SkillLister } from './host/hostFs.ts'
-import { hostMcpOf } from './host/mcpServers.ts'
+import { createMcpServers } from './host/mcp/discovery.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
 import { registerWorkflowLiteRpc } from './host/rpc.ts'
 import { createNotify } from './host/runs/notice.ts'
@@ -54,7 +54,7 @@ import { TriggerService } from './host/triggers/service.ts'
 import { createSessionPort } from './host/triggers/sessions.ts'
 import { TriggerStore } from './host/triggers/store.ts'
 import { pluginVersion } from './host/version.ts'
-import type { McpInventory, WorkflowDocument } from './shared/types.ts'
+import type { WorkflowDocument } from './shared/types.ts'
 import { validateDocument } from './shared/validate.ts'
 
 /** Host 插件名（也是 profile patch 那行的 id）。 */
@@ -81,14 +81,6 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
   // 数据根在装配时定住：仓储、实例、工具、画布都用这同一个，改了设置要重启才换（设置页会这么说）。
   // 要是各处各读活值，改到一半就会出现「图在旧目录、实例在新目录」。
   const dataDirAtStart = config.dataDir.get()
-  // MCP 服务是活的（loader 条目随时会加、停用）：每次校验现读一份快照。
-  const mcpInventory = (): McpInventory => {
-    const catalog = hostMcpOf(ctx)
-    return {
-      available: catalog.available,
-      servers: catalog.servers.map(({ name, enabled }) => ({ name, enabled })),
-    }
-  }
   const validate = (document: WorkflowDocument, workflow: string) =>
     reportProblems(
       validateDocument(document, {
@@ -96,11 +88,13 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         maxNodes: config.maxNodes.get(),
         // 记忆卡引用的不在库里：给警告（id 已经过了名字规矩，拼不出别处的路径）。
         hasMemory: (id) => existsSync(memoryMetaFile(dataDirAtStart, id)),
-        // 资源里的 MCP 服务找不到、停用：给警告（不挡保存，也不挡编译）。
-        mcp: mcpInventory(),
       }),
     )
   const dataDir = (): string => dataDirAtStart
+  // 这台 DSH 配的 MCP 服务：随时会加、停用，用到时现读。
+  const mcpServers = createMcpServers(ctx, (message) =>
+    ctx.logger.warn(`[workflow-lite] ${message}`),
+  )
   // 插件共用的 SQLite 数据库（各功能自己建表；第一次用到时才打开），插件停下时关掉。
   const database = new PluginDatabase(() => join(dataDirAtStart, DATABASE_FILE))
   ctx.effect(() => () => database.close(), 'workflow-lite: database')
@@ -217,6 +211,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     skillsRoot: join(homedir(), '.agents', 'skills'),
     plugin: pluginVersion(),
     validate,
+    mcp: mcpServers,
   }
 
   // 唯一的工具：**始终注册**，没有 `off`/`read`/`readwrite` 那套档位——
@@ -232,6 +227,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         sessions,
         config: liveConfig,
         executors: executorSupport,
+        mcp: mcpServers,
         dispatch,
         pack: () => ({
           dataDir: dataDir(),
@@ -275,7 +271,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       sessions,
       executors: executorSupport,
       skills: skillViewer,
-      mcp: () => hostMcpOf(ctx),
+      mcp: mcpServers,
       config: { port: () => settings, live: liveConfig },
       pack,
     })

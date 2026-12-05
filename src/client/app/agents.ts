@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import type { McpCatalog } from '../../shared/mcp/catalog.ts'
 import { hasSessionChoice, sessionAgent } from '../../shared/sessionChoice.ts'
 import type {
   ModelChoice,
@@ -79,8 +80,9 @@ export function useHostProblems(
   t: T,
   catalog: HostAgentsResponse | null,
   doc: WorkflowDocument | null,
+  mcp: McpCatalog | null,
 ): ValidationProblem[] {
-  return useMemo(() => hostProblems(t, catalog, doc), [t, catalog, doc])
+  return useMemo(() => hostProblems(t, catalog, doc, mcp), [t, catalog, doc, mcp])
 }
 
 /** 图本身的问题后面接上这台机器才有的（没有时原样回，不换引用）。 */

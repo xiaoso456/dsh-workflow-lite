@@ -6,11 +6,12 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/resourceUi
  */
 
+import type { McpServer } from '../../../shared/mcp/catalog.ts'
 import { isInput, isResource, itemShortName } from '../../../shared/model.ts'
 import { outputKey, resolveItemPath } from '../../../shared/outputPaths.ts'
 import { resourceTitle } from '../../../shared/resources.ts'
 import type { ResourceItem, ResourceKind, WorkflowNode } from '../../../shared/types.ts'
-import type { HostMcpResponse, HostMcpServer, HostSkillEntry } from '../../../shared/wire/host.ts'
+import type { HostSkillEntry } from '../../../shared/wire/host.ts'
 import type { LocaleKey } from '../../i18n.ts'
 import type { IconName } from './Icon.tsx'
 
@@ -110,22 +111,12 @@ export function fileMetadata(
 
 /** 筛选 MCP 服务：名字里有这几个字（不分大小写）。 */
 export function filterMcpServers(
-  servers: readonly HostMcpServer[],
+  servers: readonly McpServer[],
   filter: string,
-): readonly HostMcpServer[] {
+): readonly McpServer[] {
   const needle = filter.trim().toLowerCase()
   if (needle === '') return servers
   return servers.filter((server) => server.name.toLowerCase().includes(needle))
-}
-
-/** 清单里的一个 MCP 服务：找不到就是 `undefined`。 */
-export function mcpServerOf(
-  catalog: HostMcpResponse | null,
-  name: string,
-): HostMcpServer | undefined {
-  const wanted = name.trim()
-  if (wanted === '') return undefined
-  return catalog?.servers.find((server) => server.name === wanted)
 }
 
 /** 筛选 skill：名字或说明里有这几个字（不分大小写）。 */

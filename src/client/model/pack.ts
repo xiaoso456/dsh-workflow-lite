@@ -42,7 +42,7 @@ export interface ExportGroups {
   packable: PackScanItem[]
   /** 本来想打、打不了的：找不到、太大。 */
   blocked: PackScanItem[]
-  /** 原样引用：内置 skill、相对路径。 */
+  /** 原样引用：内置 skill、相对路径、MCP 服务。 */
   kept: PackScanItem[]
   /** 已经在资料目录里的。 */
   assets: PackScanItem[]
@@ -55,7 +55,8 @@ export function exportGroups(scan: PackScanResponse): ExportGroups {
   for (const item of scan.items) {
     if (isPackable(item)) groups.packable.push(item)
     else if (item.state === 'missing' || item.state === 'tooLarge') groups.blocked.push(item)
-    else if (item.state === 'builtin' || item.state === 'relative') groups.kept.push(item)
+    else if (item.state === 'builtin' || item.state === 'relative' || item.state === 'host')
+      groups.kept.push(item)
     else if (item.state === 'assets') groups.assets.push(item)
     else if (item.state === 'output') groups.outputs.push(item)
   }
@@ -66,7 +67,17 @@ export function exportGroups(scan: PackScanResponse): ExportGroups {
 export type PackCategory = ResourceKind | 'memory'
 
 /** 导出清单按这几类分类展示（呈现顺序）。 */
-export const PACK_CATEGORIES: readonly PackCategory[] = ['skill', 'file', 'folder', 'memory']
+export const PACK_CATEGORIES: readonly PackCategory[] = ['skill', 'file', 'folder', 'memory', 'mcp']
+
+/** 要列出来的分类：MCP 打不进包，只在用到时列出来提醒；其余的没东西也列（写「没有」）。 */
+export function shownCategories(scan: PackScanResponse): PackCategory[] {
+  return PACK_CATEGORIES.filter((kind) => kind !== 'mcp' || usesMcp(scan))
+}
+
+/** 这几个版本用到了 MCP 服务（配在 DSH 里，不随包带走）。 */
+export function usesMcp(scan: PackScanResponse): boolean {
+  return scan.items.some((item) => item.state === 'host')
+}
 
 /** 能打包的几类，每类一个总开关：关着的那类整个不打包。 */
 export type PackSwitch = 'skill' | 'file' | 'folder' | 'memory'
@@ -92,7 +103,13 @@ export function defaultPacked(scan: PackScanResponse): Set<string> {
 }
 
 /** 不能勾的项按这个顺序排：打包不了的在前，原样保留的在后。 */
-const OTHER_ORDER: readonly PackScanItem['state'][] = ['missing', 'tooLarge', 'builtin', 'relative']
+const OTHER_ORDER: readonly PackScanItem['state'][] = [
+  'missing',
+  'tooLarge',
+  'builtin',
+  'relative',
+  'host',
+]
 
 /** 一类里的项：能勾的、其余的（只说明原因）。产出、资料目录里的不算外部资源，不列。 */
 export function categoryItems(

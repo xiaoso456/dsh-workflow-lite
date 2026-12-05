@@ -15,18 +15,20 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { MAX_RESOURCE_TEXT_CODEPOINTS, MAX_TEXT_CODEPOINTS } from '../../../shared/limits.ts'
+import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
+import { mcpIssue as mcpIssueOf } from '../../../shared/mcp/check.ts'
 import { codepointLength } from '../../../shared/naming.ts'
 import { isAbsoluteRoot, resolveItemPath } from '../../../shared/outputPaths.ts'
 import type { ResourceItem, ResourceKind } from '../../../shared/types.ts'
 import { itemProblem } from '../../../shared/validate.ts'
-import type { HostMcpResponse, HostSkillsResponse } from '../../../shared/wire/host.ts'
+import type { HostSkillsResponse } from '../../../shared/wire/host.ts'
 import type { HostAccess } from '../../app/host.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Modal } from '../kit/Modal.tsx'
 import overlay from '../kit/overlay.module.css'
-import { KIND_ICON, KIND_LABEL, mcpServerOf, sameItem } from '../kit/resourceUi.ts'
+import { KIND_ICON, KIND_LABEL, sameItem } from '../kit/resourceUi.ts'
 import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import ins from '../panel/panel.module.css'
@@ -100,7 +102,7 @@ export function ResourceItemDialog(props: {
   const [choosingMcp, setChoosingMcp] = useState(false)
   const [previewing, setPreviewing] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<HostSkillsResponse | null>(null)
-  const [mcpCatalog, setMcpCatalog] = useState<HostMcpResponse | null>(null)
+  const [mcpCatalog, setMcpCatalog] = useState<McpCatalog | null>(null)
   const valueRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const pathLike = kind === 'file' || kind === 'folder'
@@ -164,17 +166,10 @@ export function ResourceItemDialog(props: {
     kind === 'skill' && catalog !== null && catalog.available
       ? catalog.skills.find((entry) => entry.name === trimmed)
       : undefined
-  const mcpGroup = kind === 'mcp' && trimmed.startsWith('@')
-  const mcpServer = kind === 'mcp' ? mcpServerOf(mcpCatalog, trimmed) : undefined
-  // 找不到 / 停用不是保存级问题：照常能加，只在下面说一句。
+  // 找不到 / 停用不是保存级问题：照常能加，只在下面说一句（「检查」里也会列出来）。
+  const mcpFound = kind === 'mcp' ? mcpIssueOf(mcpCatalog, trimmed) : null
   const mcpIssue: LocaleKey | null =
-    kind === 'mcp' && !blank && !mcpGroup && mcpCatalog?.available === true
-      ? mcpServer === undefined
-        ? 'res.mcpUnknown'
-        : mcpServer.enabled
-          ? null
-          : 'res.mcpDisabled'
-      : null
+    mcpFound === 'missing' ? 'res.mcpUnknown' : mcpFound === 'disabled' ? 'res.mcpDisabled' : null
 
   const submit = (): void => {
     if (valid) props.onSave(draft)
@@ -345,7 +340,7 @@ export function ResourceItemDialog(props: {
                   {kind === 'skill' && catalog?.available === true && !blank && known === undefined
                     ? t('res.skillUnknown')
                     : kind === 'mcp'
-                      ? t(mcpGroup ? 'res.mcpGroupHint' : (mcpIssue ?? 'res.mcpHint'))
+                      ? t(mcpIssue ?? 'res.mcpHint')
                       : t(
                           pathLike
                             ? isAbsoluteRoot(trimmed.replace(/\\/gu, '/'))

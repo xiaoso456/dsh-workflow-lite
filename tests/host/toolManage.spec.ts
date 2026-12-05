@@ -225,6 +225,42 @@ describe('新建会话的设置、外观、本机信息', () => {
       plugin: { triggerPort: 3791 },
     })
   })
+
+  it('host_info 列出 MCP 服务；write_resource 写了这台 DSH 没配、停用的服务照样存，回警告', async () => {
+    const mcp = () => ({
+      available: true,
+      complete: true,
+      servers: [
+        { name: 'pubmed', enabled: true, source: 'manager' as const },
+        { name: 'tmdb', enabled: false, source: 'manager' as const },
+      ],
+    })
+    const withMcp = handler({ mcp })
+    expect(record(await withMcp({ action: 'host_info' })).mcp).toEqual({
+      servers: [{ name: 'pubmed' }, { name: 'tmdb', disabled: true }],
+    })
+    await withMcp({ action: 'create', workflow: 'm' })
+    const written = record(
+      await withMcp({
+        action: 'write_resource',
+        workflow: 'm',
+        resource: {
+          items: [
+            { kind: 'mcp', value: 'pubmed' },
+            { kind: 'mcp', value: 'tmdb' },
+            { kind: 'mcp', value: 'nope' },
+          ],
+        },
+      }),
+    )
+    const warnings = (written.warnings as { code: string; message: string }[]).filter(
+      (warning) => warning.code === 'mcp_unavailable',
+    )
+    expect(warnings.map((warning) => warning.message)).toEqual([
+      expect.stringContaining('tmdb'),
+      expect.stringContaining('nope'),
+    ])
+  })
 })
 
 describe('版本与标签', () => {

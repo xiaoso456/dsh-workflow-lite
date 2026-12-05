@@ -54,7 +54,6 @@ import {
 import { launchOf, sourceProblem } from './trigger.ts'
 import type {
   InputData,
-  McpInventory,
   ResourceData,
   ResourceItem,
   ValidationCode,
@@ -74,8 +73,6 @@ export interface ValidateOptions {
   dirCollision?: boolean
   /** 记忆库里有没有这条记忆；给了才查（记忆卡引用的不在库里就给警告）。 */
   hasMemory?: (id: string) => boolean
-  /** 主机现在挂着哪些 MCP 服务；给了才按名字查（资源里的 MCP 服务找不到 / 停用就给警告）。 */
-  mcp?: McpInventory
 }
 
 export interface ValidationReport {
@@ -598,35 +595,6 @@ export function validateDocument(
         ),
       )
     }
-    // MCP 服务：配了才查。分组（@名字）是用户自己的一组服务，不按单个服务报警。
-    const catalog = options.mcp
-    if (catalog?.available === true) {
-      for (const item of info.resource.data.items) {
-        if (item.kind !== 'mcp') continue
-        const name = item.value.trim()
-        if (name === '' || name.startsWith('@')) continue
-        const server = catalog.servers.find((candidate) => candidate.name === name)
-        if (server === undefined) {
-          warning.push(
-            mk(
-              'warning',
-              'mcp_server_missing',
-              `资源 ${resourceTitle(info.resource)} 的 MCP 服务「${name}」不在这个 DSH 里（没配，或名字不对）——执行时它的工具不会出现`,
-              { node: info.resource.id },
-            ),
-          )
-        } else if (!server.enabled) {
-          warning.push(
-            mk(
-              'warning',
-              'mcp_server_disabled',
-              `资源 ${resourceTitle(info.resource)} 的 MCP 服务「${name}」已停用——执行时它的工具不会出现`,
-              { node: info.resource.id },
-            ),
-          )
-        }
-      }
-    }
   }
 
   // ── 提示 ────────────────────────────────────────────────────
@@ -766,8 +734,8 @@ function inputProblem(data: InputData): { message: string } | null {
 /** skill 名的写法（DSH 的 kebab-case 约定）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
-/** MCP 服务名的写法（mcp-client 的 `serverName`）；`@` 开头是自定义分组，不按单个服务查。 */
-const MCP_NAME = /^(?:@\S+|[A-Za-z0-9_-]{1,32})$/u
+/** MCP 服务名的写法（DSH 里 MCP 服务的名字规则）。 */
+const MCP_NAME = /^[A-Za-z0-9_-]{1,32}$/u
 
 /** 资源里一项的写法与长度（保存级）。属性面板的编辑框也拿它当场提示。 */
 export function itemProblem(item: ResourceItem): { message: string } | null {
@@ -786,7 +754,7 @@ export function itemProblem(item: ResourceItem): { message: string } | null {
   }
   if (item.kind === 'mcp' && value !== '' && !MCP_NAME.test(value)) {
     return {
-      message: `MCP 服务名 ${value} 不合法（字母、数字、_ 和 -，最多 32 个字符；分组写成 @名字）`,
+      message: `MCP 服务名 ${value} 不合法（字母、数字、_ 和 -，最多 32 个字符）`,
     }
   }
   if ((item.kind === 'file' || item.kind === 'folder') && /^~([\\/]|$)/u.test(value)) {

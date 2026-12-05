@@ -1,13 +1,14 @@
 /**
- * 资源里的 `mcp`：读入 / 起名、写法校验、按主机清单给警告、编译进计划与任务描述。
+ * 资源里的 `mcp`：读入 / 起名、写法校验、对着这台 DSH 的服务清单查用不用得上、编译进计划与任务描述。
  */
 
 import { describe, expect, it } from 'vitest'
 import { buildPlan, buildTaskTexts } from '../../src/shared/compile.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
+import type { McpCatalog } from '../../src/shared/mcp/catalog.ts'
+import { mcpItemIssues, mcpNames, mcpSpots, mcpState } from '../../src/shared/mcp/check.ts'
 import { makeEdgeId, readResourceData, resourceIdFor } from '../../src/shared/model.ts'
 import type {
-  McpInventory,
   PlanFacts,
   ResourceItem,
   ResourceNode,
@@ -45,25 +46,18 @@ function facts(document: WorkflowDocument): PlanFacts {
 
 const PORTABLE = { skill: { bundled: new Set<string>(), needs: [], absolute: [] } }
 
-const INVENTORY: McpInventory = {
+const CATALOG: McpCatalog = {
   available: true,
+  complete: true,
   servers: [
-    { name: 'pubmed', enabled: true },
-    { name: 'tmdb', enabled: false },
+    { name: 'pubmed', enabled: true, source: 'manager' },
+    { name: 'tmdb', enabled: false, source: 'manager' },
   ],
 }
 
 /** 一张图：scan 读一个 MCP 资源。 */
 function mcpGraph(items: ResourceItem[]): WorkflowDocument {
   return doc([step('scan'), resource('res-mcp', items)], [edge('res-mcp', 'scan')])
-}
-
-function mcpWarnings(document: WorkflowDocument, mcp: McpInventory | undefined) {
-  return validateDocument(document, {
-    workflowName: 'g',
-    maxNodes: 50,
-    ...(mcp ? { mcp } : {}),
-  }).warning.filter((problem) => problem.code.startsWith('mcp_'))
 }
 
 describe('读入与写法', () => {
@@ -75,44 +69,68 @@ describe('读入与写法', () => {
     expect(resourceIdFor(data, () => false)).toBe('res-pubmed')
   })
 
-  it('服务名只收字母、数字、_ 和 -（最多 32 个）；@ 开头是一组服务', () => {
+  it('服务名只收字母、数字、_ 和 -（最多 32 个）', () => {
     expect(itemProblem({ kind: 'mcp', value: 'pubmed' })).toBeNull()
     expect(itemProblem({ kind: 'mcp', value: 'mcp_web-2' })).toBeNull()
-    expect(itemProblem({ kind: 'mcp', value: '@研究' })).toBeNull()
-    expect(itemProblem({ kind: 'mcp', value: '@' })).not.toBeNull()
+    expect(itemProblem({ kind: 'mcp', value: '@research' })).not.toBeNull()
     expect(itemProblem({ kind: 'mcp', value: 'has space' })).not.toBeNull()
     expect(itemProblem({ kind: 'mcp', value: 'x'.repeat(33) })).not.toBeNull()
     expect(itemProblem({ kind: 'mcp', value: '中文名' })).not.toBeNull()
   })
 })
 
-describe('按主机清单给警告', () => {
-  it('服务在、已启用：不报', () => {
-    expect(mcpWarnings(mcpGraph([{ kind: 'mcp', value: 'pubmed' }]), INVENTORY)).toEqual([])
+describe('对着这台 DSH 的服务清单查', () => {
+  it('服务在、已启用：不报；没配、停用各报一条，挂在资源卡上', () => {
+    const document = mcpGraph([
+      { kind: 'mcp', value: 'pubmed' },
+      { kind: 'mcp', value: 'nope' },
+      { kind: 'mcp', value: 'tmdb' },
+    ])
+    expect(mcpSpots(CATALOG, document)).toEqual([
+      { node: 'res-mcp', title: expect.any(String), name: 'nope', kind: 'missing' },
+      { node: 'res-mcp', title: expect.any(String), name: 'tmdb', kind: 'disabled' },
+    ])
   })
 
-  it('没配过：给 mcp_server_missing，挂在资源节点上', () => {
-    const warnings = mcpWarnings(mcpGraph([{ kind: 'mcp', value: 'nope' }]), INVENTORY)
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toMatchObject({ code: 'mcp_server_missing', node: 'res-mcp' })
-    expect(warnings[0]?.message).toContain('nope')
+  it('清单没读到、看不出 MCP 配置时不报（不知道）', () => {
+    const items: ResourceItem[] = [{ kind: 'mcp', value: 'nope' }]
+    expect(mcpItemIssues(null, items)).toEqual([])
+    expect(mcpItemIssues({ available: false, complete: false, servers: [] }, items)).toEqual([])
   })
 
-  it('配了但停用：给 mcp_server_disabled', () => {
-    const warnings = mcpWarnings(mcpGraph([{ kind: 'mcp', value: 'tmdb' }]), INVENTORY)
-    expect(warnings).toHaveLength(1)
-    expect(warnings[0]).toMatchObject({ code: 'mcp_server_disabled', node: 'res-mcp' })
-  })
-
-  it('@ 分组不按单个服务查；看不出 MCP 配置时一个都不报', () => {
-    expect(mcpWarnings(mcpGraph([{ kind: 'mcp', value: '@研究' }]), INVENTORY)).toEqual([])
-    expect(mcpWarnings(mcpGraph([{ kind: 'mcp', value: 'nope' }]), undefined)).toEqual([])
+  it('清单没列全：列出来的照样分启用、停用，没列出来的说不准、不报「没有配」', () => {
+    const partial: McpCatalog = { ...CATALOG, complete: false }
+    expect(mcpState(partial, 'pubmed')).toBe('enabled')
+    expect(mcpState(partial, 'tmdb')).toBe('disabled')
+    expect(mcpState(partial, 'nope')).toBeNull()
+    expect(mcpState(CATALOG, 'nope')).toBe('missing')
     expect(
-      mcpWarnings(mcpGraph([{ kind: 'mcp', value: 'nope' }]), {
-        available: false,
-        servers: [],
-      }),
-    ).toEqual([])
+      mcpItemIssues(partial, [
+        { kind: 'mcp', value: 'nope' },
+        { kind: 'mcp', value: 'tmdb' },
+      ]),
+    ).toEqual([{ name: 'tmdb', kind: 'disabled' }])
+  })
+
+  it('不进图的校验：换台机器才有的问题，图本身没错', () => {
+    const report = validateDocument(mcpGraph([{ kind: 'mcp', value: 'nope' }]), {
+      workflowName: 'g',
+      maxNodes: 50,
+    })
+    expect([...report.warning, ...report.compile].map((problem) => problem.code)).not.toContain(
+      'mcp_unavailable',
+    )
+  })
+
+  it('图里写到的服务名：去重、排序，空的不算', () => {
+    const document = mcpGraph([
+      { kind: 'mcp', value: 'tmdb' },
+      { kind: 'mcp', value: 'pubmed' },
+      { kind: 'mcp', value: ' ' },
+      { kind: 'file', value: 'a.md' },
+    ])
+    expect(mcpNames(document)).toEqual(['pubmed', 'tmdb'])
+    expect(mcpNames(null)).toEqual([])
   })
 })
 
@@ -131,15 +149,11 @@ describe('编译进计划', () => {
     expect(task).toContain('先查近五年')
   })
 
-  it('@ 开头写成 MCP 分组，不拼工具名前缀；通用口径不提 mcp__', () => {
-    const document = mcpGraph([{ kind: 'mcp', value: '@研究' }])
-    const dsh = buildTaskTexts(facts(document), analyzeGraph(document)).get('scan') ?? ''
-    expect(dsh).toContain('MCP 分组：`@研究`')
-    expect(dsh).not.toContain('mcp__@研究__')
-
+  it('通用口径不提 mcp__ 工具名', () => {
+    const document = mcpGraph([{ kind: 'mcp', value: 'pubmed' }])
     const portable =
       buildTaskTexts(facts(document), analyzeGraph(document), PORTABLE).get('scan') ?? ''
-    expect(portable).toContain('MCP 分组：`@研究`')
+    expect(portable).toContain('MCP：`pubmed`')
     expect(portable).not.toContain('mcp__')
   })
 })

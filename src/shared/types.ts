@@ -177,8 +177,8 @@ export interface ResourceNode {
  * - `file` 文件、`folder` 文件夹：`value` 是路径。绝对路径原样用；相对路径在有步骤写这个资源时
  *   放在产出根目录下，只被读时相对工作区（见 `shared/outputPaths.ts` 的 `resolveItemPath`）；
  *   记忆（{@link MemoryPreset}）例外，在插件的记忆库里（`{memory}/<id>`）；
- * - `url` 网址；`skill` DSH 能识别的 skill 名；`mcp` MCP 服务名（`@` 开头是一组服务，
- *   不按单个服务检查）；`text` 自定义（一段原样交给执行者的提示词）。
+ * - `url` 网址；`skill` DSH 能识别的 skill 名；`mcp` DSH 里配的 MCP 服务名；
+ *   `text` 自定义（一段原样交给执行者的提示词）。
  */
 export const RESOURCE_KINDS = ['file', 'folder', 'url', 'skill', 'mcp', 'text'] as const
 export type ResourceKind = (typeof RESOURCE_KINDS)[number]
@@ -192,21 +192,6 @@ export interface ResourceItem {
   value: string
   /** 这一项怎么用（写文件时是生成要求）。进计划；`text` 不用它。 */
   note?: string
-}
-
-/**
- * 主机现在挂着哪些 MCP 服务（校验与选服务用）。`available` 为假表示这一侧看不出 MCP 配置——
- * 此时不按名字报警，界面只能手写服务名。名字是 mcp-client 条目的 `serverName`，`enabled` 是条目的启用状态。
- */
-export interface McpServerInfo {
-  name: string
-  enabled: boolean
-}
-
-/** 一份 MCP 服务快照。 */
-export interface McpInventory {
-  available: boolean
-  servers: readonly McpServerInfo[]
 }
 
 export interface ResourceData {
@@ -706,8 +691,7 @@ export type ValidationCode =
   | 'shared_output'
   | 'resource_overwritten'
   | 'file_looks_folder'
-  | 'mcp_server_missing'
-  | 'mcp_server_disabled'
+  | 'mcp_unavailable'
   | 'read_and_update'
   | 'input_default_invalid'
   | 'input_options_placeholder'

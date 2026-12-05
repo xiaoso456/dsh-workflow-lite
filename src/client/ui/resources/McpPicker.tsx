@@ -1,27 +1,32 @@
 /**
  * dsh-workflow-lite — 「选择 MCP 服务」：从这个 DSH 配好的服务里挑。
  *
- * 一行一台服务：左边是勾选区（勾选框、名字、工具名前缀），右边是传输方式与启用状态。
+ * 一行一台服务：勾选框；名字，下一行是连接状态（`model/mcpStatus.ts`）；右边是跑在哪（本地 / 远程 / 插件提供）。
  * **停用的照常列出、灰着**（还能选上——可以之后再启用），执行时它的工具不会出现；
- * 列不出来（读不到 loader / 工具表、一台都没有）时给一个「手写一个名字」的出口（`onManual`）。
+ * 列不出来（这台 DSH 看不出 MCP 配置、一台都没有）或没列全（只列出了在跑的）时，
+ * 列表下面一行说明，带「手写名字」的出口（`onManual`）。服务一般就几个，弹窗高度随内容。
  * `single`：编辑一项时换它的服务——点一行就选定、直接关掉。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/resources/McpPicker
  */
 
 import { useEffect, useMemo, useState } from 'react'
-import type { HostMcpResponse, HostMcpServer } from '../../../shared/wire/host.ts'
+import type { McpCatalog, McpServer } from '../../../shared/mcp/catalog.ts'
 import type { HostAccess } from '../../app/host.ts'
-import type { T } from '../../i18n.ts'
+import type { LocaleKey, T } from '../../i18n.ts'
+import { mcpStatusView, mcpWhere } from '../../model/mcpStatus.ts'
+import { normalizeNeedle } from '../../model/switcherSearch.ts'
 import { errorMessage } from '../../rpc.ts'
 import parts from '../files/dirParts.module.css'
 import { cx } from '../kit/cx.ts'
+import { Highlight } from '../kit/Highlight.tsx'
 import { Icon } from '../kit/Icon.tsx'
 import { Modal } from '../kit/Modal.tsx'
 import overlay from '../kit/overlay.module.css'
 import { filterMcpServers } from '../kit/resourceUi.ts'
 import ui from '../kit/ui.module.css'
 import { CheckBox } from '../motion/marks.tsx'
+import { McpStatus } from './McpStatus.tsx'
 import css from './mcpPicker.module.css'
 import picker from './picker.module.css'
 import skill from './skillPicker.module.css'
@@ -39,7 +44,7 @@ export function McpPicker(props: {
   onClose(): void
 }): React.JSX.Element {
   const { t } = props
-  const [catalog, setCatalog] = useState<HostMcpResponse | null>(null)
+  const [catalog, setCatalog] = useState<McpCatalog | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [filter, setFilter] = useState('')
   const [picked, setPicked] = useState<string[]>([])
@@ -61,8 +66,7 @@ export function McpPicker(props: {
 
   const all = useMemo(() => catalog?.servers ?? [], [catalog])
   const shown = useMemo(() => filterMcpServers(all, filter), [all, filter])
-  const nothing =
-    error !== null || catalog?.available === false || (catalog !== null && all.length === 0)
+  const note = catalogNote(catalog, error)
 
   /** 点一行：单选就交出去，多选就切换勾选。 */
   const choose = (name: string): void => {
@@ -79,7 +83,7 @@ export function McpPicker(props: {
     <Modal
       label={t('mcp.title')}
       testId="wl-mcp-picker"
-      className={cx(picker.sheet, skill.skillSheet)}
+      className={cx(css.sheet, skill.skillSheet)}
       onDismiss={props.onClose}
     >
       <div className={overlay.sheetForm}>
@@ -115,15 +119,6 @@ export function McpPicker(props: {
               onChange={(event) => setFilter(event.currentTarget.value)}
             />
           </span>
-          {all.length > 0 && (
-            <span className={picker.count}>
-              {filter.trim() === ''
-                ? t('mcp.count').replace('{n}', String(all.length))
-                : t('mcp.countOf')
-                    .replace('{n}', String(shown.length))
-                    .replace('{total}', String(all.length))}
-            </span>
-          )}
         </div>
 
         <ul
@@ -132,37 +127,37 @@ export function McpPicker(props: {
           data-loading={catalog === null && error === null}
         >
           {error !== null && <li className={picker.error}>{error}</li>}
-          {catalog?.available === false && <li className={picker.empty}>{t('mcp.unavailable')}</li>}
-          {catalog?.available === true && shown.length === 0 && (
-            <li className={picker.empty}>
-              {filter.trim() === '' ? t('mcp.none') : t('pick.noMatch')}
-            </li>
-          )}
-          {nothing && props.onManual !== undefined && (
-            <li className={skill.skillManual}>
-              <button
-                type="button"
-                className={cx(ui.btn, ui.small, ui.soft)}
-                data-testid="wl-mcp-manual"
-                onClick={props.onManual}
-              >
-                <Icon name="pencil" size={12} />
-                {t('mcp.manual')}
-              </button>
-            </li>
+          {catalog?.available === true && all.length > 0 && shown.length === 0 && (
+            <li className={picker.empty}>{t('pick.noMatch')}</li>
           )}
           {shown.map((entry) => (
             <McpRow
               key={entry.name}
               t={t}
               entry={entry}
-              needle={filter.trim()}
+              needle={normalizeNeedle(filter)}
               added={props.existing.includes(entry.name)}
               on={picked.includes(entry.name)}
               single={props.single === true}
               onChoose={() => choose(entry.name)}
             />
           ))}
+          {note !== null && (
+            <li className={css.note} data-testid="wl-mcp-note">
+              <span className={css.noteText}>{note.text === null ? '' : t(note.text)}</span>
+              {props.onManual !== undefined && (
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.small, css.manual)}
+                  data-testid="wl-mcp-manual"
+                  onClick={props.onManual}
+                >
+                  <Icon name="pencil" size={12} />
+                  {t('mcp.manual')}
+                </button>
+              )}
+            </li>
+          )}
         </ul>
 
         {props.single !== true && (
@@ -191,28 +186,30 @@ export function McpPicker(props: {
   )
 }
 
-/** 把文字里匹配筛选词的地方（不分大小写）标出来；没有筛选词就原样。 */
-function Highlight(props: { text: string; needle: string }): React.JSX.Element {
-  const { text, needle } = props
-  const at = needle === '' ? -1 : text.toLowerCase().indexOf(needle.toLowerCase())
-  if (at < 0) return <>{text}</>
-  return (
-    <>
-      {text.slice(0, at)}
-      <mark className={skill.skillMark}>{text.slice(at, at + needle.length)}</mark>
-      {text.slice(at + needle.length)}
-    </>
-  )
+/**
+ * 列表下面那一行：读不到、一台都没有、没列全时说一句，带手写的出口；`null` 是不要这一行。
+ * 读出错时错误已经显示在上面，这一行只留出口（`text` 为 `null`）。
+ */
+function catalogNote(
+  catalog: McpCatalog | null,
+  error: string | null,
+): { text: LocaleKey | null } | null {
+  if (error !== null) return { text: null }
+  if (catalog === null) return null
+  if (!catalog.available) return { text: 'mcp.unavailable' }
+  // 只列出了在跑的（这台 DSH 的配置没读全）：没列出来的不一定没配。
+  if (!catalog.complete) return { text: 'mcp.partial' }
+  return catalog.servers.length === 0 ? { text: 'mcp.none' } : null
 }
 
 /**
- * 一行：勾选区（勾选框 + 名字 + 工具名前缀）是一个按钮；右边是传输方式与启用状态。
- * 停用的整行灰着，但仍可点（可以之后再启用，校验会提示）。
+ * 一行：勾选区（勾选框 + 名字 + 连接状态）是一个按钮；右边是跑在哪。
+ * 停用的整行灰着，但仍可点（可以之后再启用，「检查」会提示）。
  */
 function McpRow(props: {
   t: T
-  entry: HostMcpServer
-  /** 筛选框里的字（高亮匹配处）。 */
+  entry: McpServer
+  /** 筛选框里的字（已归一，高亮匹配处）。 */
   needle: string
   added: boolean
   on: boolean
@@ -221,6 +218,8 @@ function McpRow(props: {
 }): React.JSX.Element {
   const { t, entry } = props
   const checked = props.on || props.added
+  const status = mcpStatusView(t, entry)
+  const where = mcpWhere(t, entry)
   return (
     <li
       className={cx(skill.skillRow, css.row, ui.fillOn)}
@@ -243,23 +242,17 @@ function McpRow(props: {
             <span>
               <Highlight text={entry.name} needle={props.needle} />
             </span>
-            {props.added && <span className={skill.skillTag}>{t('mcp.added')}</span>}
           </span>
-          <span className={skill.skillDesc}>
-            {entry.enabled ? t('mcp.tools').replace('{name}', entry.name) : t('res.mcpDisabled')}
-          </span>
+          {status !== null && (
+            <McpStatus view={status} className={css.status} testId="wl-mcp-state" />
+          )}
         </span>
       </button>
-      <span className={skill.skillSide}>
-        {entry.transport !== undefined && (
-          <span className={css.transport}>
-            {entry.transport === 'stdio' ? t('mcp.stdio') : t('mcp.http')}
-          </span>
-        )}
-        <span className={css.state} data-enabled={entry.enabled} data-testid="wl-mcp-state">
-          {t(entry.enabled ? 'mcp.enabled' : 'mcp.disabled')}
+      {where !== null && (
+        <span className={css.where} data-wl-tip={where.tip}>
+          {where.text}
         </span>
-      </span>
+      )}
     </li>
   )
 }

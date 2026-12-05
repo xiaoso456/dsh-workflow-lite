@@ -54,11 +54,14 @@ export const zh = {
   'pack.catPicked': '{n} 项 · 打包 {m} 项',
   'pack.catNone': '{n} 项 · 不打包',
   'pack.nothing': '这几个版本没有用到外部的文件或 skill，包里只有工作流本身。',
+  'pack.mcpHint':
+    '用到的 MCP 服务配在这台 DSH 里，不随包带走；用的人要在自己的 DSH 里配好同名的服务。',
   'pack.state.missing': '本机找不到',
   'pack.state.memoryMissing': '记忆库里没有这一条，导不出内容',
   'pack.state.tooLarge': '太大或文件太多',
   'pack.state.builtin': '内置 skill，没有目录',
   'pack.state.relative': '相对工作区，原样保留',
+  'pack.state.host': '配在 DSH 里的 MCP 服务，不随包带走',
   'pack.files': '{n} 个文件',
   'pack.skipped': '跳过 {n} 项（.git、node_modules、链接）',
   'pack.inVersions': '用在 {list}',
@@ -148,6 +151,7 @@ export const zh = {
   'pack.why.builtin': '内置或插件注册的 skill',
   'pack.why.relative': '相对工作区的路径',
   'pack.why.root': '产出根目录',
+  'pack.why.host': '配在 DSH 里的 MCP 服务',
   'pack.trust':
     '我确认把这些 skill 装进 {dir}。skill 里的脚本可能被 agent 执行，只导入信任来源的包。',
   'pack.doImport': '导入',
@@ -259,6 +263,8 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.catCount': '{n} items',
   'pack.catPicked': '{n} items · {m} packed',
   'pack.catNone': '{n} items · not packed',
+  'pack.mcpHint':
+    'The MCP servers used here are configured in this DSH and are not packed; whoever uses it needs servers with the same names in their own DSH.',
   'pack.nothing':
     'These versions use no outside files or skills; the package holds only the workflow.',
   'pack.state.missing': 'Not found on this machine',
@@ -266,6 +272,7 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.state.tooLarge': 'Too large or too many files',
   'pack.state.builtin': 'Built-in skill, no folder',
   'pack.state.relative': 'Relative to workspace, kept',
+  'pack.state.host': 'MCP server configured in DSH; not packed',
   'pack.files': '{n} files',
   'pack.skipped': 'Skipped {n} (.git, node_modules, links)',
   'pack.inVersions': 'Used in {list}',
@@ -358,6 +365,7 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.why.builtin': 'Built-in or plugin skill',
   'pack.why.relative': 'Path relative to the workspace',
   'pack.why.root': 'Output root',
+  'pack.why.host': 'MCP server configured in DSH',
   'pack.trust':
     'I confirm installing these skills into {dir}. Scripts in a skill may be run by the agent; only import packages you trust.',
   'pack.doImport': 'Import',
