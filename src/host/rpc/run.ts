@@ -357,6 +357,9 @@ export async function dispatchRun(
         const instance = deps.derived.ensure({
           workflow: task.name,
           document,
+          // 打开图的会话就是它的归属：`follow/control` 的暂停按 `sessionOf` 停会话，
+          // 无主实例会回退到请求里的 session（R13）——这里直接记上，行为就对了。
+          ...(session === undefined ? {} : { session }),
           cwd: task.fact.repoRoot,
         })
         // 没有会话（`ensureDerived` 只画 phase 第一步）：按 phase 落一次初始进度。

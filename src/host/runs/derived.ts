@@ -132,7 +132,11 @@ export class DerivedRuns {
    */
   claimSession(workflow: string, session: string): void {
     const instance = this.byWorkflow(workflow)
-    if (instance !== undefined && instance.session === undefined) instance.session = session
+    if (instance === undefined) return
+    if (instance.session === undefined) instance.session = session
+    // 真有人认领了（owner 的 `ensureDerived`）：清掉「从投影恢复」的标记，暂停 / 继续恢复正常（R12）。
+    // 这条路径不走 `ensure`——图没变时 `ensureDerived` 会跳过 `ensure`，只 `claimSession`。
+    delete instance.restored
   }
 
   /** 这个图当前的图结构（没有实例回 `undefined`）；用来判断图有没有变，不必重算整份实例。 */

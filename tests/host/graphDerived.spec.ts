@@ -525,6 +525,55 @@ describe('graph/load', () => {
     }
   })
 
+  it('owner 经真实 ensureDerived 跟随后（图没变）restored 也被清掉（R12）', async () => {
+    const task = followTask()
+    const document = deriveDocument({ task: task.fact, steps: task.steps })
+    // 恢复出的旧实例（无主、标 restored）。
+    derived.ensure({ workflow: task.name, document, restored: true })
+    expect(derived.restoredOf(task.name)).toBe(true)
+    // owner 认领（`ensureDerived` 在图没变时只走这条）：也要清标记。
+    derived.claimSession(task.name, 'owner-a')
+    expect(derived.sessionOf(task.name)).toBe('owner-a')
+    expect(derived.restoredOf(task.name)).toBe(false)
+  })
+
+  it('run/list 的恢复有节流：连续调用只扫一次任务索引（R14）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-throttle-'))
+    try {
+      const task = followTask()
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      let scans = 0
+      const deps = makeDeps({ dataDir: () => dir })
+      const counted = {
+        ...deps,
+        follow: {
+          index: async () => {
+            scans += 1
+            return deps.follow.index()
+          },
+        },
+      }
+      for (let round = 0; round < 5; round += 1) {
+        await dispatchRun(counted, 'run/list', { session: 's' })
+      }
+      // 节流生效：只扫一次（没有节流时是 5 次，宿主 CPU 会被拖垮）。
+      expect(scans).toBe(1)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('新投影（有 owner 会话）恢复后暂停仍停 owner，不被 restored 挡住（R12）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-pause-'))
     try {
@@ -658,35 +707,52 @@ describe('graph/load', () => {
     }
   })
 
-  it('恢复时单个任务抛错不影响其他行：run/list 仍 ok（R3）', async () => {
+  it('恢复时单个任务抛错不影响其他行：后面的任务仍恢复（R3）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-throw-'))
     try {
       const task = followTask()
+      const other: FollowTask = {
+        ...task,
+        name: '第二个任务',
+        fact: { ...task.fact, taskRef: '.specrune/tasks/99-99-second' },
+      }
+      index = {
+        tasks: [task, other],
+        byName: new Map([
+          [task.name, task],
+          [other.name, other],
+        ]),
+      }
       await mkdir(join(dir, 'projections'), { recursive: true })
-      await writeFile(
-        join(dir, 'projections', '12-01-demo.json'),
-        JSON.stringify({
-          version: 2,
-          task: task.fact,
-          cursor: { seq: 0, time: 1 },
-          steps: [],
-          document: {
-            nodes: [
-              {
-                id: '1.0',
-                type: 'step',
-                position: { x: 0, y: 0 },
-                data: { label: '1.0', prompt: '' },
-              },
-            ],
-            edges: [],
-            viewport: { x: 0, y: 0, zoom: 1 },
-          },
-          savedAt: new Date().toISOString(),
-        }),
-      )
+      for (const [file, fact] of [
+        ['12-01-demo.json', task.fact],
+        ['99-99-second.json', other.fact],
+      ] as const) {
+        await writeFile(
+          join(dir, 'projections', file),
+          JSON.stringify({
+            version: 2,
+            task: fact,
+            cursor: { seq: 0, time: 1 },
+            steps: [],
+            document: {
+              nodes: [
+                {
+                  id: '1.0',
+                  type: 'step',
+                  position: { x: 0, y: 0 },
+                  data: { label: '1.0', prompt: '' },
+                },
+              ],
+              edges: [],
+              viewport: { x: 0, y: 0, zoom: 1 },
+            },
+            savedAt: new Date().toISOString(),
+          }),
+        )
+      }
       const fresh = new DerivedRuns()
-      // `ensure` 抛错：恢复循环必须吞掉，列表照常返回（不 500）。
+      // 第一个任务 `ensure` 抛错：后面的任务必须照常恢复（catch 不能变成 return）。
       const boom = vi.spyOn(fresh, 'ensure').mockImplementationOnce(() => {
         throw new Error('boom')
       })
@@ -695,6 +761,7 @@ describe('graph/load', () => {
         const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
         expect(listed.ok).toBe(true)
         expect(boom).toHaveBeenCalled()
+        expect(fresh.documentOf(other.name)).toBeDefined()
       } finally {
         boom.mockRestore()
       }
