@@ -120,7 +120,7 @@ describe('合并、导出与会话记录', () => {
   it('documentWithChoice / documentChoices：按开关剔除、全开原样返回、列举工作流与卡片', () => {
     const plain = doc({ nodes: [trigger({ session: 'last' })], settings: { runState: true } })
     expect(documentChoices(plain)).toEqual([])
-    expect(documentWithChoice(plain, DEFAULT_CHOICE_KEEP)).toBe(plain)
+    expect(documentWithChoice(plain, { workflow: DEFAULT_CHOICE_KEEP })).toBe(plain)
 
     const chosen = doc({
       nodes: [
@@ -129,20 +129,25 @@ describe('合并、导出与会话记录', () => {
       ],
       settings: { runState: true, preset: 'ptc', model: MODEL, permission: 'x' },
     })
-    expect(documentWithChoice(chosen, { model: true, preset: true, permission: true })).toBe(chosen)
+    expect(
+      documentWithChoice(chosen, { workflow: { model: true, preset: true, permission: true } }),
+    ).toBe(chosen)
 
-    const kept = documentWithChoice(chosen, DEFAULT_CHOICE_KEEP)
+    const kept = documentWithChoice(chosen, { workflow: DEFAULT_CHOICE_KEEP })
     expect(kept.settings).toEqual({ runState: true, permission: 'x' })
     expect(kept.nodes.map((n) => (n.data as TriggerData).launch)).toEqual([
       { session: 'last' },
       { permission: 'read-only' },
     ])
 
-    const none = documentWithChoice(chosen, { model: false, preset: false, permission: false })
+    const none = documentWithChoice(chosen, {
+      workflow: { model: false, preset: false, permission: false },
+    })
     expect(none.settings).toEqual({ runState: true })
     expect(documentChoices(none)).toEqual([])
     expect(
-      documentWithChoice(doc({ settings: { model: MODEL } }), DEFAULT_CHOICE_KEEP).settings,
+      documentWithChoice(doc({ settings: { model: MODEL } }), { workflow: DEFAULT_CHOICE_KEEP })
+        .settings,
     ).toBeUndefined()
 
     const spots = documentChoices(

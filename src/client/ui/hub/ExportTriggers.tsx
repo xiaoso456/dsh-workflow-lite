@@ -1,35 +1,27 @@
 /**
- * dsh-workflow-lite — 导出清单里跟触发、新建会话有关的两类。
- *
- * - 「工作流设置」（{@link ChoiceCategory}）：工作流自己写的模型、Agent 预设、运行权限，连同各步骤执行者的预设、模型。
- * - 「触发器」（{@link TriggerCategory}）：缺省关闭，打开后可逐张勾选。展开卡片后各自勾选会话设置、密钥和脚本数据。
+ * dsh-workflow-lite — 导出清单里的「触发器」：缺省关闭，打开后可逐张勾选。展开卡片后各自勾选会话设置、密钥和脚本数据。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/ExportTriggers
  */
 
 import { Fragment, useState } from 'react'
 import { type PackScanResponse, type PackTrigger, packsScripts } from '../../../shared/pack.ts'
-import {
-  type ChoiceKeep,
-  type ChoiceSpot,
-  DEFAULT_CHOICE_KEEP,
-} from '../../../shared/sessionChoice.ts'
+import { type ChoiceSpot, DEFAULT_CHOICE_KEEP } from '../../../shared/sessionChoice.ts'
 import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
+import { choiceParts } from '../../model/packChoices.ts'
 import {
-  CHOICE_PARTS,
-  choicePlaces,
   packsData,
   packsSecrets,
   type TriggerPick,
   toggleTrigger,
 } from '../../model/packTriggers.ts'
-import { choiceSummary, modelText } from '../../model/sessionChoice.ts'
 import { sourceText } from '../../model/triggerText.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Presence } from '../motion/exits.tsx'
 import { ExportCategory } from './ExportCategory.tsx'
+import { ChoiceRows } from './ExportChoices.tsx'
 import hub from './hub.module.css'
 import css from './hubExport.module.css'
 import { PackRow } from './PackRow.tsx'
@@ -172,7 +164,7 @@ export function TriggerCategory(props: {
           }
         />
         <Presence show={cardOpen}>
-          <div className={css.trgKids}>
+          <div className={css.rowKids}>
             <ChoiceRows
               t={t}
               catalog={props.catalog}
@@ -233,91 +225,5 @@ export function TriggerCategory(props: {
         />
       )}
     </ExportCategory>
-  )
-}
-
-export function ChoiceCategory(props: {
-  t: T
-  catalog: HostAgentsResponse | null
-  spots: readonly ChoiceSpot[]
-  keep: ChoiceKeep
-  onKeep(keep: ChoiceKeep): void
-}): React.JSX.Element {
-  const { t, spots, keep } = props
-  const [open, setOpen] = useState(true)
-  const parts = choiceParts(spots)
-  const kept = parts.filter((part) => keep[part]).map((part) => t(`pack.choicePart.${part}`))
-  const empty = parts.length === 0
-  const stats =
-    kept.length === 0
-      ? t(empty ? 'pack.catEmpty' : 'pack.choiceStatsNone')
-      : t('pack.choiceStats').replace('{list}', kept.join('、'))
-  return (
-    <ExportCategory
-      icon="cube"
-      title={t('pack.choice')}
-      stats={stats}
-      empty={empty}
-      expanded={open}
-      onExpand={setOpen}
-      testId="wl-pack-cat-choice"
-    >
-      <ChoiceRows {...props} parts={parts} testId="wl-pack-choice" />
-    </ExportCategory>
-  )
-}
-
-function choiceParts(spots: readonly ChoiceSpot[]): (keyof ChoiceKeep)[] {
-  return CHOICE_PARTS.filter((part) => spots.some(({ choice }) => choice[part] !== undefined))
-}
-
-function ChoiceRows(props: {
-  t: T
-  catalog: HostAgentsResponse | null
-  spots: readonly ChoiceSpot[]
-  parts: readonly (keyof ChoiceKeep)[]
-  keep: ChoiceKeep
-  disabled?: boolean
-  testId: string
-  onKeep(keep: ChoiceKeep): void
-}): React.JSX.Element {
-  const { t, catalog, keep } = props
-  return (
-    <>
-      {props.parts.map((part) => {
-        const values = choicePlaces(props.spots, part).map(({ spot, choice }) => {
-          const model = choice.model
-          let text: string
-          if (model === undefined) {
-            text = choiceSummary(t, catalog, choice)
-          } else {
-            const provider = catalog?.providers.find(({ id }) => id === model.provider)
-            text = `${provider?.name ?? model.provider} · ${modelText(t, catalog, model)}`
-            if (model.effort === undefined) {
-              text += ` · ${t('session.effortOf').replace('{name}', t('session.effortDefault'))}`
-            }
-          }
-          // 步骤的执行设置跟工作流设置同一组勾选：前面写上是哪一步的。
-          if (spot.step !== undefined) text = `${spot.label ?? spot.step} · ${text}`
-          return spot.version === undefined ? text : `v${spot.version} · ${text}`
-        })
-        return (
-          <PackRow
-            key={part}
-            title={
-              <>
-                {t(`pack.choicePart.${part}`)} <span className={css.dir}>{values.join('、')}</span>
-              </>
-            }
-            tip={values.join('\n')}
-            checked={keep[part]}
-            disabled={props.disabled}
-            dim={props.disabled === true || !keep[part]}
-            testId={`${props.testId}-${part}`}
-            onCheck={(on) => props.onKeep({ ...keep, [part]: on })}
-          />
-        )
-      })}
-    </>
   )
 }

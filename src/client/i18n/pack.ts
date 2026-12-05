@@ -50,6 +50,11 @@ export const zh = {
   'pack.trg.plain': '明文进包，拿到包的人都看得到',
   'pack.plainNote': '含明文密钥',
   'pack.trg.data': '脚本数据',
+  'pack.steps.title': '步骤',
+  'pack.steps.include': '带上「{name}」的执行设置',
+  'pack.steps.attached': '附带 {n} 项',
+  'pack.steps.follow': '跟随工作流',
+  'pack.steps.choiceNote': '未勾选的跟随工作流设置。',
   'pack.catCount': '{n} 项',
   'pack.catPicked': '{n} 项 · 打包 {m} 项',
   'pack.catNone': '{n} 项 · 不打包',
@@ -173,8 +178,6 @@ export const zh = {
   'skillExport.versionsHint':
     '选择一个已保存的版本，编译为提示词后写入 Skill；此后对工作流的修改不会同步到该 Skill。',
   'skillExport.pickOne': '选一个版本',
-  'skillExport.resourcesHint':
-    '勾上的文件、文件夹放进 skill 的 assets/，skill 放进 skills/，记忆连同内容放进 memory/；没勾的文件和 skill 原样引用，用的人那边要有，没勾的记忆只带一份空的，执行时从头攒。',
   'skillExport.noTriggers':
     '触发卡片和触发脚本不会导出到 Skill，Skill 由用的人自己决定什么时候用。',
   'skillExport.building': '正在编译…',
@@ -260,6 +263,11 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.trg.plain': 'Stored as plain text; anyone with the package can read them',
   'pack.plainNote': 'Includes plain-text secrets',
   'pack.trg.data': 'Script data',
+  'pack.steps.title': 'Steps',
+  'pack.steps.include': 'Include the executor settings of “{name}”',
+  'pack.steps.attached': '{n} included',
+  'pack.steps.follow': 'Follows workflow',
+  'pack.steps.choiceNote': 'Unchecked settings follow the workflow.',
   'pack.catCount': '{n} items',
   'pack.catPicked': '{n} items · {m} packed',
   'pack.catNone': '{n} items · not packed',
@@ -388,8 +396,6 @@ export const en: Record<keyof typeof zh, string> = {
   'skillExport.versionsHint':
     'Select one saved version to compile into the skill. Later changes to the workflow are not carried over to it.',
   'skillExport.pickOne': 'Select a version',
-  'skillExport.resourcesHint':
-    'Checked files and folders go into the skill’s assets/, skills into skills/, memory (with its contents) into memory/; unchecked files and skills stay as references and must exist on the user’s side, and unchecked memory goes in empty and builds up from scratch.',
   'skillExport.noTriggers':
     'Trigger cards and scripts aren’t exported to the Skill; whoever uses it decides when to run it.',
   'skillExport.building': 'Compiling…',

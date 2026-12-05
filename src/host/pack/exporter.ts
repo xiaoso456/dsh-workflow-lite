@@ -51,6 +51,7 @@ import {
 import { memoryOf } from '../../shared/presets.ts'
 import { resourceGraph } from '../../shared/resources.ts'
 import {
+  type ChoicePicks,
   DEFAULT_CHOICE_KEEP,
   documentChoices,
   documentWithChoice,
@@ -411,10 +412,15 @@ export async function exportPack(
 
   // 资料目录 + 触发器那一块里要带的 + 要打包的文件、文件夹 → assets/
   const keep = new Set(request.triggers ?? response.triggers.map((card) => card.node))
-  const triggerChoices =
-    request.triggerChoices === undefined
-      ? undefined
-      : new Map(request.triggerChoices.map(({ node, choice }) => [node, choice]))
+  const choicePicks: ChoicePicks = {
+    workflow: request.choice ?? DEFAULT_CHOICE_KEEP,
+    ...(request.triggerChoices === undefined
+      ? {}
+      : { triggers: new Map(request.triggerChoices.map(({ node, choice }) => [node, choice])) }),
+    ...(request.stepChoices === undefined
+      ? {}
+      : { steps: new Map(request.stepChoices.map(({ step, choice }) => [step, choice])) }),
+  }
   const picked = pickTriggerFiles(triggerFiles, response.triggers, {
     keep,
     secrets: new Set(request.secrets ?? []),
@@ -526,8 +532,7 @@ export async function exportPack(
           packTriggers(document, keep),
           (workflow) => deps.repository.workflowById(workflow)?.name,
         ),
-        request.choice ?? DEFAULT_CHOICE_KEEP,
-        triggerChoices,
+        choicePicks,
       ),
       renames,
     )

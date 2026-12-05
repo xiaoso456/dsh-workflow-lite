@@ -462,6 +462,48 @@ describe('导出 → 导入（新工作流与合并）', () => {
       ],
     ])
   })
+
+  it('步骤的执行设置：逐步勾选，和工作流设置的勾选无关；没列出的步骤不带', async () => {
+    const from = await side('step-choices')
+    const model = { provider: 'deepseek', model: 'deepseek-v4', effort: 'high' }
+    const base = graph([])
+    const document: WorkflowDocument = {
+      ...base,
+      settings: { preset: 'ptc', model },
+      nodes: [
+        {
+          id: 'write',
+          type: NODE_TYPE,
+          position: { x: 0, y: 0 },
+          data: { prompt: '写', preset: 'writer', model },
+        },
+        {
+          id: 'check',
+          type: NODE_TYPE,
+          position: { x: 0, y: 300 },
+          data: { prompt: '查', preset: 'reviewer' },
+        },
+        ...base.nodes.slice(1),
+      ],
+    }
+    await makeWorkflow(from.repository, 'review', [document])
+    const exp = expectOk(
+      await exportPack(from.deps, {
+        name: 'review',
+        versions: [1],
+        pack: [],
+        choice: { model: false, preset: false, permission: true },
+        stepChoices: [{ step: 'write', choice: { model: true, preset: false, permission: false } }],
+      }),
+    )
+    const tok = await upload(from.dataDir, await download(from.dataDir, exp.token))
+    expectOk(await applyPack(from.deps, { token: tok, mode: 'new', name: 'steps' }))
+    const back = expectOk(await from.repository.readVersion('steps', 1)).document
+    const step = (id: string) => back.nodes.find((node) => node.id === id)?.data
+    expect(back.settings).toBeUndefined()
+    expect(step('write')).toEqual({ prompt: '写', model })
+    expect(step('check')).toEqual({ prompt: '查' })
+  })
 })
 
 describe('触发卡片导出与导入校验', () => {

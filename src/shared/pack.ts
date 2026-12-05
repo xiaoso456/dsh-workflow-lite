@@ -396,10 +396,12 @@ export function packsScripts(triggers: readonly PackTrigger[], keep: ReadonlySet
 export interface PackExportRequest extends PackScanRequest {
   /** 要打包的项（`PackScanItem.key`）。 */
   pack: string[]
-  /** 工作流设置带哪些会话设置。旧请求没给 triggerChoices 时也用于所有触发卡片。 */
+  /** 工作流设置带哪些会话设置。旧请求没给 triggerChoices / stepChoices 时也用于所有触发卡片 / 步骤。 */
   choice?: ChoiceKeep
   /** 各卡片单独勾选的会话设置。列表中未指定的卡片沿用缺省勾选。 */
   triggerChoices?: { node: string; choice: ChoiceKeep }[]
+  /** 各步骤单独勾选的执行设置（只看模型、预设）。列表中未指定的步骤沿用缺省勾选。 */
+  stepChoices?: { step: string; choice: ChoiceKeep }[]
   /** 留下的触发卡片（id）；不给 = 全留。没留的从包里各版本去掉。 */
   triggers?: string[]
   /** 带上密钥（`secrets/`）的卡片。 */
