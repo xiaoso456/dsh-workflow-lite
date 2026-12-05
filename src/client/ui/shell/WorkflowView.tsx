@@ -568,9 +568,11 @@ function Shell(props: {
                             desktop={props.desktop}
                             from={modeSwitch.showFrom}
                             exiting={modeSwitch.show.exiting}
+                            enterRef={modeSwitch.showEnter}
                             frozen={modeSwitch.showFrozen}
                             initialSize={modeSwitch.containerSize}
                             onReady={modeSwitch.onShowReady}
+                            onEntered={modeSwitch.onShowEntered}
                             onExit={() => setCanvasMode('edit')}
                             fitRef={showFit}
                             onLegend={modeSwitch.setShowLegend}

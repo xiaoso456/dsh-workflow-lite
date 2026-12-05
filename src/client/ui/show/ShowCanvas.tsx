@@ -84,7 +84,7 @@ import { type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
 import { useLeaving } from './useLeaving.ts'
-import { useLineStages } from './useLineStages.ts'
+import { ENTER_DONE_MS, useLineStages } from './useLineStages.ts'
 import { SHRINK_MS } from './useSeatMotion.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
@@ -158,10 +158,20 @@ export interface ShowCanvasProps {
   onSettled?: (() => void) | undefined
   /** 正在切回编辑模式（保留给飞回动画读取位置，不占主 `wl-show` 标识与缩放条）。 */
   exiting?: boolean | undefined
+  /**
+   * 复用仍在 DOM 里的展示画布（从编辑中途切回展示）时，交给外面的连线重长句柄：
+   * 传入本次展示卡片滑入的时长，线先收住并在卡片快到位时重新长出，长完再报 `onEntered`。
+   */
+  enterRef?: MutableRefObject<((flyMs: number) => void) | null> | undefined
   /** 外层容器尺寸（编辑切过来时直接给出，首帧就能算折行布局和初始视口）。 */
   initialSize?: { width: number; height: number } | null | undefined
   /** 首次摆好并准备露面时回调（通知模式切换控制器揭开旧编辑画布）。 */
   onReady?: (() => void) | undefined
+  /**
+   * 进场放完时回调：首次露面后（从编辑切过来时卡片滑入、连线长出；没有进场就紧跟在 `onReady` 之后），
+   * 和每次藏过又露出来、线重新长完之后（模式切换控制器据此卸掉藏着的旧编辑画布）。
+   */
+  onEntered?: (() => void) | undefined
   /** 当前仅作切走时的退场旧层：冻结让边，避免新模式开侧栏时触发重排与 400 卡重算。 */
   frozen?: boolean | undefined
 }
@@ -249,7 +259,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
   const [skill, setSkill] = useState<string | null>(null)
   const [live, setLive] = useState<string | null>(null)
   /** 换布局时线的先后（先收、卡片滑、再长出来）。 */
-  const { fx: lineFx, begin: beginLines } = useLineStages()
+  const { fx: lineFx, begin: beginLines, regrow: regrowLines } = useLineStages()
   /** 程序在挪视口（走到下一步、看全图）：这时的移动不收短卡。 */
   const steering = useRef(false)
   /** 这一次拖、缩放开始时的视口：挪得很少（手抖）不算动。 */
@@ -306,11 +316,17 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
   const [ready, setReady] = useState(false)
   const readyRef = useRef(ready)
   readyRef.current = ready
+  /** 从编辑切过来的进场（线的先后）从什么时候开始；没有进场是 `null`。 */
+  const enterStart = useRef<number | null>(null)
+  const startEnter = useCallback((): number => {
+    enterStart.current = performance.now()
+    return beginLines(null, [])
+  }, [beginLines])
   // 只在换图时摆一次（依赖只写 loadKey）。
   useEffect(() => {
     if (mountFit !== null && mountFit.key === props.loadKey && !mountAppliedRef.current) {
       mountAppliedRef.current = true
-      if (from.current !== null && !REDUCED) beginLines(null, [])
+      if (from.current !== null && !REDUCED) startEnter()
       from.current = null
       setReady(true)
       reportReadiness(true, mountFit.viewport.zoom)
@@ -341,7 +357,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
       }
       const was = from.current
       if (next !== null && currentLayout !== null && was !== null && !REDUCED) {
-        const delay = beginLines(null, [])
+        const delay = startEnter()
         setGlide({
           phase: 'a',
           delay,
@@ -367,14 +383,18 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
       alive = false
       cancelAnimationFrame(frame)
     }
-  }, [props.loadKey, canvasSession, reportReadiness, flow, beginLines, mountFit])
+  }, [props.loadKey, canvasSession, reportReadiness, flow, startEnter, mountFit])
   // 告诉缩放条这份画布摆好了没有（换图时头几帧还停在缺省视口，这时不跟着走）。
   useLayoutEffect(() => {
     reportReadiness(ready, flow.getViewport().zoom)
   }, [ready, flow, reportReadiness])
   const onReadyRef = useRef(props.onReady)
   onReadyRef.current = props.onReady
+  const onEnteredRef = useRef(props.onEntered)
+  onEnteredRef.current = props.onEntered
   const notifiedReady = useRef(false)
+  const enteredTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(enteredTimer.current), [])
   const portalReady = useOptionsStore((state) => state.domNode !== null)
   useLayoutEffect(() => {
     if (!ready || !portalReady) return
@@ -382,8 +402,31 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
     if (!notifiedReady.current) {
       notifiedReady.current = true
       onReadyRef.current?.()
+      const start = enterStart.current
+      const left = start === null ? 0 : Math.max(0, start + ENTER_DONE_MS - performance.now())
+      enteredTimer.current = window.setTimeout(() => onEnteredRef.current?.(), left)
     }
   }, [ready, portalReady, canvasSession])
+
+  // 复用仍在 DOM 里的展示画布（编辑中途切回展示）：卡片由外部从编辑实时位置滑入，
+  // 这里的线、小牌子先收住，等卡片快到位再按本次飞行时长重新长出，长完再报一次 `onEntered`。
+  const triggerEnter = useCallback(
+    (flyMs: number): void => {
+      window.clearTimeout(enteredTimer.current)
+      const left = REDUCED ? 0 : regrowLines(flyMs)
+      enteredTimer.current = window.setTimeout(() => onEnteredRef.current?.(), left)
+    },
+    [regrowLines],
+  )
+  const enterRef = props.enterRef
+  if (enterRef !== undefined) enterRef.current = triggerEnter
+  useEffect(() => {
+    if (enterRef === undefined) return
+    enterRef.current = triggerEnter
+    return () => {
+      if (enterRef.current === triggerEnter) enterRef.current = null
+    }
+  }, [enterRef, triggerEnter])
 
   // 换了显示的类型、开关了说明：整张图的范围变了，重新看全图（新出来的触发、看板不会落在视图外面）。
   // 视口当场换成新的，两份布局里都有的卡片按 `@keyframes showGlideA/B` 从旧的屏幕位置直接滑到新位置。
