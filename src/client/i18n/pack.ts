@@ -60,7 +60,7 @@ export const zh = {
   'pack.state.memoryMissing': '记忆库里没有这一条，导不出内容',
   'pack.state.tooLarge': '太大或文件太多',
   'pack.state.builtin': '内置 skill，没有目录',
-  'pack.state.relative': '相对工作区，原样保留',
+  'pack.state.relative': '放在工作区里，不随包带走；换个工作区执行时按同一路径找',
   'pack.state.host': '配在 DSH 里的 MCP 服务，不随包带走',
   'pack.files': '{n} 个文件',
   'pack.skipped': '跳过 {n} 项（.git、node_modules、链接）',
@@ -271,7 +271,8 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.state.memoryMissing': 'Not in the memory library; nothing to export',
   'pack.state.tooLarge': 'Too large or too many files',
   'pack.state.builtin': 'Built-in skill, no folder',
-  'pack.state.relative': 'Relative to workspace, kept',
+  'pack.state.relative':
+    'Lives in the workspace and is not packed; when run elsewhere, read from the same path there',
   'pack.state.host': 'MCP server configured in DSH; not packed',
   'pack.files': '{n} files',
   'pack.skipped': 'Skipped {n} (.git, node_modules, links)',
