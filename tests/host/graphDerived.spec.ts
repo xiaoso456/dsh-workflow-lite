@@ -892,6 +892,78 @@ describe('graph/load', () => {
     }
   })
 
+  it('旧投影恢复：已完成任务按 phase 把投影的 steps 全标 done（不再是「未开始」）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-finish-'))
+    try {
+      const base = followTask()
+      const task: FollowTask = {
+        ...base,
+        fact: { ...base.fact, status: 'completed', phase: 'finish' },
+      }
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 旧投影：没有 version、steps 没有 at（历史数据仍完整，只是推不了甘特时间）。
+      const steps = [
+        { id: '1.1', title: '需求' },
+        { id: '2.1', title: '实施' },
+        { id: '3.4', title: '收尾' },
+      ]
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps,
+          document: deriveDocument({ task: task.fact, steps }),
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 'viewer' })
+      const state = fresh.view(derivedId(task.name))?.state
+      // 旧投影不再全 pending：已完成任务的步骤都是 done（用户看到「完成 3/3」）。
+      expect(state?.nodes['1.1']?.status).toBe('done')
+      expect(state?.nodes['2.1']?.status).toBe('done')
+      expect(state?.nodes['3.4']?.status).toBe('done')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('旧投影恢复：进行中任务按 phase 推状态（之前的 done、当前的 running）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-progress-'))
+    try {
+      const task = followTask()
+      const steps = [
+        { id: '1.1', title: '需求' },
+        { id: '2.1', title: '实施' },
+        { id: '2.2', title: '审查' },
+      ]
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps,
+          document: deriveDocument({ task: task.fact, steps }),
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 'viewer' })
+      const state = fresh.view(derivedId(task.name))?.state
+      // 传 `inferred: false`：执行阶段的第一步 running，之前的 done（不是全部 done）。
+      expect(state?.nodes['1.1']?.status).toBe('done')
+      expect(state?.nodes['2.1']?.status).toBe('running')
+      expect(state?.nodes['2.2']?.status).toBe('pending')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('run/list 恢复归档任务的旧命名投影（basename，R6）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-legacy-'))
     try {

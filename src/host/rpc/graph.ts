@@ -149,7 +149,7 @@ export async function dispatchGraph(
         const task = follow.byName.get(name)
         if (task === undefined) return fail('not_found', `图 ${name} 不存在`)
         // 打开图优先用**实例 document**（`ensure` 最新算好的图，内存），其次投影缓存（秒开）。
-        // 投影的 `document` 与格式版本无关：版本不符时 `steps` 被清空（要重算），图本身仍完整。
+        // 投影的 `document` 与格式版本无关：版本不符（`stale`）时图本身仍完整，可直接显示。
         // 都没有（从没被跟随过的任务）→ 现场读**打开会话**生成。
         // **不写投影**：投影只由 owner 的 `ensure` 写（带 `session`，重算时用得上）。viewer 写投影
         // 会覆盖 owner 的历史记录——跨会话打开归档任务时，打开会话里可能根本没有这个任务的事件

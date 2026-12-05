@@ -398,8 +398,8 @@ export async function dispatchRun(
 }
 
 /**
- * 按投影把派生实例建回来（`run/list` 用）：**只用投影的 document 建实例**——不读会话、不重算、
- * 不写投影、不认领会话。
+ * 按投影把派生实例建回来（`run/list` 用）：**用投影的 document 建实例、用投影的 `steps` 推状态**——
+ * 不读会话、不重算、不写投影、不认领会话。
  *
  * - 不读会话：旧投影（无 `version`）按「打开列表的会话」重算会把图算错（少/多步骤），也慢（R1/R4）。
  * - 不认领：`owner: true` 的 `claimSession` 会让「暂停」停掉打开列表的用户会话（R2）。
@@ -450,9 +450,11 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
         // 新投影记了 owner，暂停该停它——标成 restored 会把暂停目标丢掉（R12）。
         ...(projection.session === undefined ? { restored: true as const } : {}),
       })
-      // 有步骤（新投影）就按它推状态与时间；旧投影的 `steps` 是空的，只保留图。
+      // 有步骤就按它推状态。恢复传 `inferred: false`：按任务 `phase` 推（进行中的任务有
+      // `running`，`finish` 走 followPatch 第一分支全 `done`），不把全部步骤标 done。旧投影的
+      // `steps` 仍可用，只缺 `at`（时间由 `apply` 回退 `now` 补）。
       if (projection.steps.length > 0) {
-        const patch = followPatch({ steps: projection.steps }, task.fact, null, true)
+        const patch = followPatch({ steps: projection.steps }, task.fact, null, false)
         if (patch !== null) deps.derived.apply(task.name, patch)
       }
     } catch {

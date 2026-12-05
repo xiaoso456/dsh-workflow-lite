@@ -123,15 +123,16 @@ describe('projections', () => {
     expect(read?.cursor).toEqual(value.cursor)
   })
 
-  it('旧格式投影（没有 version 字段）：document 仍可用，steps 清空（要重算）', async () => {
+  it('旧格式投影（没有 version 字段）：document 与 steps 都保留，标 stale（时间要重算）', async () => {
     const value = projection()
     await mkdir(join(dataDir, 'projections'), { recursive: true })
     await writeFile(projectionPath(dataDir, value.task.taskRef), JSON.stringify(value), 'utf8')
     const read = await readProjection(dataDir, value.task.taskRef)
-    // 整份作废会让跨会话打开归档任务退回 phase 单步（R1-1）：图仍用旧 document，只清 steps。
+    // 整份作废会让跨会话打开归档任务退回 phase 单步（R1-1）：图与 steps 都仍可用，只是缺 `at`。
     expect(read).not.toBeNull()
     expect(read?.document).toEqual(value.document)
-    expect(read?.steps).toEqual([])
+    expect(read?.steps).toEqual(value.steps)
+    expect(read?.stale).toBe(true)
   })
 
   it('listProjectionSlugs：列出有投影的任务 slug（没有目录回空集）', async () => {
@@ -152,11 +153,15 @@ describe('projections', () => {
     expect(read?.document).toEqual(value.document)
   })
 
-  it('ensureDerived 对旧投影重算：steps 带 at，并把新投影写回（需求 2）', async () => {
+  it('ensureDerived 对 stale 投影仍重算：steps 带 at，并把新投影写回（需求 2）', async () => {
     const value = projection()
     // 旧格式：没有 version，steps 也没有 at（甘特条改动前写的）。
     await mkdir(join(dataDir, 'projections'), { recursive: true })
     await writeFile(projectionPath(dataDir, value.task.taskRef), JSON.stringify(value), 'utf8')
+    // 读出带 `stale` 标记、但 steps 仍保留——`ensureDerived` 据此走重算（而不是当没有投影）。
+    const stale = await readProjection(dataDir, value.task.taskRef)
+    expect(stale?.stale).toBe(true)
+    expect(stale?.steps).toEqual(value.steps)
     // 会话游标与旧投影一致：没有版本校验时会被 fast path 直接复用（历史任务甘特条零宽）。
     const deps = makeDeps(async () => [
       {

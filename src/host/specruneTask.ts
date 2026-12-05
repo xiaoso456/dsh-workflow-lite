@@ -216,10 +216,11 @@ export async function ensureDerived(
     deps.dataDir === undefined ? null : await readProjection(deps.dataDir(), task.taskRef)
   let cachedSteps: ShownStep[] | null = null
   let cachedDocument: WorkflowDocument | null = null
-  // 版本不符的旧投影：`document` 还能用（图是完整的），`steps` 被清空——要重算。
-  // 重算必须用**写这份投影的那个会话**（`projection.session`），不能用「打开图的那个会话」：
-  // 跨会话打开归档任务会把别的任务的步骤串进来（R1-1）。
-  const outdated = projection !== null && projection.steps.length === 0
+  // 版本不符的旧投影（`stale`）：`document` 与 `steps` 仍可用（图与步骤集合是完整的），
+  // 只是 `steps` 缺 `at`、时间要重算。重算必须用**写这份投影的那个会话**
+  // （`projection.session`），不能用「打开图的那个会话」：跨会话打开归档任务会把别的任务的
+  // 步骤串进来（R1-1）。
+  const outdated = projection?.stale === true
   const source = outdated ? (projection.session ?? session) : session
   if (projection !== null && !outdated) {
     const cursor = await readSessionCursor(query, source, task.taskDir, ENSURE_CACHE_MS)

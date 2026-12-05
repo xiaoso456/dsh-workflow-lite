@@ -26,14 +26,14 @@ export interface ProjectionCursor {
 
 /**
  * 投影格式版本：**2** 起 `steps` 带 `at`（事件时间，甘特条据此给真实区间）。
- * 版本不符（含旧文件没有 `version` 字段）按「没有投影」重算——旧投影的 `steps` 缺 `at`，
- * 复用它会让历史任务甘特条零宽。
+ * 版本不符（含旧文件没有 `version` 字段）仍返回投影、标 `stale`——旧投影的 `steps` 缺 `at`，
+ * 时间要重算，但 `steps` 本身是完整的（恢复实例要靠它推状态）。
  */
 export const PROJECTION_VERSION = 2
 
 /** 一份派生图投影：版本 + 任务事实 + 游标 + 触发步骤 + 画好的图。 */
 export interface DerivedProjection {
-  /** 格式版本，恒为 {@link PROJECTION_VERSION}（写盘时由 `saveProjection` 补）。 */
+  /** 格式版本：写盘时由 `saveProjection` 补 {@link PROJECTION_VERSION}；读回的旧投影可能是旧值。 */
   version: number
   task: TaskFact
   cursor: ProjectionCursor
@@ -46,6 +46,11 @@ export interface DerivedProjection {
   session?: string
   /** 写入时刻（ISO 8601）。 */
   savedAt: string
+  /**
+   * 旧格式投影（`version !== PROJECTION_VERSION`，含没有 `version` 字段）：`steps` 缺 `at`，
+   * 时间要重算；`steps` 本身仍可用（步骤集合是完整的，恢复实例靠它推状态）。
+   */
+  stale?: true
 }
 
 /**
@@ -85,7 +90,8 @@ export function projectionPath(dataDir: string, taskRef: string): string {
 }
 
 /**
- * 读一份投影；没有 / 读不出 / 形状不对 / 版本不符都回 `null`（调用方按「没有投影」回退）。
+ * 读一份投影；没有 / 读不出 / 形状不对都回 `null`（调用方按「没有投影」回退）。
+ * 版本不符回带 `stale` 标记的投影：图与 `steps` 都仍可用，只是时间要重算。
  * 只校验最小的形状（版本 + document + cursor），字段细节由画布自己容错。
  */
 async function readProjectionAt(dataDir: string, slug: string): Promise<DerivedProjection | null> {
@@ -99,11 +105,11 @@ async function readProjectionAt(dataDir: string, slug: string): Promise<DerivedP
     if (typeof parsed.cursor !== 'object' || parsed.cursor === null) return null
     if (typeof parsed.cursor.seq !== 'number' || typeof parsed.cursor.time !== 'number') return null
     if (!Array.isArray(parsed.steps)) return null
-    // 版本不符（含旧文件没有 `version`）：**document 仍可用于显示**（图是完整的），但 `steps`
-    // 缺 `at`、不能给甘特条用——清空它，让调用方按「要重算」处理（R1-1：不能整份作废，
-    // 否则跨会话打开归档任务会退回 phase 单步、甚至串进别的任务的步骤）。
+    // 版本不符（含旧文件没有 `version`）：**document 与 `steps` 仍可用**（图与步骤集合是完整的，
+    // 恢复实例靠 `steps` 推状态），只是 `steps` 缺 `at`、给不了甘特条真实区间——标 `stale` 让
+    // 调用方重算时间（R1-1：不能整份作废，否则跨会话打开归档任务会退回 phase 单步）。
     if (parsed.version !== PROJECTION_VERSION) {
-      return { ...(parsed as DerivedProjection), steps: [] }
+      return { ...(parsed as DerivedProjection), stale: true }
     }
     return parsed as DerivedProjection
   } catch {
