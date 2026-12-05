@@ -823,6 +823,25 @@ describe('readTriggeredSteps', () => {
       expect(readSession).toHaveBeenCalledTimes(2)
     })
 
+    it('同一会话两个不同 taskDir：会话只读一次（事件缓存按 sessionId，需求 1）', async () => {
+      // 会话里先后建了两个任务：同一次读到的 events 要能按各自的 taskDir 算出各自的边界。
+      const readSession = vi.fn(async () => [
+        call('specrune task create "任务 A" --slug 12-01-demo', 'bash', 1000),
+        call('specrune context --mode phase --step 1.1', 'bash', 2000),
+        call('specrune task create "任务 B" --slug 12-02-second', 'bash', 3000),
+        call('specrune context --mode phase --step 2.1', 'bash', 4000),
+      ])
+      const query: SessionQueryLike = { readSession }
+      const taskA = '/repo/.specrune/tasks/12-01-demo'
+      const taskB = '/repo/.specrune/tasks/12-02-second'
+      const stepsA = await readTriggeredSteps(query, 'session-a', taskA, { skipChildren: true })
+      const stepsB = await readTriggeredSteps(query, 'session-a', taskB, { skipChildren: true })
+      expect(brief(stepsA)).toEqual([...sig('1.0'), ...main('1.1')])
+      expect(brief(stepsB)).toEqual([...sig('1.0'), ...main('2.1')])
+      // 18 个任务恢复时都读同一个会话：以前 key 是 `sessionId|taskDir`，会读 18 次几十 MB。
+      expect(readSession).toHaveBeenCalledTimes(1)
+    })
+
     it('没有 time 的事件证明不了归属：不并入', async () => {
       const query = traced(
         {

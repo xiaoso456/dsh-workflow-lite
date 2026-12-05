@@ -29,6 +29,7 @@ import type { RunEnds } from '../../src/host/triggers/runEnd.ts'
 import type { TriggerRun } from '../../src/host/triggers/runRecords.ts'
 import type { SessionPort } from '../../src/host/triggers/sessions.ts'
 import type { TriggerStore } from '../../src/host/triggers/store.ts'
+import { clearSessionCache } from '../../src/host/workflowSteps.ts'
 import { runCursor } from '../../src/shared/runCursor.ts'
 import { takenEdges } from '../../src/shared/runState.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
@@ -115,6 +116,9 @@ const makeDeps = (
 
 beforeEach(async () => {
   resetRestoreThrottle()
+  // 恢复旧投影会读会话（补时间）：会话事件缓存的 key 只有 sessionId，跨用例必须清掉，
+  // 否则上一个用例的事件会串到下一个用例的同名会话。
+  clearSessionCache()
   dataDir = await mkdtemp(join(tmpdir(), 'wl-graph-data-'))
   taskDir = await mkdtemp(join(tmpdir(), 'wl-graph-task-'))
   await mkdir(join(taskDir, 'nested'), { recursive: true })
@@ -959,6 +963,110 @@ describe('graph/load', () => {
       expect(state?.nodes['1.1']?.status).toBe('done')
       expect(state?.nodes['2.1']?.status).toBe('running')
       expect(state?.nodes['2.2']?.status).toBe('pending')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('旧投影恢复用当前会话的事件补时间：甘特条有真实跨度（不再是耗时 0 秒）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-times-'))
+    try {
+      const base = followTask()
+      // 历史实例：任务已完成（全部步骤 done，每步一段区间）。
+      const task: FollowTask = {
+        ...base,
+        fact: { ...base.fact, status: 'completed', phase: 'finish' },
+      }
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 旧投影：没有 version（`readProjection` 标 `stale`），steps 只有 id / title、**没有 at**。
+      const steps = [
+        { id: '1.1', title: '需求' },
+        { id: '2.1', title: '实施' },
+        { id: '2.2', title: '审查' },
+      ]
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps,
+          document: deriveDocument({ task: task.fact, steps }),
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      // 会话里这些步骤都跑过（带事件时间）：恢复时按 id 把 `at` 贴回投影的 steps。
+      // 时间用「现在」附近的真实 epoch：甘特横轴拿实例的 createdAt 兜底，1970 的假时间会算反。
+      const at = Date.now() - 3_600_000
+      const callAt = (command: string, time: number): unknown => ({
+        type: 'tool/call',
+        time,
+        data: { name: 'bash', arguments: JSON.stringify({ command }) },
+      })
+      const events = [
+        callAt(`specrune task create "${task.name}" --slug 12-01-demo`, at - 1000),
+        callAt('specrune context --mode phase --step 1.1', at),
+        callAt('specrune context --mode phase --step 2.1', at + 600_000),
+        callAt('specrune context --mode phase --step 2.2', at + 1_200_000),
+      ]
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({
+        dataDir: () => dir,
+        sessionQuery: () => ({ readSession: async () => events }),
+      })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      const view = fresh.view(derivedId(task.name))
+      if (view === undefined || view.state === null) throw new Error('实例没恢复')
+      // 「耗时 0 秒」的根因是每步 startedAt === finishedAt：补上事件时间后总跨度 > 0。
+      const spans = runSpans(view.state, view.summary.createdAt, Date.now())
+      expect(spans.end - spans.start).toBeGreaterThan(0)
+      // 每段都有宽度：首步没有上一步（`from` 回退到自己的 `at`），其余段按事件时间撑开。
+      const all = [...spans.steps.values()].flat()
+      expect(all.filter((span) => span.from !== span.to)).toHaveLength(all.length - 1)
+      // 2.1 的段真的用它的事件时间，不是回退的 now。
+      expect(spans.steps.get('2.1')).toEqual([
+        { from: at, to: at + 600_000, status: 'done', round: 1 },
+      ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('旧投影恢复时会话里认不出任务：仍按投影的步骤建实例，不抛错', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-unknown-'))
+    try {
+      const task = followTask()
+      const steps = [
+        { id: '1.1', title: '需求' },
+        { id: '2.1', title: '实施' },
+        { id: '2.2', title: '审查' },
+      ]
+      const document = deriveDocument({ task: task.fact, steps })
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps,
+          document,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({
+        dataDir: () => dir,
+        // 会话里没有这个任务的任何事件（换了会话跑 / 事件已被清理）：认不出 → 用原 steps。
+        sessionQuery: () => ({ readSession: async () => [] }),
+      })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      // 图仍是投影的图（步骤集合不因「重算」多出或变少），时间回退 now、不抛错。
+      expect(fresh.documentOf(task.name)?.nodes.map((node) => node.id)).toEqual(
+        document.nodes.map((node) => node.id),
+      )
+      expect(Object.keys(fresh.view(derivedId(task.name))?.state?.nodes ?? {})).toHaveLength(3)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

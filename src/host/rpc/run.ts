@@ -25,6 +25,7 @@ import type { RunFileTarget } from '../runs/files.ts'
 import type { GraphEdit } from '../runs/runEdits.ts'
 import { storageAction } from '../runs/storage.ts'
 import { ensureDerived, followPatch } from '../specruneTask.ts'
+import { readTriggeredSteps } from '../workflowSteps.ts'
 import {
   asRecord,
   fail,
@@ -399,9 +400,10 @@ export async function dispatchRun(
 
 /**
  * 按投影把派生实例建回来（`run/list` 用）：**用投影的 document 建实例、用投影的 `steps` 推状态**——
- * 不读会话、不重算、不写投影、不认领会话。
+ * 不重算图、不写投影、不认领会话。
  *
- * - 不读会话：旧投影（无 `version`）按「打开列表的会话」重算会把图算错（少/多步骤），也慢（R1/R4）。
+ * - 步骤集合不重算：旧投影（无 `version`）按「打开列表的会话」重算会把图算错（少/多步骤），也慢
+ *   （R1/R4）。旧投影缺的是**时间**，只按 id 从当前会话的事件里贴 `at`（`stale` 才读会话）。
  * - 不认领：`owner: true` 的 `claimSession` 会让「暂停」停掉打开列表的用户会话（R2）。
  * - 新旧文件名都试：归档任务的旧投影用 basename 命名，只按新 slug 匹配会全部跳过（R6）。
  */
@@ -451,10 +453,34 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
         ...(projection.session === undefined ? { restored: true as const } : {}),
       })
       // 有步骤就按它推状态。恢复传 `inferred: false`：按任务 `phase` 推（进行中的任务有
-      // `running`，`finish` 走 followPatch 第一分支全 `done`），不把全部步骤标 done。旧投影的
-      // `steps` 仍可用，只缺 `at`（时间由 `apply` 回退 `now` 补）。
-      if (projection.steps.length > 0) {
-        const patch = followPatch({ steps: projection.steps }, task.fact, null, false)
+      // `running`，`finish` 走 followPatch 第一分支全 `done`），不把全部步骤标 done。
+      //
+      // 旧投影（`stale`）的 `steps` 只有 id / via、**缺 `at`**：不补时间，`followPatch` 的 `timesOf`
+      // 拿不到时间、`apply` 回退 `now`，恢复实例就变成 `startedAt === finishedAt`（甘特条零宽、
+      // 耗时 0 秒）。时间就在**当前会话**的事件里：按 id 把 `at` 贴回投影的 steps。
+      // **步骤集合仍用投影的**——重算里多出来的 id 忽略、投影里有而会话里没有的保持无时间；
+      // 认不出这个任务（`triggered` 为空）→ 用原 steps（行为与改动前一致，时间回退 `now`）。
+      // 缓缓存摊平成本：同一会话的多个任务只读一次（`workflowSteps` 的 sessionId 级缓存）。
+      // 不写投影：补的时间只进内存实例（owner-only 写入约束不变）。
+      let steps = projection.steps
+      if (projection.stale === true && steps.length > 0) {
+        const triggered = await readTriggeredSteps(
+          deps.sessionQuery?.(),
+          session,
+          task.fact.taskDir,
+          // 只看主会话：恢复不为几十个子代理会话再读一遍（时间只需主会话的 `--step` / 命令）。
+          { skipChildren: true },
+        )
+        if (triggered.length > 0) {
+          const atById = new Map(triggered.map((step) => [step.id, step.at]))
+          steps = steps.map((step) => {
+            const at = atById.get(step.id)
+            return at === undefined ? step : { ...step, at }
+          })
+        }
+      }
+      if (steps.length > 0) {
+        const patch = followPatch({ steps }, task.fact, null, false)
         if (patch !== null) deps.derived.apply(task.name, patch)
       }
     } catch {

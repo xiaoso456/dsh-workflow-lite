@@ -333,17 +333,25 @@ interface SessionLog {
   cwd?: string
 }
 
-/** 会话日志缓存（全局按 sessionId|taskDir）：`readSession` 在 DSH 里读 5500 事件要几秒，
+/** 会话日志缓存（按 sessionId|taskDir）：`readSession` 在 DSH 里读 5500 事件要几秒，
  * 打开图 / 列表轮询都复用同一份（2026-12-03 载入 8.5s 的根因）。 */
 let logCache = new Map<string, { at: number; log: SessionLog | null }>()
+
+/**
+ * 会话事件缓存（**只按 sessionId**）：读会话 + 解析事件只做一次，任务边界（`taskBoundary`）
+ * 每次按 `taskDir` 纯内存重算。同一会话里的 N 个任务（列表恢复 / 历史实例）不再读 N 次
+ * 几十 MB 的会话。`events: null` = 读不出（不是空数组，{@link readSessionLog} 据此回 `null`）。
+ */
+let eventsCache = new Map<string, { at: number; events: readonly unknown[] | null; cwd?: string }>()
 const LOG_CACHE_TTL_MS = 300_000
 
 /** `traceSession` 缓存（同 TTL）：298 个任务 × 43 个 descendants 不重复建对象。 */
 let traceCache = new Map<string, { at: number; trace: unknown }>()
 
-/** 清会话日志 / 血缘缓存（测试用；生产靠 TTL）。 */
+/** 清会话事件 / 日志 / 血缘缓存（测试用；生产靠 TTL）。 */
 export function clearSessionCache(): void {
   logCache = new Map()
+  eventsCache = new Map()
   traceCache = new Map()
 }
 
@@ -355,7 +363,37 @@ async function traceSessionCached(query: SessionQueryLike, sessionId: string): P
   return trace
 }
 
-/** 读一个会话的事件与边界；读不到（服务不在、会话不在、格式变了）回 `null`。 */
+/**
+ * 读一个会话的事件与 cwd（按 sessionId 缓存，TTL 同 `maxAgeMs`）。读不出 / 格式不对回
+ * `events: null`——**不是空数组**：调用方据此区分「会话不在」与「会话里没有事件」。
+ */
+async function readSessionEvents(
+  query: SessionQueryLike,
+  sessionId: string,
+  maxAgeMs: number,
+): Promise<{ at: number; events: readonly unknown[] | null; cwd?: string }> {
+  const cached = eventsCache.get(sessionId)
+  if (cached !== undefined && Date.now() - cached.at < maxAgeMs) return cached
+  try {
+    const log = await query.readSession(sessionId)
+    const events = sessionEvents(log)
+    const cwd = sessionCwd(log)
+    const entry = { at: Date.now(), events, ...(cwd === undefined ? {} : { cwd }) }
+    eventsCache.set(sessionId, entry)
+    return entry
+  } catch {
+    const entry = { at: Date.now(), events: null }
+    eventsCache.set(sessionId, entry)
+    return entry
+  }
+}
+
+/**
+ * 读一个会话的事件与边界；读不到（服务不在、会话不在、格式变了）回 `null`。
+ *
+ * 事件本身按 sessionId 缓存（同一会话的多个任务只读一次），每次只按 `taskDir` 重算 boundary
+ * （纯内存遍历，不读盘）。
+ */
 async function readSessionLog(
   query: SessionQueryLike,
   sessionId: string,
@@ -365,23 +403,18 @@ async function readSessionLog(
   const key = `${sessionId}|${taskDir ?? ''}`
   const cached = logCache.get(key)
   if (cached !== undefined && Date.now() - cached.at < maxAgeMs) return cached.log
-  try {
-    const log = await query.readSession(sessionId)
-    const events = sessionEvents(log)
-    const result =
-      events === null
-        ? null
-        : {
-            events,
-            boundary: taskBoundary(events, taskDir),
-            ...(sessionCwd(log) === undefined ? {} : { cwd: sessionCwd(log) }),
-          }
-    logCache.set(key, { at: Date.now(), log: result })
-    return result
-  } catch {
+  const events = await readSessionEvents(query, sessionId, maxAgeMs)
+  if (events.events === null) {
     logCache.set(key, { at: Date.now(), log: null })
     return null
   }
+  const result: SessionLog = {
+    events: events.events,
+    boundary: taskBoundary(events.events, taskDir),
+    ...(events.cwd === undefined ? {} : { cwd: events.cwd }),
+  }
+  logCache.set(key, { at: Date.now(), log: result })
+  return result
 }
 
 /** `SessionLogSnapshot.session.cwd`（会话工作区）：解析相对路径用；没有回 `undefined`。 */
