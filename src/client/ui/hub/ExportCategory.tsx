@@ -30,7 +30,7 @@ export function ExportCategory(props: {
   const open = props.expanded && !props.empty
   const lit = props.switch === undefined ? !props.empty : props.switch.on
   return (
-    <section className={pack.section} data-testid={props.testId}>
+    <section className={css.category} data-testid={props.testId}>
       <div className={css.catHead}>
         <button
           type="button"

@@ -14,6 +14,13 @@
  * 钉在滚动框顶上：滚到哪一类，那一类的标题留在上面，下一类的标题上来时把它顶走（钉的范围是自己这一节）。
  * 左右各伸出 6px 盖住行的悬停底色，右侧控件与行末文字留同样的边距。
  */
+/* 一类：标题下面直接接清单，不留间距（间距不会跟着清单收起，最后一下会跳）。 */
+.category {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
 .catHead {
   position: sticky;
   top: 0;

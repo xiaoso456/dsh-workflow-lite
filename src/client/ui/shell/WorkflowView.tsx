@@ -564,6 +564,7 @@ function Shell(props: {
                             loadKey={shown.key}
                             insets={insets}
                             memories={memories.entries}
+                            mcp={mcp}
                             workflows={wf.catalog?.workflows}
                             agents={catalog}
                             display={canvasDisplay}

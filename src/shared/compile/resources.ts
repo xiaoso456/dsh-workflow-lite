@@ -125,7 +125,7 @@ function itemHead(ctx: RenderContext, item: ResourceItem, written: boolean): str
       return `Skill：${code(value)}（在包里：先读 ${code(`${dir}/SKILL.md`)}，它里面的相对路径相对 ${code(`${dir}/`)}）`
     }
     case 'mcp':
-      return ctx.dialect.mcp(value)
+      return `MCP：${code(value)}`
     default:
       return `自定义：${value}`
   }

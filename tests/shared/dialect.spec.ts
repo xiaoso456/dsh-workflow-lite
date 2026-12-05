@@ -59,7 +59,12 @@ function sample(mode: ExecutionMode, reuse: ReusePolicy): WorkflowDocument {
         id: 'res-skill',
         type: RESOURCE_TYPE,
         position: { x: 0, y: 0 },
-        data: { items: [{ kind: 'skill', value: 'code-review' }] },
+        data: {
+          items: [
+            { kind: 'skill', value: 'code-review' },
+            { kind: 'mcp', value: 'pubmed' },
+          ],
+        },
       },
       {
         id: 'dir',

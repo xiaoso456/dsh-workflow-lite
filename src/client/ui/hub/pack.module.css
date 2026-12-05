@@ -108,7 +108,7 @@
 .catBody {
   display: flex;
   flex-direction: column;
-  padding: 2px 0 6px 22px;
+  padding: 0 0 6px 22px;
 }
 
 /* 展开：各行依次从左边浮出来（和版本列表展开的变化一样），下面的分类同时滑下去。 */

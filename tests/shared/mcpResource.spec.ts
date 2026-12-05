@@ -135,25 +135,36 @@ describe('对着这台 DSH 的服务清单查', () => {
 })
 
 describe('编译进计划', () => {
-  it('计划总览写 MCP 服务名，任务描述交代工具名前缀', () => {
+  it('计划总览写 MCP 服务名，任务描述里一项只写名字和说明', () => {
     const document = mcpGraph([{ kind: 'mcp', value: 'pubmed', note: '先查近五年' }])
     const { plan, problems } = buildPlan(facts(document), analyzeGraph(document))
     expect(problems).toEqual([])
     expect(plan).toContain('- `res-mcp`：MCP `pubmed`')
     expect(plan).not.toContain('先查近五年')
 
-    const texts = buildTaskTexts(facts(document), analyzeGraph(document))
-    const task = texts.get('scan') ?? ''
-    expect(task).toContain('MCP：`pubmed`')
-    expect(task).toContain('mcp__pubmed__')
-    expect(task).toContain('先查近五年')
+    const task = buildTaskTexts(facts(document), analyzeGraph(document)).get('scan') ?? ''
+    expect(task).toContain('MCP：`pubmed`。说明：先查近五年')
   })
 
-  it('通用口径不提 mcp__ 工具名', () => {
+  it('不写工具名的拼法，也不交代用不了时怎么办（那归「检查」管）', () => {
     const document = mcpGraph([{ kind: 'mcp', value: 'pubmed' }])
-    const portable =
-      buildTaskTexts(facts(document), analyzeGraph(document), PORTABLE).get('scan') ?? ''
-    expect(portable).toContain('MCP：`pubmed`')
-    expect(portable).not.toContain('mcp__')
+    for (const options of [undefined, PORTABLE]) {
+      const facts1 = facts(document)
+      const texts = [
+        buildPlan(facts1, analyzeGraph(document), options).plan,
+        ...buildTaskTexts(facts1, analyzeGraph(document), options).values(),
+      ]
+      for (const text of texts) {
+        expect(text).not.toContain('mcp__')
+        expect(text).not.toContain('别假装用过')
+      }
+    }
+  })
+
+  it('导出成 skill 时约定里不提 MCP（服务配置不随包带走）', () => {
+    const document = mcpGraph([{ kind: 'mcp', value: 'pubmed' }])
+    const { plan } = buildPlan(facts(document), analyzeGraph(document), PORTABLE)
+    expect(plan).toContain('MCP `pubmed`')
+    expect(plan.split('\n').find((line) => line.includes('**资源**'))).not.toContain('MCP')
   })
 })
