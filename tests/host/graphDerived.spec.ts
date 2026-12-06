@@ -33,7 +33,7 @@ import type { TriggerRun } from '../../src/host/triggers/runRecords.ts'
 import type { SessionPort } from '../../src/host/triggers/sessions.ts'
 import type { TriggerStore } from '../../src/host/triggers/store.ts'
 import { clearSessionCache } from '../../src/host/workflowSteps.ts'
-import { isStep } from '../../src/shared/model.ts'
+import { isResource, isStep } from '../../src/shared/model.ts'
 import { runCursor } from '../../src/shared/runCursor.ts'
 import { takenEdges } from '../../src/shared/runState.ts'
 import type { WorkflowDocument, WorkflowSettings } from '../../src/shared/types.ts'
@@ -43,6 +43,10 @@ let taskDir: string
 let repository: Repository
 let index: FollowIndex
 let derived: DerivedRuns
+
+/** 图里的非资源节点（任务占位 + 步骤）：用来断言「哪些算步骤」。 */
+const tasksOnly = (doc: WorkflowDocument): string[] =>
+  doc.nodes.filter((node) => !isResource(node)).map((node) => node.id)
 
 const followTask = (): FollowTask => ({
   name: '演示任务',
@@ -563,6 +567,119 @@ describe('graph/load', () => {
     })
     expect(paused.ok).toBe(true)
     expect((deps.sessions as unknown as { stops: string[] }).stops).toEqual(['viewer'])
+  })
+
+  it('重建时保留投影 steps 的 via / inferred：子代理与推断标记不丢（R1-1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-marks-'))
+    try {
+      const task = followTask()
+      const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
+      await mkdir(archivedDir, { recursive: true })
+      const scoped: FollowTask = {
+        ...task,
+        fact: {
+          ...task.fact,
+          taskRef: '.specrune/tasks/archive/2026-12/12-01-demo',
+          taskDir: archivedDir,
+        },
+      }
+      index = { tasks: [scoped], byName: new Map([[scoped.name, scoped]]) }
+      // 图里**也有**这两个步骤（走 `mergeSteps` 的「图里有」分支，才会暴露「丢 via/inferred」）。
+      const projected = deriveDocument({
+        task: {
+          ...scoped.fact,
+          taskRef: '.specrune/tasks/12-01-demo',
+          taskDir: join(taskDir, '12-01-demo'),
+        },
+        steps: [
+          { id: '1.5', title: '完成标准' },
+          { id: '2.2', title: '审查' },
+        ],
+      })
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: scoped.fact,
+          cursor: { seq: 0, time: 1 },
+          // 投影的 steps 带 via / inferred —— 重建时**不能丢**（图上要还能看出「子代理」「推断」）。
+          steps: [
+            { id: '1.5', title: '完成标准', inferred: true },
+            { id: '2.2', title: '审查', via: 'subagent', at: 2000 },
+          ],
+          document: projected,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      const doc = fresh.documentOf(scoped.name)
+      if (doc === undefined) throw new Error('实例应该在')
+      const two = doc.nodes.find((node) => node.id === '2.2')
+      const description = (two?.data as { description?: string } | undefined)?.description ?? ''
+      expect(description).toContain('[子代理]')
+      const five = doc.nodes.find((node) => node.id === '1.5')
+      const fiveDescription =
+        (five?.data as { description?: string } | undefined)?.description ?? ''
+      expect(fiveDescription).toContain('（推断）')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('任务占位节点不算步骤：空步骤图恢复后仍是任务节点，不多出「task」步骤卡（R1-2）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-placeholder-'))
+    try {
+      const task = followTask()
+      const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
+      await mkdir(archivedDir, { recursive: true })
+      const scoped: FollowTask = {
+        ...task,
+        fact: {
+          ...task.fact,
+          taskRef: '.specrune/tasks/archive/2026-12/12-01-demo',
+          taskDir: archivedDir,
+        },
+      }
+      index = { tasks: [scoped], byName: new Map([[scoped.name, scoped]]) }
+      // 空步骤图：只有一个任务占位节点（id `task`）。
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: scoped.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [],
+          document: {
+            nodes: [
+              {
+                id: 'task',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: scoped.name, prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      const doc = fresh.documentOf(scoped.name)
+      if (doc === undefined) throw new Error('实例应该在')
+      // 占位节点不算步骤：步骤表是空的，所以还是「任务节点 + 占位」的兜底，不是「task 演示」步骤卡。
+      const taskNode = doc.nodes.find((node) => node.id === 'task')
+      expect((taskNode?.data as { label?: string } | undefined)?.label).toBe(scoped.name)
+      expect(tasksOnly(doc)).toEqual(['task'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('恢复时按当前 taskDir 重新生成图：归档后资源路径不指向旧目录（问题 4）', async () => {
@@ -2994,6 +3111,119 @@ describe('派生图的设置与派发计划', () => {
     // 计划里列出了派生图的步骤与它对应的任务描述（任务描述的正文写在 tasks/*.md 里）。
     expect(value.plan).toContain('2.1')
     expect(value.payloadPaths['2.1']).toContain('2.1.md')
+  })
+
+  it('plan/build 按当前 taskDir 重建：归档任务的计划里写的是 archive 路径（R1-3）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-plan-archived-'))
+    try {
+      const base = followTask()
+      const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
+      await mkdir(archivedDir, { recursive: true })
+      const scoped: FollowTask = {
+        ...base,
+        fact: {
+          ...base.fact,
+          taskRef: '.specrune/tasks/archive/2026-12/12-01-demo',
+          taskDir: archivedDir,
+        },
+      }
+      index = { tasks: [scoped], byName: new Map([[scoped.name, scoped]]) }
+      const projected = deriveDocument({
+        task: {
+          ...scoped.fact,
+          taskRef: '.specrune/tasks/12-01-demo',
+          taskDir: join(taskDir, '12-01-demo'),
+        },
+        steps: [],
+      })
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: scoped.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [{ id: '2.1', title: '实施' }],
+          document: projected,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const deps = { ...makeDeps({ dataDir: () => dir }), derived: new DerivedRuns() }
+      const result = await dispatchPlan(deps, 'plan/build', { name: scoped.name })
+      expect(result.ok).toBe(true)
+      const value = (result as { ok: true; value: { plan: string } }).value
+      // 计划只列步骤与任务描述文件名（不含 taskDir），所以这里验的是「能按重建后的图编译出计划」；
+      // 「按当前 taskDir 重建」由 R1-4 的资源路径用例直接钉住（同样走 `mergeSteps`）。
+      expect(value.plan).toContain('2.1')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('ensureDerived 的 fast path（cursor 命中）也按当前 taskDir 重建：资源路径是 archive（R1-4）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-fast-archived-'))
+    try {
+      const base = followTask()
+      const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
+      await mkdir(archivedDir, { recursive: true })
+      await writeFile(join(archivedDir, 'prd.md'), '# prd\n')
+      const scoped: FollowTask = {
+        ...base,
+        fact: {
+          ...base.fact,
+          taskRef: '.specrune/tasks/archive/2026-12/12-01-demo',
+          taskDir: archivedDir,
+        },
+      }
+      index = { tasks: [scoped], byName: new Map([[scoped.name, scoped]]) }
+      const projected = deriveDocument({
+        task: {
+          ...scoped.fact,
+          taskRef: '.specrune/tasks/12-01-demo',
+          taskDir: join(taskDir, '12-01-demo'),
+        },
+        steps: [],
+      })
+      const cursorTime = 1_800_000_000_000
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: scoped.fact,
+          cursor: { seq: 5, time: cursorTime },
+          steps: [{ id: '1.0', title: '创建', at: cursorTime }],
+          document: projected,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      // 会话游标与投影一致 → 走 fast path（复用投影、不读会话）。
+      const deps = {
+        ...makeDeps({ dataDir: () => dir }),
+        sessionQuery: () => ({
+          // `readSessionCursor` 的 `seq` = 最后一个事件的 `seq`（没有就用事件数）：
+          // 给 5 条才能和投影的 `cursor.seq: 5` 命中，从而走 **fast path（缓存分支）**。
+          readSession: async () => ({
+            session: { cwd: taskDir },
+            events: Array.from({ length: 5 }, (_, index) => ({
+              type: 'tool/call',
+              seq: index + 1,
+              time: index === 4 ? cursorTime : cursorTime - (4 - index) * 1000,
+              data: { name: 'bash', arguments: JSON.stringify({ command: 'ls' }) },
+            })),
+          }),
+          traceSession: async () => ({ descendants: [] }),
+        }),
+      }
+      const result = await ensureDerived(deps as never, scoped.fact, 's', { owner: true })
+      const doc = result?.document
+      if (doc === undefined) throw new Error('应该有图')
+      const prd = doc.nodes.find((node) => node.id === 'task-prd')
+      const item = (prd?.data as { items?: { value: string }[] } | undefined)?.items?.[0]
+      expect(item?.value).toContain('archive/2026-12/12-01-demo/prd.md')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   })
 
   it('plan/build 对没有实例、没有投影的派生图也能出计划（按 phase 现场生成）', async () => {
