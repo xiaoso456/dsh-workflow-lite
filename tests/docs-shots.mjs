@@ -3,9 +3,9 @@
  * 建示例工作流和实例，逐张拍到 `tests/runs/docs/`，再转成 webp 放进 `site/src/assets/shots/`。
  *
  * 前置：一个带 DevTools 端口的 Chrome（`node tests/lib/cdp-chrome-launch.mjs 9222`），`pnpm run build` 过。
- * usage: node --experimental-strip-types tests/docs-shots.mjs [名字 ...]   不给名字就全拍。
- *        DOCS_LANG=en node --experimental-strip-types tests/docs-shots.mjs   拍英文界面（`shots/en/`）。
- *        DOCS_KEEP=1 node --experimental-strip-types tests/docs-shots.mjs run-graph   拍完留着环境（打印带令牌的地址），给人在浏览器里看。
+ * usage: node --experimental-transform-types tests/docs-shots.mjs [名字 ...]   不给名字就全拍。
+ *        DOCS_LANG=en node --experimental-transform-types tests/docs-shots.mjs   拍英文界面（`shots/en/`）。
+ *        DOCS_KEEP=1 node --experimental-transform-types tests/docs-shots.mjs run-graph   拍完留着环境（打印带令牌的地址），给人在浏览器里看。
  *
  * 环境的坑同 `tests/readme-shots.mjs`：自己一个家、夹具会话是认领来的、关实例要等真的关掉。
  */
@@ -283,10 +283,14 @@ async function snap(session, name, box) {
   await maskLocal(session)
   const metrics = await session.evaluate(`({ w: innerWidth, h: innerHeight })`)
   const clip = box ?? { x: 0, y: 0, width: metrics.w, height: metrics.h }
-  const { data } = await session.send('Page.captureScreenshot', {
-    format: 'png',
-    clip: { ...clip, scale: 1 },
-  })
+  const { data } = await session
+    .send('Page.captureScreenshot', {
+      format: 'png',
+      clip: { ...clip, scale: 1 },
+    })
+    .catch((error) => {
+      throw new Error(`${error.message}（clip ${JSON.stringify(clip)}）`)
+    })
   const file = join(OUT, `${name}.png`)
   await writeFile(file, Buffer.from(data, 'base64'))
   const sharp = createRequire(join(SITE, 'package.json'))('sharp')
@@ -339,16 +343,24 @@ const pressEscape = (session) =>
   session.evaluate(
     `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); document.activeElement?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`,
   )
-/** 图上所有卡片、连线、线上标签的外框再留一圈边。 */
+/** 图上所有卡片、连线、线上标签的外框再留一圈边。裁进画面里：超出视口的截图会被拒。 */
 const graphBox = `(() => {
   const parts = document.querySelectorAll('.react-flow__node, .react-flow__edge-path, .react-flow__edgelabel-renderer > *')
   const rects = [...parts].map((n) => n.getBoundingClientRect()).filter((r) => r.width > 0 || r.height > 0)
+  const canvases = [...document.querySelectorAll('.react-flow')]
+    .map((n) => n.getBoundingClientRect())
+    .filter((r) => r.width > 0 && r.height > 0)
+  const canvas = canvases.sort((a, b) => b.width * b.height - a.width * a.height)[0]
+  // 一张都没量到说明画布不是编辑模式：这时候整页拍下来是错的，直接报出来。
+  if (!rects.length) throw new Error('graphBox: 画布上没有节点')
   const pad = 16
   const left = Math.min(...rects.map((r) => r.left)) - pad
   const top = Math.min(...rects.map((r) => r.top)) - pad
-  const right = Math.max(...rects.map((r) => r.right)) + pad
-  const bottom = Math.max(...rects.map((r) => r.bottom)) + pad
-  return { x: left, y: top, width: right - left, height: bottom - top }
+  const right = Math.min(Math.max(...rects.map((r) => r.right)) + pad, canvas?.right ?? innerWidth)
+  const bottom = Math.min(Math.max(...rects.map((r) => r.bottom)) + pad, canvas?.bottom ?? innerHeight)
+  const x = Math.max(0, left)
+  const y = Math.max(0, top)
+  return { x, y, width: Math.max(1, right - x), height: Math.max(1, bottom - y) }
 })()`
 
 /** 循环那一段：实现、审查、修复、汇总四个步骤加上修复回到审查的回边，再留一圈边。整张图太宽，缩进正文里字就看不清。 */
@@ -931,6 +943,9 @@ async function main(session) {
     await session.evaluate(nodeClick('review'))
     await waitFor(session, has('wl-inspector'))
     await sleep(800)
+    // 鼠标停在卡片上会带出悬停态（长名字提示、行尾删除按钮），拍前挪回空白处。
+    await mouseMove(session, { x: 8, y: 8 })
+    await sleep(300)
     await snap(
       session,
       'step-panel',
@@ -947,6 +962,9 @@ async function main(session) {
     })()`)
     await mouseClick(session, at)
     await sleep(1200)
+    // 鼠标停在卡片上会带出悬停态（长名字提示、行尾删除按钮），拍前挪回空白处。
+    await mouseMove(session, { x: 8, y: 8 })
+    await sleep(300)
     await snap(
       session,
       'edge-panel',
@@ -957,6 +975,9 @@ async function main(session) {
     await session.evaluate(nodeClick('ask-module'))
     await waitFor(session, has('wl-input'))
     await sleep(800)
+    // 鼠标停在卡片上会带出悬停态（长名字提示、行尾删除按钮），拍前挪回空白处。
+    await mouseMove(session, { x: 8, y: 8 })
+    await sleep(300)
     await snap(
       session,
       'input-panel',
@@ -967,6 +988,9 @@ async function main(session) {
     await session.evaluate(nodeClick('spec'))
     await waitFor(session, `${has('wl-resource-list')} || ${has('wl-resource-items')}`)
     await sleep(800)
+    // 鼠标停在卡片上会带出悬停态（长名字提示、行尾删除按钮），拍前挪回空白处。
+    await mouseMove(session, { x: 8, y: 8 })
+    await sleep(300)
     await snap(
       session,
       'resource-panel',
@@ -977,6 +1001,9 @@ async function main(session) {
     await session.evaluate(nodeClick('mem-global'))
     await waitFor(session, `${has('wl-memory-info')} || ${has('wl-memory-name')}`)
     await sleep(800)
+    // 鼠标停在卡片上会带出悬停态（长名字提示、行尾删除按钮），拍前挪回空白处。
+    await mouseMove(session, { x: 8, y: 8 })
+    await sleep(300)
     await snap(
       session,
       'memory-panel',
@@ -1405,6 +1432,12 @@ async function main(session) {
       ['shots', 'gallery-viewer', 'wl-folder-browser'],
     ]) {
       try {
+        // 整趟跑下来前面留下的动静多，卡片可能还没挂上：等到在再点。
+        await waitFor(
+          session,
+          `document.querySelector('.react-flow__node[data-id="${id}"]') !== null`,
+          { timeoutMs: 8000 },
+        )
         await session.evaluate(nodeClick(id))
         await waitFor(session, has('wl-run-item-view'))
         await session.evaluate(clickTestId('wl-run-item-view'))
@@ -1424,7 +1457,12 @@ async function main(session) {
           ),
         )
       } catch (error) {
-        console.log(`  ✗ ${name2}：${String(error.message).split('\n')[0]}`)
+        const ids = await session
+          .evaluate(
+            `[...document.querySelectorAll('.react-flow__node')].map((n) => n.dataset.id).join(',')`,
+          )
+          .catch(() => '?')
+        console.log(`  ✗ ${name2}：${String(error.message).split('\n')[0]}｜节点: ${ids}`)
       }
       await pressEscape(session)
       await sleep(600)
@@ -1770,6 +1808,12 @@ async function main(session) {
       ['list', 'viewer-folder-list', 'wl-folder-browser'],
     ]) {
       try {
+        // 整趟跑下来前面留下的动静多，卡片可能还没挂上：等到在再点。
+        await waitFor(
+          session,
+          `document.querySelector('.react-flow__node[data-id="${id}"]') !== null`,
+          { timeoutMs: 8000 },
+        )
         await session.evaluate(nodeClick(id))
         await waitFor(session, has('wl-run-item-view'))
         await session.evaluate(clickTestId('wl-run-item-view'))
@@ -1890,6 +1934,8 @@ async function main(session) {
 }
 
 await rm(SHOTS_HOME, { recursive: true, force: true })
+// 数据目录也得是新的：上一跑留下的库会让迁移撞上已存在的表。
+await rm(DATA_DIR, { recursive: true, force: true })
 const env = await startShotsEnv({ dataDir: DATA_DIR, workspaceDir: WORKSPACE, home: SHOTS_HOME })
 WORKSPACE = env.workspaceDir
 ADOPTED_WORKSPACE = env.adoptedWorkspace

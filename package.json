@@ -148,7 +148,7 @@
     "demo": "pnpm run build && node --experimental-strip-types tests/demo.mjs",
     "hero": "node --experimental-strip-types tests/readme-shots.mjs && node tests/readme-hero.mjs",
     "hero:render": "node tests/readme-hero.mjs",
-    "docs:shots": "node --experimental-strip-types tests/docs-shots.mjs",
+    "docs:shots": "node --experimental-transform-types tests/docs-shots.mjs",
     "timeline": "node tests/readme-versions.mjs",
     "release-card": "node tests/readme-release.mjs"
   }
