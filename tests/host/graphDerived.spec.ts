@@ -3119,6 +3119,8 @@ describe('派生图的设置与派发计划', () => {
       const base = followTask()
       const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
       await mkdir(archivedDir, { recursive: true })
+      // 归档目录里**有** prd.md：按当前 taskDir 重建时资源节点会指向它。
+      await writeFile(join(archivedDir, 'prd.md'), '# prd\n')
       const scoped: FollowTask = {
         ...base,
         fact: {
@@ -3128,20 +3130,26 @@ describe('派生图的设置与派发计划', () => {
         },
       }
       index = { tasks: [scoped], byName: new Map([[scoped.name, scoped]]) }
+      // 投影是归档前写的：`document` 里的资源路径指向**旧活跃目录**，而那里已经没有 prd.md。
       const projected = deriveDocument({
         task: {
           ...scoped.fact,
           taskRef: '.specrune/tasks/12-01-demo',
           taskDir: join(taskDir, '12-01-demo'),
         },
-        steps: [],
+        steps: [{ id: '2.1', title: '实施' }],
       })
       await mkdir(join(dir, 'projections'), { recursive: true })
       await writeFile(
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: 2,
-          task: scoped.fact,
+          // 投影记的 `task` 是**归档前**的（旧 taskRef / 旧 taskDir）——重建必须用**当前**的 `task.fact`。
+          task: {
+            ...scoped.fact,
+            taskRef: '.specrune/tasks/12-01-demo',
+            taskDir: join(taskDir, '12-01-demo'),
+          },
           cursor: { seq: 0, time: 1 },
           steps: [{ id: '2.1', title: '实施' }],
           document: projected,
@@ -3152,9 +3160,9 @@ describe('派生图的设置与派发计划', () => {
       const result = await dispatchPlan(deps, 'plan/build', { name: scoped.name })
       expect(result.ok).toBe(true)
       const value = (result as { ok: true; value: { plan: string } }).value
-      // 计划只列步骤与任务描述文件名（不含 taskDir），所以这里验的是「能按重建后的图编译出计划」；
-      // 「按当前 taskDir 重建」由 R1-4 的资源路径用例直接钉住（同样走 `mergeSteps`）。
-      expect(value.plan).toContain('2.1')
+      // 计划里有「## 资源」段，逐项列资源路径：重建后写的是 archive 路径，旧活跃路径不出现。
+      expect(value.plan).toContain('archive/2026-12/12-01-demo')
+      expect(value.plan).not.toContain('.specrune/tasks/12-01-demo/prd.md')
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
