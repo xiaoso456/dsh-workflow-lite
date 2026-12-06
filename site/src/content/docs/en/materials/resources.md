@@ -1,6 +1,6 @@
 ---
 title: Resources
-description: Give a step the files, folders, URLs, skills or custom prompt text it should read or write.
+description: Give a step the files, folders, URLs, skills, MCP servers or custom prompt text it should read or write.
 sidebar:
   order: 2
 ---
@@ -13,6 +13,7 @@ A resource is a separate card on the canvas, and lines show how steps read and w
 | Folder | A directory to read from or write to. |
 | URL | The executor opens it to look. |
 | Skill | The executor loads it first, then does the task the way it describes. |
+| MCP | The step uses the tools this MCP server provides. |
 | Custom | A prompt you write yourself; steps that read it receive it as written. |
 
 ![The resource panel: content, steps that write it, canvas display](../../../../assets/shots/en/resource-panel.webp)
@@ -36,6 +37,7 @@ The direction of the line decides read or write:
 | File, folder | Pick on the host; for an output file not yet written, type the path. |
 | URL | Enter the address. |
 | Skill | Choose from the skills detected, or type a name. |
+| MCP | Choose from the servers configured in this DSH, shown as **Enabled** or **Disabled**, or type a name. |
 | Custom | Write some text, up to 20000 characters. |
 
 Each item can carry its own note telling the executor how to use it; for a file that is written, the note can set the format. **Change color and type** can turn an empty card into **Memory**; see [Memory](/dsh-workflow-lite/en/materials/memory/).
@@ -54,4 +56,6 @@ Each item can carry its own note telling the executor how to use it; for a file 
 ## Notes
 
 - An identical item shows "Duplicate"; a skill that cannot be found in the current workspace gets a warning that it may not load when running.
+- An MCP server that is not configured or is disabled provides no tools at run time, and **Checks** warns about it; instances and view mode show whether it is connected.
+- MCP servers are configured in DSH and are not packed when a workflow is exported; whoever uses it needs servers with the same names in their own DSH.
 - To preview a file right on the canvas, see [Canvas display](/dsh-workflow-lite/en/display/overview/).

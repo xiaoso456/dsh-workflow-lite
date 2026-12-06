@@ -35,6 +35,20 @@ An output file can be declared in three ways: **Write a file**, **No file** (the
 
 **Duplicate** makes a new step with "copy" in its name. After **Delete step**, press Ctrl+Z to undo. A step that has already run in an instance cannot be deleted; set it to **Skipped** instead.
 
+## Run settings
+
+The **Run settings** group in the step panel decides how this step runs.
+
+| Setting | Default | Effect |
+|---|---|---|
+| Executor preset, Executor model, Reasoning effort | Follow main agent | Pick the preset and model for this step; the subagent or teammate doing it runs with them. |
+| Pause | Off | When this step is done, it stops; this step and the whole run go to **Waiting**. It continues after you confirm; to ask for changes, your feedback goes back to whoever did this step. |
+
+A step card with **Pause** on or an executor set carries a mark on the canvas; hover over it for details.
+
+- Executor settings only apply when the **Execution mode** is **Main agent + subagents** or **Agent team**; see [Workflow settings](/dsh-workflow-lite/en/settings/workflow/). A preset or model this machine does not have, or an older DSH, is listed in **Checks**, and the executor follows the main agent.
+- **Pause** conflicts with **Set a goal**, and with a trigger card set to **Skip** or **Queue** under **If the last run hasn’t ended**; **Checks** flags both.
+
 ## Connections
 
 1. Drag a line out of the solid dot on the right of the upstream step.
@@ -71,6 +85,8 @@ Files are not passed through the handoff; put them in a resource. Click **Edit h
 | Undo, Redo | Undo and redo edits. |
 | Preview plan | Shows the compiled plan. |
 
-Edits are saved automatically; the top bar shows **Saving**, **Saved**, **Unsaved** or **Save failed**. If the file was changed elsewhere, you are asked to **Reload**, and on a conflict you can choose **Keep mine** or **Use disk**. The **Checks** panel lists **Errors**, **Must fix**, **Warnings** and **Suggestions**; when it shows **No problems** the workflow can run, and with errors it cannot.
+Edits are saved automatically; the top bar shows **Saving**, **Saved**, **Unsaved** or **Save failed**. If the file was changed elsewhere, you are asked to **Reload**, and on a conflict you can choose **Keep mine** or **Use disk**. The **Checks** panel lists **Errors**, **Must fix**, **Warnings** and **Suggestions**; when it shows **No problems** the workflow can run, and with errors it cannot. It also opens in view mode; clicking an issue switches back to edit mode and jumps to it.
+
+Click **Ask the model to fix** at the top of the **Checks** panel to save, start a new session in the current workspace, send it the list of issues and switch to it; the canvas updates as the model edits the workflow.
 
 For the autosave delay and the step limit, see [Plugin settings and themes](/dsh-workflow-lite/en/settings/plugin/).
