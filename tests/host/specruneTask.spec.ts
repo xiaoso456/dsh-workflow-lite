@@ -17,6 +17,7 @@ import {
   registerSpecruneFollow,
   type SpecruneTaskServiceLike,
 } from '../../src/host/specruneTask.ts'
+import type { WorkflowStep } from '../../src/host/workflowSteps.ts'
 import { clearSessionCache } from '../../src/host/workflowSteps.ts'
 import { isStep } from '../../src/shared/model.ts'
 import type { StepNode } from '../../src/shared/types.ts'
@@ -94,6 +95,136 @@ beforeEach(() => {
   clearSessionCache()
 })
 
+/**
+ * 不变量：派生实例的时间序列必须满足这五条（见 `.specrune/spec/plugins/workflow-lite-bridge.md` 的
+ * 「派生实例的时间契约」）。它们描述的是**类**的性质——新增一种病态输入只需调一次这个助手，
+ * 不用重写断言。失败信息带上是哪条、哪一步。
+ */
+const expectInvariants = (
+  nodes: Record<string, { at?: number; from?: number } | undefined>,
+  ids: readonly string[],
+  label: string,
+): void => {
+  let prevAt: number | undefined
+  for (const [index, id] of ids.entries()) {
+    const node = nodes[id]
+    if (node?.at === undefined) continue
+    const at = node.at
+    const from = node.from ?? at
+    // 3. 区间非负：永远不会画出负宽度的条。
+    expect(at - from, `${label} · 第 ${index} 步 ${id} 违反「区间非负」`).toBeGreaterThanOrEqual(0)
+    if (prevAt !== undefined) {
+      // 1. 单调：at 不减。
+      expect(at, `${label} · 第 ${index} 步 ${id} 违反「单调」`).toBeGreaterThanOrEqual(prevAt)
+      // 2. 不倒回：区间不回到前面。
+      expect(from, `${label} · 第 ${index} 步 ${id} 违反「不倒回」`).toBeGreaterThanOrEqual(prevAt)
+    }
+    prevAt = at
+  }
+}
+
+describe('followPatch 的时间不变量', () => {
+  const cases: { label: string; steps: (WorkflowStep & { at?: number })[] }[] = [
+    {
+      label: '乱序（at 晚于后面）',
+      steps: [
+        { id: '1.0', title: 'a', at: 1000 },
+        { id: '1.1', title: 'b', at: 7000 },
+        { id: '1.3', title: 'c', at: 3000 },
+      ],
+    },
+    {
+      label: '倒回（at 早于前面）',
+      steps: [
+        { id: '1.0', title: 'a', at: 1000 },
+        { id: '2.2', title: 'b', at: 5000 },
+        { id: '2.4', title: 'c', at: 6000 },
+        { id: '3.1', title: 'd', at: 3000 },
+        { id: '3.3', title: 'e', at: 9000 },
+      ],
+    },
+    {
+      label: '缺时间（中间步骤没有 at）',
+      steps: [
+        { id: '1.0', title: 'a', at: 1000 },
+        { id: '1.5', title: 'b' },
+        { id: '2.1', title: 'c', at: 3000 },
+      ],
+    },
+    {
+      label: '同刻（多步 at 相同）',
+      steps: [
+        { id: '1.0', title: 'a', at: 1000 },
+        { id: '1.3', title: 'b', at: 1000 },
+        { id: '1.4', title: 'c', at: 1000 },
+      ],
+    },
+    {
+      label: '回环（2.3 晚于 2.1）',
+      steps: [
+        { id: '2.1', title: 'a', at: 1000 },
+        { id: '2.2', title: 'b', at: 2000 },
+        { id: '2.3', title: 'c', at: 5000 },
+      ],
+    },
+    {
+      label: '全空（一个 at 都没有）',
+      steps: [
+        { id: '1.0', title: 'a' },
+        { id: '2.1', title: 'b' },
+        { id: '3.3', title: 'c' },
+      ],
+    },
+    { label: '单步', steps: [{ id: '1.0', title: 'a', at: 1000 }] },
+  ]
+
+  it.each(cases)('$label：满足五条不变量', ({ label, steps }) => {
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    expectInvariants(
+      patch.nodes,
+      steps.map((step) => step.id),
+      label,
+    )
+  })
+
+  it('全空时所有步骤都是零宽（不编区间）', () => {
+    const patch = followPatch(
+      {
+        steps: [
+          { id: '1.0', title: 'a' },
+          { id: '2.1', title: 'b' },
+        ],
+      },
+      { phase: 'finish' },
+      null,
+      true,
+    )
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    for (const id of ['1.0', '2.1']) {
+      const node = patch.nodes[id]
+      if (node?.at === undefined) continue
+      expect(node.at, `${id} 全空时应零宽`).toBe(node.from)
+    }
+  })
+
+  it('有界：at/from 不越过输入里的有效事件时间范围', () => {
+    const steps = [
+      { id: '1.0', title: 'a', at: 1000 },
+      { id: '1.1', title: 'b', at: 7000 },
+      { id: '1.3', title: 'c', at: 3000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    // 7000 是串进来的（晚于后面的 3000）→ 不应出现在输出里。
+    for (const [id, node] of Object.entries(patch.nodes)) {
+      if (node.at === undefined) continue
+      expect(node.at, `${id} 越过已知范围`).toBeLessThanOrEqual(7000)
+    }
+    expect(patch.nodes['1.1']?.at).toBe(1000)
+  })
+})
+
 describe('followPatch', () => {
   it('有 step：之前的 done、当前 running', () => {
     const patch = followPatch(followTask(), { phase: 'execute' }, '1.2')
@@ -138,9 +269,9 @@ describe('followPatch', () => {
 
   it('推断步骤（1.5）用前一步的时刻（零宽），不被摊出一段假区间', () => {
     const steps = [
-      { id: '1.4', title: '激活', prompt: '', at: 1000 },
-      { id: '1.5', title: '推断', prompt: '', inferred: true as const },
-      { id: '2.1', title: '实现', prompt: '', at: 5000 },
+      { id: '1.4', title: '激活', at: 1000 },
+      { id: '1.5', title: '推断', inferred: true as const },
+      { id: '2.1', title: '实现', at: 5000 },
     ]
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
@@ -153,9 +284,9 @@ describe('followPatch', () => {
 
   it('中间步骤没有 at：用前一步的时刻（零宽），不夹出假区间（R1-1/R1-2）', () => {
     const steps = [
-      { id: '1.0', title: '创建', prompt: '', at: 1000 },
-      { id: '1.5', title: '推断', prompt: '' },
-      { id: '2.1', title: '实现', prompt: '', at: 3000 },
+      { id: '1.0', title: '创建', at: 1000 },
+      { id: '1.5', title: '推断' },
+      { id: '2.1', title: '实现', at: 3000 },
     ]
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
@@ -171,8 +302,8 @@ describe('followPatch', () => {
   it('第一步没有有效时间：退到后面最近的（零宽），不是空（R1-2）', () => {
     // 1.0 的 7000 晚于后面的 1.3（3000）→ 无效。第一步没有 cursor 可退，退到 nextOwn（3000）。
     const steps = [
-      { id: '1.0', title: '创建', prompt: '', at: 7000 },
-      { id: '1.3', title: '上下文', prompt: '', at: 3000 },
+      { id: '1.0', title: '创建', at: 7000 },
+      { id: '1.3', title: '上下文', at: 3000 },
     ]
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
@@ -186,11 +317,11 @@ describe('followPatch', () => {
     // 3.1 的 3000 **早于**前面 2.4 的有效时间 5000，但**晚于**链尾 3.3 的 9000——
     // 只有 cursor 校验能挡住它（单靠 nextOwn 会放行成倒序）。
     const steps = [
-      { id: '1.0', title: '创建', prompt: '', at: 1000 },
-      { id: '2.2', title: '审查', prompt: '', at: 5000 },
-      { id: '2.4', title: '回滚', prompt: '', at: 6000 },
-      { id: '3.1', title: '更新规范', prompt: '', at: 3000 },
-      { id: '3.3', title: '提交', prompt: '', at: 9000 },
+      { id: '1.0', title: '创建', at: 1000 },
+      { id: '2.2', title: '审查', at: 5000 },
+      { id: '2.4', title: '回滚', at: 6000 },
+      { id: '3.1', title: '更新规范', at: 3000 },
+      { id: '3.3', title: '提交', at: 9000 },
     ]
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
@@ -210,10 +341,10 @@ describe('followPatch', () => {
   it('步骤时间按顺序预计算：位置不倒回，也不拿另一个无效步骤的时间（R1）', () => {
     // 历史任务的 at 三处来源互相矛盾：2.2 的时间晚于后面的 3.3，2.3 无时间。
     const steps = [
-      { id: '1.3', title: '上下文', prompt: '', at: 1000 },
-      { id: '2.2', title: '审查', prompt: '', at: 5000 },
-      { id: '2.3', title: '修复', prompt: '' },
-      { id: '3.3', title: '提交', prompt: '', at: 2000 },
+      { id: '1.3', title: '上下文', at: 1000 },
+      { id: '2.2', title: '审查', at: 5000 },
+      { id: '2.3', title: '修复' },
+      { id: '3.3', title: '提交', at: 2000 },
     ]
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
@@ -234,9 +365,9 @@ describe('followPatch', () => {
   it('at 晚于后面步骤（别的任务串进来的事件）：当它没有时间，零宽（R1）', () => {
     // 1.1 的事件时间（7000）晚于它后面的 1.3（3000）：那不是本任务的事件。
     const steps = [
-      { id: '1.0', title: '创建', prompt: '', at: 1000 },
-      { id: '1.1', title: '需求', prompt: '', at: 7000 },
-      { id: '1.3', title: '上下文', prompt: '', at: 3000 },
+      { id: '1.0', title: '创建', at: 1000 },
+      { id: '1.1', title: '需求', at: 7000 },
+      { id: '1.3', title: '上下文', at: 3000 },
     ]
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
@@ -960,7 +1091,7 @@ describe('registerSpecruneFollow', () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-ensure-ttl-direct-'))
     try {
       const task = taskFact()
-      const steps = ['1.0', '1.1', '1.4', '2.1'].map((id) => ({ id, title: id, prompt: '' }))
+      const steps = ['1.0', '1.1', '1.4', '2.1'].map((id) => ({ id, title: id }))
       const one = followTask({ steps })
       const follow = {
         index: async () => ({ tasks: [one], byName: new Map([[one.name, one]]) }),
