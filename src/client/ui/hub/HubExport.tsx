@@ -37,7 +37,10 @@ import {
   type PackSwitch,
   type PackSwitches,
   packedBytes,
+  shownCategories,
+  usesMcp,
 } from '../../model/pack.ts'
+import { packSteps, type StepPick, stepRequest, workflowSpots } from '../../model/packChoices.ts'
 import {
   defaultTriggerPick,
   packsAnySecrets,
@@ -60,7 +63,9 @@ import { FadeStack, Staged } from '../motion/stage.tsx'
 import { SwapText } from '../motion/swapText.tsx'
 import { memoryTypeText } from '../resources/ResourcePresets.tsx'
 import { ExportCategory } from './ExportCategory.tsx'
-import { ChoiceCategory, TriggerCategory } from './ExportTriggers.tsx'
+import { ChoiceCategory } from './ExportChoices.tsx'
+import { StepCategory } from './ExportSteps.tsx'
+import { TriggerCategory } from './ExportTriggers.tsx'
 import { HubSkillInfo, type SkillDraft } from './HubSkillInfo.tsx'
 import hub from './hub.module.css'
 import css from './hubExport.module.css'
@@ -108,6 +113,8 @@ export function HubExport(props: {
   })
   /** 新建会话用的设置带哪几项（缺省：模型、预设不带，导入的人按自己的默认跑；权限带上）。 */
   const [choice, setChoice] = useState<ChoiceKeep>(DEFAULT_CHOICE_KEEP)
+  /** 各步骤的执行设置带哪几项（每次盘点后重置，缺省都不带）。 */
+  const [steps, setSteps] = useState<StepPick>(() => new Map())
   /** 触发卡片怎么带（每次盘点后重置，默认关）。 */
   const [triggers, setTriggers] = useState<TriggerPick | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -146,6 +153,7 @@ export function HubExport(props: {
         if (!live) return
         const defaults = defaultPacked(result)
         setPacked(defaults)
+        setSteps(new Map())
         setTriggers(defaultTriggerPick(result))
         // 直达 Skill 信息时先核对大小。超限就打开清单，让用户调整勾选。
         if (
@@ -194,6 +202,7 @@ export function HubExport(props: {
         versions: [...picked],
         pack: [...effective],
         choice,
+        ...(scan === null ? {} : stepRequest(packSteps(scan.choices), steps)),
         ...(scan === null || triggers === null ? {} : triggerRequest(scan, triggers)),
         ...props.scope,
       })
@@ -474,6 +483,8 @@ export function HubExport(props: {
             session={props.scope.session}
             choice={choice}
             onChoice={setChoice}
+            steps={steps}
+            onSteps={setSteps}
             triggers={triggers}
             onTrigger={setTriggers}
             onSwitch={(kind, on) => setSwitches({ ...switches, [kind]: on })}
@@ -520,6 +531,9 @@ function Resources(props: {
   /** 新建会话用的设置带哪几项（只在图里设了、又不是导出成 skill 时问）。 */
   choice: ChoiceKeep
   onChoice(keep: ChoiceKeep): void
+  /** 各步骤的执行设置带哪几项（同工作流设置，只在不是导出成 skill 时问）。 */
+  steps: StepPick
+  onSteps(pick: StepPick): void
   /** 触发卡片怎么带（导出成 skill 时不带，只提醒一句）。 */
   triggers: TriggerPick
   onTrigger(pick: TriggerPick): void
@@ -532,7 +546,8 @@ function Resources(props: {
   const { rpc, session } = props
   const readCatalog = useCallback(() => agentCatalog(rpc, session), [rpc, session])
   const catalog = useAgentCatalog(!skill && scan.choices.length > 0 ? readCatalog : undefined)
-  const workflowChoices = scan.choices.filter((spot) => spot.node === undefined)
+  const workflowChoices = workflowSpots(scan.choices)
+  const stepChoices = packSteps(scan.choices)
   // 展开、收起：下面的分类滑到新位置，像版本列表那样。
   const listRef = useResizeFlip()
   const scrollFade = useScrollFade()
@@ -620,7 +635,13 @@ function Resources(props: {
     return (
       <PackRow
         key={item.key}
-        title={item.kind === 'text' ? textPreview(item.value) : pathTitle(item.value)}
+        title={
+          item.kind === 'text'
+            ? textPreview(item.value)
+            : item.kind === 'mcp'
+              ? item.value
+              : pathTitle(item.value)
+        }
         meta={[used(item)]}
         lead={lead}
         tip={item.value}
@@ -630,9 +651,6 @@ function Resources(props: {
 
   return (
     <>
-      {skill && (
-        <p className={cx(pack.sectionHint, css.pageHint)}>{t('skillExport.resourcesHint')}</p>
-      )}
       {(skill || scan.triggers.length === 0) &&
         PACK_CATEGORIES.every(
           (kind) =>
@@ -642,6 +660,11 @@ function Resources(props: {
       {skill && scan.triggers.length > 0 && (
         <Callout tone="warn" testId="wl-pack-skill-triggers">
           {t('skillExport.noTriggers')}
+        </Callout>
+      )}
+      {usesMcp(scan) && (
+        <Callout tone="warn" testId="wl-pack-mcp">
+          {t('pack.mcpHint')}
         </Callout>
       )}
       <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
@@ -655,7 +678,16 @@ function Resources(props: {
               onKeep={props.onChoice}
             />
           )}
-          {PACK_CATEGORIES.map((kind) => {
+          {!skill && stepChoices.length > 0 && (
+            <StepCategory
+              t={t}
+              catalog={catalog}
+              steps={stepChoices}
+              pick={props.steps}
+              onPick={props.onSteps}
+            />
+          )}
+          {shownCategories(scan).map((kind) => {
             const { packable, others } = categoryItems(scan, kind)
             const count = packable.length + others.length
             const on = isSwitchable(kind) && switches[kind]

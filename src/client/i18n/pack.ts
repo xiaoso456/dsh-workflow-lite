@@ -50,15 +50,23 @@ export const zh = {
   'pack.trg.plain': '明文进包，拿到包的人都看得到',
   'pack.plainNote': '含明文密钥',
   'pack.trg.data': '脚本数据',
+  'pack.steps.title': '步骤',
+  'pack.steps.include': '带上「{name}」的执行设置',
+  'pack.steps.attached': '附带 {n} 项',
+  'pack.steps.follow': '跟随工作流',
+  'pack.steps.choiceNote': '未勾选的跟随工作流设置。',
   'pack.catCount': '{n} 项',
   'pack.catPicked': '{n} 项 · 打包 {m} 项',
   'pack.catNone': '{n} 项 · 不打包',
   'pack.nothing': '这几个版本没有用到外部的文件或 skill，包里只有工作流本身。',
+  'pack.mcpHint':
+    '用到的 MCP 服务配在这台 DSH 里，不随包带走；用的人要在自己的 DSH 里配好同名的服务。',
   'pack.state.missing': '本机找不到',
   'pack.state.memoryMissing': '记忆库里没有这一条，导不出内容',
   'pack.state.tooLarge': '太大或文件太多',
   'pack.state.builtin': '内置 skill，没有目录',
-  'pack.state.relative': '相对工作区，原样保留',
+  'pack.state.relative': '放在工作区里，不随包带走；换个工作区执行时按同一路径找',
+  'pack.state.host': '配在 DSH 里的 MCP 服务，不随包带走',
   'pack.files': '{n} 个文件',
   'pack.skipped': '跳过 {n} 项（.git、node_modules、链接）',
   'pack.inVersions': '用在 {list}',
@@ -148,6 +156,7 @@ export const zh = {
   'pack.why.builtin': '内置或插件注册的 skill',
   'pack.why.relative': '相对工作区的路径',
   'pack.why.root': '产出根目录',
+  'pack.why.host': '配在 DSH 里的 MCP 服务',
   'pack.trust':
     '我确认把这些 skill 装进 {dir}。skill 里的脚本可能被 agent 执行，只导入信任来源的包。',
   'pack.doImport': '导入',
@@ -169,8 +178,6 @@ export const zh = {
   'skillExport.versionsHint':
     '选择一个已保存的版本，编译为提示词后写入 Skill；此后对工作流的修改不会同步到该 Skill。',
   'skillExport.pickOne': '选一个版本',
-  'skillExport.resourcesHint':
-    '勾上的文件、文件夹放进 skill 的 assets/，skill 放进 skills/，记忆连同内容放进 memory/；没勾的文件和 skill 原样引用，用的人那边要有，没勾的记忆只带一份空的，执行时从头攒。',
   'skillExport.noTriggers':
     '触发卡片和触发脚本不会导出到 Skill，Skill 由用的人自己决定什么时候用。',
   'skillExport.building': '正在编译…',
@@ -256,16 +263,25 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.trg.plain': 'Stored as plain text; anyone with the package can read them',
   'pack.plainNote': 'Includes plain-text secrets',
   'pack.trg.data': 'Script data',
+  'pack.steps.title': 'Steps',
+  'pack.steps.include': 'Include the executor settings of “{name}”',
+  'pack.steps.attached': '{n} included',
+  'pack.steps.follow': 'Follows workflow',
+  'pack.steps.choiceNote': 'Unchecked settings follow the workflow.',
   'pack.catCount': '{n} items',
   'pack.catPicked': '{n} items · {m} packed',
   'pack.catNone': '{n} items · not packed',
+  'pack.mcpHint':
+    'The MCP servers used here are configured in this DSH and are not packed; whoever uses it needs servers with the same names in their own DSH.',
   'pack.nothing':
     'These versions use no outside files or skills; the package holds only the workflow.',
   'pack.state.missing': 'Not found on this machine',
   'pack.state.memoryMissing': 'Not in the memory library; nothing to export',
   'pack.state.tooLarge': 'Too large or too many files',
   'pack.state.builtin': 'Built-in skill, no folder',
-  'pack.state.relative': 'Relative to workspace, kept',
+  'pack.state.relative':
+    'Lives in the workspace and is not packed; when run elsewhere, read from the same path there',
+  'pack.state.host': 'MCP server configured in DSH; not packed',
   'pack.files': '{n} files',
   'pack.skipped': 'Skipped {n} (.git, node_modules, links)',
   'pack.inVersions': 'Used in {list}',
@@ -358,6 +374,7 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.why.builtin': 'Built-in or plugin skill',
   'pack.why.relative': 'Path relative to the workspace',
   'pack.why.root': 'Output root',
+  'pack.why.host': 'MCP server configured in DSH',
   'pack.trust':
     'I confirm installing these skills into {dir}. Scripts in a skill may be run by the agent; only import packages you trust.',
   'pack.doImport': 'Import',
@@ -379,8 +396,6 @@ export const en: Record<keyof typeof zh, string> = {
   'skillExport.versionsHint':
     'Select one saved version to compile into the skill. Later changes to the workflow are not carried over to it.',
   'skillExport.pickOne': 'Select a version',
-  'skillExport.resourcesHint':
-    'Checked files and folders go into the skill’s assets/, skills into skills/, memory (with its contents) into memory/; unchecked files and skills stay as references and must exist on the user’s side, and unchecked memory goes in empty and builds up from scratch.',
   'skillExport.noTriggers':
     'Trigger cards and scripts aren’t exported to the Skill; whoever uses it decides when to run it.',
   'skillExport.building': 'Compiling…',

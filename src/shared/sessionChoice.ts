@@ -200,7 +200,7 @@ export function withoutSessionChoice<T extends SessionChoice>(value: T): T {
 
 /**
  * 图里设了预设、模型、权限的一处：工作流设置（没有 `node`、`step`）、一个步骤的执行设置（`step`），或一张触发卡片（`node`）。
- * 步骤的执行设置和工作流设置跟同一组导出勾选走。
+ * 导出时三种各自勾选（{@link ChoicePicks}）。
  */
 export interface ChoiceSpot {
   /** 触发卡片的 id；工作流设置、步骤上的没有。 */
@@ -244,20 +244,29 @@ export function documentChoices(document: WorkflowDocument): ChoiceSpot[] {
   return spots
 }
 
-/**
- * 按工作流和各卡片的勾选去掉会话设置；旧请求没分开勾选时沿用同一份。
- * 步骤的执行设置跟工作流设置的勾选走（步骤没有运行权限）。
- */
+/** 导出时各处会话设置带哪些。 */
+export interface ChoicePicks {
+  /** 工作流设置。 */
+  workflow: ChoiceKeep
+  /** 各触发卡片（按卡片 id，没列出的按缺省）；不给 = 跟工作流设置同一份（旧请求没分开勾选）。 */
+  triggers?: ReadonlyMap<string, ChoiceKeep>
+  /** 各步骤的执行设置（按步骤 id，没列出的按缺省；步骤没有运行权限）；不给 = 跟工作流设置同一份。 */
+  steps?: ReadonlyMap<string, ChoiceKeep>
+}
+
+/** 按工作流、各步骤、各卡片的勾选去掉会话设置。 */
 export function documentWithChoice(
   document: WorkflowDocument,
-  keep: ChoiceKeep,
-  triggerChoices?: ReadonlyMap<string, ChoiceKeep>,
+  picks: ChoicePicks,
 ): WorkflowDocument {
+  const keep = picks.workflow
+  const pick = (map: ReadonlyMap<string, ChoiceKeep> | undefined, id: string): ChoiceKeep =>
+    map === undefined ? keep : (map.get(id) ?? DEFAULT_CHOICE_KEEP)
   let changed = false
   const nodes = document.nodes.map((node): WorkflowNode => {
     if (node.type === NODE_TYPE) {
       const step = node as StepNode
-      const data = keptChoice(step.data, { ...keep, permission: true })
+      const data = keptChoice(step.data, { ...pick(picks.steps, node.id), permission: true })
       if (data === step.data) return node
       changed = true
       return { ...step, data }
@@ -266,9 +275,7 @@ export function documentWithChoice(
     const trigger = node as TriggerNode
     const launch = trigger.data.launch
     if (launch === undefined) return node
-    const choice =
-      triggerChoices === undefined ? keep : (triggerChoices.get(node.id) ?? DEFAULT_CHOICE_KEEP)
-    const rest = keptChoice(launch, choice)
+    const rest = keptChoice(launch, pick(picks.triggers, node.id))
     if (rest === launch) return node
     changed = true
     const { launch: _launch, ...data } = trigger.data

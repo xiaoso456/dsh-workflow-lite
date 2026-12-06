@@ -177,9 +177,10 @@ export interface ResourceNode {
  * - `file` 文件、`folder` 文件夹：`value` 是路径。绝对路径原样用；相对路径在有步骤写这个资源时
  *   放在产出根目录下，只被读时相对工作区（见 `shared/outputPaths.ts` 的 `resolveItemPath`）；
  *   记忆（{@link MemoryPreset}）例外，在插件的记忆库里（`{memory}/<id>`）；
- * - `url` 网址；`skill` DSH 能识别的 skill 名；`text` 自定义（一段原样交给执行者的提示词）。
+ * - `url` 网址；`skill` DSH 能识别的 skill 名；`mcp` DSH 里配的 MCP 服务名；
+ *   `text` 自定义（一段原样交给执行者的提示词）。
  */
-export const RESOURCE_KINDS = ['file', 'folder', 'url', 'skill', 'text'] as const
+export const RESOURCE_KINDS = ['file', 'folder', 'url', 'skill', 'mcp', 'text'] as const
 export type ResourceKind = (typeof RESOURCE_KINDS)[number]
 
 /** 步骤能写的种类（其余的只能读）。 */
@@ -690,6 +691,7 @@ export type ValidationCode =
   | 'shared_output'
   | 'resource_overwritten'
   | 'file_looks_folder'
+  | 'mcp_unavailable'
   | 'read_and_update'
   | 'input_default_invalid'
   | 'input_options_placeholder'

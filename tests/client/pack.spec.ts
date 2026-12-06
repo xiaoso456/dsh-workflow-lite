@@ -17,8 +17,8 @@ import {
   skillDestination,
   toBase64,
 } from '../../src/client/model/pack.ts'
+import { choicePlaces } from '../../src/client/model/packChoices.ts'
 import {
-  choicePlaces,
   defaultTriggerPick,
   packsAnySecrets,
   toggleTrigger,

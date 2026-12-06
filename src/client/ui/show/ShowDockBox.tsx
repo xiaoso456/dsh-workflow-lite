@@ -2,6 +2,7 @@
  * dsh-workflow-lite — 展示画布上停在步骤上下的一条（提问、资料、记忆）：图标按种类着色，名字、回答。
  * 「全流程」的不在条上标，整组框在一起（框画在 ShowScene）。
  * 资源组拆开时一项一条，图标、名字取那一项的。
+ * 实例里还没生成的文件、这台 DSH 上眼下用不上的 MCP 服务淡一些（后者悬停说为什么）。
  *
  * 宽度随内容：布局按 {@link dockWidthOf} 估出来的宽度码排（不量 DOM），所以估宽要和这里画出来的一一对应——
  * 改了内边距、图标、字号，两边一起改。
@@ -13,6 +14,7 @@ import { memo } from 'react'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource } from '../../../shared/model.ts'
 import type { InputAnswer, WorkflowDocument, WorkflowNode } from '../../../shared/types.ts'
+import type { McpStatusView } from '../../model/mcpStatus.ts'
 import type { DockWidth, ShowDock } from '../../model/showLayout.ts'
 import { textWidth } from '../../model/textWidth.ts'
 import tints from '../faces/kindTint.module.css'
@@ -85,6 +87,9 @@ export const DockBox = memo(function DockBox(props: {
   memories: readonly MemoryEntry[] | null | undefined
   answer: InputAnswer | undefined
   made: readonly (boolean | null)[] | undefined
+  /** 这一条是 MCP 服务时它的状态（只看色调和文字，传原始值好让 memo 生效）；不是或说不准就不给。 */
+  mcpTone?: McpStatusView['tone'] | undefined
+  mcpText?: string | undefined
   lit: boolean
   /** 短卡开着的是它。 */
   peek: boolean
@@ -98,6 +103,7 @@ export const DockBox = memo(function DockBox(props: {
   // 实例里写的文件还没生成时淡一些（拆开的看自己那一项）。
   const made = dock.item === null ? props.made : props.made?.slice(dock.item, dock.item + 1)
   const pending = dock.side === 'below' && made !== undefined && made.every((one) => one !== true)
+  const unusable = props.mcpTone !== undefined && props.mcpTone !== 'ok'
   return (
     <div
       role="button"
@@ -108,7 +114,8 @@ export const DockBox = memo(function DockBox(props: {
       data-kind={face.item ?? dock.kind}
       data-lit={props.lit}
       data-peek={props.peek}
-      data-pending={pending || undefined}
+      data-pending={pending || unusable || undefined}
+      data-wl-tip={unusable ? props.mcpText : undefined}
       data-glide={props.from !== undefined ? '' : undefined}
       data-testid="wl-show-dock"
       data-box={dock.node}

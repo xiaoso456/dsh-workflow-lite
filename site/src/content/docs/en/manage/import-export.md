@@ -27,7 +27,8 @@ Click **Export workflow** next to **Versions** in the canvas top bar, or select 
 | Not found on this machine | Cannot be ticked. |
 | Too large or too many files | Over the packing limit; cannot be ticked. |
 | Built-in skill, no folder | Cannot be ticked. |
-| Relative to the workspace, kept as is | The path stays in the package unchanged. |
+| Lives in the workspace and is not packed | Not packed; when run elsewhere, it is read from the same path in that workspace. |
+| MCP server configured in DSH; not packed | Not packed; the recipient configures a server with the same name in their own DSH. |
 | Not in the memory library | Its content cannot be exported. |
 
 URLs, custom text and output files are not in the list, and the workflow's own materials folder is included as a whole. For memories you can choose per entry whether to bring the content; otherwise only the name and description are brought. Absolute paths that are not packed stay in the package as they are and contain local folder names; the list tells you how many.

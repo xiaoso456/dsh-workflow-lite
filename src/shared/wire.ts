@@ -86,6 +86,8 @@ import type {
   HostAgentsResponse,
   HostListRequest,
   HostListResponse,
+  HostMcpRequest,
+  HostMcpResponse,
   HostPrepareSessionRequest,
   HostPrepareSessionResponse,
   HostSkillRequest,
@@ -265,6 +267,7 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'host/list',
   'host/skills',
   'host/skill',
+  'host/mcpServers',
   'host/agents',
   'host/prepareSession',
   'config/get',
@@ -398,6 +401,7 @@ export interface WorkflowLiteRpcMap {
   'host/list': { args: HostListRequest; result: HostListResponse }
   'host/skills': { args: HostSkillsRequest; result: HostSkillsResponse }
   'host/skill': { args: HostSkillRequest; result: HostSkillResponse }
+  'host/mcpServers': { args: HostMcpRequest; result: HostMcpResponse }
   'host/agents': { args: HostAgentsRequest; result: HostAgentsResponse }
   'host/prepareSession': { args: HostPrepareSessionRequest; result: HostPrepareSessionResponse }
   'config/get': { args: Record<string, never>; result: PluginConfigView }

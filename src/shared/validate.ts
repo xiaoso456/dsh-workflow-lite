@@ -382,7 +382,7 @@ export function validateDocument(
         mk(
           'compile',
           'resource_unwritable',
-          `${info.writers.map((writer) => writer.id).join(' / ')} 写资源「${resource.id}」，但它里面没有文件或文件夹——网址、Skill、自定义只能读`,
+          `${info.writers.map((writer) => writer.id).join(' / ')} 写资源「${resource.id}」，但它里面没有文件或文件夹——网址、Skill、MCP、自定义只能读`,
           { node: resource.id },
         ),
       )
@@ -734,6 +734,9 @@ function inputProblem(data: InputData): { message: string } | null {
 /** skill 名的写法（DSH 的 kebab-case 约定）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
+/** MCP 服务名的写法（DSH 里 MCP 服务的名字规则）。 */
+const MCP_NAME = /^[A-Za-z0-9_-]{1,32}$/u
+
 /** 资源里一项的写法与长度（保存级）。属性面板的编辑框也拿它当场提示。 */
 export function itemProblem(item: ResourceItem): { message: string } | null {
   if (item.kind === 'text') {
@@ -748,6 +751,11 @@ export function itemProblem(item: ResourceItem): { message: string } | null {
   }
   if (item.kind === 'skill' && value !== '' && !SKILL_NAME.test(value)) {
     return { message: `skill 名 ${value} 不合法（小写字母、数字与 -）` }
+  }
+  if (item.kind === 'mcp' && value !== '' && !MCP_NAME.test(value)) {
+    return {
+      message: `MCP 服务名 ${value} 不合法（字母、数字、_ 和 -，最多 32 个字符）`,
+    }
   }
   if ((item.kind === 'file' || item.kind === 'folder') && /^~([\\/]|$)/u.test(value)) {
     return { message: '不支持 ~（不会被展开），请写完整路径' }

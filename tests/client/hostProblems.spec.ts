@@ -11,6 +11,7 @@ import {
   type ExecutionMode,
   NODE_TYPE,
   type NodeData,
+  RESOURCE_TYPE,
   type WorkflowDocument,
   type WorkflowSettings,
 } from '../../src/shared/types.ts'
@@ -91,5 +92,46 @@ describe('hostProblems', () => {
     expect(follow).toEqual({ value: FOLLOW, label: t('session.followLead') })
     const [inherit] = presetOptions(t, CATALOG, undefined, 'default', undefined)
     expect(inherit?.desc).toBeDefined()
+  })
+})
+
+describe('MCP 服务', () => {
+  it('资源里写了这台 DSH 没配、停用的服务：各报一条，挂在资源卡上；清单没读到不报', () => {
+    const document: WorkflowDocument = {
+      nodes: [
+        {
+          id: 'tools',
+          type: RESOURCE_TYPE,
+          position: { x: 0, y: 0 },
+          data: {
+            label: '检索',
+            items: [
+              { kind: 'mcp', value: 'pubmed' },
+              { kind: 'mcp', value: 'tmdb' },
+              { kind: 'mcp', value: 'nope' },
+            ],
+          },
+        },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    const mcp = {
+      available: true,
+      complete: true,
+      servers: [
+        { name: 'pubmed', enabled: true, source: 'manager' as const },
+        { name: 'tmdb', enabled: false, source: 'manager' as const },
+      ],
+    }
+    const problems = hostProblems(t, null, document, mcp)
+    expect(problems.map((problem) => [problem.code, problem.node])).toEqual([
+      ['mcp_unavailable', 'tools'],
+      ['mcp_unavailable', 'tools'],
+    ])
+    expect(problems[0]?.message).toContain('tmdb')
+    expect(problems[0]?.message).toContain('停用')
+    expect(problems[1]?.message).toContain('nope')
+    expect(hostProblems(t, null, document, null)).toEqual([])
   })
 })

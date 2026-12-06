@@ -269,6 +269,10 @@ a.where:hover {
   transition: background-color 120ms linear;
 }
 
+.row[data-static] {
+  cursor: default;
+}
+
 .row:hover,
 .row[data-on] {
   background: var(--wl-hover);
@@ -296,18 +300,37 @@ a.where:hover {
   font-family: var(--wl-mono);
 }
 
+/* 写出来没有：都是实心点，生成了绿、还没生成灰。 */
 .made {
   flex: none;
   width: 6px;
   height: 6px;
   margin-left: auto;
-  border: 1px solid var(--wl-text-3);
   border-radius: 50%;
+  background: var(--wl-text-3);
 }
 
 .made[data-made="true"] {
-  border-color: var(--wl-ok-dot);
   background: var(--wl-ok-dot);
+}
+
+/* 这一项的说明（拆开的一条）。 */
+.note {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+  white-space: pre-line;
+}
+
+/* MCP 服务的状态（拆开的一条、组里的一行）。 */
+.mcp {
+  max-width: 100%;
+  font-size: var(--wl-fs-micro);
+}
+
+.rowSub.mcp {
+  flex: 1 1 0;
 }
 
 /* 底部「连着谁」：左边一列小字，右边小签或名字。 */

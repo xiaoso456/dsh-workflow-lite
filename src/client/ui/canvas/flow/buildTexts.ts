@@ -44,6 +44,7 @@ export function buildTexts(t: T) {
       folder: t(KIND_LABEL.folder),
       url: t(KIND_LABEL.url),
       skill: t(KIND_LABEL.skill),
+      mcp: t(KIND_LABEL.mcp),
       text: t(KIND_LABEL.text),
     },
     pass: t('edge.pass'),

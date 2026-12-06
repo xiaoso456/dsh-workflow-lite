@@ -15,6 +15,7 @@ import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
 import type { Point } from '../../../shared/types.ts'
 import { agentCatalog, useDocCatalog, useHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
+import { useDocMcp } from '../../app/mcp.ts'
 import { readSessionPick, writeSessionPick } from '../../app/sessionPick.ts'
 import type { SessionBridge } from '../../app/sessions.ts'
 import { useShowPrefs } from '../../app/showPrefs.ts'
@@ -451,7 +452,9 @@ function Shell(props: {
     [props.rpc, props.session],
   )
   const catalog = useDocCatalog(agents, doc)
-  const hostProblems = useHostProblems(t, catalog, doc)
+  const readMcp = useCallback(() => props.rpc.call('host/mcpServers', {}), [props.rpc])
+  const mcp = useDocMcp(readMcp, doc)
+  const hostProblems = useHostProblems(t, catalog, doc, mcp)
   const live = state.phase === 'ready' || state.phase === 'loading'
   const openHub = (): void => {
     const workflow = shown?.name ?? state.name
@@ -561,6 +564,7 @@ function Shell(props: {
                             loadKey={shown.key}
                             insets={insets}
                             memories={memories.entries}
+                            mcp={mcp}
                             workflows={wf.catalog?.workflows}
                             agents={catalog}
                             display={canvasDisplay}

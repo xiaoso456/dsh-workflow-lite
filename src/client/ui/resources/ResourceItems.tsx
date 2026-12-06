@@ -36,6 +36,7 @@ import ui from '../kit/ui.module.css'
 import { useResizeFlip } from '../motion/flip.ts'
 import { useRowKeys } from '../motion/stage.tsx'
 import { HostPicker, type PickMode } from './HostPicker.tsx'
+import { McpPicker } from './McpPicker.tsx'
 import { ResourceItemDialog } from './ResourceItemDialog.tsx'
 import shared from './resource.module.css'
 import css from './resourceItems.module.css'
@@ -49,6 +50,7 @@ const ADD_MENU: readonly { choice: ResourceKind; hint: LocaleKey }[] = [
   { choice: 'folder', hint: 'res.addHint.folder' },
   { choice: 'url', hint: 'res.addHint.url' },
   { choice: 'skill', hint: 'res.addHint.skill' },
+  { choice: 'mcp', hint: 'res.addHint.mcp' },
   { choice: 'text', hint: 'res.addHint.text' },
 ]
 
@@ -96,6 +98,7 @@ export function ResourceItems(props: {
   const [menu, setMenu] = useState(false)
   const [picking, setPicking] = useState<PickMode | null>(null)
   const [skills, setSkills] = useState(false)
+  const [mcp, setMcp] = useState(false)
   const [editing, setEditing] = useState<Editing | null>(null)
   const full = items.length >= MAX_RESOURCE_ITEMS
   // 删一项：那一行原地淡出，下面的行滑上来（新加的行自己带浮出动画）。
@@ -115,6 +118,7 @@ export function ResourceItems(props: {
     setMenu(false)
     if (choice === 'file' || choice === 'folder') setPicking(choice)
     else if (choice === 'skill') setSkills(true)
+    else if (choice === 'mcp') setMcp(true)
     else setEditing({ kind: choice === 'manualFile' ? 'file' : choice })
   }
 
@@ -222,6 +226,22 @@ export function ResourceItems(props: {
             add(names.map((value) => ({ kind: 'skill', value })))
           }}
           onClose={() => setSkills(false)}
+        />
+      )}
+      {mcp && (
+        <McpPicker
+          t={t}
+          host={props.host}
+          existing={items.filter((item) => item.kind === 'mcp').map((item) => item.value.trim())}
+          onManual={() => {
+            setMcp(false)
+            setEditing({ kind: 'mcp' })
+          }}
+          onPick={(names) => {
+            setMcp(false)
+            add(names.map((value) => ({ kind: 'mcp', value })))
+          }}
+          onClose={() => setMcp(false)}
         />
       )}
       {editing !== null && (editingIndex === null || editingItem !== null) && (

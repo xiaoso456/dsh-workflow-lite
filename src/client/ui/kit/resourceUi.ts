@@ -6,6 +6,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/resourceUi
  */
 
+import type { McpServer } from '../../../shared/mcp/catalog.ts'
 import { isInput, isResource, itemShortName } from '../../../shared/model.ts'
 import { outputKey, resolveItemPath } from '../../../shared/outputPaths.ts'
 import { resourceTitle } from '../../../shared/resources.ts'
@@ -19,6 +20,7 @@ export const KIND_ICON: Record<ResourceKind, IconName> = {
   folder: 'folder',
   url: 'globe',
   skill: 'sparkle',
+  mcp: 'wrench',
   text: 'note',
 }
 
@@ -27,6 +29,7 @@ export const KIND_LABEL: Record<ResourceKind, LocaleKey> = {
   folder: 'res.kind.folder',
   url: 'res.kind.url',
   skill: 'res.kind.skill',
+  mcp: 'res.kind.mcp',
   text: 'res.kind.text',
 }
 
@@ -104,6 +107,16 @@ export function fileMetadata(
   metadata: Readonly<Record<string, unknown>> | undefined,
 ): [string, unknown][] {
   return Object.entries(metadata ?? {}).filter(([key]) => !/^dsh/iu.test(key))
+}
+
+/** 筛选 MCP 服务：名字里有这几个字（不分大小写）。 */
+export function filterMcpServers(
+  servers: readonly McpServer[],
+  filter: string,
+): readonly McpServer[] {
+  const needle = filter.trim().toLowerCase()
+  if (needle === '') return servers
+  return servers.filter((server) => server.name.toLowerCase().includes(needle))
 }
 
 /** 筛选 skill：名字或说明里有这几个字（不分大小写）。 */

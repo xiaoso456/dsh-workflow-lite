@@ -114,7 +114,7 @@ export function CheckBox(props: { on?: boolean; className?: string }): React.JSX
 }
 
 /**
- * 「是 / 否」的小状态（经过没有、生成没有）：圆点 + 一段字，是时点实心变绿，否时空心灰圈，
+ * 「是 / 否」的小状态（经过没有、生成没有）：实心圆点 + 一段字，是时绿、否时灰，
  * 点和字都是两层交叉淡（FadeMark / FadeText），不是颜色瞬切。`dot` 是点本身的类（大小、描边）。
  */
 export function DotState(props: {

@@ -36,6 +36,7 @@ import { addOrigin } from '../../app/addStep.ts'
 import { useDocCatalog, useHostProblems, withHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../app/host.ts'
+import { useDocMcp } from '../../app/mcp.ts'
 import { afterPaint, centeredViewport } from '../../app/reveal.ts'
 import { useShowPrefs } from '../../app/showPrefs.ts'
 import type { FileTarget } from '../../app/useRunFile.ts'
@@ -262,7 +263,8 @@ export function RunView(props: RunViewProps): React.JSX.Element {
     [props.rpc, cwd, props.session, props.desktop],
   )
   const catalog = useDocCatalog(host.agents, doc)
-  const hostProblems = useHostProblems(t, catalog, doc)
+  const mcp = useDocMcp(host.mcpServers, doc)
+  const hostProblems = useHostProblems(t, catalog, doc, mcp)
 
   const edited = useMemo(() => {
     const set = editedNodes(current.draft)
@@ -550,6 +552,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 answers={current.view?.answers}
                 runOrigin={current.view?.origin}
                 memories={props.memories}
+                mcp={mcp}
                 workflows={props.workflows}
                 agents={catalog}
                 display={display}

@@ -8,6 +8,7 @@
  */
 
 import type { ConnectionRpcResult } from '@deepseek-ai/dsh-client-connection'
+import type { McpCatalog } from '../../shared/mcp/catalog.ts'
 import type { ExecutorSupport } from '../../shared/wire/host.ts'
 import type { SkillViewer } from '../hostFs.ts'
 import type { LiveValues, SettingsPort } from '../pluginConfig.ts'
@@ -33,10 +34,17 @@ export interface RpcDeps {
   executors?: () => ExecutorSupport
   /** 看 DSH 的 skill（选 Skill、预览 SKILL.md 用）；没给就当没装 skill 服务。 */
   skills?: SkillViewer
+  /** 主机上配了哪些 MCP 服务（选服务、校验用）。 */
+  mcp?: () => McpCatalog
   /** 「设置」页：DSH 的设置服务（不在时回 `undefined`，页面只读）与活配置的现值。 */
   config: { port: () => SettingsPort | undefined; live: LiveValues }
   /** 导入导出：skill 装到哪（`~/.agents/skills`）、插件版本（写进清单）、文档级校验（导出成 skill 时用）。 */
-  pack: { skillsRoot: string; plugin: string; validate?: DocumentValidator }
+  pack: {
+    skillsRoot: string
+    plugin: string
+    validate?: DocumentValidator
+    mcp?: () => McpCatalog
+  }
 }
 
 export type RpcResult<T> = ConnectionRpcResult<T>

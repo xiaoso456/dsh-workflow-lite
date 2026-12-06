@@ -84,6 +84,10 @@ export const zh = {
   'issues.level.hint': '建议',
   'issues.host.workflow': '工作流设置：{text}',
   'issues.host.step': '步骤「{name}」的执行设置：{text}',
+  'issues.host.mcpMissing':
+    '资源「{name}」里的 MCP 服务「{server}」这台 DSH 没有配，执行时它的工具不会出现。',
+  'issues.host.mcpDisabled':
+    '资源「{name}」里的 MCP 服务「{server}」在这台 DSH 里停用了，执行时它的工具不会出现。',
 } as const
 
 /** 英文。键与 `zh` 同构，少一个键或多一个键都过不了类型检查。 */
@@ -174,4 +178,8 @@ export const en: Record<keyof typeof zh, string> = {
   'issues.level.hint': 'Suggestion',
   'issues.host.workflow': 'Workflow settings: {text}',
   'issues.host.step': 'Executor settings of step “{name}”: {text}',
+  'issues.host.mcpMissing':
+    'MCP server “{server}” in resource “{name}” is not configured in this DSH; its tools will not be available at run time.',
+  'issues.host.mcpDisabled':
+    'MCP server “{server}” in resource “{name}” is disabled in this DSH; its tools will not be available at run time.',
 }

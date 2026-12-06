@@ -21,6 +21,10 @@
   --wl-kind: var(--wl-c-pink);
 }
 
+.sheetKind[data-kind="mcp"] {
+  --wl-kind: var(--wl-c-amber);
+}
+
 .sheetKind[data-kind="text"] {
   --wl-kind: var(--wl-kind-text);
 }
@@ -38,6 +42,11 @@
 .sheetKind[data-kind] {
   background: color-mix(in srgb, var(--wl-kind) 14%, transparent);
   color: var(--wl-kind);
+}
+
+/* 找不到 / 停用的 MCP 服务：说一句，但不挡保存（黄色，不是错误红）。 */
+.mcpNote {
+  color: var(--wl-warn);
 }
 
 .valueRow {

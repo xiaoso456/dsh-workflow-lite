@@ -34,6 +34,7 @@ import {
 import { DispatchService } from './host/executors/dispatch.ts'
 import { createExecutorPort } from './host/executors/subagents.ts'
 import type { SkillLister } from './host/hostFs.ts'
+import { createMcpServers } from './host/mcp/discovery.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
 import { registerWorkflowLiteRpc } from './host/rpc.ts'
 import { createNotify } from './host/runs/notice.ts'
@@ -90,6 +91,10 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       }),
     )
   const dataDir = (): string => dataDirAtStart
+  // 这台 DSH 配的 MCP 服务：随时会加、停用，用到时现读。
+  const mcpServers = createMcpServers(ctx, (message) =>
+    ctx.logger.warn(`[workflow-lite] ${message}`),
+  )
   // 插件共用的 SQLite 数据库（各功能自己建表；第一次用到时才打开），插件停下时关掉。
   const database = new PluginDatabase(() => join(dataDirAtStart, DATABASE_FILE))
   ctx.effect(() => () => database.close(), 'workflow-lite: database')
@@ -206,6 +211,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     skillsRoot: join(homedir(), '.agents', 'skills'),
     plugin: pluginVersion(),
     validate,
+    mcp: mcpServers,
   }
 
   // 唯一的工具：**始终注册**，没有 `off`/`read`/`readwrite` 那套档位——
@@ -221,6 +227,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         sessions,
         config: liveConfig,
         executors: executorSupport,
+        mcp: mcpServers,
         dispatch,
         pack: () => ({
           dataDir: dataDir(),
@@ -264,6 +271,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       sessions,
       executors: executorSupport,
       skills: skillViewer,
+      mcp: mcpServers,
       config: { port: () => settings, live: liveConfig },
       pack,
     })

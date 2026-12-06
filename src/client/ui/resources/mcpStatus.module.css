@@ -1,0 +1,62 @@
+/**
+ * dsh-workflow-lite — MCP 服务的状态（McpStatus.tsx）：实心圆点按色调换色，不用空心圈。
+ * 能用是绿，一时用不了是琥珀，出错、没有配是红，关着是灰。
+ */
+
+.status {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wl-text-3);
+}
+
+.status[data-tone="ok"] {
+  color: var(--wl-ok);
+}
+
+.status[data-tone="ok"] .dot {
+  background: var(--wl-ok-dot);
+}
+
+.status[data-tone="warn"] {
+  color: var(--wl-warn);
+}
+
+.status[data-tone="warn"] .dot {
+  background: var(--wl-warn-dot);
+}
+
+.status[data-tone="bad"] {
+  color: var(--wl-danger);
+}
+
+.status[data-tone="bad"] .dot {
+  background: var(--wl-danger);
+}
+
+.status[data-tone="off"] {
+  color: var(--wl-text-3);
+}
+
+.text {
+  flex: none;
+}
+
+.detail {
+  overflow: hidden;
+  color: var(--wl-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail::before {
+  content: "· ";
+}

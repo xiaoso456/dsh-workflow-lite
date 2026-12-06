@@ -720,7 +720,7 @@ export function itemShortName(item: ResourceItem): string {
     const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/iu.exec(value)?.[1]
     return host ?? value
   }
-  if (item.kind === 'skill') return value
+  if (item.kind === 'skill' || item.kind === 'mcp') return value
   return 'custom'
 }
 

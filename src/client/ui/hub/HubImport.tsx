@@ -601,13 +601,16 @@ function Preview(props: {
                 icon={entry.kind === 'root' ? 'folder' : KIND_ICON[entry.kind]}
                 tone={entry.found === false ? 'warn' : undefined}
                 title={entry.value}
-                mono={entry.kind !== 'skill'}
+                mono={entry.kind !== 'skill' && entry.kind !== 'mcp'}
                 meta={[t(`pack.why.${entry.why}` as LocaleKey)]}
                 end={
                   entry.found === null ? (
-                    <span className={hub.tag} data-tone="plain">
-                      {t('pack.relative')}
-                    </span>
+                    // MCP 看不出这台 DSH 有没有：不标。
+                    entry.kind === 'mcp' ? null : (
+                      <span className={hub.tag} data-tone="plain">
+                        {t('pack.relative')}
+                      </span>
+                    )
                   ) : entry.found ? (
                     <span className={hub.tag}>
                       <Icon name="check" size={11} />

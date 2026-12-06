@@ -1,0 +1,74 @@
+/**
+ * dsh-workflow-lite — 「选择 MCP 服务」清单（McpPicker.tsx）：行的左右边、勾选框和筛选框对齐（见 skillPicker.module.css），
+ * 名字下一行是连接状态，右边一列是跑在哪；停用的整行灰着。
+ */
+
+/* 服务一般就几个：高度随内容，最高和别的选择框一样。 */
+.sheet {
+  width: min(560px, 100%);
+  max-height: min(560px, 100%);
+}
+
+/* 标题图标：和资源里的 MCP 一样是琥珀色。 */
+.mcpHeadIcon {
+  background: color-mix(in srgb, var(--wl-c-amber) 14%, transparent);
+  color: var(--wl-c-amber);
+}
+
+/* 停用的服务：灰着，但仍可点选（可以之后再启用；「检查」会提示）。 */
+.row[data-enabled="false"] {
+  opacity: 0.58;
+}
+
+.row[data-enabled="false"]:hover {
+  opacity: 0.78;
+}
+
+/* 名字下一行：状态（样子见 mcpStatus.module.css）。 */
+.status {
+  margin-top: 1px;
+  font-size: var(--wl-fs-micro);
+  line-height: 1.5;
+}
+
+/* 右边一列：跑在哪。右边留得和勾选框左边一样多。 */
+.where {
+  display: flex;
+  flex: none;
+  align-items: center;
+  padding: 0 10px 0 8px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  white-space: nowrap;
+}
+
+/* 列表下面一行：说明 + 手写的出口，底色块和行一样宽。 */
+.note {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  min-height: 36px;
+  margin-top: 4px;
+  padding: 2px 4px 2px 10px;
+  border-radius: var(--wl-r-control);
+  background: var(--wl-fill);
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-micro);
+}
+
+.noteText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.manual {
+  flex: none;
+  color: var(--wl-accent-text);
+}
+
+:global([data-look="swiss"]) .note {
+  border-top: 1px solid var(--wl-line-strong);
+  border-radius: 0;
+  background: transparent;
+}

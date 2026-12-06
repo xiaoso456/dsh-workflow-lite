@@ -312,18 +312,37 @@ describe('对着清单查执行设置', () => {
   })
 })
 
-describe('导出勾选：步骤的执行设置跟工作流设置走', () => {
-  it('列成单独一处（带步骤 id 和名字），去掉模型时步骤上的也去掉', () => {
-    const document = graph('team')
-    const spots = documentChoices(document)
-    expect(spots).toEqual([
+describe('导出勾选：步骤的执行设置逐步勾选', () => {
+  const ALL = { model: true, preset: true, permission: true }
+
+  it('列成单独一处（带步骤 id 和名字）', () => {
+    expect(documentChoices(graph('team'))).toEqual([
       { step: 'write', label: '写报告', choice: { preset: 'reviewer', model: MODEL } },
     ])
-    const kept = documentWithChoice(document, { ...DEFAULT_CHOICE_KEEP, preset: true })
+  })
+
+  it('按这一步的勾选去掉模型或预设，和工作流设置的勾选无关', () => {
+    const document = graph('team')
+    const kept = documentWithChoice(document, {
+      workflow: ALL,
+      steps: new Map([['write', { ...DEFAULT_CHOICE_KEEP, preset: true }]]),
+    })
     const data = (kept.nodes[1] as StepNode).data
     expect(data.preset).toBe('reviewer')
     expect(data.model).toBeUndefined()
-    const none = documentWithChoice(document, { model: false, preset: false, permission: false })
+  })
+
+  it('列表里没有的步骤按缺省（模型、预设都不带）', () => {
+    const none = documentWithChoice(graph('team'), { workflow: ALL, steps: new Map() })
     expect(documentChoices(none)).toEqual([])
+  })
+
+  it('旧请求没分开勾选：跟工作流设置同一份', () => {
+    const kept = documentWithChoice(graph('team'), {
+      workflow: { ...DEFAULT_CHOICE_KEEP, model: true },
+    })
+    const data = (kept.nodes[1] as StepNode).data
+    expect(data.model).toEqual(MODEL)
+    expect(data.preset).toBeUndefined()
   })
 })

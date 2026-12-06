@@ -31,6 +31,7 @@ import {
   useState,
 } from 'react'
 import type { GraphAnalysis } from '../../../shared/graph.ts'
+import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource } from '../../../shared/model.ts'
 import type { InstanceOrigin, NodeRunState } from '../../../shared/runState.ts'
@@ -139,6 +140,8 @@ export interface ShowCanvasProps {
   /** 实例从哪来（触发卡的短卡说本实例是不是它触发的）。 */
   runOrigin?: InstanceOrigin | undefined
   memories?: readonly MemoryEntry[] | null | undefined
+  /** 这台 DSH 的 MCP 服务清单（停靠条、短卡写 MCP 的状态）；没读到是 `null`。 */
+  mcp?: McpCatalog | null | undefined
   workflows?: readonly WorkflowEntry[] | undefined
   /** 预设、模型清单：小机器人的提示里写名字；没读到是 `null`（写 id）。 */
   agents?: HostAgentsResponse | null | undefined
@@ -753,6 +756,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
                 run={run}
                 answers={props.answers}
                 memories={props.memories}
+                mcp={props.mcp ?? null}
                 workflows={props.workflows}
                 agents={props.agents ?? null}
                 peek={peekId}
@@ -808,6 +812,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
             workflows={props.workflows}
             runOrigin={props.runOrigin}
             host={props.host}
+            mcp={props.mcp ?? null}
             desktop={props.desktop}
             at={card}
             origin={card.origin}

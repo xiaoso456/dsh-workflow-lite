@@ -296,7 +296,7 @@ export const DSH_DIALECT: Dialect = {
   goalStep: (workflow) =>
     `用 \`create_goal\` 把这次执行设成会话目标：objective 写「按派发计划执行完工作流 ${code(workflow)}」，用户说了这次要做成什么，就接在后面；会话里已经有进行中的目标时不再新建。全部步骤走完、产出核对过之后，用 \`update_goal\` 标记 \`complete\`；卡在只有用户能解决的问题上时标记 \`blocked\` 并写明原因，没做完不要标记完成。没有这些工具就跳过这一条。`,
   resourceRule:
-    '**资源**：文件、文件夹按给定路径读写，网址打开查看，Skill 先用 skill 工具加载再干活，自定义内容原样转交。',
+    '**资源**：文件、文件夹按给定路径读写，网址打开查看，Skill 先用 skill 工具加载再干活，MCP 服务用它提供的工具，自定义内容原样转交。',
   loadSkill: '先用 skill 工具加载',
   needsStep: (names) =>
     `确认这些 skill 已在本机装好（不在包里，用 skill 工具加载）：${names}。没有的话先告诉用户。`,

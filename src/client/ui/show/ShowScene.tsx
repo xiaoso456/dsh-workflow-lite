@@ -11,6 +11,7 @@
 
 import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
+import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource, isStep, isTrigger } from '../../../shared/model.ts'
 import type {
@@ -22,6 +23,7 @@ import type {
 import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { T } from '../../i18n.ts'
 import { executorTip } from '../../model/executorTip.ts'
+import { type McpStatusView, mcpItemView } from '../../model/mcpStatus.ts'
 import { markParts } from '../../model/showLanes.ts'
 import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
@@ -53,6 +55,19 @@ export interface ShowPoint {
   item: number | null
 }
 
+/** 一条停靠条是一项 MCP 服务时，它在这台 DSH 上的状态；整组（多项）、别的种类、说不准是 `null`。 */
+function dockMcp(
+  t: T,
+  catalog: McpCatalog | null,
+  node: WorkflowNode | undefined,
+  item: number | null,
+): McpStatusView | null {
+  if (node === undefined || !isResource(node)) return null
+  const piece = item ?? (node.data.items.length === 1 ? 0 : null)
+  const entry = piece === null ? undefined : node.data.items[piece]
+  return entry?.kind === 'mcp' ? mcpItemView(t, catalog, entry.value) : null
+}
+
 export interface ShowSceneProps {
   t: T
   doc: WorkflowDocument
@@ -61,6 +76,8 @@ export interface ShowSceneProps {
   run: RunDecor | undefined
   answers: Readonly<Record<string, InputAnswer>> | undefined
   memories: readonly MemoryEntry[] | null | undefined
+  /** 这台 DSH 的 MCP 服务清单（MCP 那几条用不上时淡一些）；没读到是 `null`。 */
+  mcp: McpCatalog | null
   /** 工作流目录（接续触发写上游的名字）。 */
   workflows: readonly WorkflowEntry[] | undefined
   /** 预设、模型清单：小机器人的提示里写名字；没读到是 `null`。 */
@@ -425,21 +442,27 @@ const Scene = memo(function Scene(
         </div>
       )}
 
-      {layout.docks.map((dock) => (
-        <DockBox
-          key={`dock-${dockSlots.get(dock.id) ?? dock.id}`}
-          dock={dock}
-          node={byId.get(dock.node)}
-          memories={props.memories}
-          answer={props.answers?.[dock.node]}
-          made={run?.files[dock.node]}
-          lit={lit.has(dock.id)}
-          peek={props.peek === dock.id}
-          from={props.enter?.get(dock.id)}
-          onHover={props.onHover}
-          onOpen={props.onDock}
-        />
-      ))}
+      {layout.docks.map((dock) => {
+        const node = byId.get(dock.node)
+        const mcp = dockMcp(t, props.mcp, node, dock.item)
+        return (
+          <DockBox
+            key={`dock-${dockSlots.get(dock.id) ?? dock.id}`}
+            dock={dock}
+            node={node}
+            memories={props.memories}
+            answer={props.answers?.[dock.node]}
+            made={run?.files[dock.node]}
+            mcpTone={mcp?.tone}
+            mcpText={mcp?.text}
+            lit={lit.has(dock.id)}
+            peek={props.peek === dock.id}
+            from={props.enter?.get(dock.id)}
+            onHover={props.onHover}
+            onOpen={props.onDock}
+          />
+        )
+      })}
 
       {layout.steps.map((step) => {
         const node = byId.get(step.id)
