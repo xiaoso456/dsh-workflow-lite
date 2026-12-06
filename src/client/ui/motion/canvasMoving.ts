@@ -9,23 +9,58 @@
 import { useSyncExternalStore } from 'react'
 
 /** 画布视口正在动（平移、缩放、定位）。 */
+let viewportMoving = false
+/** 连续手势（滚轮缩放）的暂留窗口：每格滚轮之间不提前放行 `whenStill`，等停稳再统一收尾。 */
+let gestureHeld = false
 let canvasMoving = false
 let stillQueue: (() => void)[] = []
 const movingListeners = new Set<() => void>()
 
 /** {@link expectCanvasMove} 的兜底定时器。 */
 let expectTimer: ReturnType<typeof setTimeout> | undefined
+/** {@link holdCanvasMove} 的暂留定时器。 */
+let holdTimer: ReturnType<typeof setTimeout> | undefined
+
+function syncMoving(): void {
+  const next = viewportMoving || gestureHeld
+  if (canvasMoving === next) return
+  canvasMoving = next
+  for (const listener of movingListeners) listener()
+  if (next) return
+  const queue = stillQueue
+  stillQueue = []
+  for (const task of queue) task()
+}
 
 /** 画布在视口开始动、停下来（或卸载）时报一声。 */
 export function setCanvasMoving(moving: boolean): void {
   clearTimeout(expectTimer)
-  if (canvasMoving === moving) return
-  canvasMoving = moving
-  for (const listener of movingListeners) listener()
-  if (moving) return
-  const queue = stillQueue
-  stillQueue = []
-  for (const task of queue) task()
+  viewportMoving = moving
+  syncMoving()
+}
+
+/** 画布卸载时强制收尾（包括尚在暂留窗口里的滚轮手势），避免队列里的活一直压着。 */
+export function resetCanvasMoving(): void {
+  clearTimeout(expectTimer)
+  clearTimeout(holdTimer)
+  viewportMoving = false
+  gestureHeld = false
+  syncMoving()
+}
+
+/**
+ * 连续手势（如滚轮连滚缩放）期间暂留 `moving` 状态 `ms` 毫秒：
+ * 每格滚轮的 150ms 过渡结束后不立刻放行 `whenStill`（否则滚轮间隔里反复裁剪插拔 DOM、整页重算样式），
+ * 等手势真正停稳后一次收尾。
+ */
+export function holdCanvasMove(ms = 280): void {
+  clearTimeout(holdTimer)
+  gestureHeld = true
+  syncMoving()
+  holdTimer = setTimeout(() => {
+    gestureHeld = false
+    syncMoving()
+  }, ms)
 }
 
 /**

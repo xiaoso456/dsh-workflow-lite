@@ -9,7 +9,17 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/show/ShowScene
  */
 
-import { memo, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  type MutableRefObject,
+  memo,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
@@ -22,8 +32,10 @@ import type {
 } from '../../../shared/types.ts'
 import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { T } from '../../i18n.ts'
+import type { Viewbox } from '../../model/cull.ts'
 import { executorTip } from '../../model/executorTip.ts'
 import { type McpStatusView, mcpItemView } from '../../model/mcpStatus.ts'
+import { cullShowLayout, type ShowCullPins } from '../../model/showCull.ts'
 import { markParts } from '../../model/showLanes.ts'
 import { SHOW_GEO, type ShowLayout, type ShowLine } from '../../model/showLayout.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
@@ -32,13 +44,14 @@ import { FlowStreaks } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
 import { cx } from '../kit/cx.ts'
 import { lookOf } from '../kit/StepMark.tsx'
+import { isCanvasMoving } from '../motion/canvasMoving.ts'
 import { type LinePaint, linePaint, tintedBy } from './linePaint.ts'
 import { ShowBoard } from './ShowBoard.tsx'
 import { ShowCutLine } from './ShowCutLine.tsx'
 import { DockBox } from './ShowDockBox.tsx'
 import { ShowFlowLine } from './ShowFlowLine.tsx'
 import { ShowLineMark } from './ShowLineMark.tsx'
-import { ShowLink } from './ShowLink.tsx'
+import { ShowLinkPool } from './ShowLinkPool.tsx'
 import { ShowStep } from './ShowStep.tsx'
 import { ShowTrigger } from './ShowTrigger.tsx'
 import { ShowTriggerBand } from './ShowTriggerBand.tsx'
@@ -98,6 +111,10 @@ export interface ShowSceneProps {
   glideDelay: number
   /** 换布局时线的先后（先收、再长）。 */
   fx: LineFx
+  /** 大图放大时只挂视口附近的块与线；`null` 表示全挂。 */
+  cullRegion?: Viewbox | null | undefined
+  /** 画布开始拖动时由外面清空悬停态，避免拖行中触发悬停重渲染。 */
+  clearHoverRef?: MutableRefObject<(() => void) | null> | undefined
   onStep(id: string, anchor: HTMLElement): void
   /** 点停靠条：直接弹它的短卡。 */
   onDock(id: string): void
@@ -146,13 +163,30 @@ function useSlots(items: readonly { id: string }[]): ReadonlyMap<string, number>
   return slots
 }
 
+const EMPTY_IDS: ReadonlySet<string> = new Set()
+
 /**
  * 悬停的状态放在这一层：指针在块、线上扫过时只有这一层和里面真的变了的块重渲染，
  * 外面的画布（短卡、视口）和没亮起、没熄灭的块都不动。
  */
 export const ShowScene = memo(function ShowScene(props: ShowSceneProps): React.JSX.Element {
   const [hover, setHover] = useState<ShowHover>(NO_HOVER)
-  return <Scene {...props} hover={hover} onHover={setHover} />
+  const onHover = useCallback((next: ShowHover): void => {
+    if (isCanvasMoving()) return
+    setHover(next)
+  }, [])
+  const clearHover = useCallback((): void => {
+    setHover((prev) => (prev === NO_HOVER ? prev : NO_HOVER))
+  }, [])
+  const { clearHoverRef } = props
+  useEffect(() => {
+    if (clearHoverRef === undefined) return
+    clearHoverRef.current = clearHover
+    return () => {
+      if (clearHoverRef.current === clearHover) clearHoverRef.current = null
+    }
+  }, [clearHoverRef, clearHover])
+  return <Scene {...props} hover={hover} onHover={onHover} />
 })
 
 const Scene = memo(function Scene(
@@ -240,17 +274,58 @@ const Scene = memo(function Scene(
     for (const id of pointed) lit.add(id)
   }
   /** 悬停虚线亮不亮：悬停的步骤连出去的、连到悬停的停靠条（同一组）或看板的、短卡那一步连到它里面指着的资源的。 */
-  const linkOn = (link: ShowLayout['links'][number]): boolean =>
-    hover.step === link.step ||
-    hover.board === link.to ||
-    group.has(link.to) ||
-    (pointed.has(link.to) && link.step === props.peek)
+  const hasLinkActivity =
+    hover.step !== null ||
+    hover.board !== null ||
+    group.size > 0 ||
+    (pointed.size > 0 && props.peek !== null)
+  const activeLinkIds = useMemo<ReadonlySet<string>>(() => {
+    if (!hasLinkActivity) return EMPTY_IDS
+    const next = new Set<string>()
+    for (const link of layout.links) {
+      if (
+        hover.step === link.step ||
+        hover.board === link.to ||
+        group.has(link.to) ||
+        (pointed.has(link.to) && link.step === props.peek)
+      ) {
+        next.add(link.id)
+      }
+    }
+    return next
+  }, [hasLinkActivity, layout, hover.step, hover.board, hover.dock, props.peek, props.point])
+  const cullPins = useMemo<ShowCullPins>(() => {
+    const steps = new Set<string>()
+    const docks = new Set<string>()
+    const boards = new Set<string>()
+    const triggers = new Set<string>()
+    const lines = new Set<string>()
+    if (props.peek !== null) {
+      steps.add(props.peek)
+      docks.add(props.peek)
+      triggers.add(props.peek)
+    }
+    if (props.peekLine !== null) lines.add(props.peekLine)
+    if (props.live !== null) boards.add(props.live)
+    if (hover.step !== null) steps.add(hover.step)
+    if (hover.dock !== null) docks.add(hover.dock)
+    if (hover.board !== null) boards.add(hover.board)
+    if (hover.line !== null) lines.add(hover.line)
+    return { steps, docks, boards, triggers, lines }
+  }, [props.peek, props.peekLine, props.live, hover])
+  const visible = useMemo(
+    () => cullShowLayout(layout, props.cullRegion ?? null, cullPins),
+    [layout, props.cullRegion, cullPins],
+  )
   const b = layout.bounds
   const area = useMemo(() => ({ x: b.x - 40, y: b.y - 40, w: b.w + 80, h: b.h + 80 }), [b])
   /** 不断开画的线（断开画的自己带遮罩）。 */
-  const plain = layout.lines.filter((line) => line.cut === null)
+  const plain = visible.lines.filter((line) => line.cut === null)
   /** 步骤在第几列：线从哪一列起，就按几列错开着长。 */
-  const columnOf = new Map(layout.steps.map((step) => [step.id, step.column]))
+  const columnOf = useMemo(
+    () => new Map(layout.steps.map((step) => [step.id, step.column])),
+    [layout.steps],
+  )
   /** 换布局之前每条线画在哪（同一条线的 id 不变；断开画的只剩两头，收回去从断开处起）；没有的是这次才有的线。 */
   const oldDrawn = useMemo(
     () => new Map(props.fx.before?.lines.map((line) => [line.id, line.cut?.retract ?? line.drawn])),
@@ -261,10 +336,9 @@ const Scene = memo(function Scene(
     () => new Set(props.fx.before?.lines.filter((line) => line.cut !== null).map((l) => l.id)),
     [props.fx.before],
   )
-  const lineSlots = useSlots(layout.lines)
-  const linkSlots = useSlots(layout.links)
-  const dockSlots = useSlots(layout.docks)
-  const triggerSlots = useSlots(layout.triggers)
+  const lineSlots = useSlots(visible.lines)
+  const dockSlots = useSlots(visible.docks)
+  const triggerSlots = useSlots(visible.triggers)
   /** 顶带框上数各状态几个用的触发卡（图不变时保持同一个数组，框不跟着悬停重渲染）。 */
   const triggerNodes = useMemo(
     () =>
@@ -318,7 +392,7 @@ const Scene = memo(function Scene(
         aria-hidden="true"
       >
         <FlowArrowDefs />
-        {layout.lines.map((line) => {
+        {visible.lines.map((line) => {
           if (line.cut === null) return null
           const slot = lineSlots.get(line.id) ?? line.id
           const walked = run === undefined || run.taken.has(line.id)
@@ -346,7 +420,7 @@ const Scene = memo(function Scene(
             drawLine(line, line.cut?.retract ?? line.drawn, line.cut !== null, true),
           )}
         </g>
-        {layout.triggers.map((trigger) =>
+        {visible.triggers.map((trigger) =>
           trigger.feed === '' ? null : (
             <path
               key={`feed-${triggerSlots.get(trigger.id) ?? trigger.id}`}
@@ -356,10 +430,10 @@ const Scene = memo(function Scene(
             />
           ),
         )}
-        {layout.triggerBand !== null && layout.triggerBand.feed !== '' && (
-          <path className={css.feed} d={layout.triggerBand.feed} data-lit={peekTrigger !== null} />
+        {visible.triggerBand !== null && visible.triggerBand.feed !== '' && (
+          <path className={css.feed} d={visible.triggerBand.feed} data-lit={peekTrigger !== null} />
         )}
-        {layout.entries.map((entry) => (
+        {visible.entries.map((entry) => (
           <g key={entry.step} className={css.entry}>
             <line x1={entry.x + 5} y1={entry.y} x2={entry.x + SHOW_GEO.entry} y2={entry.y} />
             <circle cx={entry.x} cy={entry.y} r={5} />
@@ -367,10 +441,10 @@ const Scene = memo(function Scene(
         ))}
       </svg>
 
-      {/* 光带：线活起来才挂上（断开画的线补上中段以后才跑）；只管先后的线不跑（什么都不交）。 */}
+      {/* 光带：线活起来才借槽位（断开画的线补上中段以后才跑）；只管先后的线不跑（什么都不交）。 */}
       <div ref={setStreakLayer} className={css.streakLayer} />
       <LabelLayer.Provider value={streakLayer}>
-        {layout.lines.map((line) => (
+        {visible.lines.map((line) => (
           <FlowStreaks
             key={`streak-${line.id}`}
             path={line.path}
@@ -380,7 +454,7 @@ const Scene = memo(function Scene(
         ))}
       </LabelLayer.Provider>
 
-      {layout.lines.map((line) => {
+      {visible.lines.map((line) => {
         if (line.chip === null) return null
         const text = chipText(t, line)
         const round = line.back ? (run?.nodes[line.target]?.round ?? 0) : 0
@@ -407,7 +481,7 @@ const Scene = memo(function Scene(
         )
       })}
 
-      {layout.triggers.map((box) => {
+      {visible.triggers.map((box) => {
         const node = byId.get(box.id)
         if (node === undefined || !isTrigger(node)) return null
         return (
@@ -424,17 +498,17 @@ const Scene = memo(function Scene(
         )
       })}
 
-      {layout.triggerBand !== null && (
-        <ShowTriggerBand t={t} box={layout.triggerBand.box} nodes={triggerNodes} />
+      {visible.triggerBand !== null && (
+        <ShowTriggerBand t={t} box={visible.triggerBand.box} nodes={triggerNodes} />
       )}
 
-      {layout.wide !== null && (
+      {visible.wide !== null && (
         <div
           className={css.groupBox}
           style={{
-            transform: `translate(${layout.wide.x}px, ${layout.wide.y}px)`,
-            width: layout.wide.w,
-            height: layout.wide.h,
+            transform: `translate(${visible.wide.x}px, ${visible.wide.y}px)`,
+            width: visible.wide.w,
+            height: visible.wide.h,
           }}
           data-testid="wl-show-wide"
         >
@@ -442,7 +516,7 @@ const Scene = memo(function Scene(
         </div>
       )}
 
-      {layout.docks.map((dock) => {
+      {visible.docks.map((dock) => {
         const node = byId.get(dock.node)
         const mcp = dockMcp(t, props.mcp, node, dock.item)
         return (
@@ -464,7 +538,7 @@ const Scene = memo(function Scene(
         )
       })}
 
-      {layout.steps.map((step) => {
+      {visible.steps.map((step) => {
         const node = byId.get(step.id)
         if (node === undefined || !isStep(node)) return null
         return (
@@ -488,7 +562,7 @@ const Scene = memo(function Scene(
         )
       })}
 
-      {layout.boards.map((board) => {
+      {visible.boards.map((board) => {
         const node = byId.get(board.id)
         if (node === undefined || !isResource(node)) return null
         const item = node.data.items[board.display.item]
@@ -514,27 +588,19 @@ const Scene = memo(function Scene(
         )
       })}
 
-      {/* 悬停虚线画在所有块上面：从停靠条、步骤之间穿过去时不被盖住。 */}
+      {/* 悬停虚线画在所有块上面：从停靠条、步骤之间穿过去时不被盖住；大图走复用槽位池。 */}
       <svg
         className={cx(css.lines, css.links)}
         style={{ left: b.x - 40, top: b.y - 40, width: b.w + 80, height: b.h + 80 }}
         viewBox={`${b.x - 40} ${b.y - 40} ${b.w + 80} ${b.h + 80}`}
         aria-hidden="true"
       >
-        {/* 悬停的虚线：顺着东西流动的方向长出来（读：资料 → 步骤；产出：步骤 → 资料），移开时从流入的一头沿着线收回去。每条线自己一块遮罩（共用一块的话，长到一条时旁边
-            挤在一起的几条也会露出一截）；只改属性，不插拔元素。 */}
-        {layout.links.map((link) => {
-          const slot = linkSlots.get(link.id) ?? link.id
-          return (
-            <ShowLink
-              key={`link-${slot}`}
-              link={link}
-              maskId={`${maskBase}-link-${slot}`}
-              area={area}
-              on={linkOn(link)}
-            />
-          )
-        })}
+        <ShowLinkPool
+          links={layout.links}
+          activeIds={activeLinkIds}
+          maskBase={maskBase}
+          area={area}
+        />
       </svg>
     </div>
   )

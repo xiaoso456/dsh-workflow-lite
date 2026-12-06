@@ -11,7 +11,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/resources/Resources
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { idKey, isResource } from '../../../shared/model.ts'
 import { normalizeRoot, rootOf } from '../../../shared/outputPaths.ts'
 import {
@@ -91,6 +91,10 @@ export function StepResourcesField(props: {
   const shared = sharedResources(doc)
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState(false)
+  useEffect(() => {
+    setCreating(false)
+    setLinking(false)
+  }, [step.id])
   // 连上 / 断开一个资源：那一行浮出 / 淡出，其余的滑到新位置；整组没了（或第一次有）也一样。
   const fieldRef = useResizeFlip({ exit: true, enter: true })
   const writesRef = useResizeFlip({ exit: true, enter: true })

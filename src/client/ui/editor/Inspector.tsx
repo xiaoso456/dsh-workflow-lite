@@ -11,7 +11,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/editor/Inspector
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { edgeWhen, type GraphAnalysis } from '../../../shared/graph.ts'
 import { canonicalOutput, idKey, isInput, isResource, isTrigger } from '../../../shared/model.ts'
 import { checkWhen, isVerdictWhen } from '../../../shared/naming.ts'
@@ -137,7 +137,9 @@ export function Inspector(props: InspectorProps): React.JSX.Element | null {
         />
       )
     }
-    return <NodePanel key={idKey(node.id)} {...props} node={node} />
+    // 步骤之间切换复用同一个面板实例，由 useSwap 在渲染期（干净排版）拍影子并原地换内容，
+    // 避免整棵属性面板 DOM 拆了重挂触发宿主 :has() 的整页样式重算；内部局部草稿按 node.id 复位。
+    return <NodePanel key="step" {...props} node={node} />
   }
   const edge = doc.edges.find((candidate) => candidate.id === selection.id)
   // 连线按两端认实例而不按 id：改判据会换 id，按 id 认的话每敲一个字面板都会重建、丢焦点。
@@ -163,9 +165,17 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
 
   const prompt = node.data.prompt ?? ''
   const key = idKey(node.id)
-  // 换选中的东西：旧内容滑出、新内容按画布上的左右滑进来（面板按选中项挂键，见 useSwap）。
+  // 换选中的东西：旧内容滑出、新内容按画布上的左右滑进来（面板原地复用，见 useSwap）。
   const swap = useSwap<HTMLElement>(key, node.position.x, EDIT_VIEW)
-  const scrollFade = useScrollFade()
+  const bodyEl = useRef<HTMLDivElement | null>(null)
+  const bodyScrolled = useRef(false)
+  const scrollFade = useScrollFade(bodyEl)
+  // 切到另一步时只有滚过才回顶（不读也不写未滚过的 scrollTop，避免在提交期逼整页同步重排）。
+  useLayoutEffect(() => {
+    if (!bodyScrolled.current || bodyEl.current === null) return
+    bodyEl.current.scrollTop = 0
+    bodyScrolled.current = false
+  }, [key])
   // 画布上连了 / 断了一条线：清单里那一行浮出 / 淡出，其余的滑到新位置。
   const incomingRef = useResizeFlip({ exit: true, enter: true })
   const outgoingRef = useResizeFlip({ exit: true, enter: true })
@@ -190,7 +200,13 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
         onClose={() => onSelect(null)}
       />
 
-      <div ref={scrollFade} className={cx(css.body, ui.scrollFade)}>
+      <div
+        ref={scrollFade}
+        className={cx(css.body, ui.scrollFade)}
+        onScroll={(event) => {
+          bodyScrolled.current = event.currentTarget.scrollTop > 0
+        }}
+      >
         <DescriptionField
           t={t}
           value={node.data.description ?? ''}
@@ -206,6 +222,7 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
         />
         <PreviewCard
           t={t}
+          resetKey={key}
           label={t('ins.prompt')}
           text={prompt}
           name={titleOf(node, node.id)}

@@ -1,6 +1,6 @@
 /**
  * dsh-workflow-lite — 连线上"流动"的光带：线活起来时（编辑画布选中、悬停，展示画布悬停，实例里通往正在执行的步骤）
- * 沿着线按数据的方向走。编辑画布、展示画布共用；挂在 {@link OnLabels} 给的那一层（画布坐标）。
+ * 沿着线按数据的方向走。编辑画布、展示画布共用；挂在 {@link LabelLayer} 给的那一层（画布坐标）。
  *
  * 每道光带是一枚渐变短条，头亮尾淡，颜色随线。沿路径取样，按行进方向旋转，在两端收短、淡入淡出。
  *
@@ -9,7 +9,8 @@
  * 平移、缩放或弹窗盖住画布时停在原地，结束后接着走。
  *
  * 挂上、卸掉光带本身也贵：宿主页面的 `:has()` 规则让视图里任何一次插拔都把整页样式重算一遍。
- * 所以画布在动的时候（点卡片后挪出右栏、平移、拖卡片）不挂也不卸，停下来再做。
+ * 因此这里用 {@link acquireStreakSlot} / {@link releaseStreakSlot} 复用标签层上的 DOM 槽位池：
+ * 淡出后只藏起归还池中、不摘 DOM；首次建槽也避开画布移动期间，停稳再借。
  *
  * 系统设了「减少动态效果」就什么都不画。
  *
@@ -30,11 +31,15 @@ import { afterPaint } from '../../app/reveal.ts'
 import { type MeasuredPath, measurePath, sampleOrientedPath } from '../../model/pathSample.ts'
 import { useViewCovered } from '../kit/viewCover.ts'
 import { useCanvasMoving } from '../motion/canvasMoving.ts'
-import css from './flowStreaks.module.css'
-import { OnLabels } from './LabelLayer.tsx'
+import { LabelLayer } from './LabelLayer.tsx'
+import {
+  acquireStreakSlot,
+  configureStreakSlot,
+  MAX_STREAKS,
+  releaseStreakSlot,
+  type StreakSlot,
+} from './streakPool.ts'
 
-/** 一条线上最多几道光带；短线只放一道。 */
-const MAX_STREAKS = 2
 /** 每多这么长放一道。 */
 const SPACING = 200
 /** 光带半长（画布像素），样式也从这里取。 */
@@ -45,9 +50,9 @@ const MIN_MS = 1300
 const MAX_MS = 5000
 /** 端点处淡入淡出的长度（画布像素）。 */
 const FADE = 22
-/** 整组淡出用多久（与 CSS 里 `.streaks` 的过渡一致），之后才卸载。 */
+/** 整组淡出用多久（与 CSS 里 `.streaks` 的过渡一致），之后归还槽位池。 */
 const LEAVE_MS = 320
-/** 线"活"起来后等多久才挂光带：卡片、线的淡入淡出（最长 280ms 的光晕）大半走完再上。 */
+/** 线"活"起来后等多久才启光带：卡片、线的淡入淡出（最长 280ms 的光晕）大半走完再上。 */
 const ENTER_DELAY_MS = 200
 /** 线两次变化隔得比这短就算"正在动"；停下来这么久才按最终的线重新铺点。 */
 const SETTLE_MS = 140
@@ -100,18 +105,53 @@ export const FlowStreaks = memo(function FlowStreaks(props: {
   path: string
   /** 光带颜色：必须和这条线此刻的描边色一致（通常是一个 `var(--wl-…)`）。 */
   color: string
-  /** 线是不是"活"的。变成 `false` 后先淡出、再卸载。 */
+  /** 线是不是"活"的。变成 `false` 后先淡出、再归还槽位池。 */
   active: boolean
 }): React.JSX.Element | null {
   const still = reducedMotion()
-  // 画布在动（平移、缩放、定位、拖卡片）时不挂也不卸，停下来再说：宿主页面上有带 `:has()` 的规则，
-  // 视图里插、摘一个元素就要把整页样式重算一遍，落在视口动画中间就是一次明显的卡顿。
-  const quiet = useStreakMode() === 'run'
-  const [mounted, setMounted] = useState(props.active)
+  // 平常不活的线不订阅画布移动 / 弹窗遮盖状态：大图上几百条静止的线在平移起止时零重渲染。
+  const [engaged, setEngaged] = useState<{ on: boolean; immediate: boolean }>(() => ({
+    on: props.active,
+    immediate: props.active,
+  }))
   useEffect(() => {
+    if (props.active && !engaged.on) setEngaged({ on: true, immediate: false })
+  }, [props.active, engaged.on])
+  const done = useCallback((): void => setEngaged({ on: false, immediate: false }), [])
+  if (still || (!engaged.on && !props.active)) return null
+  return (
+    <FlowStreaksActive
+      path={props.path}
+      color={props.color}
+      active={props.active}
+      immediate={engaged.on && engaged.immediate}
+      onDone={done}
+    />
+  )
+})
+
+function FlowStreaksActive(props: {
+  path: string
+  color: string
+  active: boolean
+  immediate: boolean
+  onDone: () => void
+}): React.JSX.Element | null {
+  // 画布在动（平移、缩放、定位、拖卡片）时不借也不还，停下来再说：池空首建时仍会插一次 DOM，避免落在视口动画中间。
+  const quiet = useStreakMode() === 'run'
+  const [mounted, setMounted] = useState(props.immediate && props.active)
+  const { onDone } = props
+  useEffect(() => {
+    if (!props.active && !mounted) {
+      onDone()
+      return
+    }
     if (!quiet || mounted === props.active) return
     if (!props.active) {
-      const timer = setTimeout(() => setMounted(false), LEAVE_MS)
+      const timer = setTimeout(() => {
+        setMounted(false)
+        onDone()
+      }, LEAVE_MS)
       return () => clearTimeout(timer)
     }
     // 从这一帧画完才开始等：点卡片那一帧很重，从提交算起的话，慢机器上那一帧一画完就到点了，
@@ -124,40 +164,39 @@ export const FlowStreaks = memo(function FlowStreaks(props: {
       cancel()
       clearTimeout(timer)
     }
-  }, [props.active, quiet, mounted])
-  if (still || !mounted) return null
+  }, [props.active, quiet, mounted, onDone])
+  if (!mounted) return null
   return <Trail path={props.path} color={props.color} leaving={!props.active} />
-})
+}
 
-function Trail(props: { path: string; color: string; leaving: boolean }): React.JSX.Element {
+function Trail(props: { path: string; color: string; leaving: boolean }): null {
+  const layer = useContext(LabelLayer)
   const mode = useStreakMode()
   const held = mode === 'hold'
   /** 光带停在原地：整组在淡出，或画布正在平移、缩放。 */
   const stopped = props.leaving || mode === 'pause'
-  /** 挂几道光带（按线长；线变长、变短时跟着 `lay` 改）。 */
-  const [slots, setSlots] = useState(() => {
-    const path = measurePath(props.path)
-    return path === null ? 1 : streakCount(path.length)
-  })
-  const streakElements = useRef<(HTMLSpanElement | null)[]>([])
+  const slotRef = useRef<StreakSlot | null>(null)
   const running = useRef<(Animation | null)[]>([])
-  const latest = useRef(props.path)
-  latest.current = props.path
+  const latestPath = useRef(props.path)
+  latestPath.current = props.path
+  const latestColor = useRef(props.color)
+  latestColor.current = props.color
   /** 上一次线变的时刻；正在动时等它停下来的定时器。 */
   const changed = useRef(Number.NEGATIVE_INFINITY)
   const settle = useRef<ReturnType<typeof setTimeout> | null>(null)
   /** 拖卡片期间藏起来了（松手后还要等停稳再铺）。 */
   const frozen = useRef(false)
-  const [moving, setMoving] = useState(false)
   const stoppedRef = useRef(stopped)
   stoppedRef.current = stopped
 
-  const lay = useCallback((d: string): void => {
+  const lay = useCallback((d: string, color: string): void => {
+    const slot = slotRef.current
+    if (slot === null) return
     const path = measurePath(d)
     if (path === null) return
     const { length } = path
     const streaks = streakCount(length)
-    setSlots(streaks)
+    configureStreakSlot(slot, color, STREAK_HALF_LENGTH, streaks)
     const duration = Math.min(MAX_MS, Math.max(MIN_MS, (length / SPEED) * 1000))
     // 同一条线的光带共用一套关键帧，错开起点。
     const base = new KeyframeEffect(null, sample(path), {
@@ -166,7 +205,7 @@ function Trail(props: { path: string; color: string; leaving: boolean }): React.
       easing: 'linear',
     })
     for (let streak = 0; streak < MAX_STREAKS; streak += 1) {
-      const element = streakElements.current[streak]
+      const element = slot.spans[streak]
       const current = running.current[streak]
       if (element == null || streak >= streaks) {
         current?.cancel()
@@ -187,10 +226,40 @@ function Trail(props: { path: string; color: string; leaving: boolean }): React.
     if (stoppedRef.current) for (const animation of running.current) animation?.pause()
   }, [])
 
+  // 从标签层的槽位池借一枚光带节点；卸载时归还池中（不摘 DOM）。
   useLayoutEffect(() => {
+    if (layer === null) return
+    const slot = acquireStreakSlot(layer)
+    slotRef.current = slot
+    lay(latestPath.current, latestColor.current)
+    return () => {
+      if (settle.current !== null) {
+        clearTimeout(settle.current)
+        settle.current = null
+      }
+      for (const animation of running.current) animation?.cancel()
+      running.current = []
+      slotRef.current = null
+      releaseStreakSlot(layer, slot)
+    }
+  }, [layer, lay])
+
+  useLayoutEffect(() => {
+    const slot = slotRef.current
+    if (slot !== null) slot.root.setAttribute('data-leaving', String(props.leaving))
+  }, [props.leaving])
+
+  useLayoutEffect(() => {
+    const slot = slotRef.current
+    if (slot !== null) slot.root.style.setProperty('--wl-streak', props.color)
+  }, [props.color])
+
+  useLayoutEffect(() => {
+    const slot = slotRef.current
+    if (slot === null) return
     const now = performance.now()
     const hide = (): void => {
-      setMoving(true)
+      slot.root.setAttribute('data-moving', 'true')
       for (const animation of running.current) animation?.pause()
     }
     if (held) {
@@ -208,7 +277,7 @@ function Trail(props: { path: string; color: string; leaving: boolean }): React.
     const rapid = frozen.current || settle.current !== null || now - changed.current < SETTLE_MS
     changed.current = now
     if (!rapid) {
-      lay(props.path)
+      lay(props.path, latestColor.current)
       return
     }
     // 线在连续变（或刚松手）：先淡出、暂停，停下来再按最终的线铺一次。
@@ -217,9 +286,11 @@ function Trail(props: { path: string; color: string; leaving: boolean }): React.
     frozen.current = false
     settle.current = setTimeout(() => {
       settle.current = null
-      lay(latest.current)
+      const liveSlot = slotRef.current
+      if (liveSlot === null) return
+      lay(latestPath.current, latestColor.current)
       if (!stoppedRef.current) for (const animation of running.current) animation?.play()
-      setMoving(false)
+      liveSlot.root.setAttribute('data-moving', 'false')
     }, SETTLE_MS)
   }, [props.path, held, lay])
 
@@ -234,48 +305,5 @@ function Trail(props: { path: string; color: string; leaving: boolean }): React.
     }
   }, [stopped])
 
-  // 线变长、多出一道光带：这里给刚挂上的元素补动画（藏着的时候松手再铺）。
-  const laidSlots = useRef(slots)
-  useLayoutEffect(() => {
-    if (laidSlots.current === slots) return
-    laidSlots.current = slots
-    if (!frozen.current && settle.current === null) lay(latest.current)
-  }, [slots, lay])
-
-  useLayoutEffect(
-    () => () => {
-      if (settle.current !== null) clearTimeout(settle.current)
-      for (const animation of running.current) animation?.cancel()
-      running.current = []
-    },
-    [],
-  )
-
-  return (
-    <OnLabels>
-      <div
-        className={css.streaks}
-        data-leaving={props.leaving}
-        data-moving={moving}
-        style={
-          {
-            '--wl-streak': props.color,
-            '--wl-streak-half': `${STREAK_HALF_LENGTH}px`,
-          } as React.CSSProperties
-        }
-      >
-        {Array.from({ length: slots }, (_, slot) => (
-          <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: 光带是固定的槽位，下标就是身份
-            key={slot}
-            ref={(element) => {
-              streakElements.current[slot] = element
-            }}
-            className={css.streak}
-            data-testid="wl-flow-streak"
-          />
-        ))}
-      </div>
-    </OnLabels>
-  )
+  return null
 }

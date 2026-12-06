@@ -10,7 +10,8 @@
 
 import { getViewportForBounds, useReactFlow, useReactFlowStoreApi } from '@xyflow/react'
 import { useCallback, useMemo } from 'react'
-import type { WorkflowDocument } from '../../../../shared/types.ts'
+import type { Viewport, WorkflowDocument } from '../../../../shared/types.ts'
+import { recallViewport } from '../../../app/viewport.ts'
 import { boundsOf, type Size, type SizeTable } from '../../../model/canvasGeometry.ts'
 
 /** 一块画布的卡片尺寸表，和它是给哪份文档量的。 */
@@ -72,6 +73,56 @@ export function fitPadding(insets: { left: number; right: number }): FitPadding 
 
 /** 自动看全图（打开新图、整理排版后）不放大过 100%，也不缩到读不了字。 */
 export const AUTO_FIT = { minZoom: 0.55, maxZoom: 1 } as const
+
+export interface TargetViewportInput {
+  doc: WorkflowDocument
+  sizes: SizeTable
+  viewKey: string | undefined
+  insets: { left: number; right: number }
+  containerSize: { width: number; height: number } | null | undefined
+  explicitViewport?: Viewport | null | undefined
+}
+
+export interface TargetViewport {
+  viewport: Viewport
+  /** 是否已经按精确视口或精确卡片尺寸算好（`true` 时写入视口即可直接就绪，不必再等量完重算看全图）。 */
+  exact: boolean
+}
+
+/**
+ * 同步算出某份文档打开或切换进来时应该落到的首帧视口：
+ * - 显式传入的视口（如从展示切回编辑）、浏览器记下的上次视口、或文档里存的视口直接采用（`exact: true`）；
+ * - 默认视口 `(0, 0, 1)` 且已知画布容器大小时，按文档坐标与尺寸表先算一次看全图视口，
+ *   让首帧裁剪直接挂到目标区域，避免换图时先按旧视口挂一批错误卡片再整批拔掉重挂。
+ */
+export function resolveTargetViewport(input: TargetViewportInput): TargetViewport | null {
+  const { doc, sizes, viewKey, insets, containerSize, explicitViewport } = input
+  const explicit = explicitViewport ?? null
+  const saved = explicit ?? (viewKey === undefined ? null : recallViewport(viewKey)) ?? doc.viewport
+  const untouched = explicit === null && saved.x === 0 && saved.y === 0 && saved.zoom === 1
+  if (!untouched) return { viewport: saved, exact: true }
+  if (doc.nodes.length === 0 || containerSize == null) return null
+  const { width, height } = containerSize
+  if (width === 0 || height === 0) return null
+  const bounds = boundsOf(doc.nodes, sizes)
+  if (bounds === null) return null
+  const pad = fitPadding(insets)
+  const viewport = getViewportForBounds(
+    { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h },
+    width,
+    height,
+    AUTO_FIT.minZoom,
+    AUTO_FIT.maxZoom,
+    {
+      top: `${pad.top}px`,
+      right: `${pad.right}px`,
+      bottom: `${pad.bottom}px`,
+      left: `${pad.left}px`,
+    },
+  )
+  const exact = doc.nodes.every((node) => sizes.has(node.id))
+  return { viewport, exact }
+}
 
 export interface CanvasGeometry {
   sizes: SizeTable

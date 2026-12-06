@@ -5,7 +5,15 @@
 
 import { describe, expect, it } from 'vitest'
 import { boundsOf, cardRect } from '../../src/client/model/canvasGeometry.ts'
-import { decide, MARGIN, mountedIn, regionFor, viewOf } from '../../src/client/model/cull.ts'
+import {
+  decide,
+  MARGIN,
+  MIN_MARGIN,
+  marginFor,
+  mountedIn,
+  regionFor,
+  viewOf,
+} from '../../src/client/model/cull.ts'
 import { cardSize, NODE_H, NODE_W, tidy } from '../../src/client/model/layout.ts'
 import { sizeTableOf } from '../../src/client/ui/canvas/hooks/useCanvasGeometry.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
@@ -24,16 +32,21 @@ const NONE = new Set<string>()
 const noPath = (): undefined => undefined
 
 describe('视口与区域（cull）', () => {
-  it('viewOf / regionFor：画布坐标换算与每边 MARGIN 留白', () => {
+  it('viewOf / regionFor：画布坐标换算、正常留白与缩小时收敛留白', () => {
     const view = viewOf([-200, -100, 2], 1000, 600)
     expect(view).toEqual({ x: 100, y: 50, w: 500, h: 300, zoom: 2 })
     const region = regionFor(view)
     expect(region.x).toBe(100 - 500 * MARGIN)
     expect(region.w).toBe(500 * (1 + 2 * MARGIN))
     expect(region.zoom).toBe(2)
+
+    const far = viewOf([0, 0, 0.25], 1000, 600)
+    expect(marginFor(0.25)).toBe(MIN_MARGIN)
+    const farRegion = regionFor(far)
+    expect(farRegion.w).toBe(far.w * (1 + 2 * MIN_MARGIN))
   })
 
-  it('decide：null→now，区域中心 keep，偏移/放大→later，逼近边缘/缩到超出→now', () => {
+  it('decide：null→now，区域中心 keep，偏移/放大/温和缩小→later，逼近边缘/大幅缩小超出→now', () => {
     const view = viewOf([0, 0, 1], 1000, 600)
     expect(decide(view, null)).toBe('now')
     const region = regionFor(view)
@@ -42,7 +55,10 @@ describe('视口与区域（cull）', () => {
     expect(decide(viewOf([-400, 0, 1], 1000, 600), region)).toBe('later')
     expect(decide(viewOf([-600, 0, 1], 1000, 600), region)).toBe('now')
     expect(decide(viewOf([-500, -300, 2], 1000, 600), region)).toBe('later')
-    expect(decide(viewOf([250, 150, 0.5], 1000, 600), region)).toBe('now')
+    // 缩小但视野仍完全留在区域内（有余量）：延后到停稳再换，避免缩放中途插拔 DOM。
+    expect(decide(viewOf([250, 150, 0.5], 1000, 600), region)).toBe('later')
+    // 继续缩小到逼近或超出区域边缘：当场换，不露出空白。
+    expect(decide(viewOf([300, 180, 0.4], 1000, 600), region)).toBe('now')
   })
 })
 

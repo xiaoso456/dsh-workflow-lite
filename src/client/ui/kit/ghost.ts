@@ -24,23 +24,38 @@ export interface Ghost {
  * - 滚动位置、输入框里的字在复制时记下、挂上后照抄，放动画时不跳；
  *   iframe 不复制（挂上就会重新加载页面），换成同样大小的空块。
  */
-export function ghostClone(node: HTMLElement): Ghost {
+export interface GhostCloneOptions {
+  /**
+   * 外部已追踪到的滚动位置（由被动 scroll 监听维护）：给出时不再同步读每个子节点的 `scrollTop` / `scrollLeft`，
+   * 避免卸载提交期 DOM 已脏时触发整页强制重排。
+   */
+  scrolls?: ReadonlyMap<Element, readonly [number, number]>
+}
+
+export function ghostClone(node: HTMLElement, options?: GhostCloneOptions): Ghost {
   const clone = node.cloneNode(true) as HTMLElement
   const from = [node, ...node.querySelectorAll<HTMLElement>('*')]
   const to = [clone, ...clone.querySelectorAll<HTMLElement>('*')]
-  const scrolls = from.map((source) => [source.scrollTop, source.scrollLeft] as const)
+  const tracked = options?.scrolls
+  const scrolls =
+    tracked !== undefined
+      ? from.map((source) => tracked.get(source) ?? ([0, 0] as const))
+      : from.map((source) => [source.scrollTop, source.scrollLeft] as const)
   const values = from.map((source) =>
     source instanceof HTMLInputElement || source instanceof HTMLTextAreaElement
       ? source.value
       : null,
   )
-  const frames = [...node.querySelectorAll('iframe')]
-  clone.querySelectorAll('iframe').forEach((frame, index) => {
-    const blank = document.createElement('div')
-    const source = frames[index]
-    blank.style.cssText = `width:${source?.offsetWidth ?? 0}px;height:${source?.offsetHeight ?? 0}px`
-    frame.replaceWith(blank)
-  })
+  const cloneFrames = clone.querySelectorAll('iframe')
+  if (cloneFrames.length > 0) {
+    const frames = [...node.querySelectorAll('iframe')]
+    cloneFrames.forEach((frame, index) => {
+      const blank = document.createElement('div')
+      const source = frames[index]
+      blank.style.cssText = `width:${source?.offsetWidth ?? 0}px;height:${source?.offsetHeight ?? 0}px`
+      frame.replaceWith(blank)
+    })
+  }
   renameIds(to)
   for (const element of to) {
     for (const name of ['data-testid', 'role', 'aria-modal', 'tabindex']) {

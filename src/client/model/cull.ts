@@ -21,23 +21,31 @@ import type { Rect } from './route.ts'
 /** 卡片数到这么多才只挂视口附近的（小图全挂，行为和以前一样）。 */
 export const CULL_MIN_NODES = 50
 
-/** 区域每边比视口多出视口宽 / 高的这么多倍。 */
+/** 区域每边比视口多出视口宽 / 高的这么多倍（缩放 ≥ 1 时）。 */
 export const MARGIN = 0.75
+
+/** 缩小时每边留白的下限：缩得很小时视野本身极大，留白收敛到 0.45 仍可覆盖大幅平移零插拔，同时少挂约四成屏外卡片。 */
+export const MIN_MARGIN = 0.45
 
 /** 区域每边至少还剩视口宽 / 高的这么多倍，不够就当场换区域。 */
 const RESERVE = 0.25
 
+/** 正在缩小时的紧迫余量：视口仍完全在区域内时推迟到停稳再换，避免滚轮缩小中途反复插拔 DOM。 */
+const ZOOM_OUT_RESERVE = 0.08
+
 /** 缩放变到区域那时的这么多倍以外（放大或缩小），停下来时换区域。 */
 const ZOOM_DRIFT = 1.4
-
-/** 视口中心偏离区域中心超过视口宽 / 高的这么多倍，停下来时换区域。 */
-const CENTER_DRIFT = MARGIN / 2
 
 /** 卡片四周多算的一圈（阴影、连接点、外挂的时间线、牌子），单位是画布坐标。 */
 const CARD_PAD = 48
 
 /** 线的外框在两张卡之外多算的一圈：绕行的线往右伸出去一段、拐弯处有圆角、牌子有宽度。 */
 const LINE_PAD = 96
+
+/** 按当前缩放算区域每边留白（缩放 ≥ 1 时为 {@link MARGIN}，缩小时平滑收敛到 {@link MIN_MARGIN}）。 */
+export function marginFor(zoom: number): number {
+  return zoom >= 1 ? MARGIN : Math.max(MIN_MARGIN, MARGIN * zoom)
+}
 
 /** 画布坐标里的一块：看得见的视口，或要挂的区域。`zoom` 是算它时的缩放。 */
 export interface Viewbox extends Rect {
@@ -54,10 +62,11 @@ export function viewOf(
   return { x: -tx / zoom, y: -ty / zoom, w: width / zoom, h: height / zoom, zoom }
 }
 
-/** 给视口配一块区域：每边多出 {@link MARGIN}。 */
+/** 给视口配一块区域：每边按 {@link marginFor} 留白。 */
 export function regionFor(view: Viewbox): Viewbox {
-  const dx = view.w * MARGIN
-  const dy = view.h * MARGIN
+  const margin = marginFor(view.zoom)
+  const dx = view.w * margin
+  const dy = view.h * margin
   return { x: view.x - dx, y: view.y - dy, w: view.w + dx * 2, h: view.h + dy * 2, zoom: view.zoom }
 }
 
@@ -66,8 +75,10 @@ export type CullDecision = 'keep' | 'later' | 'now'
 
 export function decide(view: Viewbox, region: Viewbox | null): CullDecision {
   if (region === null) return 'now'
-  const rx = view.w * RESERVE
-  const ry = view.h * RESERVE
+  const margin = marginFor(region.zoom)
+  const reserve = view.zoom < region.zoom ? ZOOM_OUT_RESERVE : Math.min(RESERVE, margin / 3)
+  const rx = view.w * reserve
+  const ry = view.h * reserve
   if (
     view.x - rx < region.x ||
     view.y - ry < region.y ||
@@ -78,9 +89,10 @@ export function decide(view: Viewbox, region: Viewbox | null): CullDecision {
   }
   const ratio = view.zoom / region.zoom
   if (ratio > ZOOM_DRIFT || ratio < 1 / ZOOM_DRIFT) return 'later'
+  const drift = margin / 2
   const cx = view.x + view.w / 2 - (region.x + region.w / 2)
   const cy = view.y + view.h / 2 - (region.y + region.h / 2)
-  if (Math.abs(cx) > view.w * CENTER_DRIFT || Math.abs(cy) > view.h * CENTER_DRIFT) return 'later'
+  if (Math.abs(cx) > view.w * drift || Math.abs(cy) > view.h * drift) return 'later'
   return 'keep'
 }
 

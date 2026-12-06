@@ -7,6 +7,7 @@
 /*
  * 光带用一枚渐变短条。Web Animations 按关键帧移动、旋转，在线的两端收短、淡掉。
  * 整组淡入淡出（只动 opacity）。`color` 只为让验收脚本读到解析后的颜色。
+ * 复用池槽位时交替 `data-enter="a" | "b"` 重放淡入关键帧，不插拔 DOM 元素。
  */
 .streaks {
   position: absolute;
@@ -14,8 +15,15 @@
   left: 0;
   color: var(--wl-streak);
   pointer-events: none;
-  animation: streaksIn 420ms ease-out backwards;
   transition: opacity 300ms ease-in;
+}
+
+.streaks[data-enter="a"] {
+  animation: streaksInA 420ms ease-out backwards;
+}
+
+.streaks[data-enter="b"] {
+  animation: streaksInB 420ms ease-out backwards;
 }
 
 .streaks[data-leaving="true"] {
@@ -28,7 +36,21 @@
   transition-duration: 100ms;
 }
 
-@keyframes streaksIn {
+/* 归还到槽位池的空闲光带：不摘 DOM，只隐藏（改属性不触发宿主 :has() 整页重算）。 */
+.streaks[data-idle="true"] {
+  visibility: hidden;
+  opacity: 0;
+  animation: none;
+  transition: none;
+}
+
+@keyframes streaksInA {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes streaksInB {
   from {
     opacity: 0;
   }

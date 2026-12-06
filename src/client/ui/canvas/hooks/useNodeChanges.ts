@@ -7,12 +7,15 @@
 
 import type { OnNodesChange } from '@xyflow/react'
 import { useCallback } from 'react'
-import type { Point } from '../../../../shared/types.ts'
+import type { Point, WorkflowDocument } from '../../../../shared/types.ts'
 import type { Size } from '../../../model/canvasGeometry.ts'
 import type { Edit } from '../../../model/editor.ts'
+import { cardSize } from '../../../model/layout.ts'
 import type { FlowNode } from '../types.ts'
 
 export interface NodeChangesInput {
+  /** 当前最新文档：卡片首次量出尺寸时与标称尺寸对照，一致就不必触发整图重算走线。 */
+  docRef: React.MutableRefObject<WorkflowDocument>
   /** 量出来的卡片尺寸（见 `useCardSizes`）：这里记下 React Flow 报上来的。 */
   sizes: Map<string, Size>
   draggingRef: React.MutableRefObject<Record<string, Point>>
@@ -24,6 +27,7 @@ export interface NodeChangesInput {
 }
 
 export function useNodeChanges({
+  docRef,
   sizes,
   draggingRef,
   setSized,
@@ -41,7 +45,15 @@ export function useNodeChanges({
         if (change.type === 'dimensions' && change.dimensions !== undefined) {
           const before = sizes.get(change.id)
           if (before === undefined) {
-            resized = true
+            const node = docRef.current.nodes.find((candidate) => candidate.id === change.id)
+            const nominal = node === undefined ? null : cardSize(node)
+            if (
+              nominal === null ||
+              Math.abs(nominal.w - change.dimensions.width) > 0.5 ||
+              Math.abs(nominal.h - change.dimensions.height) > 0.5
+            ) {
+              resized = true
+            }
           } else if (
             Math.abs(before.width - change.dimensions.width) > 0.5 ||
             Math.abs(before.height - change.dimensions.height) > 0.5
@@ -69,7 +81,7 @@ export function useNodeChanges({
       }
       if (moved !== null) setDragging(moved)
     },
-    [onEdit, steady],
+    [docRef, onEdit, sizes, steady],
   )
   return onNodesChange
 }

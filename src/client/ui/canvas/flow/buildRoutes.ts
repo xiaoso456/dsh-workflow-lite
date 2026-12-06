@@ -8,27 +8,71 @@
 import { idKey } from '../../../../shared/model.ts'
 import { edgeKind, nodeIndex } from '../../../../shared/resources.ts'
 import type { Point, WorkflowDocument, WorkflowNode } from '../../../../shared/types.ts'
-import { findBuses } from '../../../model/bus.ts'
+import { type Bus, findBuses } from '../../../model/bus.ts'
 import { cardRect, type Size, type SizeTable } from '../../../model/canvasGeometry.ts'
 import { type Chip, nudge, placeChips, type Track } from '../../../model/nudge.ts'
-import { type Rect, stackChips } from '../../../model/route.ts'
+import { LOOP_REACH, type Rect, stackChips } from '../../../model/route.ts'
 import { type Corridor, type EdgeRoute, routeEdge } from '../lines/route.ts'
 import type { LaneShift } from '../types.ts'
 
-/** 没在拖卡片时挑好的各条线的走法：拖动中没碰到的线照用（见 `buildRoutes`）。 */
+/** 没在拖卡片时挑好的各条线的走法：拖动中或局部卡片量出新尺寸时，未受影响的线照用（见 `buildRoutes`）。 */
 export interface RouteBase {
   doc: WorkflowDocument
   sized: number
+  rects: ReadonlyMap<string, Rect>
+  buses: ReadonlyMap<string, Bus>
   routes: Map<string, EdgeRoute | null>
 }
 
 interface DocRouteCache {
   sizes: ReadonlyMap<string, Size>
+  rects: ReadonlyMap<string, Rect>
+  buses: ReadonlyMap<string, Bus>
   routes: Map<string, EdgeRoute | null>
   result: CanvasRoutes
 }
 
 const docRouteCache = new WeakMap<WorkflowDocument, DocRouteCache>()
+
+function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  if (a.size !== b.size) return false
+  for (const item of a) if (!b.has(item)) return false
+  return true
+}
+
+function sameBus(a: Bus | undefined, b: Bus | undefined): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  return a.trunk === b.trunk && sameSet(a.reads, b.reads) && sameSet(a.writes, b.writes)
+}
+
+function sameRect(a: Rect | undefined, b: Rect | undefined): boolean {
+  if (a === b) return true
+  if (a === undefined || b === undefined) return false
+  return a.x === b.x && a.y === b.y && a.w === b.w && a.h === b.h
+}
+
+function rectShrank(before: Rect, after: Rect): boolean {
+  return (
+    after.x > before.x ||
+    after.y > before.y ||
+    after.x + after.w < before.x + before.w ||
+    after.y + after.h < before.y + before.h
+  )
+}
+
+function overlapsSpan(a: Rect, b: Rect, boxes: readonly Rect[]): boolean {
+  const left = Math.min(a.x, b.x) - LOOP_REACH
+  const top = Math.min(a.y, b.y) - LOOP_REACH
+  const right = Math.max(a.x + a.w, b.x + b.w) + LOOP_REACH
+  const bottom = Math.max(a.y + a.h, b.y + b.h) + LOOP_REACH
+  for (const box of boxes) {
+    if (box.x <= right && box.x + box.w >= left && box.y <= bottom && box.y + box.h >= top) {
+      return true
+    }
+  }
+  return false
+}
 
 function sameSizes(a: ReadonlyMap<string, Size>, b: SizeTable): boolean {
   if (a.size !== b.size) return false
@@ -61,7 +105,7 @@ export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesIn
   if (movedIds.size === 0) {
     const hit = docRouteCache.get(doc)
     if (hit !== undefined && sameSizes(hit.sizes, sizes)) {
-      routeBase.current = { doc, sized, routes: hit.routes }
+      routeBase.current = { doc, sized, rects: hit.rects, buses: hit.buses, routes: hit.routes }
       return hit.result
     }
   }
@@ -82,24 +126,68 @@ export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesIn
   /** 直连的流程线按两头的那对卡片归拢：一对之间不止一条的画成一条线，牌子叠开。 */
   const bundles = new Map<string, { id: string; rows: number }[]>()
   const directs = new Map<string, NonNullable<EdgeRoute['direct']>>()
-  // 拖卡片时只给碰到的线重新挑路：两头有被拖的卡、或被拖的卡压到了它松手前的走法。
-  // 其余的线沿用松手前那一份（被拖的卡离开后它们可能有更短的走法，松手时整张图重挑一次）。
+  // 增量复用上一版走线（统一覆盖拖动中与平移/缩放刚量出少量卡片尺寸两种情形）：
+  // 只重算两头变动、总线变动、被变动卡片压到、或（非拖动时）绕行区里恰好有障碍卡片缩小的线。
   const base = routeBase.current
-  const reuse =
-    movedIds.size > 0 && base !== null && base.doc === doc && base.sized === sized
-      ? base.routes
-      : null
-  const moved = [...movedIds].flatMap((id) => rects.get(id) ?? [])
+  const canReuse =
+    base !== null && base.doc === doc && (movedIds.size > 0 ? base.sized === sized : true)
+  const reuse = canReuse ? base.routes : null
+  const changedIds = new Set<string>(movedIds)
+  const changedRects: Rect[] = []
+  const shrunkRects: Rect[] = []
+  const changedBusCards = new Set<string>()
+  if (canReuse) {
+    if (movedIds.size > 0) {
+      for (const id of movedIds) {
+        const rect = rects.get(id)
+        if (rect !== undefined) changedRects.push(rect)
+      }
+    } else {
+      for (const [id, rect] of rects) {
+        const prev = base.rects.get(id)
+        if (sameRect(prev, rect)) continue
+        changedIds.add(id)
+        changedRects.push(rect)
+        if (prev !== undefined) {
+          changedRects.push(prev)
+          if (rectShrank(prev, rect)) shrunkRects.push(prev)
+        }
+      }
+    }
+    const busKeys = new Set([...base.buses.keys(), ...buses.keys()])
+    for (const key of busKeys) {
+      if (!sameBus(base.buses.get(key), buses.get(key))) changedBusCards.add(key)
+    }
+  }
   const picked = new Map<string, EdgeRoute | null>()
   for (const edge of doc.edges) {
+    const src = idKey(edge.source)
+    const tgt = idKey(edge.target)
     const cached = reuse?.get(edge.id)
-    const route =
+    let keep =
       cached !== undefined &&
-      !movedIds.has(idKey(edge.source)) &&
-      !movedIds.has(idKey(edge.target)) &&
-      (cached === null || !cached.hitBy(moved))
-        ? cached
-        : routeEdge(edge, edgeKind(index, edge), rects, boxes, buses)
+      !changedIds.has(src) &&
+      !changedIds.has(tgt) &&
+      !changedBusCards.has(src) &&
+      !changedBusCards.has(tgt) &&
+      (cached === null || !cached.hitBy(changedRects))
+    if (
+      keep &&
+      movedIds.size === 0 &&
+      shrunkRects.length > 0 &&
+      cached !== null &&
+      cached !== undefined &&
+      (cached.lane !== undefined || cached.bend !== undefined)
+    ) {
+      const from = rects.get(src)
+      const to = rects.get(tgt)
+      if (from !== undefined && to !== undefined && overlapsSpan(from, to, shrunkRects)) {
+        keep = false
+      }
+    }
+    const route = keep
+      ? (cached as EdgeRoute | null)
+      : routeEdge(edge, edgeKind(index, edge), rects, boxes, buses)
     picked.set(edge.id, route)
     if (route === null) continue
     if (route.lane !== undefined) lanes.set(edge.id, route.lane)
@@ -120,7 +208,7 @@ export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesIn
       used.set(idKey(nodeId), list)
     }
   }
-  if (movedIds.size === 0) routeBase.current = { doc, sized, routes: picked }
+  if (movedIds.size === 0) routeBase.current = { doc, sized, rects, buses, routes: picked }
   const shifts = new Map<string, LaneShift>()
   for (const [id, points] of nudge(tracks, boxes)) {
     const corridor = corridors.get(id)
@@ -173,7 +261,7 @@ export function buildRoutes({ doc, dragging, sized, sizes, routeBase }: RoutesIn
   }
   const result = { handles, used, lanes, bends, shifts, labels, chipShifts }
   if (movedIds.size === 0) {
-    docRouteCache.set(doc, { sizes: new Map(sizes), routes: picked, result })
+    docRouteCache.set(doc, { sizes: new Map(sizes), rects, buses, routes: picked, result })
   }
   return result
 }

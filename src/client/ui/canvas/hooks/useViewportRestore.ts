@@ -21,6 +21,8 @@ export interface ViewportRestoreInput {
   viewKey: string | undefined
   initialViewport?: Viewport | null | undefined
   initialAppliedKey?: string | null | undefined
+  /** 换图前已按标称尺寸预估好的目标视口：先同步写进画布，让裁剪与首帧直接落在目标区域。 */
+  precomputedViewport?: Viewport | null | undefined
 }
 
 export function useViewportRestore({
@@ -30,6 +32,7 @@ export function useViewportRestore({
   viewKey,
   initialViewport,
   initialAppliedKey,
+  precomputedViewport,
 }: ViewportRestoreInput): boolean {
   const { fitDoc, sizes, store } = useCanvasGeometry()
   /** 这一份图摆好了没有。画布按它决定露不露面（见 canvas.module.css 的 `[data-view='pending']`）。 */
@@ -41,6 +44,8 @@ export function useViewportRestore({
   settled.current = props.onSettled
   const initialViewportRef = useRef(initialViewport)
   const initialAppliedRef = useRef(initialAppliedKey)
+  const precomputedRef = useRef(precomputedViewport)
+  precomputedRef.current = precomputedViewport
   const mountOwner = useRef(owner)
   const appliedOnce = useRef(false)
   /**
@@ -93,6 +98,10 @@ ${viewKey ?? ''}`
       return () => {
         live = false
       }
+    }
+    // 换图（非首次挂载）且已有按标称尺寸预估的目标视口：先当场写入，让视口与首帧裁剪立即对齐，不再多挂一轮旧区域卡片。
+    if (!isMountOwner && precomputedRef.current != null) {
+      void flow.setViewport(precomputedRef.current)
     }
     // 等卡片量完尺寸再看全图：按名义尺寸算出来的框偏小，会摆成 100% 再跳到该有的缩放。
     void (async () => {

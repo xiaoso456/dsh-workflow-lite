@@ -3,7 +3,8 @@
  *
  * - {@link useCullRegion}：订视口，按 `decide` 换区域。视口每动一下只做几次加减比较、不重渲染画布；
  *   要换区域时才更新一次状态。判成「停下来再换」的排进 `whenStill`，插拔落在视口停下的那一刻。
- * - {@link useCulledFlow}：按区域从整份节点 / 连线对象里挑出要交给 React Flow 的；挑出来的没变就交回上一份数组。
+ * - {@link useMounted}：按区域从文档里挑出要交给 React Flow 的卡片与连线 id 集合；挑出来的没变就交回上一份，
+ *   让上层只为挂着的卡片和线构造视图对象。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useCulling
  */
@@ -26,7 +27,6 @@ import {
 import type { Selection } from '../../../model/editor.ts'
 import { whenStill } from '../../motion/canvasMoving.ts'
 import type { CanvasRoutes } from '../flow/buildRoutes.ts'
-import type { FlowEdge, FlowNode } from '../types.ts'
 
 /** 一块什么都碰不到的区域。 */
 const NOWHERE: Viewbox = { x: 0, y: 0, w: 0, h: 0, zoom: 1 }
@@ -40,21 +40,48 @@ export interface InitialCullView {
 export function useCullRegion(
   enabled: boolean,
   initialView?: InitialCullView | null,
+  loadKey?: string,
 ): Viewbox | null {
   const { viewportStore } = useReactFlowStoreApi()
-  const initialRegion = (() => {
-    if (!enabled || initialView == null) return null
-    const { viewport, size } = initialView
-    if (size.width === 0 || size.height === 0) return null
-    return regionFor(viewOf([viewport.x, viewport.y, viewport.zoom], size.width, size.height))
-  })()
-  const [region, setRegion] = useState<Viewbox | null>(initialRegion)
-  const regionRef = useRef<Viewbox | null>(initialRegion)
+  const targetRegion =
+    enabled && initialView != null && initialView.size.width > 0 && initialView.size.height > 0
+      ? regionFor(
+          viewOf(
+            [initialView.viewport.x, initialView.viewport.y, initialView.viewport.zoom],
+            initialView.size.width,
+            initialView.size.height,
+          ),
+        )
+      : null
+  const [regionState, setRegionState] = useState<{
+    loadKey: string | undefined
+    box: Viewbox | null
+  }>(() => ({ loadKey, box: targetRegion }))
+  /**
+   * 换了文档（`loadKey` 变了）但还没把新视口写进 `viewportStore` 的那一帧：
+   * 直接用新文档算好的 `targetRegion`，别沿用上一张图的旧区域把错误区域的卡片先挂上一轮再拆掉。
+   */
+  const effectiveRegion = enabled
+    ? regionState.loadKey === loadKey
+      ? (regionState.box ?? targetRegion)
+      : targetRegion
+    : null
+  const regionRef = useRef<Viewbox | null>(effectiveRegion)
   useEffect(() => {
     if (!enabled) {
       regionRef.current = null
-      setRegion(null)
+      setRegionState((prev) =>
+        prev.loadKey === loadKey && prev.box === null ? prev : { loadKey, box: null },
+      )
       return
+    }
+    if (targetRegion !== null) {
+      regionRef.current = targetRegion
+      setRegionState((prev) =>
+        prev.loadKey === loadKey && prev.box === targetRegion
+          ? prev
+          : { loadKey, box: targetRegion },
+      )
     }
     let alive = true
     let waiting = false
@@ -65,7 +92,7 @@ export function useCullRegion(
     const apply = (view: Viewbox): void => {
       const next = regionFor(view)
       regionRef.current = next
-      setRegion(next)
+      setRegionState({ loadKey, box: next })
     }
     const check = (): void => {
       const view = current()
@@ -82,21 +109,23 @@ export function useCullRegion(
         })
       }
     }
-    check()
+    // 刚换图且已经给了目标区域：等 useViewportRestore 把新视口写进 viewportStore 后再跟着订阅走，
+    // 避免在这个 effect 里读到上一张图尚未替换的 transform 把 targetRegion 盖回旧区域。
+    if (targetRegion === null) check()
     const unsubscribe = viewportStore.subscribe(check)
     return () => {
       alive = false
       unsubscribe()
     }
-  }, [enabled, viewportStore])
-  return enabled ? region : null
+  }, [enabled, viewportStore, loadKey])
+  return effectiveRegion
 }
 
-export interface CulledFlowInput {
+export interface MountedInput {
   /** 按它挑：只在结构、位置、尺寸变了时换（`Canvas` 的 `routeDoc`），打字不重挑。 */
   doc: WorkflowDocument
-  nodes: FlowNode[]
-  edges: FlowEdge[]
+  /** 当前文档基线标识：换图时同步切到新图的目标裁剪区域。 */
+  loadKey: string
   sizes: SizeTable
   /** 卡片尺寸量出来 / 变了就加一（`Canvas` 的 `sized`）。 */
   sized: number
@@ -105,17 +134,16 @@ export interface CulledFlowInput {
   dragging: Record<string, Point>
   /** 正在拖的线从哪张卡拖出来。 */
   dragFrom: string | null
-  /** 首帧已知的视口与容器大小：避免先按 `(0, 0)` 挂一批卡片再立刻换掉。 */
+  /** 首帧 / 换图时已知的视口与容器大小：避免先按旧视口挂一批卡片再立刻换掉。 */
   initialView?: InitialCullView | null | undefined
 }
 
-/** 交给 React Flow 的节点和连线：小图原样交回；大图只交视口附近的、钉住的。 */
-export function useCulledFlow(input: CulledFlowInput): { nodes: FlowNode[]; edges: FlowEdge[] } {
-  const { doc, nodes, edges, sizes, sized, routes, selection, dragging, dragFrom, initialView } =
-    input
+/** 要交给 React Flow 的卡片和连线 id 集合：小图回 `null`（全挂）；大图只回视口附近的、钉住的。 */
+export function useMounted(input: MountedInput): Mounted | null {
+  const { doc, loadKey, sizes, sized, routes, selection, dragging, dragFrom, initialView } = input
   const enabled = doc.nodes.length >= CULL_MIN_NODES
   // 大图还不知道视口（画布刚挂上、还没量出大小）时只挂钉住的：别先把整张图挂上再拔掉。
-  const region = useCullRegion(enabled, initialView) ?? (enabled ? NOWHERE : null)
+  const region = useCullRegion(enabled, initialView, loadKey) ?? (enabled ? NOWHERE : null)
   // 钉住的卡片按 id 串成一个键：拖动中坐标每帧都变，挂哪些不跟着重挑。
   const pinKey = [
     selection?.kind ?? '',
@@ -127,7 +155,7 @@ export function useCulledFlow(input: CulledFlowInput): { nodes: FlowNode[]; edge
   const routesRef = useRef(routes)
   routesRef.current = routes
   const lastRef = useRef<Mounted | null>(null)
-  const mounted = useMemo((): Mounted | null => {
+  return useMemo((): Mounted | null => {
     if (region === null) return null
     const [kind, id, from, ...moving] = pinKey.split('\n')
     const pinnedNodes = new Set(moving.map(idKey))
@@ -151,13 +179,4 @@ export function useCulledFlow(input: CulledFlowInput): { nodes: FlowNode[]; edge
     return next
     // sized：尺寸表是同一个 Map，量出新尺寸时靠它重挑。
   }, [doc, region, pinKey, sizes, sized])
-  const shownNodes = useMemo(
-    () => (mounted === null ? nodes : nodes.filter((node) => mounted.nodes.has(idKey(node.id)))),
-    [nodes, mounted],
-  )
-  const shownEdges = useMemo(
-    () => (mounted === null ? edges : edges.filter((edge) => mounted.edges.has(edge.id))),
-    [edges, mounted],
-  )
-  return { nodes: shownNodes, edges: shownEdges }
 }

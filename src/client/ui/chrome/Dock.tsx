@@ -52,6 +52,15 @@ const SHOW_SHORTCUTS: readonly KeyRow[] = [
 // 左下角：缩放与快捷键
 // ─────────────────────────────────────────────────────────────
 
+/** 实时缩放百分比（独立叶子组件）：滚轮缩放时每帧只有这一个 span 重渲染，不连带整个缩放条与图例。 */
+function ZoomPercent(): React.JSX.Element {
+  const live = useLiveZoom() ?? 1
+  // 换图时新画布的头几帧还停在缺省视口：没摆好之前数字不跟着走，保持上一份的（见 motion/canvasSession.tsx）。
+  const readout = useZoomReadout()
+  const zoom = readout.settled || readout.zoom === null ? live : readout.zoom
+  return <span className={css.zoom}>{Math.round(zoom * 100)}%</span>
+}
+
 export function ZoomDock(props: {
   t: T
   keysOpen: boolean
@@ -66,10 +75,6 @@ export function ZoomDock(props: {
   const legend = useLegendShown(props.show === true, props.legend)
   const slot = useLegendSwap(legend === null ? 'edit' : `show:${legend.join()}`)
   const session = useCanvasSession()
-  const live = useLiveZoom() ?? 1
-  // 换图时新画布的头几帧还停在缺省视口：没摆好之前数字不跟着走，保持上一份的（见 motion/canvasSession.tsx）。
-  const readout = useZoomReadout()
-  const zoom = readout.settled || readout.zoom === null ? live : readout.zoom
   const [legendOpen, setLegendOpen] = useState(false)
   // 两侧面板一开，整排图例收成「图例」按钮、缩放条变短；图例换一版时也变宽变窄：底面 scaleX 收放，不是一下子跳。
   // 变窄前等旧的那排淡得差不多，字不露在底面外面。
@@ -86,7 +91,7 @@ export function ZoomDock(props: {
       >
         <Icon name="minus" size={15} />
       </button>
-      <span className={css.zoom}>{Math.round(zoom * 100)}%</span>
+      <ZoomPercent />
       <button
         type="button"
         className={cx(ui.btn, ui.icon, ui.small)}

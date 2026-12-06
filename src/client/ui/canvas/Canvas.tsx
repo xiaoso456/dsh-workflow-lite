@@ -15,10 +15,10 @@ import '@xyflow/react/dist/base.css'
 import {
   Background,
   BackgroundVariant,
-  getViewportForBounds,
   ReactFlow,
   useOptionsStore,
   useReactFlow,
+  useReactFlowStoreApi,
 } from '@xyflow/react'
 import {
   memo,
@@ -46,9 +46,8 @@ import type {
 } from '../../../shared/types.ts'
 import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import { useStable } from '../../app/useStable.ts'
-import { recallViewport, rememberViewport } from '../../app/viewport.ts'
+import { rememberViewport } from '../../app/viewport.ts'
 import type { T } from '../../i18n.ts'
-import { boundsOf } from '../../model/canvasGeometry.ts'
 import { linkAllowed } from '../../model/connect.ts'
 import { sameRouting } from '../../model/docShape.ts'
 import { type Edit, type FocusFile, freeFilePath, type Selection } from '../../model/editor.ts'
@@ -60,7 +59,7 @@ import { LabelLayer } from '../faces/LabelLayer.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
-import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import { resetCanvasMoving, setCanvasMoving, whenStill } from '../motion/canvasMoving.ts'
 import {
   keepFrozenCanvas,
   useCanvasReadiness,
@@ -73,12 +72,12 @@ import { ResourceCard } from './cards/ResourceCard.tsx'
 import { StepCard } from './cards/StepCard.tsx'
 import { TriggerCard } from './cards/TriggerCard.tsx'
 import { buildEdges } from './flow/buildEdges.ts'
-import { buildNodes, type CacheEntry } from './flow/buildNodes.ts'
+import { buildNodes, type NodeCache } from './flow/buildNodes.ts'
 import { buildRoutes, type RouteBase } from './flow/buildRoutes.ts'
 import { buildTexts } from './flow/buildTexts.ts'
-import { AUTO_FIT, fitPadding, useCardSizes } from './hooks/useCanvasGeometry.ts'
+import { resolveTargetViewport, useCardSizes } from './hooks/useCanvasGeometry.ts'
 import { useConnectionDrag } from './hooks/useConnectionDrag.ts'
-import { useCulledFlow } from './hooks/useCulling.ts'
+import { useMounted } from './hooks/useCulling.ts'
 import { useNodeChanges } from './hooks/useNodeChanges.ts'
 import { useSteadyHandles } from './hooks/useSteadyHandles.ts'
 import { useStepDrop } from './hooks/useStepDrop.ts'
@@ -228,43 +227,47 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
   /** 拖卡片时光带先藏着、松手再铺（视口在动时停在原地，见 FlowStreaks）。 */
   const streakMode = Object.keys(dragging).length > 0 ? 'hold' : 'run'
   // 动到一半卸掉了（换视图）：等着画布停下来的活不能一直压着。
-  useEffect(() => () => setCanvasMoving(false), [])
+  useEffect(() => () => resetCanvasMoving(), [])
   /** React Flow 量出来的卡片尺寸：带回给它，重建节点对象时就不用重新量；走线、看全图也按它算。 */
   const sizes = useCardSizes(props.loadKey)
+  const { viewportStore } = useReactFlowStoreApi()
   useCanvasZoomBridge(props.exiting !== true)
-  // 首帧视口：恢复上次编辑视口 / 持久化视口 / 已知尺寸下的看全图，同时用于首帧裁剪区域，避免先挂 (0,0) 再换一批。
-  const [mountView] = useState<{ key: string; viewport: Viewport; exact: boolean } | null>(() => {
-    const explicit = props.initialViewport ?? null
-    const saved =
-      explicit ??
-      (props.viewKey === undefined ? null : recallViewport(props.viewKey)) ??
-      props.doc.viewport
-    const untouched = explicit === null && saved.x === 0 && saved.y === 0 && saved.zoom === 1
-    if (!untouched) {
-      return { key: props.loadKey, viewport: saved, exact: true }
-    }
-    if (props.doc.nodes.length === 0 || props.initialSize == null) return null
-    const { width, height } = props.initialSize
-    const bounds = boundsOf(props.doc.nodes, sizes)
-    if (bounds === null || width === 0 || height === 0) return null
-    const pad = fitPadding(activeInsets)
-    const viewport = getViewportForBounds(
-      { x: bounds.x, y: bounds.y, width: bounds.w, height: bounds.h },
-      width,
-      height,
-      AUTO_FIT.minZoom,
-      AUTO_FIT.maxZoom,
-      {
-        top: `${pad.top}px`,
-        right: `${pad.right}px`,
-        bottom: `${pad.bottom}px`,
-        left: `${pad.left}px`,
-      },
-    )
-    const exact = props.doc.nodes.every((node) => sizes.has(node.id))
-    return { key: props.loadKey, viewport, exact }
-  })
-  const cache = useRef(new Map<string, CacheEntry>())
+  // 首帧与每次换图的目标视口：同步算出（恢复上次视口 / 持久化视口 / 按标称尺寸预估看全图），
+  // 让首帧裁剪直接挂到目标区域，不再先按上一张图的视口挂一批错误卡片再整批拔掉重挂。
+  const mountKeyRef = useRef(props.loadKey)
+  const targetViewRef = useRef<{
+    key: string
+    viewport: Viewport
+    exact: boolean
+    size: { width: number; height: number } | null
+  } | null>(null)
+  if (targetViewRef.current === null || targetViewRef.current.key !== props.loadKey) {
+    const vp = viewportStore.getState()
+    const knownSize =
+      vp.width > 0 && vp.height > 0
+        ? { width: vp.width, height: vp.height }
+        : (props.initialSize ?? null)
+    const explicit = mountKeyRef.current === props.loadKey ? (props.initialViewport ?? null) : null
+    const resolved = resolveTargetViewport({
+      doc: props.doc,
+      sizes,
+      viewKey: props.viewKey,
+      insets: activeInsets,
+      containerSize: knownSize,
+      explicitViewport: explicit,
+    })
+    targetViewRef.current =
+      resolved === null
+        ? null
+        : {
+            key: props.loadKey,
+            viewport: resolved.viewport,
+            exact: resolved.exact,
+            size: knownSize,
+          }
+  }
+  const mountView = targetViewRef.current
+  const cache = useRef<NodeCache>({ map: new Map() })
   const edgeCache = useRef({
     t,
     onPick: null as unknown,
@@ -401,10 +404,29 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
     [routeDoc, dragging, sized],
   )
 
+  // 大图先挑出视口附近与钉住的 id，再只为挂着的卡片和线构造视图对象（见 hooks/useCulling.ts）。
+  const mounted = useMounted({
+    doc: routeDoc,
+    loadKey: props.loadKey,
+    sizes,
+    sized,
+    routes,
+    selection,
+    dragging,
+    dragFrom,
+    initialView:
+      mountView !== null && mountView.size !== null
+        ? { viewport: mountView.viewport, size: mountView.size }
+        : null,
+  })
+  const mountedNodes = mounted?.nodes ?? null
+  const mountedEdges = mounted?.edges ?? null
+
   const nodes = useMemo<FlowNode[]>(
     () =>
       buildNodes({
         doc,
+        mounted: mountedNodes,
         selection,
         tones,
         dragging,
@@ -432,6 +454,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
     [
       doc.nodes,
       doc.settings?.mode,
+      mountedNodes,
       selection,
       tones,
       dragging,
@@ -458,6 +481,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
     () =>
       buildEdges({
         doc,
+        mounted: mountedEdges,
         analysis,
         selection,
         texts,
@@ -470,39 +494,35 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
         run,
         edgeCache,
       }),
-    [doc, analysis, selection, texts, onPick, acts, focusFile, hoverEdge, routes, t, run],
+    [
+      doc,
+      mountedEdges,
+      analysis,
+      selection,
+      texts,
+      onPick,
+      acts,
+      focusFile,
+      hoverEdge,
+      routes,
+      t,
+      run,
+    ],
   )
 
-  // 大图只把视口附近的交给 React Flow（见 hooks/useCulling.ts）。
-  const shown = useCulledFlow({
-    doc: routeDoc,
-    nodes,
-    edges,
-    sizes,
-    sized,
-    routes,
-    selection,
-    dragging,
-    dragFrom,
-    initialView:
-      mountView !== null && props.initialSize != null
-        ? { viewport: mountView.viewport, size: props.initialSize }
-        : null,
-  })
-  const flowNodes = useMemo(
-    () => markDragEnds(shown.nodes, dragFrom, dropOn),
-    [shown.nodes, dragFrom, dropOn],
-  )
+  const flowNodes = useMemo(() => markDragEnds(nodes, dragFrom, dropOn), [nodes, dragFrom, dropOn])
+  const spotlightOn = focusFile !== null || selection?.kind === 'node'
 
-  // 删掉的步骤、资源、连线原地退场（同一份文档里少了的才放，换图不放）：按整份比，没挂上的不算删掉。
+  // 删掉的步骤、资源、连线原地退场（同一份文档里少了的才放，换图不放）：按整份文档比，没挂上的不算删掉。
   const flowIds = useMemo(
-    () => [...nodes.map((node) => node.id), ...edges.map((edge) => edge.id)],
-    [nodes, edges],
+    () => [...doc.nodes.map((node) => node.id), ...doc.edges.map((edge) => edge.id)],
+    [doc.nodes, doc.edges],
   )
   useCanvasExits(wrapRef, props.loadKey, flowIds)
 
   const steady = useSteadyHandles()
   const onNodesChange = useNodeChanges({
+    docRef,
     sizes,
     draggingRef,
     setSized,
@@ -521,6 +541,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
     viewKey,
     initialViewport: props.initialViewport,
     initialAppliedKey: mountView?.exact === true ? mountView.key : null,
+    precomputedViewport: mountView?.key === props.loadKey ? mountView.viewport : null,
   })
   const reportReadiness = useCanvasReadiness()
   // 告诉缩放条这份画布摆好了没有：没摆好时它保持上一份的数字，不跟着缺省视口闪一下 100%。
@@ -543,6 +564,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
       tabIndex={-1}
       data-testid={props.exiting ? undefined : 'wl-canvas'}
       data-drag={drag?.kind ?? undefined}
+      data-spotlight={spotlightOn ? 'true' : undefined}
       data-view={viewPlaced ? undefined : 'pending'}
       style={drag === null ? undefined : ({ '--wl-drag': drag.color } as React.CSSProperties)}
       data-inset-right={activeInsets.right}
@@ -564,7 +586,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
             <StreaksMode.Provider value={streakMode}>
               <ReactFlow<FlowNode, FlowEdge>
                 nodes={flowNodes}
-                edges={shown.edges}
+                edges={edges}
                 nodeTypes={NODE_TYPES}
                 edgeTypes={EDGE_TYPES}
                 defaultViewport={mountView?.viewport}
@@ -643,8 +665,13 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
                 onMoveStart={() => setCanvasMoving(true)}
                 onMoveEnd={(event, viewport) => {
                   setCanvasMoving(false)
-                  publishZoom(wrapRef.current, viewport.zoom)
                   reportReadiness(true, viewport.zoom)
+                  // `--wl-zoom` 只写到连线层且等连续滚轮停稳后再写，不让卡片子树跟着重算样式。
+                  whenStill(() => {
+                    const edgesLayer =
+                      wrapRef.current?.querySelector('.react-flow__edges') ?? wrapRef.current
+                    publishZoom(edgesLayer, flow.getViewport().zoom)
+                  })
                   // 只记人动的视口；程序触发的移动（看全图、定位）事件参数是 null。
                   // 视口只记在浏览器里：浏览不改图，不会变成「待保存」。
                   if (event !== null && viewKey !== undefined) rememberViewport(viewKey, viewport)
