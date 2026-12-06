@@ -139,32 +139,29 @@ export function followPatch(
     }
     return undefined
   }
-  /** 前面最近一个「有效」的 `at`（≤ `ceiling`）；串进来的晚时间跳过。 */
-  const beforeAt = (index: number, ceiling: number): number | undefined => {
-    for (let at = index - 1; at >= 0; at -= 1) {
-      const time = follow.steps[at]?.at
-      if (time === undefined) continue
-      if (time <= ceiling) return time
-    }
-    return undefined
-  }
-  const timesOf = (index: number): Pick<NodePatch, 'at' | 'from'> => {
-    // 步骤的事件时间必须**按顺序单调不减**：本步的 `at` 晚于后面最近的步骤，说明那条事件不属本任务
-    // （会话边界之后别的任务跑了同一个 `--step`，扫描时被串进来了）——当它没有时间。
-    // 例：1.1@07:48 而 1.3@05:07，1.1 的条会横跨整个任务（用户看到的「占满整行」）。
+  // 各步的时间：**按步骤顺序预计算**（一步的位置不能倒回到前一步之前，也不能晚于它后面最近的
+  // 事件时间）。历史任务的 `at` 有三处来源（投影自带的、当前会话事件的、其余步骤的时刻），
+  // 会互相矛盾：会话边界之后别的任务的 `--step` 串进来、回环重做的步骤时间晚于后序步骤。
+  // 判据：`own` 必须落在 `[cursor, nextOwn]` 里才是有效时间；否则这一步**没有时间**（零宽，
+  // 位置停在前一步的时刻）——宁可没宽度，也不要画出横跨整个任务或倒序的假条。
+  const times: Pick<NodePatch, 'at' | 'from'>[] = []
+  let cursor: number | undefined
+  for (let index = 0; index < follow.steps.length; index += 1) {
     const own = follow.steps[index]?.at
-    const nextAt = nearestAt(index + 1, 1)
-    const at = own !== undefined && (nextAt === undefined || own <= nextAt) ? own : undefined
+    const nextOwn = nearestAt(index + 1, 1)
+    const ok =
+      own !== undefined &&
+      (cursor === undefined || own >= cursor) &&
+      (nextOwn === undefined || own <= nextOwn)
+    const at = ok ? own : cursor
     if (at === undefined) {
-      // 没有（有效的）时间：用前一步的时刻，**零宽**。不再用「后面最近」夹区间——
-      // 那会给推断步骤（1.5）和无时间的普通步骤编造一段假跨度。
-      const before = nearestAt(index - 1, -1) ?? nextAt
-      return before === undefined ? {} : { at: before, from: before }
+      times.push({})
+      continue
     }
-    // `from` 只取**前面有效**的时间（≤ 本步的 `at`）：跳过那些同样串错的（比如 1.1 的 7000）。
-    const from = beforeAt(index, at) ?? at
-    return { at, from }
+    times.push({ at, from: cursor ?? at })
+    cursor = at
   }
+  const timesOf = (index: number): Pick<NodePatch, 'at' | 'from'> => times[index] ?? {}
   const nodes: Record<string, NodePatch> = {}
   if (task.phase === 'finish') {
     ids.forEach((id, index) => {
