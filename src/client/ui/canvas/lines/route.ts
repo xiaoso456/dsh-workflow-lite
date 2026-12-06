@@ -299,6 +299,8 @@ export function routeEdge(
     return busRoute(edge.id, way, access, stepId, fileId, stepBox, fileBox, bus.trunk)
   }
   const route = routeFileLink(way, stepBox, fileBox)
+  // 输入卡（`ask`）只有右侧的 `out` 句柄，没有 `outLeft`：资源在右时的「从左侧出」只适用于资源卡。
+  if (kind === 'ask') route.file = 'out'
   let stepHandle: StepFileHandle = route.step
   // 平时的走法（写 = 树干直角，读 = 贝塞尔）压到别的卡片时，改走绕开卡片的直角折线；
   // 上下两个点都试一试，挑便宜的那条。

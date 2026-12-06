@@ -364,3 +364,25 @@ describe('routedPath 端头对齐', () => {
     expect(points.filter(([x]) => x === 280).length).toBeGreaterThanOrEqual(2)
   })
 })
+
+describe('读线的 outLeft 只用于资源卡（ask 边仍用 out）', () => {
+  it('输入卡在步骤右边：ask 边用 out（输入卡没有 outLeft 句柄）', async () => {
+    const { buildRoutes } = await import('../../src/client/ui/canvas/flow/buildRoutes.ts')
+    const { INPUT_TYPE } = await import('../../src/shared/types.ts')
+    const doc = {
+      nodes: [
+        { id: '1.0', type: 'wfNode', position: { x: 80, y: 80 }, data: { label: '步骤', prompt: '' } },
+        { id: 'ask-1', type: INPUT_TYPE, position: { x: 520, y: 80 }, data: { question: '问一句?' } },
+      ],
+      edges: [{ id: 'e-ask', source: 'ask-1', target: '1.0' }],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    } as never
+    const sizes = new Map<string, { width: number; height: number }>([
+      ['1.0', { width: 190, height: 62 }],
+      ['ask-1', { width: 240, height: 120 }],
+    ])
+    const routes = buildRoutes({ doc, dragging: {}, sized: 1, sizes, routeBase: { current: null } })
+    // 输入卡在右侧，但 `ask` 边不能走 `outLeft`（输入卡没这个句柄）→ 必须是 `out`。
+    expect(routes.handles.get('e-ask')?.source).toBe('out')
+  })
+})
