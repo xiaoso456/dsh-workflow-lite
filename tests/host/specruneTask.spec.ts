@@ -103,16 +103,33 @@ beforeEach(() => {
 const expectInvariants = (
   nodes: Record<string, { at?: number; from?: number } | undefined>,
   ids: readonly string[],
-  label: string,
+  input: {
+    label: string
+    /** 输入里**有效**的事件时间范围（乱序/倒回的那些值不算）。 */
+    min?: number
+    max?: number
+  },
 ): void => {
+  const { label, min, max } = input
   let prevAt: number | undefined
+  let checked = 0
   for (const [index, id] of ids.entries()) {
     const node = nodes[id]
     if (node?.at === undefined) continue
+    checked += 1
     const at = node.at
     const from = node.from ?? at
     // 3. 区间非负：永远不会画出负宽度的条。
     expect(at - from, `${label} · 第 ${index} 步 ${id} 违反「区间非负」`).toBeGreaterThanOrEqual(0)
+    // 4. 有界：只落在输入里**有效**的事件时间范围内（串错的值不许出现在输出里）。
+    if (min !== undefined) {
+      expect(from, `${label} · 第 ${index} 步 ${id} 违反「有界（下界）」`).toBeGreaterThanOrEqual(
+        min,
+      )
+    }
+    if (max !== undefined) {
+      expect(at, `${label} · 第 ${index} 步 ${id} 违反「有界（上界）」`).toBeLessThanOrEqual(max)
+    }
     if (prevAt !== undefined) {
       // 1. 单调：at 不减。
       expect(at, `${label} · 第 ${index} 步 ${id} 违反「单调」`).toBeGreaterThanOrEqual(prevAt)
@@ -121,107 +138,94 @@ const expectInvariants = (
     }
     prevAt = at
   }
+  // 5. 不丢时间：输入里只要有有效事件时间，**每一步都要有** at（没时间的步骤由前一步兜底成零宽）。
+  //    少了任何一步的 at，`apply` 会回退 `now`——实例的「建立」又变成打开 app 的时刻。
+  expect(checked, `${label} · 有的步骤丢了时间（应零宽兜底，不是缺 at）`).toBe(ids.length)
 }
 
 describe('followPatch 的时间不变量', () => {
-  const cases: { label: string; steps: (WorkflowStep & { at?: number })[] }[] = [
+  const make = (id: string, at?: number): WorkflowStep & { at?: number } => ({
+    id,
+    title: id,
+    ...(at === undefined ? {} : { at }),
+  })
+
+  const cases: {
+    label: string
+    steps: (WorkflowStep & { at?: number })[]
+    /** 输入里**有效**的事件时间范围（串错的那些值不算）。 */
+    min: number
+    max: number
+  }[] = [
+    // 7000 晚于后面的 3000：串错的值，不算有效范围。
     {
       label: '乱序（at 晚于后面）',
-      steps: [
-        { id: '1.0', title: 'a', at: 1000 },
-        { id: '1.1', title: 'b', at: 7000 },
-        { id: '1.3', title: 'c', at: 3000 },
-      ],
+      steps: [make('1.0', 1000), make('1.1', 7000), make('1.3', 3000)],
+      min: 1000,
+      max: 3000,
     },
+    // 3.1 的 3000 早于前面的 5000：倒回。
     {
       label: '倒回（at 早于前面）',
       steps: [
-        { id: '1.0', title: 'a', at: 1000 },
-        { id: '2.2', title: 'b', at: 5000 },
-        { id: '2.4', title: 'c', at: 6000 },
-        { id: '3.1', title: 'd', at: 3000 },
-        { id: '3.3', title: 'e', at: 9000 },
+        make('1.0', 1000),
+        make('2.2', 5000),
+        make('2.4', 6000),
+        make('3.1', 3000),
+        make('3.3', 9000),
       ],
+      min: 1000,
+      max: 9000,
     },
+    // 中间两步没有 at。
     {
       label: '缺时间（中间步骤没有 at）',
-      steps: [
-        { id: '1.0', title: 'a', at: 1000 },
-        { id: '1.5', title: 'b' },
-        { id: '2.1', title: 'c', at: 3000 },
-      ],
+      steps: [make('1.0', 1000), make('1.5'), make('2.1'), make('3.3', 4000)],
+      min: 1000,
+      max: 4000,
     },
     {
       label: '同刻（多步 at 相同）',
-      steps: [
-        { id: '1.0', title: 'a', at: 1000 },
-        { id: '1.3', title: 'b', at: 1000 },
-        { id: '1.4', title: 'c', at: 1000 },
-      ],
+      steps: [make('1.0', 1000), make('1.3', 1000), make('1.4', 1000)],
+      min: 1000,
+      max: 1000,
+    },
+    // 第一步就串错了（7000 晚于后面的 3000）：第一步没有「前一步」可退，必须退到后面最近的。
+    {
+      label: '首步串错（第一步 at 晚于后面）',
+      steps: [make('1.0', 7000), make('1.3', 3000)],
+      min: 3000,
+      max: 3000,
     },
     {
       label: '回环（2.3 晚于 2.1）',
-      steps: [
-        { id: '2.1', title: 'a', at: 1000 },
-        { id: '2.2', title: 'b', at: 2000 },
-        { id: '2.3', title: 'c', at: 5000 },
-      ],
+      steps: [make('2.1', 1000), make('2.2', 2000), make('2.3', 5000)],
+      min: 1000,
+      max: 5000,
     },
-    {
-      label: '全空（一个 at 都没有）',
-      steps: [
-        { id: '1.0', title: 'a' },
-        { id: '2.1', title: 'b' },
-        { id: '3.3', title: 'c' },
-      ],
-    },
-    { label: '单步', steps: [{ id: '1.0', title: 'a', at: 1000 }] },
+    { label: '单步', steps: [make('1.0', 1000)], min: 1000, max: 1000 },
   ]
 
-  it.each(cases)('$label：满足五条不变量', ({ label, steps }) => {
-    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
-    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
-    expectInvariants(
-      patch.nodes,
-      steps.map((step) => step.id),
-      label,
-    )
-  })
+  it.each(cases)(
+    '$label：满足不变量（单调 / 不倒回 / 区间非负 / 有界）',
+    ({ label, steps, min, max }) => {
+      const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+      if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+      expectInvariants(
+        patch.nodes,
+        steps.map((step) => step.id),
+        { label, min, max },
+      )
+    },
+  )
 
-  it('全空时所有步骤都是零宽（不编区间）', () => {
-    const patch = followPatch(
-      {
-        steps: [
-          { id: '1.0', title: 'a' },
-          { id: '2.1', title: 'b' },
-        ],
-      },
-      { phase: 'finish' },
-      null,
-      true,
-    )
+  it('全空（一个 at 都没有）：patch 不带 at，交给 apply 回退（不在这里编时间）', () => {
+    const steps = [make('1.0'), make('2.1')]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
     for (const id of ['1.0', '2.1']) {
-      const node = patch.nodes[id]
-      if (node?.at === undefined) continue
-      expect(node.at, `${id} 全空时应零宽`).toBe(node.from)
+      expect(patch.nodes[id]?.at, `${id} 全空时不该带 at`).toBeUndefined()
     }
-  })
-
-  it('有界：at/from 不越过输入里的有效事件时间范围', () => {
-    const steps = [
-      { id: '1.0', title: 'a', at: 1000 },
-      { id: '1.1', title: 'b', at: 7000 },
-      { id: '1.3', title: 'c', at: 3000 },
-    ]
-    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
-    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
-    // 7000 是串进来的（晚于后面的 3000）→ 不应出现在输出里。
-    for (const [id, node] of Object.entries(patch.nodes)) {
-      if (node.at === undefined) continue
-      expect(node.at, `${id} 越过已知范围`).toBeLessThanOrEqual(7000)
-    }
-    expect(patch.nodes['1.1']?.at).toBe(1000)
   })
 })
 
