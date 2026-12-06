@@ -13,16 +13,18 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/runs/HubRuns
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { InstanceSummary, RunStatus } from '../../../../shared/runState.ts'
 import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
 import type { SessionRow } from '../../../app/sessions.ts'
+import { useHubPick } from '../../../app/useHubPick.ts'
 import { primeHubRun } from '../../../app/useHubRun.ts'
 import type { Runs } from '../../../app/useRuns.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
+import { resolveHubPick } from '../../../model/hubPick.ts'
 import { matchesQuery, workspaceKey, workspacesOf } from '../../../model/hubRuns.ts'
-import { arrangeList, type ListGroup } from '../../../model/listView.ts'
+import { type ArrangedList, arrangeList, type ListGroup } from '../../../model/listView.ts'
 import {
   RUN_GROUPS,
   RUN_SHOWS,
@@ -140,21 +142,9 @@ export function HubRuns(props: {
   const [query, setQuery] = useState('')
   const [savedView, changeView] = useListView(RUN_VIEW)
   const [revealStart, setRevealStart] = useState(props.start !== undefined)
-  /** 进入时指定或点过的实例。 */
-  const [picked, setPicked] = useState<string | null>(props.start ?? null)
+  /** 进入时指定或点过的实例（左栏高亮与右栏详情拆开，慢读不卡左栏）。 */
+  const selection = useHubPick(props.start ?? null)
   const [tab, setTab] = useState<RunTab>('overview')
-  const [loading, setLoading] = useState(false)
-  const selection = useRef(0)
-  const cancelSelection = (): void => {
-    selection.current += 1
-    setLoading(false)
-  }
-  useEffect(
-    () => () => {
-      selection.current += 1
-    },
-    [],
-  )
 
   // `runs` 每次重绘都是新对象：放进 ref，免得 load 跟着变、effect 跟着重跑。
   const runsRef = useRef(props.runs)
@@ -225,54 +215,80 @@ export function HubRuns(props: {
     )
     return arrangeList(matched, view, spec)
   }, [items, titles, query, view, spec])
-  const ordered = arranged.groups.flatMap((group) => group.entries)
-  const selected = ordered.find((item) => item.id === picked) ?? ordered[0]
-  const pick = (item: InstanceSummary): void => {
-    const request = ++selection.current
-    const reading = item.id === selected?.id ? null : primeHubRun(props.rpc, item)
-    const show = (): void => {
-      if (request !== selection.current) return
-      setPicked(item.id)
-      setLoading(false)
-    }
-    if (reading === null) show()
-    else {
-      setLoading(true)
-      void reading.then(show)
-    }
-  }
+  const ordered = useMemo(() => arranged.groups.flatMap((group) => group.entries), [arranged])
+  const { highlighted: sideSelected, committed: selected } = resolveHubPick({
+    items: ordered,
+    keyOf: (item) => item.id,
+    highlighted: selection.highlighted,
+    committed: selection.committed,
+  })
+  const pickCtx = useRef({ rpc, selected })
+  pickCtx.current = { rpc, selected }
+  const pickRun = selection.pick
+  const pick = useCallback(
+    (item: InstanceSummary): void => {
+      pickRun(item.id, {
+        prime: () =>
+          item.id === pickCtx.current.selected?.id ? null : primeHubRun(pickCtx.current.rpc, item),
+      })
+    },
+    [pickRun],
+  )
   // 换排法时右栏还看着原来那一项（没点过时它是第一项）。
-  const onView = (change: Partial<RunListView>): void => {
-    cancelSelection()
-    keepShown(picked, selected?.id, setPicked)
-    if (change.show !== undefined) setRevealStart(false)
-    changeView(change)
-  }
+  const viewCtx = useRef({ selection, selected })
+  viewCtx.current = { selection, selected }
+  const onView = useCallback(
+    (change: Partial<RunListView>): void => {
+      const { selection: sel, selected: cur } = viewCtx.current
+      keepShown(sel.committed, cur?.id, sel.setImmediate)
+      if (change.show !== undefined) setRevealStart(false)
+      changeView(change)
+    },
+    [changeView],
+  )
+  const onQuery = useCallback((next: string): void => {
+    viewCtx.current.selection.cancel()
+    setQuery(next)
+  }, [])
   // 会话列表到了（「本工作区」是哪个已经定下来）就把默认选中的那个记成点过的：
   // 之后列表刷新、换了次序（删了、移了、模型改了状态），右栏不会自己跳到别的实例。
   const selectedId = selected?.id
+  const setImmediateRun = selection.setImmediate
   useEffect(() => {
-    if (picked === null && props.sessionsReady && selectedId !== undefined) setPicked(selectedId)
-  }, [picked, props.sessionsReady, selectedId])
+    if (
+      selection.committed === null &&
+      selection.highlighted === null &&
+      props.sessionsReady &&
+      selectedId !== undefined
+    ) {
+      setImmediateRun(selectedId)
+    }
+  }, [selection.committed, selection.highlighted, props.sessionsReady, selectedId, setImmediateRun])
 
   /** 删掉一个：选中的是它就先换到下一个，删完重拉（没删成时它回来）。 */
   const remove = async (item: InstanceSummary, withState: boolean): Promise<void> => {
-    cancelSelection()
+    selection.cancel()
     if (item.id === selectedId) {
       const index = ordered.indexOf(item)
-      setPicked((ordered[index + 1] ?? ordered[index - 1])?.id ?? null)
+      selection.setImmediate((ordered[index + 1] ?? ordered[index - 1])?.id ?? null)
     }
     await runsRef.current.remove(item.id, withState)
     await load()
   }
 
-  const sessionLabel = (id: string | undefined): { text: string; mine: boolean } => {
-    if (id === undefined) return { text: t('hub.noSession'), mine: false }
-    const title = titles.get(id)
-    if (id === session) return { text: title ?? t('hub.thisSession'), mine: true }
-    if (title !== undefined) return { text: title, mine: false }
-    return { text: props.sessionsReady ? t('hub.sessionGone') : t('hub.otherSession'), mine: false }
-  }
+  const sessionLabel = useCallback(
+    (id: string | undefined): { text: string; mine: boolean } => {
+      if (id === undefined) return { text: t('hub.noSession'), mine: false }
+      const title = titles.get(id)
+      if (id === session) return { text: title ?? t('hub.thisSession'), mine: true }
+      if (title !== undefined) return { text: title, mine: false }
+      return {
+        text: props.sessionsReady ? t('hub.sessionGone') : t('hub.otherSession'),
+        mine: false,
+      }
+    },
+    [t, titles, session, props.sessionsReady],
+  )
   const workspaceOf = (
     item: InstanceSummary,
   ): { name: string; path: string | undefined; here: boolean } => {
@@ -283,13 +299,78 @@ export function HubRuns(props: {
       here: ws?.here ?? false,
     }
   }
-  /** 行里状态后面那半句：按工作区分时写会话，别的分法写工作区；都带建立时间。 */
-  /** 左栏一行状态后面只写建立时间：会话、工作区在右栏标题下面（左栏写不下，同名的实例靠时间分）。 */
-  // 状态后面那半句写排序用的那个时间（按最近更新排就写更新时间）；紧凑时按时间排的行尾也写它。
+
+  if (error !== null) return <Empty icon="alert" title={error} />
+  if (items === null) {
+    return <Skeleton label={t('hub.loading')} />
+  }
+  if (items.length === 0) {
+    return <Empty icon="runs" title={t('hub.noRunsTitle')} text={t('hub.noRuns')} />
+  }
+
+  return (
+    <div className={hub.wfPage}>
+      <RunSide
+        t={t}
+        arranged={arranged}
+        view={view}
+        query={query}
+        selected={sideSelected?.id ?? ''}
+        workspaces={workspaces}
+        sessionLabel={sessionLabel}
+        onQuery={onQuery}
+        onView={onView}
+        onPick={pick}
+      />
+      {selected === undefined ? (
+        <Empty icon="search" title={t('hub.noMatch')}>
+          <button
+            type="button"
+            className={cx(ui.btn, ui.small, ui.soft)}
+            onClick={() => setQuery('')}
+          >
+            {t('hub.clearSearch')}
+          </button>
+        </Empty>
+      ) : (
+        <SwapScope id={selected.id} order={ordered.indexOf(selected)}>
+          <RunDetail
+            loading={selection.priming}
+            t={t}
+            rpc={props.rpc}
+            item={selected}
+            workspace={workspaceOf(selected)}
+            session={sessionLabel(selected.session)}
+            tab={tab}
+            onTab={setTab}
+            canMove={session !== undefined && selected.session !== session}
+            onView={(node) => props.onOpenRun(selected.id, node)}
+            onMove={() => void runsRef.current.bind(selected.id).then(load)}
+            onDelete={(withState) => void remove(selected, withState)}
+            onSetStatus={(to, options) => void setStatus(selected, to, options)}
+          />
+        </SwapScope>
+      )}
+    </div>
+  )
+}
+
+const RunSide = memo(function RunSide(props: {
+  t: T
+  arranged: ArrangedList<InstanceSummary, GroupKey, RunShow>
+  view: RunListView
+  query: string
+  selected: string
+  workspaces: ReadonlyMap<string, { name: string; path: string | undefined; here: boolean }>
+  sessionLabel(id: string | undefined): { text: string; mine: boolean }
+  onQuery(next: string): void
+  onView(change: Partial<RunListView>): void
+  onPick(item: InstanceSummary): void
+}): React.JSX.Element {
+  const { t, arranged, view, workspaces, sessionLabel } = props
   const now = Date.now()
   const noteOf = (item: InstanceSummary): string =>
     pastTime(t, view.sort === 'updated' ? updatedOf(item) : item.createdAt, now)
-
   const face = (group: ListGroup<InstanceSummary, GroupKey>): GroupFace => {
     if (group.by === 'workspace') {
       const ws = workspaces.get(group.key)
@@ -319,97 +400,54 @@ export function HubRuns(props: {
     }
     return { label: group.key }
   }
-
-  if (error !== null) return <Empty icon="alert" title={error} />
-  if (items === null) {
-    return <Skeleton label={t('hub.loading')} />
-  }
-  if (items.length === 0) {
-    return <Empty icon="runs" title={t('hub.noRunsTitle')} text={t('hub.noRuns')} />
-  }
-
   return (
-    <div className={hub.wfPage}>
-      <div className={hub.side}>
-        <HubSearch
-          t={t}
-          value={query}
-          placeholder={t('hub.search')}
-          onChange={(next) => {
-            cancelSelection()
-            setQuery(next)
-          }}
-          filter={
-            view.show === 'all'
-              ? undefined
-              : {
-                  label: t(SHOW[view.show].label),
-                  count: arranged.shown,
-                  testId: 'wl-hub-run-showing',
-                  onClear: () => onView({ show: 'all' }),
-                }
-          }
-          view={
-            <ViewMenu
-              t={t}
-              sections={menuSections(t, view, arranged.counts, onView)}
-              testId="wl-hub-run-view"
-            />
-          }
-        />
-        <GroupedList
-          label={t('hub.runs')}
-          groups={arranged.groups}
-          keyOf={(item) => item.id}
-          selected={selectedId ?? ''}
-          face={face}
-          empty={t('hub.noMatch')}
-          testId="wl-hub-run-group"
-          row={(item, at) => (
-            <RunItem
-              t={t}
-              item={item}
-              flip={at.flip}
-              selected={at.selected}
-              note={noteOf(item)}
-              sortedByTime={view.sort !== 'name'}
-              onPick={() => pick(item)}
-            />
-          )}
-        />
-      </div>
-      {selected === undefined ? (
-        <Empty icon="search" title={t('hub.noMatch')}>
-          <button
-            type="button"
-            className={cx(ui.btn, ui.small, ui.soft)}
-            onClick={() => setQuery('')}
-          >
-            {t('hub.clearSearch')}
-          </button>
-        </Empty>
-      ) : (
-        <SwapScope id={selected.id} order={ordered.indexOf(selected)}>
-          <RunDetail
-            loading={loading}
+    <div className={hub.side}>
+      <HubSearch
+        t={t}
+        value={props.query}
+        placeholder={t('hub.search')}
+        onChange={props.onQuery}
+        filter={
+          view.show === 'all'
+            ? undefined
+            : {
+                label: t(SHOW[view.show].label),
+                count: arranged.shown,
+                testId: 'wl-hub-run-showing',
+                onClear: () => props.onView({ show: 'all' }),
+              }
+        }
+        view={
+          <ViewMenu
             t={t}
-            rpc={props.rpc}
-            item={selected}
-            workspace={workspaceOf(selected)}
-            session={sessionLabel(selected.session)}
-            tab={tab}
-            onTab={setTab}
-            canMove={session !== undefined && selected.session !== session}
-            onView={(node) => props.onOpenRun(selected.id, node)}
-            onMove={() => void runsRef.current.bind(selected.id).then(load)}
-            onDelete={(withState) => void remove(selected, withState)}
-            onSetStatus={(to, options) => void setStatus(selected, to, options)}
+            sections={menuSections(t, view, arranged.counts, props.onView)}
+            testId="wl-hub-run-view"
           />
-        </SwapScope>
-      )}
+        }
+      />
+      <GroupedList
+        label={t('hub.runs')}
+        groups={arranged.groups}
+        keyOf={(item) => item.id}
+        selected={props.selected}
+        face={face}
+        empty={t('hub.noMatch')}
+        testId="wl-hub-run-group"
+        row={(item, at) => (
+          <RunItem
+            t={t}
+            item={item}
+            flip={at.flip}
+            selected={at.selected}
+            note={noteOf(item)}
+            sortedByTime={view.sort !== 'name'}
+            onPick={props.onPick}
+          />
+        )}
+      />
     </div>
   )
-}
+})
 
 function Empty(props: {
   icon: 'alert' | 'runs' | 'search'

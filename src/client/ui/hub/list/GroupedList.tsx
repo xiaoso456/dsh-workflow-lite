@@ -16,7 +16,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/list/GroupedList
  */
 
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useListDensity } from '../../../app/listDensity.ts'
 import { groupId, type ListGroup } from '../../../model/listView.ts'
 import { cx } from '../../kit/cx.ts'
@@ -82,8 +82,6 @@ export function GroupedList<E, G extends string = string>(props: {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const listRef = useRef<HTMLElement>(null)
   const thumbRef = useRef<ListThumbHandle>(null)
-  const releaseCleanup = useRef<(() => void) | null>(null)
-  useEffect(() => () => releaseCleanup.current?.(), [])
   const closed = (group: ListGroup<E, G>): boolean =>
     group.by !== 'none' && folded.has(groupId(group))
   const home =
@@ -118,26 +116,8 @@ export function GroupedList<E, G extends string = string>(props: {
     if (event.button !== 0 || target === null) return
     const row = target.closest('[data-selected]')
     if (row === null || listRef.current?.contains(row) !== true) return
-    // 按下即把选中底块送上合成器，不等右侧详情预读（whenPrimed / primeHubRun）返回。
+    // 按下即把选中底块送上合成器，与 HubRow 的按下即点选同步，不等右侧详情预读返回。
     thumbRef.current?.preview(row)
-    releaseCleanup.current?.()
-    const onRelease = (up: PointerEvent): void => {
-      cleanup()
-      const hit = up.target instanceof Element ? up.target.closest('[data-selected]') : null
-      if (hit !== row) thumbRef.current?.settle()
-    }
-    const onCancel = (): void => {
-      cleanup()
-      thumbRef.current?.settle()
-    }
-    const cleanup = (): void => {
-      window.removeEventListener('pointerup', onRelease, true)
-      window.removeEventListener('pointercancel', onCancel, true)
-      if (releaseCleanup.current === cleanup) releaseCleanup.current = null
-    }
-    window.addEventListener('pointerup', onRelease, true)
-    window.addEventListener('pointercancel', onCancel, true)
-    releaseCleanup.current = cleanup
   }
 
   const seen = new Set<string>()

@@ -18,10 +18,11 @@ import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
 import type { SessionRow } from '../../../app/sessions.ts'
 import { patchTriggerOnDisk } from '../../../app/triggerEdit.ts'
-import { primeActivity } from '../../../app/useFires.ts'
+import { firesSignal, primeActivity, primeFires } from '../../../app/useFires.ts'
+import { useHubPick } from '../../../app/useHubPick.ts'
 import { useTriggerHub } from '../../../app/useTriggerHub.ts'
-import { whenPrimed } from '../../../app/whenPrimed.ts'
 import type { T } from '../../../i18n.ts'
+import { resolveHubPick } from '../../../model/hubPick.ts'
 import { matchesWords, searchWords } from '../../../model/search.ts'
 import { arrangeTriggers, TRIGGER_VIEW, type TriggerListView } from '../../../model/triggerList.ts'
 import { presentTriggerSource, sourceText } from '../../../model/triggerText.ts'
@@ -71,12 +72,11 @@ export function HubTriggers(props: {
   const hubData = useTriggerHub(rpc, props.flush, active)
   const [view, changeView] = useListView(TRIGGER_VIEW)
   const [query, setQuery] = useState('')
-  const [picked, setPicked] = useState<string | null>(
+  const selection = useHubPick(
     props.start === undefined ? null : pairKey(props.start.workflow, props.start.node),
   )
   // 从「全部记录」进来直接看时间线。
   const [tab, setTab] = useState<DetailTab>(props.start === undefined ? 'overview' : 'timeline')
-  const pickRevision = useRef(0)
   const catalog = useCatalog(rpc, active)
   const list = hubData.list
 
@@ -91,26 +91,55 @@ export function HubTriggers(props: {
     )
   }, [list, query, t])
   const arranged = useMemo(() => arrangeTriggers(visible, view), [visible, view])
-  const shown = arranged.groups.flatMap((group) => group.entries)
-  const selected = shown.find((entry) => keyOf(entry) === picked) ?? shown[0]
-  const pick = (id: string): void => {
-    const revision = ++pickRevision.current
-    const changed = selected !== undefined && keyOf(selected) !== id
-    const target = changed ? shown.find((entry) => keyOf(entry) === id) : undefined
-    const apply = (): void => {
-      if (revision === pickRevision.current) setPicked(id)
-    }
-    const reading =
-      target === undefined || tab !== 'overview'
-        ? undefined
-        : primeActivity(target, hubData.activity)
-    whenPrimed(reading ?? null, apply)
-  }
+  const shown = useMemo(() => arranged.groups.flatMap((group) => group.entries), [arranged])
+  const { highlighted: sideSelected, committed: selected } = resolveHubPick({
+    items: shown,
+    keyOf,
+    highlighted: selection.highlighted,
+    committed: selection.committed,
+  })
+  const pickCtx = useRef({ shown, selected, tab, hubData })
+  pickCtx.current = { shown, selected, tab, hubData }
+  const pickTrigger = selection.pick
+  const pick = useCallback(
+    (id: string): void => {
+      pickTrigger(id, {
+        prime: () => {
+          const ctx = pickCtx.current
+          const target = ctx.shown.find((entry) => keyOf(entry) === id)
+          if (target === undefined || (ctx.selected !== undefined && keyOf(ctx.selected) === id)) {
+            return null
+          }
+          const reads: Promise<unknown>[] = []
+          if (ctx.tab === 'overview') {
+            const act = primeActivity(target, ctx.hubData.activity)
+            if (act !== undefined) reads.push(act)
+          }
+          if (ctx.tab === 'overview' || ctx.tab === 'timeline') {
+            const signal = firesSignal(target.view.last, target.view.queued)
+            const hist = primeFires(id, signal, () =>
+              ctx.hubData.history(target.workflow, target.view.node, 200),
+            )
+            if (hist !== undefined) reads.push(hist)
+          }
+          if (reads.length === 0) return null
+          return reads.length === 1 ? reads[0] : Promise.allSettled(reads)
+        },
+      })
+    },
+    [pickTrigger],
+  )
   // 换排法时右栏还看着原来那一项（没点过时它是第一项）。
-  const onView = (change: Partial<TriggerListView>): void => {
-    keepShown(picked, selected === undefined ? undefined : keyOf(selected), setPicked)
-    changeView(change)
-  }
+  const viewCtx = useRef({ selection, selected })
+  viewCtx.current = { selection, selected }
+  const onView = useCallback(
+    (change: Partial<TriggerListView>): void => {
+      const { selection: sel, selected: cur } = viewCtx.current
+      keepShown(sel.committed, cur === undefined ? undefined : keyOf(cur), sel.setImmediate)
+      changeView(change)
+    },
+    [changeView],
+  )
 
   const reloadCatalog = catalog.reload
   const onChanged = props.onChanged
@@ -186,7 +215,7 @@ export function HubTriggers(props: {
         onView={onView}
         query={query}
         onQuery={setQuery}
-        selected={selected === undefined ? '' : keyOf(selected)}
+        selected={sideSelected === undefined ? '' : keyOf(sideSelected)}
         onPick={pick}
         paused={list.paused}
         onNotice={onNotice}

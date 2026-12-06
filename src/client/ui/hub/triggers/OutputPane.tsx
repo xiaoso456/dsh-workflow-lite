@@ -31,7 +31,13 @@ export function OutputPane(props: {
   const { view: state } = entry
   const kind = entry.data.source.kind === 'listen' ? 'listen' : 'check'
   const command = commandOf(entry.data.source) ?? ''
-  const [filter, setFilter] = useState<OutputFilter>('all')
+  const cardKey = `${entry.workflow}\n${state.node}`
+  const [filterState, setFilterState] = useState<{ key: string; value: OutputFilter }>({
+    key: cardKey,
+    value: 'all',
+  })
+  const filter: OutputFilter = filterState.key === cardKey ? filterState.value : 'all'
+  const setFilter = (value: OutputFilter): void => setFilterState({ key: cardKey, value })
   const [view, setView] = useOutputView(kind)
   const model = useOutputLog({
     access: hub.output(entry.workflow),

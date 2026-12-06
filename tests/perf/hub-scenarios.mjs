@@ -606,6 +606,87 @@ try {
     return { 首帧ms: paints, 停稳ms: Math.round(tSettled - t0) }
   })
 
+  // 验证左栏「按下即跟手」：mousePressed 当帧底块已目标到位、次帧文字高亮到位，且连切冷卡不回弹。
+  const pressCheck = await (async () => {
+    const target = await session.evaluate(`(() => {
+      const visible = [...document.querySelectorAll('[data-testid="wl-hub-trg"]')].filter((el) => el.closest('[data-active="false"]') === null);
+      const btn = visible[12];
+      if (!(btn instanceof HTMLElement)) return null;
+      const row = btn.closest('[data-selected]');
+      const r = btn.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2, val: btn.dataset.value, rowTop: row instanceof HTMLElement ? row.offsetTop : -1 };
+    })()`)
+    if (target === null) throw new Error('找不到第 12 张触发卡片')
+    await session.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: target.x,
+      y: target.y,
+      button: 'none',
+    })
+    await session.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x: target.x,
+      y: target.y,
+      button: 'left',
+      clickCount: 1,
+    })
+    const onPress = await session.evaluate(`(() => {
+      const thumb = document.querySelector('[data-testid="wl-list-thumb"]');
+      const m = thumb instanceof HTMLElement ? new DOMMatrixReadOnly(thumb.style.transform || 'none') : null;
+      return { thumbY: m ? Math.round(m.f) : null };
+    })()`)
+    await session.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x: target.x,
+      y: target.y,
+      button: 'left',
+      clickCount: 1,
+    })
+    await sleep(50)
+    const afterFrame = await session.evaluate(`(() => {
+      const active = [...document.querySelectorAll('[data-testid="wl-hub-trg"][aria-current="true"]')]
+        .find((el) => el.closest('[data-active="false"]') === null);
+      return { currentVal: active?.dataset.value ?? null };
+    })()`)
+    await sleep(260)
+    const settled = await session.evaluate(`(() => {
+      const rhythm = document.querySelector('[data-testid="wl-hub-trg-rhythm"]');
+      const morph = document.querySelector('[data-testid="wl-hub-trg-morph-outline"]');
+      return { hasRhythm: rhythm !== null, hasMorph: morph !== null };
+    })()`)
+    return {
+      expectedY: target.rowTop,
+      expectedVal: target.val,
+      ...onPress,
+      ...afterFrame,
+      ...settled,
+    }
+  })()
+  if (
+    pressCheck.thumbY === null ||
+    Math.abs(pressCheck.thumbY - pressCheck.expectedY) > 1 ||
+    pressCheck.currentVal !== pressCheck.expectedVal ||
+    !pressCheck.hasRhythm ||
+    !pressCheck.hasMorph
+  ) {
+    throw new Error(`触发页左栏按下跟手自检失败：${JSON.stringify(pressCheck)}`)
+  }
+
+  // 切到触发页「时间线」页签测页内切项（验证复用右栏不重建 DOM）
+  await clickReal(session, '[data-testid="wl-hub-trg-tab-timeline"]')
+  await sleep(250)
+  await measure(session, '触发页（时间线）：单切 3 张卡片', async () => {
+    const paints = []
+    for (const idx of [1, 2, 3]) {
+      const { firstPaintMs } = await clickItemNth('wl-hub-trg', idx)
+      paints.push(firstPaintMs)
+      await sleep(250)
+    }
+    return { 首帧ms: paints }
+  })
+  await clickReal(session, '[data-testid="wl-hub-trg-tab-overview"]')
+  await sleep(200)
+
   // 切到实例页测页内切项
   await switchTab('runs', 'wl-hub-run')
   await measure(session, '实例页内：单切 3 个实例', async () => {

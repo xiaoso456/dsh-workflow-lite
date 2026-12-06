@@ -6,7 +6,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/triggers/CallPane
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { TriggerEntry, TriggerPingResponse } from '../../../../shared/wire/trigger.ts'
 import type { TriggerHub } from '../../../app/useTriggerHub.ts'
 import type { T } from '../../../i18n.ts'
@@ -32,10 +32,24 @@ export function CallPane(props: { t: T; hub: TriggerHub; entry: TriggerEntry }):
   const { t, hub, entry } = props
   const { view } = entry
   const endpoint = endpointOf(entry.data.source, hub.list?.hookOrigin ?? '')
+  const cardKey = `${entry.workflow}\n${view.node}`
   const [lang, setLang] = useState<SnippetLang>('curl')
-  const [reveal, setReveal] = useState(false)
-  const [ping, setPing] = useState<TriggerPingResponse | string | 'sending' | null>(null)
+  const [revealState, setRevealState] = useState<{ key: string; on: boolean }>({
+    key: cardKey,
+    on: false,
+  })
+  const reveal = revealState.key === cardKey && revealState.on
+  const setReveal = (on: boolean): void => setRevealState({ key: cardKey, on })
+  const [pingState, setPingState] = useState<{
+    key: string
+    value: TriggerPingResponse | string | 'sending' | null
+  }>({ key: cardKey, value: null })
+  const ping = pingState.key === cardKey ? pingState.value : null
   const confirm = useConfirm<HTMLButtonElement>()
+  const hideConfirm = confirm.hide
+  useEffect(() => {
+    hideConfirm()
+  }, [cardKey, hideConfirm])
   if (endpoint === undefined) {
     return (
       <div className={css.empty}>
@@ -54,8 +68,13 @@ export function CallPane(props: { t: T; hub: TriggerHub; entry: TriggerEntry }):
   const live = view.state === 'listening'
   const accepted = typeof ping === 'object' && ping !== null && ping.status === 202
   const send = (): void => {
-    setPing('sending')
-    void hub.ping(entry.workflow, view.node).then(setPing)
+    const targetKey = cardKey
+    setPingState({ key: targetKey, value: 'sending' })
+    void hub.ping(entry.workflow, view.node).then((result) => {
+      setPingState((current) =>
+        current.key === targetKey ? { key: targetKey, value: result } : current,
+      )
+    })
   }
   return (
     <div className={css.stack} data-testid="wl-hub-trg-call">

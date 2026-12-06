@@ -15,15 +15,16 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubWorkflows
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { normalizeName } from '../../../../shared/naming.ts'
 import { normalizeTags, sameTag, type TagColor } from '../../../../shared/tags.ts'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
 import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
+import { useHubPick } from '../../../app/useHubPick.ts'
 import { primeVersions } from '../../../app/useVersions.ts'
-import { whenPrimed } from '../../../app/whenPrimed.ts'
 import type { T } from '../../../i18n.ts'
+import { resolveHubPick } from '../../../model/hubPick.ts'
 import { claimRowKey, forgetRowKey, type RowKeys } from '../../../model/rowKeys.ts'
 import { matchesWords, searchWords } from '../../../model/search.ts'
 import { shortTime } from '../../../model/time.ts'
@@ -106,11 +107,7 @@ export function HubWorkflows(props: {
   /** 改过名的行沿用旧键（见 model/rowKeys.ts）。 */
   const rowKeys = useRef<RowKeys>(new Map())
   const [error, setError] = useState<string | null>(null)
-  const [picked, setPicked] = useState<string | null>(props.start ?? current)
-  /** 第几次点左栏：读版本时又点了别的，先前那次读完不再换过去。 */
-  const pickRevision = useRef(0)
-  /** 点的那一行在哪一组（一张在几个标签组里都有时，选中底块落在这一组）。 */
-  const [pickedGroup, setPickedGroup] = useState<string | undefined>(undefined)
+  const selection = useHubPick<string>(props.start ?? current)
   const [query, setQuery] = useState('')
   const [savedView, changeView] = useListView(WORKFLOW_VIEW)
   const [revealStart, setRevealStart] = useState(props.start !== undefined)
@@ -122,6 +119,7 @@ export function HubWorkflows(props: {
   /** 导入导出做完的那句结果。 */
   const [notice, setNotice] = useState<string | null>(null)
 
+  const setImmediateWorkflow = selection.setImmediate
   /** 重读目录；给了 `pick` 就同时选中它（改名后列表和选中一起换）。 */
   const load = useCallback(
     async (pick?: string): Promise<void> => {
@@ -136,13 +134,13 @@ export function HubWorkflows(props: {
             : sorted,
         )
         setTagColors((previous) => (previous === list.tagColors ? previous : list.tagColors))
-        if (pick !== undefined) setPicked(pick)
+        if (pick !== undefined) setImmediateWorkflow(pick)
       } catch (caught) {
         setError(errorMessage(caught))
         setWorkflows((previous) => previous ?? [])
       }
     },
-    [rpc],
+    [rpc, setImmediateWorkflow],
   )
   useEffect(() => {
     if (!active) return
@@ -150,7 +148,7 @@ export function HubWorkflows(props: {
   }, [load, active])
 
   /** 先改界面上的，再存；存不下就提示、按主机重读。 */
-  const patchTags = (change: (entry: WorkflowEntry) => string[] | null): void => {
+  const patchTags = useCallback((change: (entry: WorkflowEntry) => string[] | null): void => {
     setWorkflows((list) =>
       list === null
         ? list
@@ -161,43 +159,54 @@ export function HubWorkflows(props: {
             return next.length === 0 ? rest : { ...rest, tags: next }
           }),
     )
-  }
-  const failed = (caught: unknown): void => {
-    props.onNotice(errorMessage(caught), 'error')
-    void load()
-  }
+  }, [])
+  const noticeRef = useRef(props.onNotice)
+  noticeRef.current = props.onNotice
+  const failed = useCallback(
+    (caught: unknown): void => {
+      noticeRef.current(errorMessage(caught), 'error')
+      void load()
+    },
+    [load],
+  )
   const setTags = (name: string, next: string[]): void => {
     const tags = normalizeTags(next)
     patchTags((entry) => (entry.name === name ? tags : null))
     void rpc.call('graph/tags', { name, tags }).catch(failed)
   }
-  const renameTag = async (from: string, to: string): Promise<boolean> => {
-    try {
-      const result = await rpc.call('graph/tagRename', { from, to })
+  const renameTag = useCallback(
+    async (from: string, to: string): Promise<boolean> => {
+      try {
+        const result = await rpc.call('graph/tagRename', { from, to })
+        patchTags((entry) =>
+          entry.tags?.some((tag) => sameTag(tag, from)) === true
+            ? normalizeTags(entry.tags.map((tag) => (sameTag(tag, from) ? result.tag : tag)))
+            : null,
+        )
+        setTagFilter((list) => list.map((tag) => (sameTag(tag, from) ? result.tag : tag)))
+        // 颜色跟着改名的规矩在主机上（并进已有的标签时以那个的为准）：重读一遍。
+        void load()
+        return true
+      } catch (caught) {
+        failed(caught)
+        return false
+      }
+    },
+    [rpc, patchTags, load, failed],
+  )
+  const deleteTag = useCallback(
+    (tag: string): void => {
       patchTags((entry) =>
-        entry.tags?.some((tag) => sameTag(tag, from)) === true
-          ? normalizeTags(entry.tags.map((tag) => (sameTag(tag, from) ? result.tag : tag)))
+        entry.tags?.some((known) => sameTag(known, tag)) === true
+          ? entry.tags.filter((known) => !sameTag(known, tag))
           : null,
       )
-      setTagFilter((list) => list.map((tag) => (sameTag(tag, from) ? result.tag : tag)))
-      // 颜色跟着改名的规矩在主机上（并进已有的标签时以那个的为准）：重读一遍。
-      void load()
-      return true
-    } catch (caught) {
-      failed(caught)
-      return false
-    }
-  }
-  const deleteTag = (tag: string): void => {
-    patchTags((entry) =>
-      entry.tags?.some((known) => sameTag(known, tag)) === true
-        ? entry.tags.filter((known) => !sameTag(known, tag))
-        : null,
-    )
-    setTagFilter((list) => list.filter((known) => !sameTag(known, tag)))
-    setTagColors((colors) => withColor(colors, tag, null))
-    void rpc.call('graph/tagDelete', { tag }).catch(failed)
-  }
+      setTagFilter((list) => list.filter((known) => !sameTag(known, tag)))
+      setTagColors((colors) => withColor(colors, tag, null))
+      void rpc.call('graph/tagDelete', { tag }).catch(failed)
+    },
+    [rpc, patchTags, failed],
+  )
   const setTagColor = (tag: string, color: TagColor): void => {
     setTagColors((colors) => withColor(colors, tag, color))
     void rpc.call('graph/tagColor', { tag, color }).catch(failed)
@@ -235,6 +244,66 @@ export function HubWorkflows(props: {
   // 换了一张：几样数字换了长短，后面那几样滑过去。
   const factRow = useRowSlide()
 
+  const view = useMemo<WorkflowListView>(() => {
+    const start =
+      revealStart && savedView.show !== 'all'
+        ? workflows?.find((entry) => entry.name === props.start)
+        : undefined
+    return start !== undefined && !workflowListSpec(Date.now()).keep[savedView.show](start)
+      ? { ...savedView, show: 'all' }
+      : savedView
+  }, [revealStart, savedView, workflows, props.start])
+  const {
+    catalog,
+    tags: filterTags,
+    arranged,
+  } = useMemo(() => {
+    const list = workflows ?? []
+    const words = searchWords(query)
+    return arrangeWorkflows(
+      list,
+      list.filter((entry) => matchesWords(words, [entry.name, ...(entry.tags ?? [])])),
+      view,
+      tagFilter,
+    )
+  }, [workflows, query, view, tagFilter])
+  /** 左栏从上到下的顺序（一张在几组里出现只算第一次）：默认选中第一张、删掉后选它下一张。 */
+  const visible = useMemo(
+    () => [...new Set(arranged.groups.flatMap((group) => group.entries))],
+    [arranged],
+  )
+  const visibleNames = useMemo(() => visible.map((entry) => entry.name), [visible])
+  const { highlighted: sideSelected, committed: selected } = resolveHubPick({
+    items: visible,
+    keyOf: (entry) => entry.name,
+    highlighted: selection.highlighted,
+    committed: selection.committed,
+  })
+  const pickCtx = useRef({ rpc, visible, selected })
+  pickCtx.current = { rpc, visible, selected }
+  const pickWorkflow = selection.pick
+  const onPickWorkflow = useCallback(
+    (name: string, group: string): void => {
+      pickWorkflow(name, {
+        group,
+        prime: () => {
+          const ctx = pickCtx.current
+          const target = ctx.visible.find((entry) => entry.name === name)
+          return target === undefined || target === ctx.selected
+            ? null
+            : primeVersions(ctx.rpc, name, versionSignal(target))
+        },
+        onCommit: () => {
+          markSwap()
+          setNotice(null)
+          setDropped(null)
+          setPane('versions')
+        },
+      })
+    },
+    [pickWorkflow],
+  )
+
   if (workflows === null) {
     return <Skeleton label={t('hub.loading')} />
   }
@@ -256,7 +325,7 @@ export function HubWorkflows(props: {
       onDone={(name, text, reload) => {
         setDropped(null)
         setPane('versions')
-        setPicked(name)
+        selection.setImmediate(name)
         setNotice(text)
         if (reload) props.onReload()
         void load()
@@ -294,37 +363,15 @@ export function HubWorkflows(props: {
     )
   }
 
-  const start =
-    revealStart && savedView.show !== 'all'
-      ? workflows.find((entry) => entry.name === props.start)
-      : undefined
-  const view: WorkflowListView =
-    start !== undefined && !workflowListSpec(Date.now()).keep[savedView.show](start)
-      ? { ...savedView, show: 'all' }
-      : savedView
-  const words = searchWords(query)
-  const {
-    catalog,
-    tags: filterTags,
-    arranged,
-  } = arrangeWorkflows(
-    workflows,
-    workflows.filter((entry) => matchesWords(words, [entry.name, ...(entry.tags ?? [])])),
-    view,
-    tagFilter,
-  )
-  /** 左栏从上到下的顺序（一张在几组里出现只算第一次）：默认选中第一张、删掉后选它下一张。 */
-  const visible = [...new Set(arranged.groups.flatMap((group) => group.entries))]
-  const selected = visible.find((entry) => entry.name === picked) ?? visible[0]
   // 换排法时右栏还看着原来那一项（没点过时它是第一项）。
   const onView = (change: Partial<WorkflowListView>): void => {
-    keepShown(picked, selected?.name, setPicked)
+    keepShown(selection.committed, selected?.name, selection.setImmediate)
     if (change.show !== undefined) setRevealStart(false)
     changeView(change)
   }
   const filtered = view.show !== 'all' || filterTags.length > 0
   // 画布上正开着的还没落盘（没在列表里）：不拿别的一张顶替去导出，停在版本。
-  const shown = pane === 'export' && selected?.name !== picked ? 'versions' : pane
+  const shown = pane === 'export' && selected?.name !== selection.committed ? 'versions' : pane
   /** 改过名的沿用旧键：右栏的键用它，改名不算换了一张（不重新入场、版本列表不清空）。 */
   const keyOf = (name: string): string => rowKeys.current.get(name) ?? name
   const detailKey = selected === undefined ? '' : keyOf(selected.name)
@@ -379,33 +426,16 @@ export function HubWorkflows(props: {
           t={t}
           groups={arranged.groups}
           sort={view.sort}
-          names={visible.map((entry) => entry.name)}
+          names={visibleNames}
           rowKeys={rowKeys.current}
-          selected={selected?.name ?? ''}
-          selectedGroup={pickedGroup}
+          selected={sideSelected?.name ?? ''}
+          selectedGroup={selection.highlightedGroup}
           current={current}
           catalog={catalog}
           colors={tagColors}
           renameTag={renameTag}
           deleteTag={deleteTag}
-          onPick={(name, group) => {
-            // 先把那张的版本读好再换：右栏不先空一下（最多等一小会儿）。
-            const revision = ++pickRevision.current
-            const target = visible.find((entry) => entry.name === name)
-            const reading =
-              target === undefined || target === selected
-                ? null
-                : primeVersions(rpc, name, versionSignal(target))
-            whenPrimed(reading, () => {
-              if (revision !== pickRevision.current) return
-              markSwap()
-              setPicked(name)
-              setPickedGroup(group)
-              setNotice(null)
-              setDropped(null)
-              setPane('versions')
-            })
-          }}
+          onPick={onPickWorkflow}
         />
       </div>
       {shown === 'import' ? (
@@ -524,10 +554,9 @@ export function HubWorkflows(props: {
                           data-wl-tip={`${t('pack.export')} · ${t('pack.exportTip')}`}
                           data-testid="wl-hub-wf-export"
                           onClick={() => {
-                            const revision = ++pickRevision.current
+                            const name = selected.name
                             paneMotion.change(() => {
-                              if (revision !== pickRevision.current) return
-                              setPicked(selected.name)
+                              selection.setImmediate(name)
                               setNotice(null)
                               setPane('export')
                             }, 1)
@@ -548,7 +577,7 @@ export function HubWorkflows(props: {
                             const index = visible.indexOf(selected)
                             const next = visible[index + 1] ?? visible[index - 1]
                             void props.remove(name).then(async (ok) => {
-                              if (ok) setPicked(next?.name ?? null)
+                              if (ok) selection.setImmediate(next?.name ?? null)
                               await load()
                             })
                           }}

@@ -76,6 +76,16 @@ function activityOf(entry: TriggerEntry): {
   }
 }
 
+/** 切卡片前先读触发记录；已有缓存时不用等。 */
+export function primeFires(
+  key: string,
+  signal: string,
+  read: () => Promise<FireRecord[]>,
+): Promise<FireRecord[]> | undefined {
+  if (fires.peek(key) !== undefined) return undefined
+  return fires.load(key, signal, read)
+}
+
 /** 概览切卡片前先读；已有缓存或确定没有近况时不用等。 */
 export function primeActivity(
   entry: TriggerEntry,

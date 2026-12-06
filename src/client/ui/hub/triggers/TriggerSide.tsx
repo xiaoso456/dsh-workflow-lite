@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/triggers/TriggerSide
  */
 
-import { useState } from 'react'
+import { memo, useCallback, useState } from 'react'
 import type { TriggerSourceKind } from '../../../../shared/types.ts'
 import type { TriggerEntry } from '../../../../shared/wire/trigger.ts'
 import type { TriggerHub } from '../../../app/useTriggerHub.ts'
@@ -119,7 +119,7 @@ function menuSections(
   ]
 }
 
-export function TriggerSide(props: {
+export const TriggerSide = memo(function TriggerSide(props: {
   t: T
   hub: TriggerHub
   arranged: ArrangedTriggers
@@ -176,7 +176,7 @@ export function TriggerSide(props: {
             note={rowNote(t, entry, view.group === 'workflow', now)}
             when={sortWhen(t, entry, view.sort, now)}
             selected={at.selected}
-            onPick={() => props.onPick(keyOf(entry))}
+            onPick={props.onPick}
           />
         )}
       />
@@ -189,7 +189,7 @@ export function TriggerSide(props: {
       />
     </div>
   )
-}
+})
 
 /** 分组标题：按触发方式、按状态的名字前面一个小圆点（触发方式的颜色、状态色），按工作流的不带。 */
 function groupFace(t: T, group: TriggerGroup): GroupFace {
@@ -215,7 +215,7 @@ function groupFace(t: T, group: TriggerGroup): GroupFace {
   return { label: group.key }
 }
 
-function TriggerRow(props: {
+const TriggerRow = memo(function TriggerRow(props: {
   t: T
   entry: TriggerEntry
   /** 动画键（见 GroupedList 的 RowAt）。 */
@@ -225,9 +225,10 @@ function TriggerRow(props: {
   /** 按时间排着时排序用的那个时刻（上一次 / 下一次触发）：紧凑时行尾写它，不写状态。 */
   when: string | undefined
   selected: boolean
-  onPick(): void
+  onPick(key: string): void
 }): React.JSX.Element {
-  const { t, entry } = props
+  const { t, entry, onPick } = props
+  const handlePick = useCallback(() => onPick(keyOf(entry)), [onPick, entry])
   const face = sourceFace(entry.data.source)
   const badge = stateBadge(t, entry.view, face)
   const queued = entry.view.queued ?? 0
@@ -274,10 +275,10 @@ function TriggerRow(props: {
       ]
         .filter((part) => part !== '')
         .join(' · ')}
-      onPick={props.onPick}
+      onPick={handlePick}
     />
   )
-}
+})
 
 /**
  * 左栏最下面的总闸：「N 张开着 · 全部暂停」/「几点起全部暂停 · 恢复」。只换字，不插拔元素；字放不下截成省略号，悬停看全；

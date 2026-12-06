@@ -74,10 +74,10 @@ export function useOutputLog(input: {
   // 正在读的行：每条读的是哪一份（同一份不重复发）。
   const pending = useRef(new Map<number, string>())
 
-  // 换卡片：展开、读到的行都从头来。
-  const nodeRef = useRef(node)
-  if (nodeRef.current !== node) {
-    nodeRef.current = node
+  // 换卡片（工作流或节点任一变化）：展开、读到的行都从头来。
+  const cardRef = useRef({ access, node })
+  if (cardRef.current.access !== access || cardRef.current.node !== node) {
+    cardRef.current = { access, node }
     pending.current.clear()
     setOverrides(new Map())
     setFull(new Set())
@@ -134,7 +134,12 @@ export function useOutputLog(input: {
             if (pending.current.get(item.entry.id) === item.sig)
               pending.current.delete(item.entry.id)
           }
-          if (result === null || nodeRef.current !== asked) return
+          if (
+            result === null ||
+            cardRef.current.access !== access ||
+            cardRef.current.node !== asked
+          )
+            return
           setCache((previous) => {
             const next = new Map(previous)
             for (const value of result) {

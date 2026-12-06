@@ -100,7 +100,13 @@ export function TimelinePane(props: {
   const { view } = entry
   const { source } = entry.data
   const face = sourceFace(source)
-  const [filter, setFilter] = useState<OutcomeFilter>('all')
+  const cardKey = `${entry.workflow}\n${view.node}`
+  const [filterState, setFilterState] = useState<{ key: string; value: OutcomeFilter }>({
+    key: cardKey,
+    value: 'all',
+  })
+  const filter: OutcomeFilter = filterState.key === cardKey ? filterState.value : 'all'
+  const setFilter = (value: OutcomeFilter): void => setFilterState({ key: cardKey, value })
   const [layout, setLayout] = useTimelineLayout()
   // 切换按钮马上换到新的一格；记录那块拍完旧样子再换（两张快照交叉淡）。
   const scrollRef = useRef<HTMLDivElement>(null)

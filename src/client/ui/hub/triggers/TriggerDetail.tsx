@@ -133,7 +133,6 @@ ${tab}`,
       case 'timeline':
         return (
           <TimelinePane
-            key={key}
             t={t}
             entry={entry}
             fires={fires}
@@ -151,11 +150,9 @@ ${tab}`,
         switch (face) {
           case 'check':
           case 'listen':
-            return (
-              <OutputPane key={key} t={t} hub={hub} entry={entry} onSettings={props.onSettings} />
-            )
+            return <OutputPane t={t} hub={hub} entry={entry} onSettings={props.onSettings} />
           case 'http':
-            return <CallPane key={key} t={t} hub={hub} entry={entry} />
+            return <CallPane t={t} hub={hub} entry={entry} />
           case 'schedule':
             return <SchedulePane t={t} entry={entry} />
           case 'after':

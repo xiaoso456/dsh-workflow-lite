@@ -67,7 +67,7 @@
 | 存完一张图，下次点开切换下拉时整列重排 | 存完就地把这一行记成刚存过 | `model/catalog.ts` |
 | 抓起卡片那一下打开右侧面板，头几帧卡住 | 拖动的卡片松手时才选中 | `ui/canvas/Canvas.tsx` |
 | 切编辑 / 展示时卸旧画布的长帧落在进场途中 | 旧画布藏着挂到进场放完再卸，藏着时跳过渲染 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/frame.module.css` |
-| 工作流中心切页与左栏切项卡顿（触发器多时更明显） | 顶栏选中与内容切换拆开、连切短暂合并跳过中间页；四个主页签常驻槽位（始终绝对定位、`content-visibility: hidden` + `visibility: hidden`，不翻 `inert`）且隐藏期停轮询与重绘；换页采用合成器两层定向滑移（旧页退场期冻结子树、热页进场落定后再静默刷新）；列表行屏外 `content-visibility: auto`；左栏按下即预览底块；`ListThumb` / `PaneTabs` / `useFlip` / `useTagMotion` 去掉提交期同步重排；主机侧 `trigger/all` 批量查库、`run/list` 与 `memory/list` 按文件身份缓存并行读 | `model/hubSwitch.ts`、`app/hubCache.ts`、`ui/hub/HubDialog.tsx`、`ui/hub/hubSlot.tsx`、`ui/hub/hubDialog.module.css`、`ui/hub/list/GroupedList.tsx`、`ui/motion/thumb.tsx`、`host/triggers/service.ts`、`host/runs/runCore.ts`、`host/store/memories.ts` |
+| 工作流中心切页与左栏切项卡顿（触发器多时更明显） | 顶栏选中与内容切换拆开、连切短暂合并跳过中间页；四个主页签常驻槽位（始终绝对定位、`content-visibility: hidden` + `visibility: hidden`，不翻 `inert`）且隐藏期停轮询与重绘；换页采用合成器两层定向滑移（旧页退场期冻结子树、热页进场落定后再静默刷新）；左栏点选由 `model/hubPick.ts` + `app/useHubPick.ts` 统一拆成「左栏高亮（鼠标按下即移动底块并首帧更新文字态）」与「右栏详情（让出一帧再启动限时 160ms 预读并合并连点，保留右栏全部过渡动画）」；四页左栏与行组件 memo 化并移除触发详情页签无谓 `key` 重建；列表行屏外 `content-visibility: auto`；`ListThumb` / `PaneTabs` / `useFlip` / `useTagMotion` 去掉提交期同步重排；主机侧 `trigger/all` 批量查库、`run/list` 与 `memory/list` 按文件身份缓存并行读 | `model/hubSwitch.ts`、`model/hubPick.ts`、`app/hubCache.ts`、`app/useHubPick.ts`、`ui/hub/HubDialog.tsx`、`ui/hub/hubSlot.tsx`、`ui/hub/hubDialog.module.css`、`ui/hub/list/GroupedList.tsx`、`ui/hub/list/HubRow.tsx`、`ui/motion/thumb.tsx`、`host/triggers/service.ts`、`host/runs/runCore.ts`、`host/store/memories.ts` |
 
 ## 只挂视口附近的
 

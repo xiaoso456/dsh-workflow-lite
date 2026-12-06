@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/hubSlot
  */
 
-import { createContext, memo, useContext } from 'react'
+import { createContext, memo, useContext, useEffect, useRef } from 'react'
 import type { HubPage, HubSlideDir, HubSlotPhase } from '../../model/hubSwitch.ts'
 import css from './hubDialog.module.css'
 
@@ -43,11 +43,22 @@ export function HubSlot(props: {
   dir?: HubSlideDir
   children: React.ReactNode
 }): React.JSX.Element {
+  const slotRef = useRef<HTMLDivElement>(null)
   const interactive = props.phase === 'active' || props.phase === 'entering'
   const visible = props.phase !== 'hidden'
   const animated = props.phase === 'entering' || props.phase === 'leaving'
+  // 槽位退场或隐藏时，若键盘焦点还停在里面的控件上，把焦点收回到外层对话框，避免 visibility: hidden 后焦点掉回 body 导致 Esc 失效。
+  useEffect(() => {
+    if (interactive) return
+    const slot = slotRef.current
+    const active = document.activeElement
+    if (slot !== null && active instanceof Node && slot.contains(active)) {
+      slot.closest<HTMLElement>('[role="dialog"]')?.focus({ preventScroll: true })
+    }
+  }, [interactive])
   return (
     <div
+      ref={slotRef}
       className={css.slot}
       data-active={interactive ? 'true' : 'false'}
       data-phase={props.phase}

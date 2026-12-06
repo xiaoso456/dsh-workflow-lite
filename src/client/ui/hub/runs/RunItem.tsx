@@ -7,6 +7,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/runs/RunItem
  */
 
+import { memo, useCallback } from 'react'
 import type { InstanceSummary } from '../../../../shared/runState.ts'
 import type { T } from '../../../i18n.ts'
 import { isActive } from '../../../model/runList.ts'
@@ -16,7 +17,7 @@ import { HubRow, rowMark } from '../list/HubRow.tsx'
 import { runProgress, runStatusText } from './runFace.ts'
 import css from './runs.module.css'
 
-export function RunItem(props: {
+export const RunItem = memo(function RunItem(props: {
   t: T
   item: InstanceSummary
   /** 动画键（见 GroupedList 的 RowAt）。 */
@@ -26,9 +27,10 @@ export function RunItem(props: {
   note: string
   /** 按时间排着：紧凑时行尾就写那个时间（不写进度）。 */
   sortedByTime: boolean
-  onPick(): void
+  onPick(item: InstanceSummary): void
 }): React.JSX.Element {
-  const { t, item } = props
+  const { t, item, onPick } = props
+  const handlePick = useCallback(() => onPick(item), [onPick, item])
   const status = runStatusText(t, item)
   // 进度只给还在进行的写：结束了的看状态就够，省下地方给后半句。
   const progress = isActive(item) ? runProgress(item) : undefined
@@ -67,7 +69,7 @@ export function RunItem(props: {
         )
       }
       tip={[item.workflow, status, progress, props.note].filter(Boolean).join(' · ')}
-      onPick={props.onPick}
+      onPick={handlePick}
     />
   )
-}
+})
