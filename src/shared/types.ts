@@ -210,6 +210,11 @@ export interface ResourceData {
    * 不算计划的改动（改了不通知模型），但写它的步骤的任务描述里会带上展示尺寸（见 `adapt`）。
    */
   view?: ResourceView
+  /**
+   * 派生图专用：任务是终态（`phase === 'finish'`），这份产物是成品——没有下游读者是正常的。
+   * 校验据此跳过 `resource_unread`；不进计划。
+   */
+  final?: boolean
 }
 
 /** 图片在展示区里怎么放：适应（缺省，不写盘）、填满、按 `zoom` 的原大比例。 */

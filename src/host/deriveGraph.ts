@@ -191,14 +191,19 @@ export function shownSteps(
   return pick(firstStep(steps, phase).map((step) => step.id))
 }
 
-/** 特殊出边：审查未通过去修复、通过去更新规范。 */
+/** 出边完全由条件决定（审查 / 修复）：不参与「相邻步骤连成链」。 */
+const BRANCH_STEPS = new Set(['2.2', '2.3'])
+
+/**
+ * 条件分支出边：审查未通过去修复、通过去更新规范；修好了重做实现（回环）、
+ * 修不好回滚。两端都在图里才画。
+ */
 const STEP_BRANCHES: Readonly<Record<string, string>> = {
   '2.2->2.3': 'fail',
   '2.2->3.2': 'pass',
+  '2.3->2.1': 'pass',
+  '2.3->2.4': 'fail',
 }
-
-/** 回环：修完回到实现（两端都在才画）。 */
-const STEP_LOOPS: readonly (readonly [string, string])[] = [['2.3', '2.1']]
 
 /** 资源读写边（步骤 → 资源 = 写，资源 → 步骤 = 读）；两端都在才画。 */
 const RESOURCE_EDGES: readonly { step: string; file: string; read?: true }[] = [
@@ -331,6 +336,8 @@ function artifactNodes(task: TaskFact): { nodes: WorkflowNode[]; ids: Map<string
         label: artifact.label,
         description: `跟随任务产物：${artifact.file}`,
         items,
+        // 任务已完成：产物是终态成品，没有下游读者是正常的（校验不再报 `resource_unread`）。
+        ...(task.phase === 'finish' ? { final: true as const } : {}),
         // 默认开着画布展示（模板视图也认）：卡片上直接看到 md，点开走 `run/file` 的派生分支。
         // 任务产物都是 Markdown，展示项固定是第 0 项。展示区高 200：整张卡 38 + 200 = 238，
         // 资源列间距 256 放得下（默认 m 的 232 会让相邻两张叠 14px）。
@@ -419,18 +426,17 @@ export function deriveDocument(input: {
     steps.forEach((step, index) => {
       nodes.push(stepNode(task, step, index))
     })
-    // 相邻步骤连成链；2.2 的两条出边带条件（未通过 / 通过）。
+    // 相邻步骤连成链；分支步骤（审查 / 修复）不参与——它们的出边完全由条件决定。
     for (let index = 1; index < steps.length; index += 1) {
       const source = steps[index - 1] as WorkflowStep
       const target = steps[index] as WorkflowStep
+      if (BRANCH_STEPS.has(source.id)) continue
       addEdge(source.id, target.id, STEP_BRANCHES[`${source.id}->${target.id}`])
     }
-    for (const [source, target] of STEP_LOOPS) {
-      if (stepIds.has(source) && stepIds.has(target)) addEdge(source, target)
-    }
-    // 通过分支：2.2 与 3.2 都在时画（相邻时上面已经画过，`addEdge` 去重）。
-    if (stepIds.has('2.2') && stepIds.has('3.2')) {
-      addEdge('2.2', '3.2', STEP_BRANCHES['2.2->3.2'])
+    // 条件分支：两端都在才画（相邻链跳过了分支步骤，这里补上带条件的边）。
+    for (const [key, when] of Object.entries(STEP_BRANCHES)) {
+      const [source, target] = key.split('->') as [string, string]
+      if (stepIds.has(source) && stepIds.has(target)) addEdge(source, target, when)
     }
   }
 

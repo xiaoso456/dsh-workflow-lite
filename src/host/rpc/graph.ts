@@ -166,14 +166,26 @@ export async function dispatchGraph(
         const settings = await readDerivedSettings(deps.dataDir(), name)
         // 投影里的图可能是在任务归档**之前**生成的（资源路径还是活跃目录，文件已经搬走）：
         // 用投影的 `steps` 按**当前** `taskDir` 重新生成结构，别把旧路径固化成图。
-        let generated =
-          instanceDoc ??
-          (projection === null
-            ? undefined
-            : deriveDocument({
-                task: task.fact,
-                steps: mergeSteps(projection.document, projection.steps),
-              }))
+        let generated = instanceDoc
+        if (generated === undefined && projection !== null) {
+          // stale 投影的 `steps` 可能是「用打开图的会话现场生成」的（`cursor.seq: 0`），会缺步骤：
+          // 先用**当前会话**重算一次（`requireScoped` 认得出本任务才返回，认不出回空，
+          // 不把别的任务的步骤串进来）；拿到步骤就以重算的为准，拿不到才退回投影的。
+          const fresh =
+            projection.stale === true && session !== undefined
+              ? await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir, {
+                  skipChildren: true,
+                  requireScoped: true,
+                })
+              : []
+          generated = deriveDocument({
+            task: task.fact,
+            steps:
+              fresh.length > 0
+                ? shownSteps(task.steps, fresh, task.fact.phase)
+                : mergeSteps(projection.document, projection.steps),
+          })
+        }
         if (generated === undefined) {
           const triggered =
             session === undefined

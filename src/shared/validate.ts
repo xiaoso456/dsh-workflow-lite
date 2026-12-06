@@ -634,6 +634,8 @@ export function validateDocument(
     // 记忆不算：步骤记忆是那一步自己读写的，不交给下游。
     if (info.writers.length === 0 || info.readers.length > 0) continue
     if (memoryOf(info.resource.data) !== undefined) continue
+    // 任务已完成（派生图的资源带 `final`）：产物是终态成品，没有下游读者是正常的。
+    if (info.resource.data.final === true) continue
     const terminal = info.writers.some(
       (writer) => (analysis.successors.get(writer.id) ?? []).length === 0,
     )

@@ -373,6 +373,17 @@ describe('节点产出、图标颜色与资源视图', () => {
     expect(Object.keys(canonical.view ?? {})).toEqual(['item', 'width', 'height', 'fit'])
     expect(canonicalResource(readResourceData(canonical))).toEqual(canonical)
   })
+
+  it('资源终态 final：只认 true、写盘带在末尾、往返不丢（派生图的完成态产物）', () => {
+    expect(readResourceData({ items: [], final: true }).final).toBe(true)
+    expect(readResourceData({ items: [], final: false }).final).toBeUndefined()
+    expect(readResourceData({ items: [], final: 'yes' }).final).toBeUndefined()
+    const canonical = canonicalResource(
+      readResourceData({ items: [{ kind: 'file', value: 'review.md' }], final: true }),
+    )
+    expect(Object.keys(canonical)).toEqual(['items', 'final'])
+    expect(canonicalResource(readResourceData(canonical))).toEqual(canonical)
+  })
 })
 
 describe('工作流设置', () => {

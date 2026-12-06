@@ -21,7 +21,12 @@ import type { TriggeredStep, WorkflowStep } from '../../src/host/workflowSteps.t
 import { presetAppearance } from '../../src/shared/appearance.ts'
 import { defaultView, displayOf } from '../../src/shared/display.ts'
 import { isResource } from '../../src/shared/model.ts'
-import { NODE_TYPE, RESOURCE_TYPE, type StepNode } from '../../src/shared/types.ts'
+import {
+  NODE_TYPE,
+  RESOURCE_TYPE,
+  type StepNode,
+  type WorkflowDocument,
+} from '../../src/shared/types.ts'
 
 let root: string
 
@@ -258,7 +263,7 @@ describe('任务完成（finish + 空触发）：补全完整流程', () => {
       document.nodes.filter((node) => node.type === RESOURCE_TYPE).map((node) => node.id),
     ).toEqual(['task-prd', 'task-design', 'task-implement', 'task-review'])
     expect(document.edges.map((edge) => edge.id)).toEqual([
-      // 相邻步骤连成链；2.2→2.3 带 fail 条件。
+      // 相邻步骤连成链；分支步骤（2.2 审查 / 2.3 修复）不参与——出边全由条件决定。
       '1.0->1.1',
       '1.1->1.2',
       '1.2->1.3',
@@ -266,15 +271,15 @@ describe('任务完成（finish + 空触发）：补全完整流程', () => {
       '1.4->1.5',
       '1.5->2.1',
       '2.1->2.2',
-      '2.2->2.3#fail',
-      '2.3->2.4',
       '2.4->3.1',
       '3.1->3.2',
       '3.2->3.3',
       '3.3->3.4',
-      // 回环与通过分支。
-      '2.3->2.1',
+      // 条件分支（两端都在才画）：审查未过 → 修复、通过 → 更新规范；修好了重做、修不好回滚。
+      '2.2->2.3#fail',
       '2.2->3.2#pass',
+      '2.3->2.1#pass',
+      '2.3->2.4#fail',
       // 资源读写：1.1 写三份、2.1 读它们、2.2 写 review、2.3 读。
       '1.1->task-prd',
       '1.1->task-design',
@@ -285,12 +290,11 @@ describe('任务完成（finish + 空触发）：补全完整流程', () => {
       '2.2->task-review',
       'task-review->2.3',
     ])
-    expect(document.edges.find((edge) => edge.id === '2.2->2.3#fail')?.data).toEqual({
-      when: 'fail',
-    })
-    expect(document.edges.find((edge) => edge.id === '2.2->3.2#pass')?.data).toEqual({
-      when: 'pass',
-    })
+    for (const id of ['2.2->2.3#fail', '2.2->3.2#pass', '2.3->2.1#pass', '2.3->2.4#fail']) {
+      expect(document.edges.find((edge) => edge.id === id)?.data?.when).toBe(
+        id.slice(id.indexOf('#') + 1),
+      )
+    }
   })
 
   it('execute + 空触发：只画 2.1（没有证据的步骤不画）', () => {
@@ -542,7 +546,7 @@ describe('deriveDocument', () => {
     expect(read.edges.map((edge) => edge.id)).toEqual(['task-review->2.3'])
   })
 
-  it('步骤链带分支：2.2→2.3 未通过、2.2→3.2 通过、2.3→2.1 回环', () => {
+  it('步骤链带分支：2.2→2.3 未通过、2.2→3.2 通过、2.3→2.1 修好了重做、2.3→2.4 修不好回滚', () => {
     const branch = deriveDocument({
       task: task(),
       steps: [
@@ -552,15 +556,16 @@ describe('deriveDocument', () => {
         { id: '3.2', title: 's' },
       ],
     })
+    // 分支步骤不参与相邻链：2.3→3.2 这种「顺着往下」的边不再画。
     expect(branch.edges.map((edge) => edge.id)).toEqual([
       '2.1->2.2',
       '2.2->2.3#fail',
-      '2.3->3.2',
-      '2.3->2.1',
       '2.2->3.2#pass',
+      '2.3->2.1#pass',
     ])
     expect(branch.edges.find((edge) => edge.id === '2.2->2.3#fail')?.data).toEqual({ when: 'fail' })
     expect(branch.edges.find((edge) => edge.id === '2.2->3.2#pass')?.data).toEqual({ when: 'pass' })
+    expect(branch.edges.find((edge) => edge.id === '2.3->2.1#pass')?.data).toEqual({ when: 'pass' })
     // 只有 2.2 与 3.2（中间步骤没触发）：直接画通过分支。
     const direct = deriveDocument({
       task: task(),
@@ -570,7 +575,7 @@ describe('deriveDocument', () => {
       ],
     })
     expect(direct.edges.map((edge) => edge.id)).toEqual(['2.2->3.2#pass'])
-    // 只有 2.3、2.1：回环照样画。
+    // 只有 2.3、2.1：回环照样画，且带 pass 条件。
     const loop = deriveDocument({
       task: task(),
       steps: [
@@ -578,7 +583,44 @@ describe('deriveDocument', () => {
         { id: '2.3', title: 'f' },
       ],
     })
-    expect(loop.edges.map((edge) => edge.id)).toEqual(['2.1->2.3', '2.3->2.1'])
+    expect(loop.edges.map((edge) => edge.id)).toEqual(['2.1->2.3', '2.3->2.1#pass'])
+    expect(loop.edges.find((edge) => edge.id === '2.3->2.1#pass')?.data).toEqual({ when: 'pass' })
+  })
+
+  it('分支步骤的出边全带条件：2.2 不再连到 2.4（任务 A 的坏投影不再报「混用」）', () => {
+    // 任务 A 的形状：缺 2.3，2.2 的下一个已触发步骤是 2.4，另有 2.2 → 3.2（pass）。
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.2', title: 'r' },
+        { id: '2.4', title: 'b' },
+        { id: '3.2', title: 's' },
+      ],
+    })
+    const outgoing = document.edges.filter((edge) => edge.source === '2.2')
+    expect(outgoing.map((edge) => edge.id)).toEqual(['2.2->3.2#pass'])
+    expect(outgoing.every((edge) => edge.data?.when !== undefined)).toBe(true)
+    expect(document.edges.map((edge) => edge.id)).not.toContain('2.2->2.4')
+  })
+
+  it('资源终态：phase finish 时资源节点带 final，未完成不带', async () => {
+    await write('review.md')
+    const finalOf = (document: WorkflowDocument): boolean | undefined => {
+      const node = document.nodes.find((entry) => entry.id === 'task-review')
+      return node !== undefined && isResource(node) ? node.data.final : undefined
+    }
+    const finished = deriveDocument({
+      task: task({ phase: 'finish', status: 'completed' }),
+      steps: [{ id: '2.2', title: 'r' }],
+    })
+    expect(finalOf(finished)).toBe(true)
+
+    const running = deriveDocument({
+      task: task(),
+      steps: [{ id: '2.2', title: 'r' }],
+    })
+    expect(finalOf(running)).toBeUndefined()
   })
 
   it('1.0 触发时排第一（不再用 workflow.md 的全局 index 定位）', () => {

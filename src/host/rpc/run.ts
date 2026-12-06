@@ -399,11 +399,12 @@ export async function dispatchRun(
 }
 
 /**
- * 按投影把派生实例建回来（`run/list` 用）：**用投影的 document 建实例、用投影的 `steps` 推状态**——
- * 不重算图、不写投影、不认领会话。
+ * 按投影把派生实例建回来（`run/list` 用）：**按投影的 `steps` 推状态、按当前 `taskDir` 重建图**——
+ * 不写投影、不认领会话。
  *
- * - 步骤集合不重算：旧投影（无 `version`）按「打开列表的会话」重算会把图算错（少/多步骤），也慢
- *   （R1/R4）。旧投影缺的是**时间**，只按 id 从当前会话的事件里贴 `at`（`stale` 才读会话）。
+ * - 步骤集合：旧投影（无 `version`，标 `stale`）的 `steps` 可能是「用打开列表的会话现场生成」的
+ *   （`cursor.seq: 0`），会缺步骤——先用**当前会话**重算一次（`requireScoped` 认得出本任务才用），
+ *   拿到步骤就以重算的为准（连事件时间 `at` 一起）；认不出才退回投影的 `steps`（R1/R4）。
  * - 不认领：`owner: true` 的 `claimSession` 会让「暂停」停掉打开列表的用户会话（R2）。
  * - 新旧文件名都试：归档任务的旧投影用 basename 命名，只按新 slug 匹配会全部跳过（R6）。
  */
@@ -443,10 +444,24 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
       // **重新生成图结构**（不是直接用投影的 `document`）：任务归档后 `taskDir` 变了，
       // 投影里记的还是归档前的路径（`.specrune/tasks/x/prd.md`），点资源卡读不到文件
       // （用户看到的「半天加载不出来」）。`deriveDocument` 是纯函数（只查文件存在、不读会话），
-      // 资源路径按**当前 taskDir** 算；`steps`/时间仍来自投影。
-      // 步骤集合以**图**为准（图里有的都要画），时间从投影的 `steps` 按 id 补：
-      // 旧格式投影的 `steps` 可能被清空、或与图对不上，只看 `steps` 会丢掉图里的步骤。
-      const structure = mergeSteps(projection.document, projection.steps)
+      // 资源路径按**当前 taskDir** 算。
+      //
+      // stale 投影的 `steps` 可能是「用打开图的会话现场生成」的（`cursor.seq: 0`），会缺步骤：
+      // 先用**当前会话**重算一次（`requireScoped` 认得出本任务才返回，认不出回空，不把别的
+      // 任务的步骤串进来）；拿到步骤就以重算的为准（`shownSteps` 连事件时间一起带上），
+      // 拿不到才退回投影的 `steps`（旧格式投影的 `steps` 可能被清空、或与图对不上）。
+      const triggered =
+        projection.stale === true
+          ? await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir, {
+              // 只看主会话（不为几十个子代理会话再读一遍）；且**只信本任务的记录**。
+              skipChildren: true,
+              requireScoped: true,
+            })
+          : []
+      const structure =
+        triggered.length > 0
+          ? shownSteps(task.steps, triggered, task.fact.phase)
+          : mergeSteps(projection.document, projection.steps)
       const document = deriveDocument({ task: task.fact, steps: structure })
       deps.derived.ensure({
         workflow: task.name,
@@ -463,31 +478,12 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
       // 有步骤就按它推状态。恢复传 `inferred: false`：按任务 `phase` 推（进行中的任务有
       // `running`，`finish` 走 followPatch 第一分支全 `done`），不把全部步骤标 done。
       //
-      // 旧投影（`stale`）的 `steps` 只有 id / via、**缺 `at`**：不补时间，`followPatch` 的 `timesOf`
-      // 拿不到时间、`apply` 回退 `now`，恢复实例就变成 `startedAt === finishedAt`（甘特条零宽、
-      // 耗时 0 秒）。时间就在**当前会话**的事件里：按 id 把 `at` 贴回投影的 steps。
-      // **步骤集合仍用投影的**——重算里多出来的 id 忽略、投影里有而会话里没有的保持无时间；
-      // 认不出这个任务（`triggered` 为空）→ 用原 steps，再由下面的 `savedAt` 兜底时间。
-      // 缓缓存摊平成本：同一会话的多个任务只读一次（`workflowSteps` 的 sessionId 级缓存）。
-      // 不写投影：补的时间只进内存实例（owner-only 写入约束不变）。
-      let steps = projection.steps
-      if (projection.stale === true && steps.length > 0) {
-        const triggered = await readTriggeredSteps(
-          deps.sessionQuery?.(),
-          session,
-          task.fact.taskDir,
-          // 只看主会话（不为几十个子代理会话再读一遍）；且**只信本任务的记录**：
-          // 会话里认不出这个任务时返回空，别把别的任务的步骤时间贴到历史实例上（R1-1）。
-          { skipChildren: true, requireScoped: true },
-        )
-        if (triggered.length > 0) {
-          const atById = new Map(triggered.map((step) => [step.id, step.at]))
-          steps = steps.map((step) => {
-            const at = atById.get(step.id)
-            return at === undefined ? step : { ...step, at }
-          })
-        }
-      }
+      // 步骤集合：重算成功（`triggered` 非空）用重算的——`shownSteps` 已按 id 带上事件时间 `at`；
+      // 认不出这个任务才用投影的 `steps`。旧投影的 `steps` 只有 id / via、**缺 `at`**，
+      // 拿不到时间时 `followPatch` 的 `timesOf` 会退到 `now`、实例变成 `startedAt === finishedAt`
+      // （甘特条零宽、耗时 0 秒）——所以下面用投影的 `savedAt` 兜底。
+      // 不写投影：重算结果与补的时间只进内存实例（owner-only 写入约束不变）。
+      let steps = triggered.length > 0 ? structure : projection.steps
       // 拿不到事件时间（会话里认不出这个任务，比如别的会话跑的）：用**投影自己记的写入时刻**兜底，
       // 别回退 `now`——否则实例的「建立/更新」显示成「打开 app 的时刻」，像刚跑过一样。
       if (steps.every((step) => step.at === undefined)) {

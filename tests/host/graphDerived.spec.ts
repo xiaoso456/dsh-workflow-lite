@@ -24,7 +24,11 @@ import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
 import { RunService } from '../../src/host/runs/service.ts'
 import { ensureDerived, followPatch } from '../../src/host/specruneTask.ts'
 import { readDerivedSettings, saveDerivedSettings } from '../../src/host/store/derivedSettings.ts'
-import { createRepository, type Repository } from '../../src/host/store/repository.ts'
+import {
+  createRepository,
+  type Repository,
+  reportProblems,
+} from '../../src/host/store/repository.ts'
 import type { WorkflowTrigger } from '../../src/host/triggers/graphs.ts'
 import type { FireInput } from '../../src/host/triggers/launcher.ts'
 import { Launcher, SKIP_FOLLOW } from '../../src/host/triggers/launcher.ts'
@@ -33,10 +37,12 @@ import type { TriggerRun } from '../../src/host/triggers/runRecords.ts'
 import type { SessionPort } from '../../src/host/triggers/sessions.ts'
 import type { TriggerStore } from '../../src/host/triggers/store.ts'
 import { clearSessionCache } from '../../src/host/workflowSteps.ts'
+import { analyzeGraph } from '../../src/shared/graph.ts'
 import { isResource, isStep } from '../../src/shared/model.ts'
 import { runCursor } from '../../src/shared/runCursor.ts'
 import { takenEdges } from '../../src/shared/runState.ts'
 import type { WorkflowDocument, WorkflowSettings } from '../../src/shared/types.ts'
+import { validateDocument } from '../../src/shared/validate.ts'
 
 let dataDir: string
 let taskDir: string
@@ -1185,7 +1191,7 @@ describe('graph/load', () => {
           savedAt: new Date().toISOString(),
         }),
       )
-      // 会话里这些步骤都跑过（带事件时间）：恢复时按 id 把 `at` 贴回投影的 steps。
+      // 会话里这些步骤都跑过（带事件时间）：恢复时用重算的步骤，`at` 跟着进来（不再「耗时 0 秒」）。
       // 时间用「现在」附近的真实 epoch：甘特横轴拿实例的 createdAt 兜底，1970 的假时间会算反。
       const at = Date.now() - 3_600_000
       const callAt = (command: string, time: number): unknown => ({
@@ -3279,5 +3285,175 @@ describe('派生图的设置与派发计划', () => {
     const result = await dispatchPlan(makeDeps(), 'plan/build', { name: '我的图' })
     const direct = await compileWorkflow(repository, dataDir, '我的图')
     expect(result).toEqual(direct.ok ? { ok: true, value: direct.result } : { ok: false })
+  })
+})
+
+describe('派生图的结构告警：分支边语义与资源终态', () => {
+  /** 派生图的全部校验问题（含 hint）：用真图跑 `validateDocument`。 */
+  const codes = (document: WorkflowDocument): string[] =>
+    reportProblems(validateDocument(document, { workflowName: '演示任务', maxNodes: 200 })).map(
+      (problem) => problem.code,
+    )
+
+  const derived = (
+    ids: readonly string[],
+    phase: 'plan' | 'execute' | 'finish' = 'execute',
+  ): WorkflowDocument =>
+    deriveDocument({
+      task: { ...followTask().fact, phase },
+      steps: ids.map((id) => ({ id, title: id })),
+    })
+
+  it('2.1/2.2/2.3/2.4 都在：环 2.1→2.2→2.3 有带条件的出口，不报 loop_without_exit', () => {
+    const document = derived(['2.1', '2.2', '2.3', '2.4'])
+    const cycle = analyzeGraph(document).cycles.find((entry) => entry.nodes.includes('2.3'))
+    expect(cycle?.nodes).toEqual(['2.1', '2.2', '2.3'])
+    // 2.3 → 2.4 是「修复失败回滚」（fail），环才有出口。
+    expect(cycle?.exits).toEqual(['2.3->2.4#fail'])
+    expect(codes(document)).not.toContain('loop_without_exit')
+  })
+
+  it('缺 2.3（任务 A 的坏投影）：2.2 的出边全带条件，不报 mixed_conditional_edges', () => {
+    const document = derived(['2.1', '2.2', '2.4', '3.2'])
+    expect(document.edges.filter((edge) => edge.source === '2.2').map((edge) => edge.id)).toEqual([
+      '2.2->3.2#pass',
+    ])
+    expect(codes(document)).not.toContain('mixed_conditional_edges')
+  })
+
+  it('任务完成（phase finish）：产物是终态成品，不报 resource_unread；进行中仍报', async () => {
+    await writeFile(join(taskDir, 'review.md'), '# review\n')
+    // 2.2 写 review.md、2.3 读它；缺 2.3 时没人读，而 2.2 还有下游 3.2（不是图上的终点）。
+    const steps = ['2.1', '2.2', '3.2']
+    expect(codes(derived(steps, 'execute'))).toContain('resource_unread')
+    expect(codes(derived(steps, 'finish'))).not.toContain('resource_unread')
+  })
+})
+
+describe('stale 投影重算：用当前会话补回缺的步骤', () => {
+  /** 一个只认得出本任务的会话事件（`task create` + 若干 `--step`）。 */
+  const events = (...steps: string[]): unknown[] => [
+    {
+      type: 'tool/call',
+      data: {
+        name: 'bash',
+        arguments: JSON.stringify({ command: 'specrune task create "演示任务" --slug 12-01-demo' }),
+      },
+    },
+    ...steps.map((id) => ({
+      type: 'tool/call',
+      data: {
+        name: 'bash',
+        arguments: JSON.stringify({ command: `specrune context --mode phase --step ${id}` }),
+      },
+    })),
+  ]
+
+  /** 任务目录用 `12-01-demo`：`matchesTaskRef` 靠目录名认出「这个会话做过本任务」。 */
+  const scopedTask = async (dir: string): Promise<FollowTask> => {
+    const scopedDir = join(dir, '12-01-demo')
+    await mkdir(scopedDir, { recursive: true })
+    await writeFile(join(scopedDir, 'prd.md'), '# prd\n')
+    const base = followTask()
+    return {
+      ...base,
+      fact: { ...base.fact, taskDir: scopedDir },
+      steps: [
+        { id: '1.0', title: '创建任务' },
+        { id: '1.1', title: '需求' },
+        { id: '2.1', title: '实施' },
+      ],
+    }
+  }
+
+  /** 一份旧格式（无 `version` → `stale`）投影：图里只有 1.0，缺 1.1 / 2.1。 */
+  const writeStale = async (dir: string, task: FollowTask): Promise<void> => {
+    await mkdir(join(dir, 'projections'), { recursive: true })
+    await writeFile(
+      join(dir, 'projections', '12-01-demo.json'),
+      JSON.stringify({
+        task: task.fact,
+        cursor: { seq: 0, time: 1 },
+        steps: [{ id: '1.0', via: 'main' }],
+        document: deriveDocument({ task: task.fact, steps: [{ id: '1.0', title: '创建任务' }] }),
+        savedAt: new Date().toISOString(),
+      }),
+    )
+  }
+
+  it('graph/load：会话认得出任务 → 用重算的步骤，补上投影缺的 1.1 / 2.1', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-stale-load-'))
+    try {
+      const task = await scopedTask(dir)
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      await writeStale(dir, task)
+      const deps = makeDeps({
+        dataDir: () => dir,
+        sessionQuery: () => ({ readSession: async () => events('1.1', '2.1') }),
+      })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 's' })
+      expect(result.ok).toBe(true)
+      const document = (result as { ok: true; value: { document: WorkflowDocument } }).value
+        .document
+      expect(document.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual([
+        '1.0',
+        '1.1',
+        '2.1',
+      ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('graph/load：会话认不出任务（空）→ 用投影的 steps，不报错', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-stale-load-unknown-'))
+    try {
+      const task = await scopedTask(dir)
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      await writeStale(dir, task)
+      const deps = makeDeps({
+        dataDir: () => dir,
+        sessionQuery: () => ({ readSession: async () => [] }),
+      })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 's' })
+      expect(result.ok).toBe(true)
+      const document = (result as { ok: true; value: { document: WorkflowDocument } }).value
+        .document
+      expect(document.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual(['1.0'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('run/list 恢复：会话认得出任务 → 恢复出的图含投影缺的步骤；认不出 → 用投影的 steps', async () => {
+    for (const [label, sessionEvents, expected] of [
+      ['认得出', events('1.1', '2.1'), ['1.0', '1.1', '2.1']],
+      ['认不出', [], ['1.0']],
+    ] as const) {
+      const dir = await mkdtemp(join(tmpdir(), 'wl-stale-restore-'))
+      try {
+        resetRestoreThrottle()
+        clearSessionCache()
+        const task = await scopedTask(dir)
+        index = { tasks: [task], byName: new Map([[task.name, task]]) }
+        await writeStale(dir, task)
+        const fresh = new DerivedRuns()
+        const deps = makeDeps({
+          dataDir: () => dir,
+          sessionQuery: () => ({ readSession: async () => [...sessionEvents] }),
+        })
+        const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+        expect(listed.ok, label).toBe(true)
+        expect(
+          fresh
+            .documentOf(task.name)
+            ?.nodes.filter((node) => isStep(node))
+            .map((node) => node.id),
+          label,
+        ).toEqual(expected)
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
+    }
   })
 })

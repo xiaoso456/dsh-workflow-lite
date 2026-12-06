@@ -93,7 +93,7 @@ const INPUT_KEYS = [
   'other',
 ] as const
 /** 资源节点的 data 键序与一项的键序。 */
-const RESOURCE_KEYS = ['label', 'description', 'color', 'items', 'preset', 'view'] as const
+const RESOURCE_KEYS = ['label', 'description', 'color', 'items', 'preset', 'view', 'final'] as const
 const ITEM_KEYS = ['kind', 'value', 'note'] as const
 /** 展示设置的键序。 */
 const VIEW_KEYS = [
@@ -416,6 +416,8 @@ export function readResourceData(raw: unknown): ResourceData {
   }
   const view = readView(raw.view)
   if (view !== undefined) data.view = view
+  // 终态只在开着时写盘：读进来只认 `true`，别的都当没标。
+  if (raw.final === true) data.final = true
   const preset = readPreset(raw.preset)
   if (preset !== undefined) {
     data.preset = preset
