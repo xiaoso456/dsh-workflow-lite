@@ -1414,6 +1414,59 @@ describe('graph/load', () => {
     }
   })
 
+  it('graph/load 也按当前 taskDir 重建结构：归档后资源路径跟着走（R1-5）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-load-archived-'))
+    try {
+      const base = followTask()
+      const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
+      await mkdir(archivedDir, { recursive: true })
+      await writeFile(join(archivedDir, 'prd.md'), '# prd\n')
+      const task: FollowTask = {
+        ...base,
+        fact: {
+          ...base.fact,
+          taskRef: '.specrune/tasks/archive/2026-12/12-01-demo',
+          taskDir: archivedDir,
+        },
+      }
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 投影是归档前写的：资源路径指向活跃目录。
+      const staleDoc = deriveDocument({
+        task: {
+          ...task.fact,
+          taskRef: '.specrune/tasks/12-01-demo',
+          taskDir: join(taskDir, '12-01-demo'),
+        },
+        steps: [],
+      })
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: {
+            ...task.fact,
+            taskRef: '.specrune/tasks/12-01-demo',
+            taskDir: join(taskDir, '12-01-demo'),
+          },
+          cursor: { seq: 0, time: 1 },
+          steps: [{ id: '1.0', via: 'main', at: 1000 }],
+          document: staleDoc,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const deps = makeDeps({ dataDir: () => dir })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 's' })
+      expect(result.ok).toBe(true)
+      const doc = (result as { ok: true; value: { document: WorkflowDocument } }).value.document
+      const prd = doc.nodes.find((node) => node.id === 'task-prd')
+      const item = (prd?.data as { items?: { value: string }[] } | undefined)?.items?.[0]
+      expect(item?.value).toContain('archive/2026-12/12-01-demo/prd.md')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('旧投影（版本不符）：graph/load 用它的 document 显示，不重算、不覆盖（R1-1）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-stale-proj-'))
     try {
@@ -2694,7 +2747,9 @@ describe('派生实例只在内存里（R1-3 / R1-4 集成）', () => {
       })
       const result = await ensureDerived(deps, task.fact, 'session-a', { owner: true })
       // 走 fast path 才会用投影里的哨兵；慢路径会重算出真实图。
-      expect(result?.document.nodes.map((node) => node.id)).toEqual(['9.9'])
+      // 哨兵 `9.9` 还在 = fast path 命中了投影（没读会话）；图结构按当前 taskDir 重建，
+      // 所以投影 steps 里的步骤与存在的资源也会补进来。
+      expect(result?.document.nodes.map((node) => node.id)).toContain('9.9')
     } finally {
       await rm(dataDir, { recursive: true, force: true })
     }

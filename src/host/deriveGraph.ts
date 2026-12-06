@@ -456,9 +456,16 @@ export function deriveDocument(input: {
  * 从图里提取步骤（不带 `at`）：旧格式投影的 `steps` 被清空时，图里的步骤节点仍能用来重建结构——
  * 让资源路径按**当前** `taskDir` 重新算（任务归档后投影里记的还是旧目录）。
  */
+/** 步骤编号的形状（`1.1`、`2.4`）：任务占位节点（`task`）不算步骤。 */
+const STEP_ID = /^\d+\.\d+$/u
+
+/**
+ * 从图里提取步骤：只认**标准步骤编号**（任务占位节点 `task` 不算）。
+ * 旧格式投影的 `steps` 被清空时，图里的步骤节点仍能用来重建结构。
+ */
 export function stepsFromDocument(document: WorkflowDocument): ShownStep[] {
   return document.nodes
-    .filter((node) => isStep(node))
+    .filter((node) => isStep(node) && STEP_ID.test(node.id))
     .map((node) => {
       const data = node.data as { label?: unknown }
       const title = typeof data.label === 'string' ? data.label : node.id
@@ -467,13 +474,26 @@ export function stepsFromDocument(document: WorkflowDocument): ShownStep[] {
 }
 
 /**
- * 步骤集合以**图**为准（图里有的都要画），时间从投影的 `steps` 按 id 补上（没有就是没有）。
- * 旧格式投影的 `steps` 可能被清空、或与图对不上，只看 `steps` 会丢掉图里的步骤。
+ * 重建步骤表：**图与投影 `steps` 的并集**（图里有的都要画，投影 `steps` 里图没画到的也补上），
+ * 每一步的 `via` / `inferred` / `at` / `title` 以投影 `steps` 为准（那是当下算出来的）。
+ *
+ * 为什么不用单侧：旧格式投影的 `steps` 可能被清空、或与图对不上；只用 `steps` 会丢图里的步骤，
+ * 只用图会丢 `via`（子代理）/ `inferred`（推断）标记。
  */
 export function mergeSteps(document: WorkflowDocument, steps: readonly ShownStep[]): ShownStep[] {
-  const atById = new Map(steps.map((step) => [step.id, step.at]))
-  return stepsFromDocument(document).map((step) => {
-    const at = atById.get(step.id)
-    return at === undefined ? step : { ...step, at }
-  })
+  const docSteps = stepsFromDocument(document)
+  const byId = new Map(steps.map((step) => [step.id, step]))
+  const merged: ShownStep[] = []
+  const seen = new Set<string>()
+  for (const step of docSteps) {
+    const known = byId.get(step.id)
+    merged.push(known === undefined ? step : { ...step, ...known })
+    seen.add(step.id)
+  }
+  // 图里没画到的步骤（投影 `steps` 里有）：图会由 `deriveDocument` 按步骤表重新生成，补在后面。
+  for (const step of steps) {
+    if (seen.has(step.id) || !STEP_ID.test(step.id)) continue
+    merged.push(step)
+  }
+  return merged
 }

@@ -22,6 +22,7 @@ import type { WorkflowDocument } from '../shared/types.ts'
 import {
   deriveDocument,
   markActiveStep,
+  mergeSteps,
   type ShownStep,
   shownSteps,
   type TaskFact,
@@ -254,7 +255,11 @@ export async function ensureDerived(
       cursor.time === projection.cursor.time
     ) {
       cachedSteps = projection.steps
-      cachedDocument = projection.document
+      // 投影里的图可能是任务归档**之前**生成的（资源路径还是活跃目录）：按当前 `taskDir` 重建结构。
+      cachedDocument = deriveDocument({
+        task,
+        steps: mergeSteps(projection.document, projection.steps),
+      })
     }
   }
   if (cachedSteps !== null && cachedDocument !== null) {
