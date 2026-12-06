@@ -53,10 +53,9 @@ describe('读写连线与连接点', () => {
       step: 'read',
       file: 'out',
     })
-    // 资源在步骤右边：读线从卡片**左边**出去（直接穿两列之间的空当），不再绕到整列卡片外面。
     expect(routeFileLink('read', step, { x: 400, y: -150, w: 188, h: 56 })).toEqual({
       step: 'readTop',
-      file: 'in',
+      file: 'out',
     })
   })
 

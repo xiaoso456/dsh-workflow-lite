@@ -103,11 +103,7 @@ export function routeFileLink(
 ): { step: StepFileHandle; file: FileHandle } {
   const below = fileIsBelow(step, file)
   if (kind === 'write') return { step: below ? 'file' : 'fileUp', file: 'in' }
-  // 读线：资源在步骤**右边**时从卡片的**左边**出去——直接穿两列间的空当到步骤左边，
-  // 又短又好认。从右边出去（`out`）会绕到整列卡片外面再折回来，线贴着卡片缝走、
-  // 看起来像「没连上」（而且多条读线在右侧叠成一条）。
-  const fileRight = file.x > step.x + step.w
-  return { step: below ? 'read' : 'readTop', file: fileRight ? 'in' : 'out' }
+  return { step: below ? 'read' : 'readTop', file: 'out' }
 }
 
 /** 读写线两头的坐标（`from` 是线的起点：写 = 步骤，读 = 文件卡）——拖线预览用。 */
