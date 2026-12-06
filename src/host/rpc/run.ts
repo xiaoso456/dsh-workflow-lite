@@ -459,7 +459,7 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
       // 拿不到时间、`apply` 回退 `now`，恢复实例就变成 `startedAt === finishedAt`（甘特条零宽、
       // 耗时 0 秒）。时间就在**当前会话**的事件里：按 id 把 `at` 贴回投影的 steps。
       // **步骤集合仍用投影的**——重算里多出来的 id 忽略、投影里有而会话里没有的保持无时间；
-      // 认不出这个任务（`triggered` 为空）→ 用原 steps（行为与改动前一致，时间回退 `now`）。
+      // 认不出这个任务（`triggered` 为空）→ 用原 steps，再由下面的 `savedAt` 兜底时间。
       // 缓缓存摊平成本：同一会话的多个任务只读一次（`workflowSteps` 的 sessionId 级缓存）。
       // 不写投影：补的时间只进内存实例（owner-only 写入约束不变）。
       let steps = projection.steps
@@ -478,6 +478,15 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
             const at = atById.get(step.id)
             return at === undefined ? step : { ...step, at }
           })
+        }
+      }
+      // 拿不到事件时间（会话里认不出这个任务，比如别的会话跑的）：用**投影自己记的写入时刻**兜底，
+      // 别回退 `now`——否则实例的「建立/更新」显示成「打开 app 的时刻」，像刚跑过一样。
+      if (steps.every((step) => step.at === undefined)) {
+        const saved = Date.parse(projection.savedAt)
+        const fallback = Number.isNaN(saved) ? projection.cursor.time : saved
+        if (Number.isFinite(fallback) && fallback > 0) {
+          steps = steps.map((step) => ({ ...step, at: fallback }))
         }
       }
       if (steps.length > 0) {

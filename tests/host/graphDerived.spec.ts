@@ -1037,6 +1037,62 @@ describe('graph/load', () => {
     }
   })
 
+  it('拿不到事件时间时用投影 savedAt 兜底：不是打开 app 的时刻（R1-1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-saved-'))
+    try {
+      const task = followTask()
+      const savedAt = '2026-12-03T17:16:17.395Z'
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: Date.parse(savedAt) },
+          steps: [
+            { id: '1.1', via: 'main' },
+            { id: '2.1', via: 'main' },
+          ],
+          document: {
+            nodes: [
+              {
+                id: '1.1',
+                type: 'step',
+                position: { x: 0, y: 0 },
+                data: { label: '1.1', prompt: '' },
+              },
+              {
+                id: '2.1',
+                type: 'step',
+                position: { x: 0, y: 100 },
+                data: { label: '2.1', prompt: '' },
+              },
+            ],
+            edges: [],
+            viewport: { x: 0, y: 0, zoom: 1 },
+          },
+          savedAt,
+        }),
+      )
+      // 会话是空的：认不出这个任务 → 走兜底。
+      const deps = {
+        ...makeDeps({ dataDir: () => dir }),
+        sessionQuery: () => ({
+          readSession: async () => [],
+          traceSession: async () => ({ descendants: [] }),
+        }),
+      }
+      const fresh = new DerivedRuns()
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      const view = fresh.view(derivedId(task.name))
+      if (view === undefined || view.state === null) throw new Error('实例应该在')
+      // 时间 = 投影写入时刻（历史），不是「现在」。
+      expect(Date.parse(view.state.updatedAt)).toBe(Date.parse(savedAt))
+      expect(view.summary.createdAt).toBe(Date.parse(savedAt))
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('旧投影恢复：会话里只有别的任务的事件时，不把它的步骤时间贴上来（R1-1）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-other-'))
     try {

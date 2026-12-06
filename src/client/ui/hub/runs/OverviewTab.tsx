@@ -120,7 +120,8 @@ function Progress(props: {
   const state = view.state
   if (state === null) return null
   const spans = runSpans(state, props.item.createdAt, now)
-  const span = Math.max(1, spans.end - spans.start)
+  // 下限 1 秒：零跨度实例（恢复的历史任务拿不到时间）每段只差 1ms，用 1ms 下限会把它们放大成满宽条。
+  const span = Math.max(1000, spans.end - spans.start)
   /** 某个时刻在横轴上的位置（百分比）。 */
   const pct = (at: number): number => ((at - spans.start) / span) * 100
   const label = (at: number): string => (span >= 86_400_000 ? shortTime(at) : clockTime(at))
