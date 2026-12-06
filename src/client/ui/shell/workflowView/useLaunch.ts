@@ -106,7 +106,7 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
   /**
    * 执行：先把没存的改动存下去（实例拿磁盘上的那份做快照），要新建会话就先建好，建实例，
    * 再往目标会话发那句话，然后跳过去看它跑。发不出去就把刚建的实例删掉，不留一个没人认领的实例。
-   * 新建的会话按画布上这张工作流的设置带上预设、装上模型（发进现成的会话不动它的）；
+   * 新建的会话按画布上这张工作流的设置带上预设、装上模型，执行方式是 Agent 团队时打开团队模式（发进现成的会话不动它的）；
    * 用不上的回退默认、照常执行，发完提示一句。
    *
    * @param target - 会话 id；`null` = 在本工作区新建一个会话。
@@ -128,7 +128,10 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
                 here,
                 resolveSessionChoice(undefined, state.doc?.settings),
                 (preset) => bridge.create(here, sessionCwd, preset),
-                sessionTitle(name, t('launch.titleManual'), new Date()),
+                {
+                  title: sessionTitle(name, t('launch.titleManual'), new Date()),
+                  team: state.doc?.settings?.mode === 'team',
+                },
               )
             : { session: target, fallbacks: [], agent: undefined, catalog: null }
         const { session } = opened

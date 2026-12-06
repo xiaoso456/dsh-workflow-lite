@@ -18,7 +18,7 @@ const DESCRIPTION =
   'workflow-lite 工作流实例的运行状态：用 workflow_lite 的 state 动作记进度，字段含义、什么时候记、中断后怎么接着跑。'
 
 const WHEN_TO_USE =
-  '执行一个开了「记录运行状态」的工作流（计划末尾有「运行状态」段）、要记进度或恢复、state 报错看不懂、或收到「用户修改了运行状态 / 图」的通知时。'
+  '执行一个开了「记录运行状态」的工作流（计划末尾有「运行状态」段）、要记进度或恢复、中途停下来等用户确认（微停）、state 报错看不懂、或收到「用户修改了运行状态 / 图」的通知时。'
 
 const CONTENT = `# 工作流运行状态（workflow-lite）
 
@@ -63,7 +63,7 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 |---|---|
 | 自动 / 串行 | 你（主 agent） |
 | 主 agent + 子代理 | 你（leader）。子代理不调用它；派发时让他们把结论、判定、产出路径报回来，你来记 |
-| Agent 团队 | 你（Team Lead）。队员不调用它，用 send_message 回报，你来记 |
+| Agent 团队 | 你（Team Lead）。队员不调用它；派发时让他们把结论、判定、产出路径报回来，你来记 |
 
 ## 什么时候记
 
@@ -74,7 +74,7 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 | 步骤做完 | \`status: done\` + summary + outputs（+ verdict）；失败 \`status: failed\` + error |
 | 分支没走到的步骤 | \`status: skipped\` |
 | 循环回到某个步骤 | 它重新 \`status: running\`（插件算新的一轮，上一轮的结论留在流水里） |
-| 要等用户 | 步骤或整体 \`status: waiting\` + 整体 note 写等什么；用户答复后改回 running |
+| 微停的步骤做完 / 要等用户 | 这一步和整体都 \`status: waiting\` + 整体 note 写等什么；用户确认后这一步 \`done\`、整体改回 \`running\`，再往下做 |
 | 全部走完 / 走不下去 / 用户叫停 | 整体 \`status: done\` / \`failed\` / \`cancelled\` + note；有全局记忆的，先照计划把各步骤报的「经验」整理进去再改 |
 
 同一批次并行派出的几个步骤可以在一次调用里一起改；一个步骤做完、下一个开始也可以一次写完。
@@ -102,11 +102,32 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 {"action": "state", "instance": "20261002-143012-a3f9", "status": "waiting", "note": "等用户确认要不要改公共接口"}
 \`\`\`
 
+## 微停：做完一步先停下等用户
+
+图里勾了「本步完成后微停」的步骤是检查点：这一步做完（派出去的就是结果拿回来）、产出核对过之后**停在这里**，先不记成 \`done\`，也不开始下一步。停下来、记状态都由你做；派给子代理、队员时，他们照常只把结论报给你。把这一步和整体都改成 \`waiting\`，\`note\` 里写清在等什么——看哪份产出、确认哪件事：
+
+\`\`\`json
+{"action": "state", "instance": "<实例 id>", "status": "waiting", "note": "等用户看过 out/review.md、确认要不要改公共接口", "nodes": [{"id": "review", "status": "waiting"}]}
+\`\`\`
+
+用户看过产出、说继续之后，把这一步改成 \`done\`（带 summary 与 outputs）、整体改回 \`running\`，\`note\` 写空串清掉，再往下做：
+
+\`\`\`json
+{"action": "state", "instance": "<实例 id>", "status": "running", "note": "", "nodes": [{"id": "review", "status": "done", "summary": "……", "outputs": [".workflow-lite/runs/<实例 id>/out/review.md"]}]}
+\`\`\`
+
+- 这一步有条件出边的，\`verdict\` 等用户确认之后再写——用户可能就着产出改方向。
+- 派出去做的：同一批次里已经派出去的步骤照常收回、记下，只是不再开始新的；停下来问用户的那一次不算最终答复，派出去的执行者先留着。
+- 用户要改这一步的产出：派出去做的，把意见交回给做这一步的执行者；自己做的，照用户的意思改。改完再停一次；用户自己改了文件，就按改后的文件往下走。
+- **整体 \`waiting\` 不算结束**：结束只认 \`done\` / \`failed\` / \`cancelled\`。所以挂着「上次执行未结束时」跳过 / 排队的触发卡片，微停期间会一直跳过或排队。
+- 用户明确说不必停、或者这次就是要一口气跑完，照用户的意思把整体改回 \`running\` 接着做；不要自己把图里的检查点删掉。
+
 ## 常见错误
 
 - verdict 不在出边的条件里，或有条件出边的步骤 done 了没写 verdict；
 - failed 没写 error；
 - 整体 done 了却还有 running / waiting 的步骤；
+- 微停的步骤用户还没说继续就改成 done、往下派了；
 - 把文件节点写进 nodes（文件不记状态）；步骤 id 大小写和图里不一致。
 
 ## 中断后接着跑

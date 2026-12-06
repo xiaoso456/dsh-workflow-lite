@@ -34,7 +34,7 @@ export function PackRow(props: {
   disabled?: boolean
   /** 没勾上：字淡一点。 */
   dim?: boolean
-  /** 悬停提示（完整路径之类放这里，行里只留一句）。 */
+  /** 名字的悬停提示（完整路径之类放这里，行里只留一句）；和名字一样时只在名字被截断时弹。 */
   tip?: string
   /** 紧凑行里不能勾的那一格：状态图标，原因放它的悬停提示里。 */
   lead?: { icon: IconName; tone?: 'warn' | 'produce' | 'update'; tip: string }
@@ -66,9 +66,15 @@ export function PackRow(props: {
     checkbox
   )
   const text = (
-    <span className={pack.rowText} data-wl-tip={props.tip}>
+    <span className={pack.rowText}>
       <span className={css.rowTitle}>
-        <span className={cx(css.rowName, props.mono === true && css.mono)}>{props.title}</span>
+        <span
+          className={cx(css.rowName, props.mono === true && css.mono)}
+          data-wl-tip={props.tip}
+          data-wl-tip-overflow={props.tip === props.title || undefined}
+        >
+          {props.title}
+        </span>
         {props.badge}
       </span>
       {meta.length > 0 && (

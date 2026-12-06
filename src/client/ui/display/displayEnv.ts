@@ -5,8 +5,9 @@
  */
 
 import { createContext } from 'react'
+import type { ResourceItem } from '../../../shared/types.ts'
 import type { RunLatestOutput } from '../../../shared/wire/run.ts'
-import type { DisplayStat } from '../../app/useDisplayStats.ts'
+import { type DisplayStat, displayKey } from '../../app/useDisplayStats.ts'
 import type { T } from '../../i18n.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 
@@ -43,6 +44,37 @@ export interface DisplayEnv {
 }
 
 export const DisplayContext = createContext<DisplayEnv | null>(null)
+
+/**
+ * 一张展示卡（看板）的这一项现在有什么：编辑画布的展示卡、展示画布的看板按同一套算。
+ * `made` 是实例里现行文件在不在（模板、不是文件时为 `null`）。
+ */
+export interface DisplayContent {
+  /** 展示区有东西可看：自定义文字总有；模板看「上次执行」，实例看这次的产物。没有时展示区是草图或说明。 */
+  filled: boolean
+  /** 能「打开」到查看框：自定义文字总能；文件、文件夹要实例里有产物（模板里的路径带实例占位，打不开）。 */
+  canOpen: boolean
+}
+
+export function displayContent(
+  env: DisplayEnv | null,
+  node: string,
+  index: number,
+  item: ResourceItem,
+  made: boolean | null,
+): DisplayContent {
+  const key = displayKey(node, index)
+  const stat = env?.run?.stats[key]
+  // 这次执行有产物：现行文件在，或者删了但留着往轮的版本（实例视图才有）。
+  const runOutput = made === true || (stat !== undefined && stat.versions > 0)
+  const text = item.kind === 'text'
+  const fromLatest =
+    (item.kind === 'file' || item.kind === 'folder') && env?.latest?.outputs[key] !== undefined
+  return {
+    filled: text || (env?.run === null ? fromLatest : runOutput),
+    canOpen: env?.open !== undefined && (text || (env.run === null ? made === true : runOutput)),
+  }
+}
 
 /**
  * 展示卡上留给展示区之外的几块位置：标题行里紧跟标题的状态（生成中、刚更新、筛出几行），标题行里写「看的是哪一版」，

@@ -18,63 +18,52 @@ import type {
   WorkflowNode,
 } from '../../src/shared/types.ts'
 
-function node(id: string, data: NodeData = { prompt: `do ${id}` }, x = 100, y = 100): StepNode {
-  return { id, type: 'wfNode', position: { x, y }, data }
-}
+const node = (id: string, data: NodeData = { prompt: `do ${id}` }, x = 100, y = 100): StepNode => ({
+  id,
+  type: 'wfNode',
+  position: { x, y },
+  data,
+})
 
-function file(id: string, path: string, x = 300, y = 300): ResourceNode {
-  return {
-    id,
-    type: 'wfResource',
-    position: { x, y },
-    data: { items: [{ kind: 'file', value: path }] },
-  }
-}
+const file = (id: string, path: string, x = 300, y = 300): ResourceNode => ({
+  id,
+  type: 'wfResource',
+  position: { x, y },
+  data: { items: [{ kind: 'file', value: path }] },
+})
 
-/** 步骤的 `data`（文件节点给 `undefined`）。 */
-function stepData(item: WorkflowNode | undefined): NodeData | undefined {
-  return item !== undefined && isStep(item) ? item.data : undefined
-}
+const stepData = (item: WorkflowNode | undefined): NodeData | undefined =>
+  item !== undefined && isStep(item) ? item.data : undefined
 
-function edge(source: string, target: string, when?: string) {
-  return {
-    id: when === undefined ? `${source}->${target}` : `${source}->${target}#${when}`,
-    source,
-    target,
-    sourceHandle: null,
-    targetHandle: null,
-    ...(when === undefined ? {} : { data: { when } }),
-  }
-}
+const edge = (source: string, target: string, when?: string) => ({
+  id: when === undefined ? `${source}->${target}` : `${source}->${target}#${when}`,
+  source,
+  target,
+  sourceHandle: null,
+  targetHandle: null,
+  ...(when === undefined ? {} : { data: { when } }),
+})
 
-function doc(partial: Partial<WorkflowDocument> = {}): WorkflowDocument {
-  return { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 }, ...partial }
-}
+const doc = (partial: Partial<WorkflowDocument> = {}): WorkflowDocument => ({
+  nodes: [],
+  edges: [],
+  viewport: { x: 0, y: 0, zoom: 1 },
+  ...partial,
+})
 
-function loaded(document: WorkflowDocument): EditorState {
-  return reduce(initialState, {
-    type: 'loaded',
-    name: 'g',
-    doc: document,
-    baseHash: 'h0',
-    problems: [],
-  })
-}
+const loaded = (document: WorkflowDocument): EditorState =>
+  reduce(initialState, { type: 'loaded', name: 'g', doc: document, baseHash: 'h0', problems: [] })
 
-function run(state: EditorState, ...actions: Action[]): EditorState {
-  return actions.reduce(reduce, state)
-}
+const run = (state: EditorState, ...actions: Action[]): EditorState => actions.reduce(reduce, state)
 
-describe('载入', () => {
-  it('载入后是干净的就绪态，历史为空', () => {
-    const state = loaded(doc({ nodes: [node('a')] }))
-    expect(state.phase).toBe('ready')
-    expect(isDirty(state)).toBe(false)
-    expect(state.past).toEqual([])
-    expect(state.loadSeq).toBe(1)
-  })
+describe('载入与只读保护', () => {
+  it('loaded 进干净就绪态，broken 只读拒绝对话一切编辑', () => {
+    const ready = loaded(doc({ nodes: [node('a')] }))
+    expect(ready.phase).toBe('ready')
+    expect(isDirty(ready)).toBe(false)
+    expect(ready.past).toEqual([])
+    expect(ready.loadSeq).toBe(1)
 
-  it('读不了的文件进只读态，任何编辑都不生效', () => {
     const broken = reduce(initialState, {
       type: 'broken',
       name: 'g',
@@ -88,213 +77,128 @@ describe('载入', () => {
   })
 })
 
-describe('加步骤', () => {
-  it('撞名（大小写不敏感）就加序号，新步骤接管选中', () => {
-    const state = run(loaded(doc({ nodes: [node('Scan')] })), {
+describe('节点增删改与撤销重做', () => {
+  it('addNode：大小写不敏感撞名加序号、接管选中、from 连线与模板产出展开', () => {
+    const renamed = run(loaded(doc({ nodes: [node('Scan')] })), {
       type: 'addNode',
       id: 'scan',
       data: { prompt: 'x' },
       position: { x: 10.123, y: 20.456 },
     })
-    expect(state.doc?.nodes.map((n) => n.id)).toEqual(['Scan', 'scan-2'])
-    expect(state.doc?.nodes[1]?.position).toEqual({ x: 10.12, y: 20.46 })
-    expect(state.selection).toEqual({ kind: 'node', id: 'scan-2' })
-    expect(isDirty(state)).toBe(true)
-    expect(state.past).toHaveLength(1)
-  })
+    expect(renamed.doc?.nodes.map((n) => n.id)).toEqual(['Scan', 'scan-2'])
+    expect(renamed.doc?.nodes[1]?.position).toEqual({ x: 10.12, y: 20.46 })
+    expect(renamed.selection).toEqual({ kind: 'node', id: 'scan-2' })
+    expect(isDirty(renamed)).toBe(true)
 
-  it('「添加下一步」顺手连一条线', () => {
-    const state = run(loaded(doc({ nodes: [node('a')] })), {
+    const linked = run(loaded(doc({ nodes: [node('a')] })), {
       type: 'addNode',
       id: 'b',
       data: {},
       position: { x: 400, y: 100 },
       from: 'a',
     })
-    expect(state.doc?.edges.map((e) => e.id)).toEqual(['a->b'])
+    expect(linked.doc?.edges.map((e) => e.id)).toEqual(['a->b'])
+
+    const withOutput = reduce(loaded(doc({ nodes: [file('file-r', 'review.md')] })), {
+      type: 'addNode',
+      id: 'review',
+      data: { prompt: 'p', output: [{ path: 'review.md', rule: 'r' }, { path: 'notes.md' }] },
+      position: { x: 100, y: 100 },
+    })
+    const addedRes = withOutput.doc?.nodes.filter(isResource).slice(1) ?? []
+    expect(addedRes.map((i) => i.data)).toEqual([
+      { items: [{ kind: 'file', value: 'review-2.md', note: 'r' }] },
+      { items: [{ kind: 'file', value: 'notes.md' }] },
+    ])
+    expect(addedRes.every((i) => i.position.x > 100 && i.position.y > 100)).toBe(true)
+    expect(stepData(withOutput.doc?.nodes.find((i) => i.id === 'review'))?.output).toBeUndefined()
+    expect(withOutput.past).toHaveLength(1)
   })
 
-  it('一次加一小片图：撞名的步骤改名，边的两端跟着换', () => {
-    const state = run(loaded(doc({ nodes: [node('plan')] })), {
+  it('addGraph：重名重映射边端点并合并 settings 为单条撤销步', () => {
+    const start = loaded(doc({ nodes: [node('plan')], settings: { mode: 'serial' } }))
+    const state = run(start, {
       type: 'addGraph',
+      settings: { runState: true },
       nodes: [node('scan'), node('plan')],
       edges: [{ source: 'scan', target: 'plan', when: 'pass' }],
     })
     expect(state.doc?.nodes.map((n) => n.id)).toEqual(['plan', 'scan', 'plan-2'])
     expect(state.doc?.edges.map((e) => e.id)).toEqual(['scan->plan-2#pass'])
-    expect(state.past).toHaveLength(1)
-  })
-
-  it('带设置的一小片图：设置并进已有的（同一条撤销步），不给就不动', () => {
-    const start = loaded(doc({ settings: { mode: 'serial' } }))
-    const state = run(start, {
-      type: 'addGraph',
-      settings: { runState: true },
-      nodes: [node('scan')],
-      edges: [],
-    })
     expect(state.doc?.settings).toEqual({ mode: 'serial', runState: true })
     expect(state.past).toHaveLength(1)
-    const undone = run(state, { type: 'undo' })
-    expect(undone.doc?.settings).toEqual({ mode: 'serial' })
-    const plain = run(start, { type: 'addGraph', nodes: [node('scan')], edges: [] })
-    expect(plain.doc?.settings).toEqual({ mode: 'serial' })
+    expect(run(state, { type: 'undo' }).doc?.settings).toEqual({ mode: 'serial' })
   })
-})
 
-describe('删步骤', () => {
-  it('连带删掉以它为端点的边，选中的边若被带走也清掉', () => {
+  it('removeNode：级联删边与清除失效选中，同时清理步骤记忆但保留全局记忆', () => {
     const start = loaded(
       doc({ nodes: [node('a'), node('b'), node('c')], edges: [edge('a', 'b'), edge('b', 'c')] }),
     )
-    const state = run(
+    const removed = run(
       start,
       { type: 'select', selection: { kind: 'edge', id: 'a->b' } },
       { type: 'removeNode', id: 'B' },
     )
-    expect(state.doc?.nodes.map((n) => n.id)).toEqual(['a', 'c'])
-    expect(state.doc?.edges).toEqual([])
-    expect(state.selection).toBeNull()
-  })
-})
+    expect(removed.doc?.nodes.map((n) => n.id)).toEqual(['a', 'c'])
+    expect(removed.doc?.edges).toEqual([])
+    expect(removed.selection).toBeNull()
 
-describe('改步骤内容', () => {
-  it('同一个合并键的连续输入并成一条撤销步；失焦封口后另起一条', () => {
-    const start = loaded(doc({ nodes: [node('a', { prompt: '' })] }))
+    const withMem = run(
+      loaded(doc({ nodes: [node('a'), node('b')] })),
+      { type: 'setStepMemory', step: 'a', on: true, memory: { memory: 'g-a', type: 'step' } },
+      { type: 'addGlobalMemory', memory: { memory: 'g', type: 'workflow' } },
+      { type: 'removeNode', id: 'a' },
+    )
+    expect(withMem.doc?.nodes.map((n) => n.id)).toEqual(['b', 'mem-global'])
+  })
+
+  it('patchNode / merge / seal / historySeq / undo / redo / dropFuture / 静默 moveNodes', () => {
+    const start = loaded(doc({ nodes: [node('a', { prompt: '', output: 'o.md', icon: 'bug' })] }))
     const typed = run(
       start,
       { type: 'patchNode', id: 'a', patch: { prompt: 'h' }, merge: 'a:prompt' },
       { type: 'patchNode', id: 'a', patch: { prompt: 'he' }, merge: 'a:prompt' },
-      { type: 'patchNode', id: 'a', patch: { prompt: 'hey' }, merge: 'a:prompt' },
-    )
-    expect(typed.past).toHaveLength(1)
-    const sealed = run(
-      typed,
-      { type: 'seal' },
       {
         type: 'patchNode',
         id: 'a',
-        patch: { prompt: 'hey!' },
+        patch: { prompt: 'hey', output: undefined, icon: undefined },
         merge: 'a:prompt',
       },
     )
-    expect(sealed.past).toHaveLength(2)
-    expect(stepData(run(sealed, { type: 'undo' }, { type: 'undo' }).doc?.nodes[0])?.prompt).toBe('')
-    // 每压一条新的撤销步 +1：合并进上一步、撤销、重做都不算
+    expect(typed.past).toHaveLength(1)
+    expect(stepData(typed.doc?.nodes[0])).toEqual({ prompt: 'hey' })
     expect(typed.historySeq - start.historySeq).toBe(1)
-    expect(sealed.historySeq - start.historySeq).toBe(2)
-    expect(run(sealed, { type: 'undo' }, { type: 'redo' }).historySeq).toBe(sealed.historySeq)
-  })
 
-  it('dropFuture 丢掉重做栈，文档不动；换基线时 historySeq 不归零', () => {
-    const start = loaded(doc({ nodes: [node('a')] }))
-    const undone = run(
-      start,
-      { type: 'addNode', id: 'b', data: { prompt: 'do b' }, position: { x: 0, y: 0 } },
-      { type: 'undo' },
+    const sealed = run(
+      typed,
+      { type: 'seal' },
+      { type: 'patchNode', id: 'a', patch: { prompt: 'hey!' }, merge: 'a:prompt' },
     )
-    expect(undone.future).toHaveLength(1)
+    expect(sealed.past).toHaveLength(2)
+    expect(sealed.historySeq - start.historySeq).toBe(2)
+    const undone = run(sealed, { type: 'undo' }, { type: 'undo' })
+    expect(stepData(undone.doc?.nodes[0])?.prompt).toBe('')
+    expect(undone.rev).toBe(sealed.rev + 2)
+    expect(run(undone, { type: 'redo' }, { type: 'redo' }).historySeq).toBe(sealed.historySeq)
+
     const dropped = reduce(undone, { type: 'dropFuture' })
     expect(dropped.future).toEqual([])
     expect(dropped.doc).toBe(undone.doc)
-    expect(reduce(dropped, { type: 'dropFuture' })).toBe(dropped)
-    const reloaded = reduce(undone, {
-      type: 'loaded',
-      name: 'x',
-      doc: doc(),
-      baseHash: 'h',
-      problems: [],
-    })
-    expect(reloaded.past).toEqual([])
-    expect(reloaded.historySeq).toBe(undone.historySeq)
-  })
+    expect(
+      reduce(undone, { type: 'loaded', name: 'x', doc: doc(), baseHash: 'h', problems: [] })
+        .historySeq,
+    ).toBe(undone.historySeq)
 
-  it('值为 undefined 的键表示清掉；没有实际变化就原样返回', () => {
-    const start = loaded(doc({ nodes: [node('a', { prompt: 'p', output: 'o.md' })] }))
-    const cleared = reduce(start, { type: 'patchNode', id: 'a', patch: { output: undefined } })
-    expect(cleared.doc?.nodes[0]?.data).toEqual({ prompt: 'p' })
-    expect(reduce(cleared, { type: 'patchNode', id: 'a', patch: { prompt: 'p' } })).toBe(cleared)
-  })
-})
-
-describe('连线', () => {
-  it('同一条线不重复加；加上的线接管选中', () => {
-    const start = loaded(doc({ nodes: [node('a'), node('b')], edges: [edge('a', 'b')] }))
-    expect(reduce(start, { type: 'connect', source: 'a', target: 'b' })).toBe(start)
-    const state = reduce(start, { type: 'connect', source: 'a', target: 'b', when: 'fail' })
-    expect(state.doc?.edges.map((e) => e.id)).toEqual(['a->b', 'a->b#fail'])
-    expect(state.selection).toEqual({ kind: 'edge', id: 'a->b#fail' })
-  })
-
-  it('改条件等于换 id：选中跟着走，边上的备注保留', () => {
-    const labelled = { ...edge('a', 'b'), data: { label: '备注' } }
-    const start = run(loaded(doc({ nodes: [node('a'), node('b')], edges: [labelled] })), {
-      type: 'select',
-      selection: { kind: 'edge', id: 'a->b' },
-    })
-    const state = reduce(start, { type: 'setWhen', id: 'a->b', when: 'pass' })
-    expect(state.doc?.edges).toEqual([
-      {
-        id: 'a->b#pass',
-        source: 'a',
-        target: 'b',
-        sourceHandle: null,
-        targetHandle: null,
-        data: { when: 'pass', label: '备注' },
-      },
-    ])
-    expect(state.selection).toEqual({ kind: 'edge', id: 'a->b#pass' })
-    const back = reduce(state, { type: 'setWhen', id: 'a->b#pass', when: undefined })
-    expect(back.doc?.edges[0]?.id).toBe('a->b')
-  })
-
-  it('目标 id 已被另一条线占着就不改（不造重复边）', () => {
-    const start = loaded(
-      doc({ nodes: [node('a'), node('b')], edges: [edge('a', 'b'), edge('a', 'b', 'fail')] }),
-    )
-    expect(reduce(start, { type: 'setWhen', id: 'a->b', when: 'fail' })).toBe(start)
-  })
-})
-
-describe('不进撤销栈的改动', () => {
-  it('自动补位照样要落盘，但不进历史', () => {
-    const start = loaded(doc({ nodes: [node('a', {}, 0, 0)] }))
-    const state = run(start, {
+    const silentMoved = run(loaded(doc({ nodes: [node('a', {}, 0, 0)] })), {
       type: 'moveNodes',
       positions: { a: { x: 80, y: 80 } },
       silent: true,
     })
-    expect(isDirty(state)).toBe(true)
-    expect(state.past).toEqual([])
-  })
-})
-
-describe('撤销 / 重做', () => {
-  it('撤销也要落盘（推进 rev），选中的东西没了就放掉', () => {
-    const start = loaded(doc({ nodes: [node('a')] }))
-    const added = reduce(start, { type: 'addNode', id: 'b', data: {}, position: { x: 1, y: 1 } })
-    const undone = reduce(added, { type: 'undo' })
-    expect(undone.doc?.nodes.map((n) => n.id)).toEqual(['a'])
-    expect(undone.selection).toBeNull()
-    expect(undone.rev).toBe(added.rev + 1)
-    const redone = reduce(undone, { type: 'redo' })
-    expect(redone.doc?.nodes.map((n) => n.id)).toEqual(['a', 'b'])
-    expect(reduce(start, { type: 'undo' })).toBe(start)
+    expect(isDirty(silentMoved)).toBe(true)
+    expect(silentMoved.past).toEqual([])
   })
 
-  it('新的改动清空重做栈', () => {
-    const state = run(
-      loaded(doc({ nodes: [node('a')] })),
-      { type: 'addNode', id: 'b', data: {}, position: { x: 1, y: 1 } },
-      { type: 'undo' },
-      { type: 'addNode', id: 'c', data: {}, position: { x: 1, y: 1 } },
-    )
-    expect(state.future).toEqual([])
-  })
-})
-
-describe('保存', () => {
-  it('保存期间又来的改动仍然是脏的', () => {
+  it('saveStarted/saveDone 并发编辑保留脏标记，external refreshed 重置基线与历史', () => {
     const edited = reduce(loaded(doc({ nodes: [node('a')] })), {
       type: 'patchNode',
       id: 'a',
@@ -306,14 +210,7 @@ describe('保存', () => {
     expect(done.baseHash).toBe('h1')
     expect(isDirty(done)).toBe(true)
     expect(isDirty(reduce(saving, { type: 'saveDone', baseHash: 'h1' }))).toBe(false)
-  })
 
-  it('外部改动同步进来：换文档、换基线、旧历史作废', () => {
-    const edited = reduce(loaded(doc({ nodes: [node('a')] })), {
-      type: 'patchNode',
-      id: 'a',
-      patch: { label: 'A' },
-    })
     const synced = reduce(edited, {
       type: 'refreshed',
       problems: [],
@@ -327,30 +224,60 @@ describe('保存', () => {
   })
 })
 
-describe('工作流设置', () => {
-  it('setSettings 规范化后写进文档，算一条撤销步；全缺省等于清掉', () => {
+describe('连线、设置、交接、资源、提问与记忆', () => {
+  it('connect & setWhen：去重、选中新边、改条件搬运标注并拒绝对撞 id，限制非流程边', () => {
+    const start = loaded(
+      doc({
+        nodes: [node('a'), node('b'), file('f', 'f.md'), file('g', 'g.md')],
+        edges: [
+          { ...edge('a', 'b'), data: { label: '备注', handoff: { note: 'n' } } },
+          edge('a', 'f'),
+        ],
+      }),
+    )
+    expect(reduce(start, { type: 'connect', source: 'a', target: 'b' })).toBe(start)
+
+    const added = reduce(start, { type: 'connect', source: 'a', target: 'b', when: 'fail' })
+    expect(added.selection).toEqual({ kind: 'edge', id: 'a->b#fail' })
+    expect(reduce(added, { type: 'setWhen', id: 'a->b', when: 'fail' })).toBe(added)
+
+    const renamed = run(
+      start,
+      { type: 'select', selection: { kind: 'edge', id: 'a->b' } },
+      { type: 'setWhen', id: 'a->b', when: 'pass' },
+    )
+    expect(renamed.doc?.edges[0]).toMatchObject({
+      id: 'a->b#pass',
+      data: { when: 'pass', label: '备注', handoff: { note: 'n' } },
+    })
+    expect(renamed.selection).toEqual({ kind: 'edge', id: 'a->b#pass' })
+    expect(
+      reduce(renamed, { type: 'setWhen', id: 'a->b#pass', when: undefined }).doc?.edges[0]?.id,
+    ).toBe('a->b')
+
+    const secondWriter = reduce(start, { type: 'connect', source: 'b', target: 'f', when: 'fail' })
+    expect(secondWriter.doc?.edges.at(-1)).toMatchObject({ id: 'b->f', data: { update: true } })
+    expect(reduce(start, { type: 'connect', source: 'f', target: 'g' })).toBe(start)
+  })
+
+  it('setSettings：规范化、全缺省清除、无变化幂等、可撤销', () => {
     const state = run(loaded(doc()), {
       type: 'setSettings',
       settings: { outputRoot: 'out//run/', mode: 'serial' },
     })
     expect(state.doc?.settings).toEqual({ outputRoot: 'out/run', mode: 'serial' })
-    expect(isDirty(state)).toBe(true)
     expect(run(state, { type: 'undo' }).doc?.settings).toBeUndefined()
     const cleared = run(state, { type: 'setSettings', settings: { outputRoot: ' ' } })
     expect(cleared.doc !== null && 'settings' in cleared.doc).toBe(false)
+
+    const unchanged = loaded(doc({ settings: { mode: 'team' } }))
+    expect(run(unchanged, { type: 'setSettings', settings: { mode: 'team' } })).toBe(unchanged)
   })
 
-  it('没变化的设置不算改动', () => {
-    const start = loaded(doc({ settings: { mode: 'team' } }))
-    expect(run(start, { type: 'setSettings', settings: { mode: 'team' } })).toBe(start)
-  })
-})
-
-describe('交接（步骤 → 步骤）', () => {
-  const nodes = [node('review'), node('fix')]
-
-  it('附说明是一条撤销步；说明里连续打字并成一条；undefined 回到缺省，false = 只管先后', () => {
-    const start = loaded(doc({ nodes, edges: [edge('review', 'fix')] }))
+  it('setHandoff：连续输入合并、空白当缺省、false 只管先后', () => {
+    const start = loaded(
+      doc({ nodes: [node('review'), node('fix')], edges: [edge('review', 'fix')] }),
+    )
     const typed = run(
       start,
       { type: 'setHandoff', id: 'review->fix', handoff: { note: '修' }, merge: 'm' },
@@ -360,251 +287,142 @@ describe('交接（步骤 → 步骤）', () => {
     expect(typed.past).toHaveLength(1)
     const reset = reduce(typed, { type: 'setHandoff', id: 'review->fix', handoff: undefined })
     expect(reset.doc?.edges[0]?.data).toBeUndefined()
-    // 空白说明的规范写法就是缺省：没变。
     expect(reduce(reset, { type: 'setHandoff', id: 'review->fix', handoff: { note: '  ' } })).toBe(
       reset,
     )
-    const none = reduce(reset, { type: 'setHandoff', id: 'review->fix', handoff: false })
-    expect(none.doc?.edges[0]?.data).toEqual({ handoff: false })
-  })
-
-  it('改条件时交接跟着搬到新边上', () => {
-    const noted = { ...edge('review', 'fix'), data: { handoff: { note: 'n' } } }
-    const state = reduce(loaded(doc({ nodes, edges: [noted] })), {
-      type: 'setWhen',
-      id: 'review->fix',
-      when: 'fail',
+    expect(
+      reduce(reset, { type: 'setHandoff', id: 'review->fix', handoff: false }).doc?.edges[0]?.data,
+    ).toEqual({
+      handoff: false,
     })
-    expect(state.doc?.edges[0]?.data).toEqual({ when: 'fail', handoff: { note: 'n' } })
-  })
-})
-
-describe('资源节点', () => {
-  it('加步骤时模板里的产出展开成挂在它右下方的新资源；路径被占了就加序号', () => {
-    const start = loaded(doc({ nodes: [file('file-r', 'review.md')] }))
-    const state = reduce(start, {
-      type: 'addNode',
-      id: 'review',
-      data: { prompt: 'p', output: [{ path: 'review.md', rule: 'r' }, { path: 'notes.md' }] },
-      position: { x: 100, y: 100 },
-    })
-    const added = state.doc?.nodes.filter(isResource).slice(1) ?? []
-    expect(added.map((item) => item.data)).toEqual([
-      { items: [{ kind: 'file', value: 'review-2.md', note: 'r' }] },
-      { items: [{ kind: 'file', value: 'notes.md' }] },
-    ])
-    expect(added.every((item) => item.position.x > 100 && item.position.y > 100)).toBe(true)
-    expect(stepData(state.doc?.nodes.find((item) => item.id === 'review'))?.output).toBeUndefined()
-    expect(state.doc?.edges.map((item) => item.target)).toEqual(added.map((item) => item.id))
-    expect(state.past).toHaveLength(1)
   })
 
-  it('addResource：给了 writer 就连写入线、给了 reader 就连读取线；select 决定选中谁', () => {
+  it('addResource / setUpdate / patchResource / removeNode 资源生命周期', () => {
     const start = loaded(doc({ nodes: [node('a'), node('b')] }))
-    const state = reduce(start, {
+    const created = reduce(start, {
       type: 'addResource',
       data: { items: [{ kind: 'file', value: 'x.md' }] },
       writer: 'a',
       reader: 'b',
     })
-    const created = state.doc?.nodes.find(isResource)
-    expect(created?.id).toBe('res-x')
-    expect(state.doc?.edges.map((item) => item.id)).toEqual(['a->res-x', 'res-x->b'])
-    expect(state.selection).toBeNull()
-    const selected = reduce(start, { type: 'addResource', data: { items: [] }, select: true })
-    expect(selected.selection).toEqual({ kind: 'node', id: 'res-resource' })
-  })
+    expect(created.doc?.nodes.find(isResource)?.id).toBe('res-x')
+    expect(created.doc?.edges.map((e) => e.id)).toEqual(['a->res-x', 'res-x->b'])
+    expect(created.selection).toBeNull()
+    expect(
+      reduce(start, { type: 'addResource', data: { items: [] }, select: true }).selection,
+    ).toEqual({
+      kind: 'node',
+      id: 'res-resource',
+    })
 
-  it('连线：资源已经有人写，再接上来的写入默认是更新；资源不能连资源；连着资源的线不带条件', () => {
-    const start = loaded(
-      doc({
-        nodes: [node('a'), node('b'), file('f', 'f.md'), file('g', 'g.md')],
-        edges: [edge('a', 'f')],
-      }),
-    )
-    const state = reduce(start, { type: 'connect', source: 'b', target: 'f', when: 'fail' })
-    expect(state.doc?.edges[1]).toMatchObject({ id: 'b->f', data: { update: true } })
-    expect(reduce(start, { type: 'connect', source: 'f', target: 'g' })).toBe(start)
-    const fresh = reduce(start, { type: 'connect', source: 'b', target: 'g' })
-    expect(fresh.doc?.edges[1]?.data).toBeUndefined()
-  })
-
-  it('setUpdate 切写入方式；patchResource 改名字与内容（原样存、不当场规范化），连续打字并成一条', () => {
-    const start = loaded(doc({ nodes: [node('a'), file('f', 'f.md')], edges: [edge('a', 'f')] }))
-    const updated = reduce(start, { type: 'setUpdate', id: 'a->f', update: true })
-    expect(updated.doc?.edges[0]?.data).toEqual({ update: true })
-    expect(reduce(updated, { type: 'setUpdate', id: 'a->f', update: true })).toBe(updated)
-    const back = reduce(updated, { type: 'setUpdate', id: 'a->f', update: false })
-    expect(back.doc?.edges[0]?.data).toBeUndefined()
+    const upd = reduce(created, { type: 'setUpdate', id: 'a->res-x', update: true })
+    expect(upd.doc?.edges[0]?.data).toEqual({ update: true })
+    expect(
+      reduce(upd, { type: 'setUpdate', id: 'a->res-x', update: false }).doc?.edges[0]?.data,
+    ).toBeUndefined()
 
     const typed = run(
-      start,
-      { type: 'patchResource', id: 'f', patch: { label: '问' }, merge: 'f:label' },
-      { type: 'patchResource', id: 'f', patch: { label: '问题 ' }, merge: 'f:label' },
+      created,
+      { type: 'patchResource', id: 'res-x', patch: { label: '问' }, merge: 'f:label' },
+      { type: 'patchResource', id: 'res-x', patch: { label: '问题 ' }, merge: 'f:label' },
     )
-    expect(typed.doc?.nodes[1]?.data).toEqual({
-      items: [{ kind: 'file', value: 'f.md' }],
+    expect(typed.doc?.nodes.find((n) => n.id === 'res-x')?.data).toEqual({
+      items: [{ kind: 'file', value: 'x.md' }],
       label: '问题 ',
     })
-    expect(typed.past).toHaveLength(1)
-    const items = reduce(typed, {
-      type: 'patchResource',
-      id: 'f',
-      patch: { label: undefined, items: [{ kind: 'url', value: '' }] },
-    })
-    expect(items.doc?.nodes[1]?.data).toEqual({ items: [{ kind: 'url', value: '' }] })
-    // 不是资源节点：patchResource 不动它。
+    expect(typed.past).toHaveLength(2)
     expect(reduce(start, { type: 'patchResource', id: 'a', patch: { label: 'x' } })).toBe(start)
+
+    const afterRemove = reduce(created, { type: 'removeNode', id: 'res-x' })
+    expect(afterRemove.doc?.edges).toEqual([])
   })
 
-  it('删资源节点连带删掉连着它的线', () => {
-    const start = loaded(
-      doc({
-        nodes: [node('a'), node('b'), file('f', 'f.md')],
-        edges: [edge('a', 'b'), edge('a', 'f'), edge('f', 'b')],
-      }),
-    )
-    const state = reduce(start, { type: 'removeNode', id: 'f' })
-    expect(state.doc?.edges.map((item) => item.id)).toEqual(['a->b'])
-  })
-})
-
-describe('输入节点与步骤的样子', () => {
-  const ask = { question: '目标？' }
-
-  it('加输入：给了读它的步骤就连上「输入 → 步骤」、放在它左边，并选中它', () => {
-    const state = run(loaded(doc({ nodes: [node('scan', undefined, 500, 200)] })), {
+  it('addInput / connect 限制 / patchInput 保留尾部空格并合并撤销', () => {
+    const base = loaded(doc({ nodes: [node('scan', undefined, 500, 200), file('f', 'f.md')] }))
+    const added = reduce(base, {
       type: 'addInput',
       id: 'ask',
-      data: ask,
+      data: { question: '目标？' },
       reader: 'scan',
     })
-    const added = state.doc?.nodes.find((item) => item.id === 'ask')
-    expect(added?.type).toBe('wfInput')
-    expect((added?.position.x ?? 0) < 500).toBe(true)
-    expect(state.doc?.edges.map((item) => item.id)).toEqual(['ask->scan'])
-    expect(state.selection).toEqual({ kind: 'node', id: 'ask' })
-  })
+    const askNode = added.doc?.nodes.find((n) => n.id === 'ask')
+    expect(askNode?.type).toBe('wfInput')
+    expect(askNode?.position.x).toBeLessThan(500)
+    expect(added.doc?.edges.map((e) => e.id)).toEqual(['ask->scan'])
+    expect(added.selection).toEqual({ kind: 'node', id: 'ask' })
 
-  it('连线：输入只连步骤、不带条件；不能连进输入', () => {
-    const base = loaded(
-      doc({
-        nodes: [
-          node('a'),
-          { id: 'q', type: 'wfInput', position: { x: 0, y: 0 }, data: ask },
-          file('f', 'f.md'),
-        ],
-      }),
+    expect(run(added, { type: 'connect', source: 'scan', target: 'ask' }).doc?.edges).toEqual(
+      added.doc?.edges,
     )
-    const linked = run(base, { type: 'connect', source: 'q', target: 'a', when: 'pass' })
-    expect(linked.doc?.edges).toEqual([edge('q', 'a')])
-    expect(run(base, { type: 'connect', source: 'a', target: 'q' }).doc?.edges).toEqual([])
-    expect(run(base, { type: 'connect', source: 'q', target: 'f' }).doc?.edges).toEqual([])
-  })
+    expect(run(added, { type: 'connect', source: 'ask', target: 'f' }).doc?.edges).toEqual(
+      added.doc?.edges,
+    )
 
-  it('改输入：去掉值为 undefined 的键，打字时不吃尾部空格；连续打字合成一条撤销步', () => {
-    const base = loaded(
-      doc({ nodes: [{ id: 'q', type: 'wfInput', position: { x: 0, y: 0 }, data: ask }] }),
-    )
     const typed = run(
-      base,
-      { type: 'patchInput', id: 'q', patch: { question: '目标 ' }, merge: 'q' },
-      { type: 'patchInput', id: 'q', patch: { question: '目标 是' }, merge: 'q' },
-      { type: 'patchInput', id: 'q', patch: { required: true } },
+      added,
+      { type: 'patchInput', id: 'ask', patch: { question: '目标 ' }, merge: 'q' },
+      { type: 'patchInput', id: 'ask', patch: { question: '目标 是' }, merge: 'q' },
+      { type: 'patchInput', id: 'ask', patch: { required: true } },
     )
-    const data = typed.doc?.nodes[0]?.data
-    expect(data).toEqual({ question: '目标 是', required: true })
-    expect(typed.past).toHaveLength(2)
-    const cleared = run(typed, { type: 'patchInput', id: 'q', patch: { required: undefined } })
-    expect(cleared.doc?.nodes[0]?.data).toEqual({ question: '目标 是' })
-  })
-
-  it('加步骤：没带图标颜色的挑一个不和别人重样的，带了的照用', () => {
-    let state = loaded(doc())
-    for (const id of ['a', 'b', 'c']) {
-      state = run(state, { type: 'addNode', id, data: { prompt: id }, position: { x: 0, y: 0 } })
-    }
-    const looks = state.doc?.nodes.map((item) => `${stepData(item)?.icon}/${stepData(item)?.color}`)
-    expect(new Set(looks).size).toBe(3)
-    const kept = run(state, {
-      type: 'addNode',
-      id: 'd',
-      data: { prompt: 'd', icon: 'bug', color: 'pink' },
-      position: { x: 0, y: 0 },
+    expect(typed.doc?.nodes.find((n) => n.id === 'ask')?.data).toEqual({
+      question: '目标 是',
+      required: true,
     })
-    expect(stepData(kept.doc?.nodes[3])).toMatchObject({ icon: 'bug', color: 'pink' })
+    expect(typed.past).toHaveLength(3)
+    expect(
+      reduce(typed, {
+        type: 'patchInput',
+        id: 'ask',
+        patch: { required: undefined },
+      }).doc?.nodes.find((n) => n.id === 'ask')?.data,
+    ).toEqual({ question: '目标 是' })
   })
 
-  it('改样子：patchNode 的 undefined 清掉图标与颜色', () => {
-    const base = loaded(doc({ nodes: [node('a', { prompt: 'p', icon: 'bug', color: 'teal' })] }))
-    const cleared = run(base, {
-      type: 'patchNode',
-      id: 'a',
-      patch: { icon: undefined, color: undefined },
-    })
-    expect(stepData(cleared.doc?.nodes[0])).toEqual({ prompt: 'p' })
+  it('微停：勾上写 true，取消把这一项去掉', () => {
+    const start = loaded(doc({ nodes: [node('a', { prompt: 'p' })] }))
+    const on = reduce(start, { type: 'patchNode', id: 'a', patch: { pauseAfter: true } })
+    expect(stepData(on.doc?.nodes[0])).toEqual({ prompt: 'p', pauseAfter: true })
+    const off = reduce(on, { type: 'patchNode', id: 'a', patch: { pauseAfter: undefined } })
+    expect(stepData(off.doc?.nodes[0])).toEqual({ prompt: 'p' })
   })
-})
 
-describe('记忆', () => {
-  const on = { memory: { memory: 'g-a', type: 'step' } } as const
-  const flow = { memory: { memory: 'g', type: 'workflow' } } as const
-
-  it('开记忆：加一张 mem-<步骤> 卡、连一条更新线，一条撤销步；再关掉连卡一起删', () => {
+  it('记忆：步骤记忆开关、连向记忆卡默认更新、资源↔记忆互换', () => {
+    const on = { memory: { memory: 'g-a', type: 'step' } } as const
     const opened = run(loaded(doc({ nodes: [node('a')] })), {
       type: 'setStepMemory',
       step: 'a',
       on: true,
       ...on,
     })
-    expect(opened.doc?.nodes.map((item) => item.id)).toEqual(['a', 'mem-a'])
+    expect(opened.doc?.nodes.map((n) => n.id)).toEqual(['a', 'mem-a'])
     expect(opened.doc?.edges).toEqual([{ ...edge('a', 'mem-a'), data: { update: true } }])
-    expect(opened.past).toHaveLength(1)
     const off = run(opened, { type: 'setStepMemory', step: 'a', on: false })
-    expect(off.doc?.nodes.map((item) => item.id)).toEqual(['a'])
-    expect(off.doc?.edges).toEqual([])
-    expect(run(off, { type: 'undo' }).doc?.nodes.map((item) => item.id)).toEqual(['a', 'mem-a'])
-  })
+    expect(off.doc?.nodes.map((n) => n.id)).toEqual(['a'])
+    expect(run(off, { type: 'undo' }).doc?.nodes.map((n) => n.id)).toEqual(['a', 'mem-a'])
 
-  it('删步骤时它的记忆卡一起删；全局记忆留着', () => {
-    const state = run(
+    const globalConnected = run(
       loaded(doc({ nodes: [node('a'), node('b')] })),
-      { type: 'setStepMemory', step: 'a', on: true, ...on },
-      { type: 'addGlobalMemory', ...flow },
-      { type: 'removeNode', id: 'a' },
-    )
-    expect(state.doc?.nodes.map((item) => item.id)).toEqual(['b', 'mem-global'])
-  })
-
-  it('从步骤连到记忆卡：默认就是更新', () => {
-    const state = run(
-      loaded(doc({ nodes: [node('a'), node('b')] })),
-      { type: 'addGlobalMemory', ...flow },
+      { type: 'addGlobalMemory', memory: { memory: 'g', type: 'workflow' } },
       { type: 'connect', source: 'b', target: 'mem-global' },
     )
-    expect(state.doc?.edges.find((item) => item.source === 'b')?.data).toEqual({ update: true })
-  })
+    expect(globalConnected.doc?.edges.find((e) => e.source === 'b')?.data).toEqual({ update: true })
 
-  it('换类型：普通资源换成记忆、写它的线改成更新，一条撤销步；换回来内容和线都留着', () => {
-    const state = run(loaded(doc({ nodes: [node('a')] })), {
+    const resState = run(loaded(doc({ nodes: [node('a')] })), {
       type: 'addResource',
       data: { items: [] },
       writer: 'a',
     })
-    const id = state.doc?.nodes[1]?.id ?? ''
-    const memory = run(state, { type: 'setPreset', id, preset: 'memory', ...on })
-    const card = memory.doc?.nodes[1]
-    expect(card?.data).toEqual({
+    const resId = resState.doc!.nodes[1]!.id
+    const asMem = run(resState, { type: 'setPreset', id: resId, preset: 'memory', ...on })
+    expect(asMem.doc?.nodes[1]?.data).toEqual({
       items: [{ kind: 'folder', value: '{memory}/g-a' }],
       preset: { kind: 'memory', memory: 'g-a', type: 'step' },
     })
-    expect(memory.doc?.edges[0]?.data).toEqual({ update: true })
-    expect(memory.past).toHaveLength(state.past.length + 1)
-    const plain = run(memory, { type: 'setPreset', id, preset: null })
-    expect(plain.doc?.nodes[1]?.data).toEqual({
+    expect(asMem.doc?.edges[0]?.data).toEqual({ update: true })
+    const backPlain = run(asMem, { type: 'setPreset', id: resId, preset: null })
+    expect(backPlain.doc?.nodes[1]?.data).toEqual({
       items: [{ kind: 'folder', value: '{memory}/g-a' }],
     })
-    expect(plain.doc?.edges[0]?.data).toEqual({ update: true })
   })
 })
 

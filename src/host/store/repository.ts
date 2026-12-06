@@ -160,7 +160,7 @@ export interface Repository {
     settings: TriggerSettings,
   ): Promise<Outcome<WriteResult>>
   setLabel(workflow: string, node: string, label: string): Promise<Outcome<WriteResult>>
-  /** 改工作流设置（产出根目录、执行方式、复用执行者、设定目标、记录运行状态）；给了的字段才改。 */
+  /** 改工作流设置（产出根目录、执行方式、复用执行者、设定目标、记录运行状态、新建会话用的预设、模型、权限）；给了的字段才改。 */
   configure(workflow: string, patch: SettingsPatch): Promise<Outcome<WriteResult>>
   deleteNode(workflow: string, node: string): Promise<Outcome<WriteResult>>
   connect(

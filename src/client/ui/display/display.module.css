@@ -148,26 +148,69 @@
   display: none;
 }
 
+/*
+ * 「交互中 Esc」：进了交互（鼠标进到展示区里）才露出来，告诉人现在点的是里面、按 Esc 出来。
+ * 只有这一枚记号：展示区不另描内沿，卡框照各自的选中样子。放在右边、版本位前面，标签不让位，标题太长时标题省略。
+ * 动效例外（登记）：进出交互时淡入淡出、从 96% 放到原大（`display` 跟着离散过渡，出去时等淡完再收起），视口动时不变。
+ */
+.liveTag {
+  display: none;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px 0 7px;
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+  opacity: 0;
+  scale: 0.96;
+  transform-origin: right center;
+  transition:
+    opacity 160ms linear,
+    scale 200ms var(--wl-ease-out),
+    display 200ms allow-discrete;
+}
+
+.card[data-interactive] .liveTag {
+  display: inline-flex;
+  opacity: 1;
+  scale: 1;
+}
+
+@starting-style {
+  .card[data-interactive] .liveTag {
+    opacity: 0;
+    scale: 0.96;
+  }
+}
+
+.liveDot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wl-accent);
+}
+
+/* 退出键：标签里的一个词，不再套一层框，压淡一档和「交互中」分开。 */
+.liveKey {
+  font-family: var(--wl-mono);
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.72;
+}
+
 /* ── 展示区 ── */
 
 .window {
   position: relative;
   flex: none;
   overflow: hidden;
-  /* 卡的圆角 7、边框 1：里面这块的下边两角是 6。放进 `--wl-r-self` 给交互描边读（不用 `inherit`，见 faces/card.module.css）。 */
-  --wl-r-self: 0 0 calc(6px * var(--wl-round, 1)) calc(6px * var(--wl-round, 1));
-  border-radius: var(--wl-r-self);
-}
-
-/* 进了交互：展示区内沿描一圈强调色，告诉人「现在鼠标在里面」。 */
-.card[data-interactive] .window::after {
-  position: absolute;
-  z-index: 2;
-  inset: 0;
-  border-radius: var(--wl-r-self);
-  box-shadow: inset 0 0 0 2px var(--wl-accent);
-  content: "";
-  pointer-events: none;
+  /* 卡的圆角 7、边框 1：里面这块的下边两角是 6。 */
+  border-radius: 0 0 calc(6px * var(--wl-round, 1)) calc(6px * var(--wl-round, 1));
 }
 
 /*
@@ -209,7 +252,14 @@
   inset: calc(-1 * var(--wl-frame-out));
   border: 1.5px dashed var(--wl-line-strong);
   border-radius: calc(10px * var(--wl-round, 1));
-  box-shadow: none;
+  background: none;
+  clip-path: none;
+}
+
+/* 毛玻璃四角都圆、没有折角：选中环不裁斜角。 */
+.card[data-display][data-board-look="glass"]::after {
+  background: none;
+  clip-path: none;
 }
 
 .card[data-display]:is([data-board-look="clear"], [data-board-look="bare"]):hover::after {
@@ -225,7 +275,11 @@
 }
 
 :global(.react-flow__node.selected)
-  .card[data-display]:is([data-board-look="clear"], [data-board-look="bare"])::after {
+  .card[data-display]:is([data-board-look="clear"], [data-board-look="bare"])::after,
+.card[data-display]:is(
+  [data-board-look="clear"],
+  [data-board-look="bare"]
+)[data-selected="true"]::after {
   border-color: var(--wl-accent);
   opacity: 1;
 }
@@ -250,9 +304,11 @@
   color: var(--wl-text-3);
 }
 
+/* 四角都圆、没有折角：圆角写进 `--wl-r-self`，选中环跟着四角圆（纸面的右上角是方的，等折角盖住）。 */
 .card[data-display][data-board-look="glass"] {
+  --wl-r-self: calc(10px * var(--wl-round, 1));
   border-color: color-mix(in oklab, var(--wl-line-strong) 70%, transparent);
-  border-radius: calc(10px * var(--wl-round, 1));
+  border-radius: var(--wl-r-self);
   background: color-mix(in oklab, var(--wl-file-surface) 55%, transparent);
   box-shadow: var(--wl-shadow-2);
   backdrop-filter: blur(10px);
@@ -1003,6 +1059,25 @@ button.tile:focus-visible {
   }
 }
 
+/*
+ * 时间线挂的位置：卡片底边外，和卡片等宽（DisplayCard 与 ShowBoard 共用）。
+ * 上面 6px 的缝是时间线自己的桥，指针从卡片移下来不会中途收掉。
+ */
+.historyRail {
+  position: absolute;
+  z-index: 3;
+  top: 100%;
+  /* 卡片有 1px 边框：往外各扩 1px，和卡片外沿对齐。 */
+  right: -1px;
+  left: -1px;
+  padding-top: 6px;
+  pointer-events: none;
+}
+
+.historyRail:empty {
+  display: none;
+}
+
 /* 高度由里面的刻度盘撑开（见 historyDial.module.css）。 */
 .historyTimeline {
   position: relative;
@@ -1043,6 +1118,7 @@ button.tile:focus-visible {
 
 .historyTimeline:focus-within,
 :global(.react-flow__node.selected) .historyTimeline,
+.card[data-display][data-selected="true"] .historyTimeline,
 .card[data-display]:hover .historyTimeline {
   opacity: 1;
   pointer-events: auto;
@@ -1070,6 +1146,10 @@ button.tile:focus-visible {
   .optionsPop[data-side],
   .optionsPop[data-side][data-leaving="true"] {
     animation: none;
+  }
+
+  .liveTag {
+    transition: none;
   }
 
   .history,

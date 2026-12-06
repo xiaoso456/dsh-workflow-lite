@@ -100,6 +100,16 @@
   --wl-cat-back: light-dark(var(--wl-l-cat-back), var(--wl-d-cat-back));
   --wl-cat-eye: light-dark(var(--wl-l-cat-eye), var(--wl-d-cat-eye));
 
+  /* 开了「微停」的步骤：编辑画布的暂停图标、展示画布的小耳朵团子（每套主题同一组值）。 */
+  --wl-pause: light-dark(var(--wl-l-pause), var(--wl-d-pause));
+  --wl-pause-bar: light-dark(var(--wl-l-pause-bar), var(--wl-d-pause-bar));
+  --wl-pause-face: light-dark(var(--wl-l-pause-face), var(--wl-d-pause-face));
+  --wl-pause-eye: light-dark(var(--wl-l-pause-eye), var(--wl-d-pause-eye));
+
+  /* 指定了执行者的步骤：编辑画布上沿的圆标、展示画布上沿的小机器人（每套主题同一组值）。 */
+  --wl-executor: light-dark(var(--wl-l-executor), var(--wl-d-executor));
+  --wl-executor-eye: light-dark(var(--wl-l-executor-eye), var(--wl-d-executor-eye));
+
   /*
    * 资源卡：纸面接近面板色（干净），靠左侧的类型签、折角和平铺的描边和步骤卡分开；
    * 类型签与折角背面用一档很淡的石板色。它连着的线才有鲜明的颜色。
@@ -291,6 +301,8 @@
   min-height: 0;
   overflow: hidden;
   isolation: isolate;
+  /* 视图内部的插拔不要连带重算宿主 :has 选择器与整个会话外壳。 */
+  contain: style;
   container-type: inline-size;
   background: var(--wl-canvas);
   color: var(--wl-text);
@@ -514,14 +526,15 @@
 /*
  * 画布占满会话详情页：把会话页自己的输入框与列宽拖拽柄藏掉。
  *
- * 宿主把它们渲染成活动视图的兄弟，且没有"某个视图不显示输入框"的开关。`:has()` 把作用域
- * 限定在"我的视图挂载着"这一种情况下：切回「对话」时根节点卸载，它们自己回来。
+ * 宿主把它们渲染成活动视图的兄弟，且没有"某个视图不显示输入框"的开关。视图挂上时由
+ * shell/WorkflowView.tsx 给这个容器盖上 `data-workflow-lite-active`，卸载时摘掉：切回「对话」时它们自己回来。
+ * 不用 `:has()`：那条选择器挂在整页的祖先上，视图里任何一次样式变化（连面板入场动画都算）都会让它重算整棵子树。
  * 选的是宿主的 data 属性（给外部的稳定钩子），不是会在版本间变的哈希类名。
  */
 :global(
-  [data-conversation-content]:has([data-workflow-lite-view]) [data-conversation-region="composer"]
+  [data-conversation-content][data-workflow-lite-active] [data-conversation-region="composer"]
 ),
-:global([data-conversation-content]:has([data-workflow-lite-view]) [data-width-handle]) {
+:global([data-conversation-content][data-workflow-lite-active] [data-width-handle]) {
   display: none;
 }
 

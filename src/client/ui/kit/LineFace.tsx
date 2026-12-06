@@ -1,6 +1,6 @@
 /**
  * dsh-workflow-lite — 展示画布的小脸：线上交接说明的气泡、通过、未通过、自定义条件各一张，图例里也用它；
- * 步骤卡上沿那朵记忆小云（记忆没显示时）也是这一家。
+ * 步骤卡上沿那朵记忆小云（记忆没显示时）、那只小机器人（指定了执行者时）也是这一家。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/LineFace
  */
@@ -8,7 +8,7 @@
 import { cx } from './cx.ts'
 import css from './lineFace.module.css'
 
-export type LineFaceKind = 'note' | 'pass' | 'fail' | 'custom' | 'memory'
+export type LineFaceKind = 'note' | 'pass' | 'fail' | 'custom' | 'memory' | 'executor'
 
 /** 眼睛：两颗竖胶囊、笑成 ^^、× ×。 */
 type Eyes = 'dots' | 'happy' | 'cross'
@@ -53,6 +53,19 @@ const FACES: Record<LineFaceKind, FaceShape> = {
     cx: 13.6,
     cy: 14.2,
     gap: 5.6,
+  },
+  // 执行者：圆角方脑袋，两侧小耳朵，头顶一根天线顶着圆球（几块各画一段，合在一个形里）。眼睛在脑袋正中往右上偏。
+  executor: {
+    body:
+      'M7.6 8.2h8.8a4.4 4.4 0 0 1 4.4 4.4v4a4.4 4.4 0 0 1-4.4 4.4H7.6a4.4 4.4 0 0 1-4.4-4.4v-4a4.4 4.4 0 0 1 4.4-4.4z' +
+      'M2.2 12.4h1.6v4.4H2.2a1 1 0 0 1-1-1v-2.4a1 1 0 0 1 1-1z' +
+      'M20.2 12.4h1.6a1 1 0 0 1 1 1v2.4a1 1 0 0 1-1 1h-1.6z' +
+      'M11.1 4.6h1.8v4h-1.8z' +
+      'M12 1.4a2.1 2.1 0 1 1 0 4.2a2.1 2.1 0 1 1 0-4.2z',
+    eyes: 'dots',
+    cx: 13,
+    cy: 13.6,
+    gap: 5.4,
   },
 }
 

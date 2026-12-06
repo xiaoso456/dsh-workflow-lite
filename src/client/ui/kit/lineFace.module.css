@@ -1,7 +1,8 @@
 /**
  * dsh-workflow-lite — 展示画布线上的小脸（LineFace.tsx）。
  *
- * 身子取 `currentColor`（线上就是线色），眼睛用「强调色上的字」那一档：亮色主题是白，暗色主题线色偏亮、眼睛是深色。
+ * 身子取 `currentColor`（线上就是线色），眼睛用「强调色上的字」那一档：亮色主题是白，暗色主题线色偏亮、眼睛是深色；
+ * 身子是固定色的（小机器人）由挂它的地方在 `--wl-face-eye` 上给同色相的深色。
  * 只动 transform（缩放、平移）和 opacity。
  */
 
@@ -26,7 +27,7 @@
 }
 
 .eyes {
-  fill: var(--wl-accent-on);
+  fill: var(--wl-face-eye, var(--wl-accent-on));
   transform-box: fill-box;
   transform-origin: center;
   transition:
@@ -36,7 +37,7 @@
 
 .stroke {
   fill: none;
-  stroke: var(--wl-accent-on);
+  stroke: var(--wl-face-eye, var(--wl-accent-on));
   stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;

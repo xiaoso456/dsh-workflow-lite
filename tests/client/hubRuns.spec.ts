@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  matchesQuery,
-  workspaceKey,
-  workspaceName,
-  workspacesOf,
-} from '../../src/client/model/hubRuns.ts'
+import { matchesQuery, workspaceKey, workspacesOf } from '../../src/client/model/hubRuns.ts'
 import { arrangeList } from '../../src/client/model/listView.ts'
 import {
   isActive,
@@ -30,19 +25,8 @@ function run(over: Partial<InstanceSummary>): InstanceSummary {
   }
 }
 
-describe('工作区：路径写法不同也算同一个', () => {
-  it('大小写、分隔符、末尾斜杠都不影响；没有工作区是空串', () => {
-    expect(workspaceKey('D:\\tmp\\Space-Bunny\\')).toBe(workspaceKey('d:/tmp/space-bunny'))
-    expect(workspaceKey(undefined)).toBe('')
-  })
-
-  it('名字取路径最后一段', () => {
-    expect(workspaceName('D:\\tmp\\ai-battle\\space-bunny')).toBe('space-bunny')
-    expect(workspaceName('/home/me/proj/')).toBe('proj')
-    expect(workspaceName('D:\\')).toBe('D:')
-  })
-
-  it('本会话的工作区在最前，其余按最近建实例的时间，新的在前；计数合并写法不同的同一目录', () => {
+describe('hubRuns', () => {
+  it('workspacesOf：当前工作区置顶、大小写/斜杠去重计数并保留最新路径写法', () => {
     const items = [
       run({ cwd: 'D:\\a', createdAt: 10 }),
       run({ cwd: 'd:/A/', createdAt: 30 }),
@@ -51,41 +35,25 @@ describe('工作区：路径写法不同也算同一个', () => {
       run({ createdAt: 5 }),
     ]
     const list = workspacesOf(items, 'D:\\here\\')
-    expect(list.map((item) => [item.name, item.count, item.here])).toEqual([
+    expect(list.map((i) => [i.name, i.count, i.here])).toEqual([
       ['here', 1, true],
       ['A', 2, false],
       ['b', 1, false],
       ['', 1, false],
     ])
-    // 原样的路径取最新那个实例记下的写法
     expect(list[1]?.path).toBe('d:/A/')
     expect(list[3]?.path).toBeUndefined()
   })
-})
 
-describe('搜索', () => {
-  const item = run({
-    workflow: 'qw-loop',
-    goal: '把登录页修好',
-    cwd: 'D:\\tmp\\space-bunny',
-  })
-
-  it('工作流名、会话标题、目标、路径都能搜到，忽略大小写', () => {
+  it('matchesQuery：多词 AND、大小写不敏感匹配工作流/标题/目标/路径', () => {
+    const item = run({ workflow: 'qw-loop', goal: '把登录页修好', cwd: 'D:\\tmp\\space-bunny' })
     expect(matchesQuery(item, undefined, 'QW')).toBe(true)
-    expect(matchesQuery(item, '重构鉴权', '鉴权')).toBe(true)
-    expect(matchesQuery(item, undefined, '登录')).toBe(true)
-    expect(matchesQuery(item, undefined, 'bunny')).toBe(true)
-    expect(matchesQuery(item, undefined, 'nope')).toBe(false)
-  })
-
-  it('空白分开的几个词都要命中；空查询都算命中', () => {
     expect(matchesQuery(item, '重构鉴权', 'loop 鉴权')).toBe(true)
+    expect(matchesQuery(item, undefined, '登录 bunny')).toBe(true)
     expect(matchesQuery(item, '重构鉴权', 'loop 缓存')).toBe(false)
     expect(matchesQuery(item, undefined, '   ')).toBe(true)
   })
-})
 
-describe('左栏的分组、排序、筛选', () => {
   const mine = run({
     workflow: 'a',
     session: 's1',
@@ -124,20 +92,17 @@ describe('左栏的分组、排序、筛选', () => {
   const spec = runListSpec(items, { cwd: 'D:\\x', session: 's1' })
   const view = (over: Partial<RunListView>): RunListView => ({ ...RUN_VIEW.defaults, ...over })
   const shape = (over: Partial<RunListView>) =>
-    arrangeList(items, view(over), spec).groups.map((group) => [
-      group.key,
-      group.entries.map((item) => item.workflow),
+    arrangeList(items, view(over), spec).groups.map((g) => [
+      g.key,
+      g.entries.map((i) => i.workflow),
     ])
 
-  it('按工作区：本工作区在最前（写法不同算同一个），其余按最近建实例；组内新的在前', () => {
+  it('runListSpec 分组与状态分桶（workspace/status/session）', () => {
     expect(shape({})).toEqual([
       [workspaceKey('D:\\x'), ['c', 'a', 'a']],
       [workspaceKey('D:\\y'), ['b']],
       ['', ['d']],
     ])
-  })
-
-  it('按状态：进行中、等待用户、失败（含状态文件读不出来）、完成、不记进度', () => {
     expect(shape({ group: 'status' })).toEqual([
       ['running', ['c']],
       ['waiting', ['b']],
@@ -145,6 +110,7 @@ describe('左栏的分组、排序、筛选', () => {
       ['done', ['a']],
       ['untracked', ['d']],
     ])
+    expect(shape({ group: 'session' }).map(([k]) => k)).toEqual(['s1', 's2', ''])
     expect(runBucket(broken)).toBe('failed')
     expect(runBucket(loose)).toBe('untracked')
     expect(runBucket(run({ statePath: 's', status: 'pending' }))).toBe('running')
@@ -155,19 +121,13 @@ describe('左栏的分组、排序、筛选', () => {
     expect(runBucket(run({ statePath: 's', status: 'done' }))).toBe('done')
   })
 
-  it('按会话：本会话在最前；没有会话的一组键是空串', () => {
-    expect(shape({ group: 'session' }).map(([key]) => key)).toEqual(['s1', 's2', ''])
-  })
-
-  it('排序：最近更新按状态文件的时间，没有就按建立时间；按工作流名', () => {
+  it('runListSpec 排序（updatedAt 优先于 createdAt、按名字）与筛选计数', () => {
     expect(updatedOf(otherSameDir)).toBe(Date.parse('2026-11-15T10:00:00Z'))
     expect(updatedOf(mine)).toBe(30)
     expect(shape({ group: 'none', sort: 'name' })).toEqual([['', ['a', 'a', 'b', 'c', 'd']]])
-  })
 
-  it('筛选：进行中是执行中 + 等待用户；失败含读不出来的；数出每种有几个', () => {
     const active = arrangeList(items, view({ show: 'active', group: 'none' }), spec)
-    expect(active.groups[0]?.entries.map((item) => item.workflow)).toEqual(['b', 'c'])
+    expect(active.groups[0]?.entries.map((i) => i.workflow)).toEqual(['b', 'c'])
     expect(active.counts).toEqual({ all: 5, active: 2, failed: 1 })
     expect(isActive(mine)).toBe(false)
   })

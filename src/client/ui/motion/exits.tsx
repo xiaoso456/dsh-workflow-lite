@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 出现 / 消失的动效：卸掉时留影子放退场（{@link useExit} / {@link ExitSeat}）、
  * 画布上节点和连线被删的影子（{@link useCanvasExits} / {@link useLineExit}）、宽度跟着内容滑（{@link useGlide}，
  * 同一排里被它挤动的邻居跟着滑：{@link useRowSlide}）、
- * 整张画布换视图（{@link useViewGhost}）、折叠区展开收起（{@link Presence}）。只动 `transform` / `opacity`。
+ * 折叠区展开收起（{@link Presence}）。只动 `transform` / `opacity`。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/exits
  */
@@ -17,7 +17,7 @@ import {
   useState,
 } from 'react'
 import { cx } from '../kit/cx.ts'
-import { ghostClone, ghostFade } from '../kit/ghost.ts'
+import { ghostClone } from '../kit/ghost.ts'
 import css from './exits.module.css'
 import { slide, slideFrom, slideOffset } from './flip.ts'
 import { afterPaint, EASE, fadeAway, leaving, REDUCED } from './shared.ts'
@@ -205,8 +205,16 @@ const GLIDE_HOLD_MS = 260
 export function useGlide(
   hold: number = GLIDE_HOLD_MS,
   anchor: 'left' | 'right' = 'left',
+  /** 紧挨在药丸右边、被它挤动的小件：宽度一变，跟着底面同一个时长、同一段等待滑过去，不跳。 */
+  followers?: () => readonly HTMLElement[],
+  /** 药丸自身宽度首次量到或每次变化时回调（由 ResizeObserver 在版面干净时触发）。 */
+  onWidth?: (width: number) => void,
 ): (pill: HTMLElement | null) => void {
   const stop = useRef<(() => void) | null>(null)
+  const follow = useRef(followers)
+  follow.current = followers
+  const onWidthRef = useRef(onWidth)
+  onWidthRef.current = onWidth
   useEffect(() => () => stop.current?.(), [])
   return useCallback(
     (pill: HTMLElement | null) => {
@@ -238,6 +246,7 @@ export function useGlide(
 
       const sizes = new ResizeObserver(() => {
         const next = pill.offsetWidth
+        onWidthRef.current?.(next)
         if (width === null) {
           width = next
           remember()
@@ -259,6 +268,11 @@ export function useGlide(
         for (const el of items()) {
           const before = spots.get(el)
           if (before !== undefined) seen.set(el, before + shift(el))
+        }
+        const followerEls = follow.current?.() ?? []
+        const followerShift = new Map<HTMLElement, number>()
+        for (const el of followerEls) {
+          if (running.has(el)) followerShift.set(el, shift(el))
         }
         const seenWidth = running.has(base)
           ? new DOMMatrixReadOnly(getComputedStyle(base).transform).a * was
@@ -295,6 +309,19 @@ export function useGlide(
               timing,
             ),
           )
+        }
+        // 右边挨着的小件：它们被布局挤动的距离正好是药丸宽度的差，先用同样的时长垫回去。
+        if (Math.abs(seenWidth / next - 1) > 0.002) {
+          for (const el of followerEls) {
+            const offset = followerShift.get(el) ?? 0
+            running.set(
+              el,
+              el.animate(
+                [{ transform: `translateX(${was - next + offset}px)` }, { transform: 'none' }],
+                timing,
+              ),
+            )
+          }
         }
         spots = fresh
         for (const [el, anim] of running) {
@@ -640,22 +667,6 @@ function stretch(cell: HTMLElement, moved: number, timing: RowTiming): () => voi
 function swappedTexts(child: HTMLElement, serial: string): HTMLElement[] {
   const all = [child, ...child.querySelectorAll<HTMLElement>('[data-swap-text]')]
   return all.filter((el) => el.dataset.swapText !== undefined && el.dataset.swapSerial === serial)
-}
-
-/**
- * 画布这一整块要被卸掉时（模板编辑 ↔ 实例视图）：留一个影子在原处淡出，新画布同时淡入，两边交叉过去。
- * 影子放进视图根（`data-workflow-lite-view`），不放在父节点里——实例视图的外壳跟着一起卸掉，放里面就看不到了。
- */
-export function useViewGhost(ref: RefObject<HTMLElement | null>): void {
-  useLayoutEffect(() => {
-    const el = ref.current
-    const root = el?.closest('[data-workflow-lite-view]') ?? null
-    return () => {
-      // 视图还藏着（第一次加载、没人看见）时从模板换成实例：不留影子，否则淡入时模板的残影会叠在实例上。
-      const hidden = root instanceof HTMLElement && root.dataset.booting === 'true'
-      if (el !== null && !hidden) ghostFade(el, root)
-    }
-  }, [ref])
 }
 
 /** 折叠区展开 / 收起的时长（和 exits.module.css 的 `.presence` 过渡一致；也是 transitionend 没来时的兜底）。 */

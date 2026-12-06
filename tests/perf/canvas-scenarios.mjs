@@ -379,11 +379,14 @@ try {
 
   // 展示模式：切过去（按步骤骨架现排）、平移（应不插拔）、换显示类型、切回编辑。
   const SHOW_READY = `document.querySelector('[data-testid="wl-show"][data-ready]') !== null`
+  // 旧画布藏着挂到新画布进场放完才卸，卸的那一长帧也要算进来：等到只剩一块画布再停表。
+  const ONE_CANVAS = `document.querySelectorAll('[data-workflow-lite-view] [class*="canvasSlot"]').length === 1`
   await measure(session, '切到展示模式', async () => {
     const t0 = await session.evaluate('performance.now()')
     await session.evaluate(`document.querySelector('[data-testid="wl-canvas-mode-show"]').click()`)
     await waitFor(session, SHOW_READY, { timeoutMs: 30_000 })
     const done = await session.evaluate('window.__perf.settled()')
+    await waitFor(session, ONE_CANVAS, { timeoutMs: 10_000 })
     const boxes = await session.evaluate(
       `document.querySelectorAll('[data-testid="wl-show-step"]').length`,
     )
@@ -408,6 +411,7 @@ try {
     await session.evaluate(`document.querySelector('[data-testid="wl-canvas-mode-edit"]').click()`)
     await waitFor(session, BIG_SHOWN, { timeoutMs: 30_000 })
     const done = await session.evaluate('window.__perf.settled()')
+    await waitFor(session, ONE_CANVAS, { timeoutMs: 10_000 })
     return { 停稳ms: Math.round(done - t0) }
   })
   await session.evaluate(`document.querySelector('[data-testid="wl-fit"]')?.click()`)

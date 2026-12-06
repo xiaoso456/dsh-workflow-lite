@@ -13,19 +13,19 @@ Node 侧（`lib/index.mjs`）不内联：`dependencies` 里的 `pathe`、`yaml` 
 
 | 包 | 版本 | 许可证 |
 |---|---|---|
-| `@xyflow/react` | 12.12.0 | [MIT](#mit) |
-| `@xyflow/system` | 0.0.83 | [MIT](#mit) |
+| `@xyflow/react` | 13.0.3 | [MIT](#mit) |
+| `@xyflow/system` | 1.0.1 | [MIT](#mit) |
 | `classcat` | 5.0.5 | [MIT](#mit) |
-| `d3-color` | 3.1.0 | [ISC](#isc) |
-| `d3-dispatch` | 3.0.1 | [ISC](#isc) |
-| `d3-drag` | 3.0.0 | [ISC](#isc) |
-| `d3-ease` | 3.0.1 | [BSD-3-Clause](#bsd-3-clause) |
-| `d3-interpolate` | 3.0.1 | [ISC](#isc) |
-| `d3-selection` | 3.0.0 | [ISC](#isc) |
-| `d3-timer` | 3.0.1 | [ISC](#isc) |
-| `d3-transition` | 3.0.1 | [ISC](#isc) |
-| `d3-zoom` | 3.0.0 | [ISC](#isc) |
-| `elkjs` | 0.9.3 | [EPL-2.0](#epl-20) |
+| `d3-color` | 3.1.1 | [ISC](#isc) |
+| `d3-dispatch` | 3.0.2 | [ISC](#isc) |
+| `d3-drag` | 3.0.1 | [ISC](#isc) |
+| `d3-ease` | 3.0.2 | [BSD-3-Clause](#bsd-3-clause) |
+| `d3-interpolate` | 3.0.2 | [ISC](#isc) |
+| `d3-selection` | 3.0.1 | [ISC](#isc) |
+| `d3-timer` | 3.0.2 | [ISC](#isc) |
+| `d3-transition` | 3.0.2 | [ISC](#isc) |
+| `d3-zoom` | 3.0.1 | [ISC](#isc) |
+| `elkjs` | 0.12.2 | [EPL-2.0 OR GPL-3.0-or-later](#epl-20-or-gpl-30-or-later) |
 | `entities` | 8.1.0 | [BSD-2-Clause](#bsd-2-clause) |
 | `get-east-asian-width` | 1.7.0 | [MIT](#mit) |
 | `linkify-it` | 6.1.0 | [MIT](#mit) |
@@ -34,16 +34,16 @@ Node 侧（`lib/index.mjs`）不内联：`dependencies` 里的 `pathe`、`yaml` 
 | `mdurl` | 2.1.0 | [MIT](#mit) |
 | `pathe` | 2.0.3 | [MIT](#mit) |
 | `punycode.js` | 2.3.1 | [MIT](#mit) |
+| `react-compiler-runtime` | 1.0.0 | [MIT](#mit) |
 | `uc.micro` | 3.0.0 | [MIT](#mit) |
-| `use-sync-external-store` | 1.2.0 | [MIT](#mit) |
-| `zustand` | 4.4.0 | [MIT](#mit) |
+| `zustand` | 5.1.0 | [MIT](#mit) |
 
 ## 随依赖的预打包产物一起进来的
 
-`elkjs/lib/elk.bundled.js` 里的第 4 号 browserify 模块，横幅写着 `Copyright 2020 Google LLC`。
+`elkjs/lib/elk.bundled.js` 里的第 4 号 browserify 模块（`web-worker` 1.4.1 的浏览器端入口 `typeof Worker < "u" ? Worker : void 0`）。
 `elkjs` 自己的 `dependencies` 是空的——它把这支代码直接 vendored 进去了，所以消费者的
 `node_modules` 里既没有 `web-worker` 这个包，也没有它的 LICENSE 文件。
-源码取自 <https://www.npmjs.com/package/web-worker>；版本随 `elkjs` 走，上游没标。
+源码取自 <https://www.npmjs.com/package/web-worker>；版本见 `elkjs` 的 `devDependencies`。
 
 | 包 | 版本 | 许可证 |
 |---|---|---|
@@ -69,7 +69,7 @@ EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## MIT
 
-`@xyflow/react` 12.12.0、`@xyflow/system` 0.0.83、`classcat` 5.0.5、`get-east-asian-width` 1.7.0、`linkify-it` 6.1.0、`markdown-it` 15.0.2、`markdown-it-cjk-friendly` 3.0.0、`mdurl` 2.1.0、`pathe` 2.0.3、`punycode.js` 2.3.1、`uc.micro` 3.0.0、`use-sync-external-store` 1.2.0、`zustand` 4.4.0
+`@xyflow/react` 13.0.3、`@xyflow/system` 1.0.1、`classcat` 5.0.5、`get-east-asian-width` 1.7.0、`linkify-it` 6.1.0、`markdown-it` 15.0.2、`markdown-it-cjk-friendly` 3.0.0、`mdurl` 2.1.0、`pathe` 2.0.3、`punycode.js` 2.3.1、`react-compiler-runtime` 1.0.0、`uc.micro` 3.0.0、`zustand` 5.1.0
 
 ```
 MIT License
@@ -341,27 +341,9 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
 ```
-MIT License
-
-Copyright (c) Facebook, Inc. and its affiliates.
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Copyright (c) Meta Platforms, Inc. and affiliates.
+This source code is licensed under the MIT license found in the
+LICENSE file in the root directory of this source tree.
 ```
 
 ```
@@ -390,26 +372,10 @@ SOFTWARE.
 
 ## ISC
 
-`d3-color` 3.1.0、`d3-dispatch` 3.0.1、`d3-drag` 3.0.0、`d3-interpolate` 3.0.1、`d3-selection` 3.0.0、`d3-timer` 3.0.1、`d3-transition` 3.0.1、`d3-zoom` 3.0.0
+`d3-color` 3.1.1、`d3-dispatch` 3.0.2、`d3-drag` 3.0.1、`d3-interpolate` 3.0.2、`d3-selection` 3.0.1、`d3-timer` 3.0.2、`d3-transition` 3.0.2、`d3-zoom` 3.0.1
 
 ```
-Copyright 2010-2022 Mike Bostock
-
-Permission to use, copy, modify, and/or distribute this software for any purpose
-with or without fee is hereby granted, provided that the above copyright notice
-and this permission notice appear in all copies.
-
-THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
-REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
-FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
-INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
-OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
-TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
-THIS SOFTWARE.
-```
-
-```
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 
 Permission to use, copy, modify, and/or distribute this software for any purpose
 with or without fee is hereby granted, provided that the above copyright notice
@@ -426,10 +392,10 @@ THIS SOFTWARE.
 
 ## BSD-3-Clause
 
-`d3-ease` 3.0.1
+`d3-ease` 3.0.2
 
 ```
-Copyright 2010-2021 Mike Bostock
+Copyright 2010-2026 Mike Bostock
 Copyright 2001 Robert Penner
 All rights reserved.
 
@@ -667,19 +633,19 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
    limitations under the License.
 ```
 
-## EPL-2.0
+## EPL-2.0 OR GPL-3.0-or-later
 
-本插件发布的 `lib/client.js` 以目标代码形式内联了 `elkjs/lib/elk.bundled.js`，而那个文件里含一份经 GWT 从 Java 编译来的 [Eclipse Layout Kernel (ELK)](https://www.eclipse.org/elk/)（产物字符串里能直接看到 `org.eclipse.elk`），同样按 EPL-2.0 发布。
+本插件发布的 `lib/client.js` 以目标代码形式内联了 `elkjs/lib/elk.bundled.js`，而那个文件里含一份经 GWT 从 Java 编译来的 [Eclipse Layout Kernel (ELK)](https://www.eclipse.org/elk/)（产物字符串里能直接看到 `org.eclipse.elk`），上游以 `EPL-2.0 OR GPL-3.0-or-later` 双许可发布（本插件按 EPL-2.0 选用其一分发）。
 
 **这两者的源码一行都没有改动过**，因此不产生 EPL-2.0 §3.2 那条"发布修改后源码"的义务。
 按 §3.1(a)，这里说明源码从哪里取：
 
-- elkjs 0.9.3 —— <https://github.com/kieler/elkjs>（tag `v0.9.3`）
+- elkjs 0.12.2 —— <https://github.com/kieler/elkjs>（tag `v0.12.2`）
 - Eclipse ELK —— <https://github.com/eclipse/elk>（elkjs 各版本对应的 ELK 版本见其仓库说明）
 
-下为 Eclipse Public License 2.0 正文。
+下为 Eclipse Public License 2.0 正文（含 Exhibit A 次要许可声明）。
 
-`elkjs` 0.9.3
+`elkjs` 0.12.2
 
 ```
 # Eclipse Public License - v 2.0
@@ -934,8 +900,7 @@ No third-party beneficiary rights are created under this Agreement.
 
 “This Source Code may also be made available under the following
 Secondary Licenses when the conditions for such availability set forth
-in the Eclipse Public License, v. 2.0 are satisfied: {name license(s),
-version(s), and exceptions or additional permissions here}.”
+in the Eclipse Public License, v. 2.0 are satisfied: GNU General Public License v3.0 or later”
 
 > Simply including a copy of this Agreement, including this Exhibit A is
 > not sufficient to license the Source Code under Secondary Licenses.

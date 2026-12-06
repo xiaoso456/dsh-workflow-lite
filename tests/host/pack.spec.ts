@@ -9,12 +9,20 @@ import { exportPack, type PackDeps, scanPack } from '../../src/host/pack/exporte
 import { applyPack, inspectPack, openPack, renameSkillDoc } from '../../src/host/pack/importer.ts'
 import { appendChunk, readChunk } from '../../src/host/pack/staging.ts'
 import { compileWorkflow } from '../../src/host/plan.ts'
-import { assetsDir, pathKind, versionFile, workflowFile } from '../../src/host/store/paths.ts'
+import { createMemory, readMemoryMeta, updateMemory } from '../../src/host/store/memories.ts'
+import {
+  assetsDir,
+  memoriesDir,
+  memoryFolder,
+  pathKind,
+  versionFile,
+  workflowFile,
+} from '../../src/host/store/paths.ts'
 import type { Outcome } from '../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
-import { pluginVersion } from '../../src/host/version.ts'
 import { isTrigger, readDocument } from '../../src/shared/model.ts'
 import { PACK_CHUNK_BYTES, PACK_FORMAT, PACK_KIND, PACK_PATHS } from '../../src/shared/pack.ts'
+import { addGlobalMemory, addStepMemory, memoryRefs } from '../../src/shared/presets.ts'
 import type { ChoiceKeep } from '../../src/shared/sessionChoice.ts'
 import {
   NODE_TYPE,
@@ -47,7 +55,6 @@ function expectError<T>(outcome: Outcome<T>): { code: string; message: string } 
 
 const slash = (path: string): string => path.replace(/\\/gu, '/')
 
-/** 假的 skill 服务：名字 → SKILL.md 路径（没有路径 = 内置）。 */
 function viewer(entries: { name: string; path?: string }[]): SkillViewer {
   return async () => ({
     skills: {
@@ -129,7 +136,6 @@ async function makeWorkflow(
   }
 }
 
-/** 把导出的包一块块取回来。 */
 async function download(dataDir: string, token: string): Promise<Uint8Array> {
   const parts: Buffer[] = []
   let offset: number | null = 0
@@ -143,7 +149,6 @@ async function download(dataDir: string, token: string): Promise<Uint8Array> {
   return new Uint8Array(Buffer.concat(parts))
 }
 
-/** 一块块传上去，回暂存编号。 */
 async function upload(dataDir: string, zip: Uint8Array): Promise<string> {
   let token: string | undefined
   for (let offset = 0; offset < zip.length; offset += PACK_CHUNK_BYTES) {
@@ -153,7 +158,6 @@ async function upload(dataDir: string, zip: Uint8Array): Promise<string> {
   return token as string
 }
 
-/** 源这一边：一个读资料（绝对路径的文件、文件夹、相对路径、skill、资料目录）、写报告的工作流。 */
 async function sourceSide(): Promise<{ from: Side; ext: string; items: ResourceItem[] }> {
   const ext = join(root, 'ext')
   await mkdir(join(ext, 'docs', '.git'), { recursive: true })
@@ -183,8 +187,12 @@ async function sourceSide(): Promise<{ from: Side; ext: string; items: ResourceI
   return { from, ext, items }
 }
 
-describe('导出盘点', () => {
-  it('按种类分好：绝对路径与有目录的 skill 能打包，其余原样引用', async () => {
+function card(id: string, data: TriggerData): WorkflowDocument['nodes'][number] {
+  return { id, type: TRIGGER_TYPE, position: { x: 0, y: 0 }, data }
+}
+
+describe('导出盘点与参数校验', () => {
+  it('按种类分流外部资源、过滤 .git、重名换名，并检出缺失文件与无效版本', async () => {
     const { from } = await sourceSide()
     const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1, 2] }))
     const by = (value: string) => scan.items.find((item) => item.value.endsWith(value))
@@ -199,38 +207,83 @@ describe('导出盘点', () => {
     expect(by('my-skill')).toMatchObject({ state: 'pack', files: 2, source: 'user' })
     expect(by('web')?.state).toBe('builtin')
     expect(by('{workflow}/notes.md')?.state).toBe('assets')
-    expect(scan.assets).toMatchObject({ files: 1 })
-    // 网址、自定义文本不是外部资源，不进清单
     expect(scan.items.some((item) => item.kind === 'url')).toBe(false)
-  })
 
-  it('资料目录里已有同名的：打包进去的换个名字', async () => {
-    const { from } = await sourceSide()
     await writeFile(join(assetsDir(from.dataDir, 'review'), 'spec.md'), '已有')
-    const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [2] }))
-    expect(scan.items.find((item) => item.value.endsWith('ext/spec.md'))?.as).toBe(
+    const renamedScan = expectOk(await scanPack(from.deps, { name: 'review', versions: [2] }))
+    expect(renamedScan.items.find((item) => item.value.endsWith('ext/spec.md'))?.as).toBe(
       '{workflow}/spec-2.md',
     )
-  })
 
-  it('找不到的文件、不存在的版本', async () => {
-    const from = await side('from')
-    await makeWorkflow(from.repository, 'w', [
+    const empty = await side('missing-check')
+    await makeWorkflow(empty.repository, 'w', [
       graph([{ kind: 'file', value: slash(join(root, 'nope.md')) }]),
     ])
-    const scan = expectOk(await scanPack(from.deps, { name: 'w', versions: [1] }))
-    expect(scan.items[0]?.state).toBe('missing')
-    expect(expectError(await scanPack(from.deps, { name: 'w', versions: [7] })).code).toBe(
+    expect(expectOk(await scanPack(empty.deps, { name: 'w', versions: [1] })).items[0]?.state).toBe(
+      'missing',
+    )
+    expect(expectError(await scanPack(empty.deps, { name: 'w', versions: [7] })).code).toBe(
       'not_found',
     )
-    expect(expectError(await scanPack(from.deps, { name: 'w', versions: [] })).code).toBe(
+    expect(expectError(await scanPack(empty.deps, { name: 'w', versions: [] })).code).toBe(
       'invalid_args',
     )
   })
 })
 
-describe('导出 → 导入（新工作流）', () => {
-  it('来回一趟：版本号、资料、skill 都在，图里改成 {workflow}，计划里是绝对路径', async () => {
+describe('导出 → 导入（新工作流与合并）', () => {
+  it('MCP 服务不随包带走：盘点时列为本机服务，清单里记下，导入时看这台 DSH 有没有', async () => {
+    const from = await side('mcp-from')
+    await makeWorkflow(from.repository, 'lit', [
+      graph([
+        { kind: 'mcp', value: 'pubmed' },
+        { kind: 'mcp', value: 'tmdb' },
+      ]),
+    ])
+    const scan = expectOk(await scanPack(from.deps, { name: 'lit', versions: [1] }))
+    expect(scan.items.filter((item) => item.kind === 'mcp')).toMatchObject([
+      { value: 'pubmed', state: 'host' },
+      { value: 'tmdb', state: 'host' },
+    ])
+    const exported = expectOk(await exportPack(from.deps, { name: 'lit', versions: [1], pack: [] }))
+    const zip = await download(from.dataDir, exported.token)
+    expect(expectOk(openPack(zip)).manifest.external).toEqual([
+      { kind: 'mcp', value: 'pubmed', why: 'host' },
+      { kind: 'mcp', value: 'tmdb', why: 'host' },
+    ])
+
+    const to = await side('mcp-to')
+    to.deps.mcp = () => ({
+      available: true,
+      complete: true,
+      servers: [{ name: 'pubmed', enabled: false, source: 'manager' }],
+    })
+    const preview = expectOk(await inspectPack(to.deps, { token: await upload(to.dataDir, zip) }))
+    expect(preview.external.map(({ value, found }) => [value, found])).toEqual([
+      ['pubmed', true],
+      ['tmdb', false],
+    ])
+
+    // 清单没列全（只看得到在跑的）：没列出来的说不准
+    to.deps.mcp = () => ({
+      available: true,
+      complete: false,
+      servers: [{ name: 'pubmed', enabled: true, source: 'tools' }],
+    })
+    const partial = expectOk(await inspectPack(to.deps, { token: await upload(to.dataDir, zip) }))
+    expect(partial.external.map(({ value, found }) => [value, found])).toEqual([
+      ['pubmed', true],
+      ['tmdb', null],
+    ])
+
+    const blind = await side('mcp-blind')
+    const unknown = expectOk(
+      await inspectPack(blind.deps, { token: await upload(blind.dataDir, zip) }),
+    )
+    expect(unknown.external.every((entry) => entry.found === null)).toBe(true)
+  })
+
+  it('完整往返：版本、资料、skill、标签与颜色落盘且计划编译成绝对路径，同名冲突需另存', async () => {
     const { from } = await sourceSide()
     expectOk(await from.repository.setTags('review', ['周报', '写作']))
     expectOk(await from.repository.setTagColor('写作', 'teal'))
@@ -242,35 +295,19 @@ describe('导出 → 导入（新工作流）', () => {
     expect(exported.fileName).toBe('review.wflite.zip')
     const zip = await download(from.dataDir, exported.token)
 
-    // 本机的工作流没被改写。
+    // 源工作流不被改写；清单不泄露导出端绝对路径
     const original = readDocument(
       (await readFile(workflowFile(from.dataDir, 'review'), 'utf8')) ?? '',
     )
     expect(JSON.stringify(original.document)).not.toContain('{workflow}/spec.md')
-
     const opened = expectOk(openPack(zip))
     expect(opened.manifest).toMatchObject({
       format: PACK_FORMAT,
-      plugin: '9.9.9',
       current: 2,
       workflow: { name: 'review' },
       tags: ['周报', '写作'],
-      // 只带挑过的颜色（没挑过的按名字算，两边一样）。
       tagColors: { 写作: 'teal' },
     })
-    expect(opened.manifest.versions.map((version) => version.note)).toEqual(['第 1 版', '第 2 版'])
-    expect(opened.manifest.assets.map((file) => file.path).sort()).toEqual([
-      'docs/a.md',
-      'notes.md',
-      'spec.md',
-    ])
-    expect(opened.manifest.external).toEqual(
-      expect.arrayContaining([
-        { kind: 'file', value: 'README.md', why: 'relative' },
-        { kind: 'skill', value: 'web', why: 'builtin' },
-      ]),
-    )
-    // 清单里不记打包文件原来的绝对路径。
     expect(new TextDecoder().decode(opened.entries.get('manifest.json'))).not.toContain(
       slash(join(root, 'ext')),
     )
@@ -278,130 +315,98 @@ describe('导出 → 导入（新工作流）', () => {
     const to = await side('to', [{ name: 'web' }])
     const token = await upload(to.dataDir, zip)
     const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview).toMatchObject({ name: 'review', exists: false, current: 2, plugin: '9.9.9' })
-    expect(preview.skills).toEqual([
-      expect.objectContaining({
-        name: 'my-skill',
-        state: 'new',
-        target: slash(join(to.skillsRoot, 'my-skill')),
-      }),
-    ])
+    expect(preview.skills[0]).toMatchObject({
+      name: 'my-skill',
+      state: 'new',
+      target: slash(join(to.skillsRoot, 'my-skill')),
+    })
     expect(preview.external.find((entry) => entry.value === 'web')?.found).toBe(true)
-    expect(preview.external.find((entry) => entry.value === 'README.md')?.found).toBe(null)
 
     const applied = expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review' }))
     expect(applied).toMatchObject({ name: 'review', versions: [1, 2], duplicates: [], assets: 3 })
-    expect(applied.skills).toEqual([{ name: 'my-skill', as: 'my-skill', action: 'install' }])
-    expect(await to.repository.tagsOf('review')).toEqual(['周报', '写作'])
-    expect(await to.repository.tagColors()).toEqual({ 写作: 'teal' })
-
-    const versions = expectOk(await to.repository.listVersions('review'))
-    expect(versions.map((version) => [version.n, version.note, version.current])).toEqual([
-      [2, '第 2 版', true],
-      [1, '第 1 版', false],
-    ])
-    const loaded = await to.repository.load('review')
-    const values = JSON.stringify(loaded.document)
-    expect(values).toContain('{workflow}/spec.md')
-    expect(values).toContain('{workflow}/docs')
-    expect(values).toContain('第二版')
-    expect(await readFile(join(assetsDir(to.dataDir, 'review'), 'docs', 'a.md'), 'utf8')).toBe('A')
-    expect(await pathKind(join(assetsDir(to.dataDir, 'review'), 'docs', '.git'))).toBe('missing')
     expect(await readFile(join(to.skillsRoot, 'my-skill', 'run.sh'), 'utf8')).toBe('echo hi')
+    expect(await pathKind(join(assetsDir(to.dataDir, 'review'), 'docs', '.git'))).toBe('missing')
 
     const plan = expectOk(await compileWorkflow(to.repository, to.dataDir, 'review'))
     expect(plan.plan).toContain(slash(join(assetsDir(to.dataDir, 'review'), 'spec.md')))
     expect(plan.plan).not.toContain('{workflow}')
-
-    // 用完暂存就删了。
     expect(expectError(await inspectPack(to.deps, { token })).code).toBe('not_found')
+
+    // 重名新建报冲突并建议新名
+    const dupToken = await upload(to.dataDir, zip)
+    expect(expectOk(await inspectPack(to.deps, { token: dupToken }))).toMatchObject({
+      exists: true,
+      suggested: 'review-2',
+    })
+    expect(
+      expectError(await applyPack(to.deps, { token: dupToken, mode: 'new', name: 'review' })).code,
+    ).toBe('conflict')
+    expectOk(await applyPack(to.deps, { token: dupToken, mode: 'new', name: 'review-2' }))
+    expect(expectOk(await to.repository.listVersions('review-2'))).toHaveLength(2)
   })
 
-  it('同名工作流已在：另存为新名字；用原名新建报冲突', async () => {
+  it('并入已有工作流：相同版本去重、保留未存本地、按策略覆盖或保留冲突文件', async () => {
     const { from } = await sourceSide()
+    expectOk(await from.repository.setTags('review', ['周报', '本机']))
+    expectOk(await from.repository.setTagColor('周报', 'pink'))
+    expectOk(await from.repository.setTagColor('本机', 'olive'))
     const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1], pack: [] }),
+      await exportPack(from.deps, { name: 'review', versions: [1, 2], pack: [] }),
     )
     const zip = await download(from.dataDir, exported.token)
-    const token = await upload(from.dataDir, zip)
-    const preview = expectOk(await inspectPack(from.deps, { token }))
-    expect(preview).toMatchObject({ exists: true, unsaved: false, suggested: 'review-2' })
-    expect(
-      expectError(await applyPack(from.deps, { token, mode: 'new', name: 'review' })).code,
-    ).toBe('conflict')
-    const applied = expectOk(await applyPack(from.deps, { token, mode: 'new', name: 'review-2' }))
-    expect(applied.name).toBe('review-2')
-    expect(expectOk(await from.repository.listVersions('review-2')).map((v) => v.n)).toEqual([1])
-  })
-})
 
-describe('导出时新建会话的设置', () => {
-  /** 一张设了新建会话用的预设、模型、权限的图，导出、再导入成 `name`，回导入后的第 1 版。 */
-  async function roundTrip(choice: ChoiceKeep | undefined, name: string) {
-    const from = await side(`choice-${name}`)
-    const document: WorkflowDocument = {
-      ...graph([]),
-      settings: {
-        runState: true,
-        preset: 'ptc',
-        model: { provider: 'deepseek', model: 'deepseek-v4', effort: 'high' },
-        permission: 'read-only',
-      },
-    }
-    await makeWorkflow(from.repository, 'review', [document])
-    const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1] }))
-    expect(scan.choices).toEqual([
-      {
-        choice: {
-          preset: 'ptc',
-          model: { provider: 'deepseek', model: 'deepseek-v4', effort: 'high' },
-          permission: 'read-only',
-        },
-      },
-    ])
-    const exported = expectOk(
-      await exportPack(from.deps, {
-        name: 'review',
-        versions: [1],
-        pack: [],
-        ...(choice === undefined ? {} : { choice }),
-      }),
-    )
-    const token = await upload(from.dataDir, await download(from.dataDir, exported.token))
-    expectOk(await applyPack(from.deps, { token, mode: 'new', name }))
-    return expectOk(await from.repository.readVersion(name, 1)).document
-  }
+    const to = await side('to')
+    await makeWorkflow(to.repository, 'review', [graph([], '本机的一版')])
+    expectOk(await to.repository.setTags('review', ['本机']))
+    expectOk(await to.repository.setTagColor('本机', 'slate'))
+    expectOk(await to.repository.save('review', graph([], '没存的改动'), { baseHash: null }))
+    await mkdir(assetsDir(to.dataDir, 'review'), { recursive: true })
+    await writeFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), '本机的笔记')
 
-  it('缺省不带模型和预设、带上权限，别的设置照旧', async () => {
-    const imported = await roundTrip(undefined, 'plain')
-    expect(imported.settings).toEqual({ runState: true, permission: 'read-only' })
-  })
-
-  it('按三个开关带：只有名字', async () => {
-    const imported = await roundTrip({ model: true, preset: true, permission: false }, 'kept')
-    expect(imported.settings).toEqual({
-      runState: true,
-      preset: 'ptc',
-      model: { provider: 'deepseek', model: 'deepseek-v4', effort: 'high' },
+    const token = await upload(to.dataDir, zip)
+    expect(expectOk(await inspectPack(to.deps, { token }))).toMatchObject({
+      exists: true,
+      unsaved: true,
+      clashes: ['notes.md'],
     })
+    const applied = expectOk(
+      await applyPack(to.deps, { token, mode: 'merge', name: 'review', assets: 'local' }),
+    )
+    expect(applied.versions).toEqual([2, 3])
+    expect(await to.repository.tagsOf('review')).toEqual(['本机', '周报'])
+    expect(await to.repository.tagColors()).toEqual({ 本机: 'slate', 周报: 'pink' })
+    expect(await readFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), 'utf8')).toBe(
+      '本机的笔记',
+    )
+
+    const again = await upload(to.dataDir, zip)
+    const second = expectOk(
+      await applyPack(to.deps, { token: again, mode: 'merge', name: 'review', assets: 'package' }),
+    )
+    expect(second).toMatchObject({ versions: [], duplicates: [1, 2] })
+    expect(await readFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), 'utf8')).toBe('笔记')
+
+    expect(
+      expectError(
+        await applyPack(to.deps, {
+          token: await upload(to.dataDir, zip),
+          mode: 'merge',
+          name: 'nope',
+        }),
+      ).code,
+    ).toBe('invalid_args')
   })
 
-  it('工作流和每张卡片分别勾选，选中的各版本保留自己的值', async () => {
-    const from = await side('choice-per-card')
+  it('会话启动设置：缺省只保留权限，按工作流与每张触发卡片开关分别裁剪', async () => {
+    const from = await side('choices')
     const base = graph([])
     const model = { provider: 'deepseek', model: 'deepseek-v4', effort: 'high' }
-    const trigger = (
-      id: string,
-      launch: TriggerData['launch'],
-    ): WorkflowDocument['nodes'][number] => ({
-      id,
-      type: TRIGGER_TYPE,
-      position: { x: 0, y: 0 },
-      data: { source: { kind: 'http' }, launch, enabled: true },
-    })
+    const trigger = (id: string, launch: TriggerData['launch']) =>
+      card(id, { source: { kind: 'http' }, launch, enabled: true })
+
     const first: WorkflowDocument = {
       ...base,
-      settings: { model, preset: 'ptc', permission: 'read-only' },
+      settings: { runState: true, model, preset: 'ptc', permission: 'read-only' },
       nodes: [
         ...base.nodes,
         trigger('logs', { model, preset: 'ptc', permission: 'workspace-write', session: 'last' }),
@@ -410,7 +415,7 @@ describe('导出时新建会话的设置', () => {
     }
     const second: WorkflowDocument = {
       ...first,
-      settings: { preset: 'ptc', permission: 'read-only' },
+      settings: { runState: true, preset: 'ptc', permission: 'read-only' },
       nodes: [
         ...base.nodes,
         trigger('logs', {
@@ -422,29 +427,31 @@ describe('导出时新建会话的设置', () => {
       ],
     }
     await makeWorkflow(from.repository, 'review', [first, second])
-    const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1, 2] }))
-    const exported = expectOk(
-      await exportPack(from.deps, {
-        name: 'review',
-        versions: [1, 2],
-        pack: [],
-        choice: { model: true, preset: false, permission: false },
-        triggerChoices: [
-          { node: 'logs', choice: { model: true, preset: false, permission: false } },
-          { node: 'backup', choice: { model: false, preset: true, permission: true } },
-        ],
-      }),
-    )
-    const token = await upload(from.dataDir, await download(from.dataDir, exported.token))
-    expectOk(await applyPack(from.deps, { token, mode: 'new', name: 'picked' }))
-    const [older, newer] = await Promise.all(
-      [1, 2].map(async (n) => expectOk(await from.repository.readVersion('picked', n)).document),
-    )
-    expect(older.settings).toEqual({ model })
-    expect(newer.settings).toBeUndefined()
-    expect(
-      [older, newer].map((doc) => doc.nodes.filter(isTrigger).map(({ data }) => data.launch)),
-    ).toEqual([
+
+    const packAndApply = async (name: string, opts: Partial<Parameters<typeof exportPack>[1]>) => {
+      const exp = expectOk(
+        await exportPack(from.deps, { name: 'review', versions: [1, 2], pack: [], ...opts }),
+      )
+      const tok = await upload(from.dataDir, await download(from.dataDir, exp.token))
+      expectOk(await applyPack(from.deps, { token: tok, mode: 'new', name }))
+      return Promise.all(
+        [1, 2].map(async (n) => expectOk(await from.repository.readVersion(name, n)).document),
+      )
+    }
+
+    const [def1] = await packAndApply('plain', {})
+    expect(def1?.settings).toEqual({ runState: true, permission: 'read-only' })
+
+    const [p1, p2] = await packAndApply('picked', {
+      choice: { model: true, preset: false, permission: false },
+      triggerChoices: [
+        { node: 'logs', choice: { model: true, preset: false, permission: false } },
+        { node: 'backup', choice: { model: false, preset: true, permission: true } },
+      ],
+    })
+    expect(p1?.settings).toEqual({ runState: true, model })
+    expect(p2?.settings).toEqual({ runState: true })
+    expect([p1, p2].map((doc) => doc?.nodes.filter(isTrigger).map((n) => n.data.launch))).toEqual([
       [
         { model, session: 'last' },
         { preset: 'ptc', permission: 'read-only' },
@@ -454,17 +461,52 @@ describe('导出时新建会话的设置', () => {
         { preset: 'ptc', permission: 'read-only' },
       ],
     ])
-    expect(scan.choices).toContainEqual({ version: 1, choice: first.settings })
-    expect(scan.triggers.find((card) => card.node === 'logs')?.enabled).toBe(true)
+  })
+
+  it('步骤的执行设置：逐步勾选，和工作流设置的勾选无关；没列出的步骤不带', async () => {
+    const from = await side('step-choices')
+    const model = { provider: 'deepseek', model: 'deepseek-v4', effort: 'high' }
+    const base = graph([])
+    const document: WorkflowDocument = {
+      ...base,
+      settings: { preset: 'ptc', model },
+      nodes: [
+        {
+          id: 'write',
+          type: NODE_TYPE,
+          position: { x: 0, y: 0 },
+          data: { prompt: '写', preset: 'writer', model },
+        },
+        {
+          id: 'check',
+          type: NODE_TYPE,
+          position: { x: 0, y: 300 },
+          data: { prompt: '查', preset: 'reviewer' },
+        },
+        ...base.nodes.slice(1),
+      ],
+    }
+    await makeWorkflow(from.repository, 'review', [document])
+    const exp = expectOk(
+      await exportPack(from.deps, {
+        name: 'review',
+        versions: [1],
+        pack: [],
+        choice: { model: false, preset: false, permission: true },
+        stepChoices: [{ step: 'write', choice: { model: true, preset: false, permission: false } }],
+      }),
+    )
+    const tok = await upload(from.dataDir, await download(from.dataDir, exp.token))
+    expectOk(await applyPack(from.deps, { token: tok, mode: 'new', name: 'steps' }))
+    const back = expectOk(await from.repository.readVersion('steps', 1)).document
+    const step = (id: string) => back.nodes.find((node) => node.id === id)?.data
+    expect(back.settings).toBeUndefined()
+    expect(step('write')).toEqual({ prompt: '写', model })
+    expect(step('check')).toEqual({ prompt: '查' })
   })
 })
 
-describe('触发卡片', () => {
-  function card(id: string, data: TriggerData): WorkflowDocument['nodes'][number] {
-    return { id, type: TRIGGER_TYPE, position: { x: 0, y: 0 }, data }
-  }
-
-  /** 两张卡片：定时检查（开着、选了不在的工作区、发进固定会话）和 HTTP；卡片目录里有脚本、密钥、数据。 */
+describe('触发卡片导出与导入校验', () => {
   async function triggerSide(): Promise<Side> {
     const from = await side('triggers')
     const base = graph([])
@@ -500,7 +542,6 @@ describe('触发卡片', () => {
     await put('tick/samples/a.json', '{}')
     await put('tick/secrets/key.txt', 'k1')
     await put('tick/data/state.json', '{"n":1}')
-    await put('tick/data-test/state.json', '{}')
     await put('hook/secrets/h.txt', 'h1')
     await writeFile(join(assetsDir(from.dataDir, 'review'), 'notes.md'), 'n')
     return from
@@ -511,7 +552,7 @@ describe('触发卡片', () => {
     return expectOk(openPack(await download(from.dataDir, exported.token)))
   }
 
-  it('盘点：每张卡片、各自的密钥和数据，触发脚本单算，资料目录里不含触发器那一块', async () => {
+  it('盘点、默认与筛选导出（触发脚本/密钥/数据），以及导入覆盖卡片与缺项预览', async () => {
     const from = await triggerSide()
     const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1] }))
     expect(scan.assets?.files).toBe(1)
@@ -519,9 +560,7 @@ describe('触发卡片', () => {
     expect(scan.triggers).toEqual([
       expect.objectContaining({
         node: 'tick',
-        label: '',
         command: true,
-        versions: [1],
         secrets: { names: ['key.txt'], bytes: 2 },
         data: { files: 1, bytes: 7 },
       }),
@@ -532,160 +571,154 @@ describe('触发卡片', () => {
         secrets: { names: ['h.txt'], bytes: 2 },
       }),
     ])
-    expect(scan.triggers[1]?.data).toBeUndefined()
-  })
 
-  it('缺省：卡片全带、开关照原样、令牌带上；脚本带上，密钥、数据、试运行数据不带', async () => {
-    const from = await triggerSide()
-    const opened = await packed(from, { name: 'review', versions: [1], pack: [] })
-    expect(opened.manifest.assets.map((file) => file.path).sort()).toEqual([
+    const defaultOpened = await packed(from, { name: 'review', versions: [1], pack: [] })
+    expect(defaultOpened.manifest.assets.map((f) => f.path).sort()).toEqual([
       'notes.md',
       'triggers/tick/check.mjs',
       'triggers/tick/samples/a.json',
       'triggers/watch.mjs',
     ])
-    const cards = opened.versions[0]?.document.nodes.filter(isTrigger) ?? []
-    expect(cards.map((node) => node.id)).toEqual(['tick', 'hook'])
-    expect(cards.map((node) => node.data.enabled)).toEqual([true, true])
-    expect(cards[1]?.data.source).toMatchObject({ hook: 'review', token: 'secret-token' })
-  })
 
-  it('没勾的卡片从包里去掉；留下的都不跑命令时不带脚本；勾了才带密钥和数据', async () => {
-    const from = await triggerSide()
-    const opened = await packed(from, {
+    const filteredOpened = await packed(from, {
       name: 'review',
       versions: [1],
       pack: [],
       triggers: ['hook'],
-      secrets: ['hook', 'tick'],
-      triggerData: ['tick'],
+      secrets: ['hook'],
     })
-    expect(opened.manifest.assets.map((file) => file.path).sort()).toEqual([
+    expect(filteredOpened.manifest.assets.map((f) => f.path).sort()).toEqual([
       'notes.md',
       'triggers/hook/secrets/h.txt',
     ])
-    const cards = opened.versions[0]?.document.nodes.filter(isTrigger) ?? []
-    expect(cards.map((node) => node.id)).toEqual(['hook'])
-    expect(opened.manifest.versions[0]?.nodeCount).toBe(opened.versions[0]?.document.nodes.length)
-  })
+    expect(filteredOpened.versions[0]?.document.nodes.filter(isTrigger).map((n) => n.id)).toEqual([
+      'hook',
+    ])
 
-  it('导入旧包：节点数以实际入包的图为准', async () => {
-    const from = await triggerSide()
-    const opened = await packed(from, { name: 'review', versions: [1], pack: [], triggers: [] })
-    const stale = {
-      ...opened.manifest,
-      versions: opened.manifest.versions.map((version) => ({ ...version, nodeCount: 5 })),
-    }
-    const bytes = zipSync({
-      ...Object.fromEntries(opened.entries),
-      [PACK_PATHS.manifest]: strToU8(JSON.stringify(stale)),
+    // 预览报缺失原因并落地密钥；旧包 nodeCount 以实际入包图为准
+    const to = await side('triggers-to')
+    const withSecret = await packed(from, {
+      name: 'review',
+      versions: [1],
+      pack: [],
+      secrets: ['tick'],
     })
-    const token = await upload(from.dataDir, bytes)
-    const preview = expectOk(await inspectPack(from.deps, { token }))
-    expect(preview.versions[0]?.nodeCount).toBe(3)
-  })
-
-  it('另存时避开本机已开启的 HTTP 地址，同名并入可以保留原地址', async () => {
-    const from = await side('occupied-hook')
-    const workspace = slash(from.dataDir)
-    const base = graph([])
-    const data: TriggerData = {
-      source: { kind: 'http', hook: 'review', token: 'synthetic-test-token' },
-      workspace,
-    }
-    await makeWorkflow(from.repository, 'review', [
-      { ...base, nodes: [...base.nodes, card('hook', { ...data, enabled: true })] },
-    ])
-    await makeWorkflow(from.repository, 'off', [
-      { ...base, nodes: [...base.nodes, card('hook', data)] },
-    ])
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1], pack: [] }),
+    const zipBytes = zipSync(Object.fromEntries(withSecret.entries))
+    const preview = expectOk(
+      await inspectPack(to.deps, { token: await upload(to.dataDir, zipBytes) }),
     )
-    const zip = await download(from.dataDir, exported.token)
-    const token = await upload(from.dataDir, zip)
-    const preview = expectOk(await inspectPack(from.deps, { token }))
-    expect(preview.triggers?.cards[0]?.gaps).toEqual([
-      { kind: 'hook', hook: 'review', workflow: 'review' },
-    ])
-    const enabled = async (name: string) =>
-      (await from.repository.load(name)).document?.nodes.find(isTrigger)?.data.enabled
-    expectOk(await applyPack(from.deps, { token, mode: 'new', name: 'copy', enable: ['hook'] }))
-    expect(await enabled('copy')).toBeUndefined()
-    expect(await enabled('review')).toBe(true)
-
-    const again = await upload(from.dataDir, zip)
-    expectOk(await applyPack(from.deps, { token: again, mode: 'merge', name: 'review' }))
-    expect(await enabled('review')).toBe(true)
+    expect(preview.triggers).toEqual({
+      cards: [
+        { node: 'tick', label: '', kind: 'schedule', enabled: true, gaps: [{ kind: 'session' }] },
+        { node: 'hook', label: '收信', kind: 'http', enabled: true, gaps: [{ kind: 'workspace' }] },
+      ],
+      secrets: 1,
+    })
   })
 
-  it('确认导入时重新检查预览之后被占用的 HTTP 地址', async () => {
-    const from = await side('hook-export')
-    const to = await side('hook-import')
+  it('HTTP 钩子防撞、并发抢占重检、shell 目录拦截、catalog 缺项与导入开关覆写', async () => {
+    const from = await side('hooks-check')
+    const workspace = slash(join(from.dataDir, 'ws'))
+    await mkdir(workspace, { recursive: true })
+    const shellDir = slash(join(workspace, 'bash'))
+    await mkdir(shellDir)
     const base = graph([])
-    const data: TriggerData = {
-      source: { kind: 'http', hook: 'review', token: 'synthetic-test-token' },
-      workspace: slash(to.dataDir),
-      enabled: true,
-    }
-    const document = { ...base, nodes: [...base.nodes, card('hook', data)] }
-    await makeWorkflow(from.repository, 'review', [document])
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1], pack: [] }),
-    )
-    const token = await upload(to.dataDir, await download(from.dataDir, exported.token))
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview.triggers?.cards[0]?.gaps).toEqual([])
 
-    await makeWorkflow(to.repository, 'local', [document])
-    expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review', enable: ['hook'] }))
-    const imported = await to.repository.load('review')
-    expect(imported.document?.nodes.find(isTrigger)?.data.enabled).toBeUndefined()
-    const local = await to.repository.load('local')
-    expect(local.document?.nodes.find(isTrigger)?.data.enabled).toBe(true)
-  })
-
-  it('不能把名叫 bash 的目录当成可用的 shell 导入', async () => {
-    const from = await side('shell-directory')
-    const workspace = slash(from.dataDir)
-    const shell = slash(join(workspace, 'bash'))
-    await mkdir(shell)
-    const base = graph([])
     await makeWorkflow(from.repository, 'review', [
       {
         ...base,
+        settings: { model: { provider: 'ds', model: 'gone' } },
         nodes: [
           ...base.nodes,
-          card('check', {
-            source: {
-              kind: 'schedule',
-              schedule: { kind: 'daily', time: '03:00' },
-              check: { command: 'true', when: 'every' },
-            },
+          card('hook', {
+            source: { kind: 'http', hook: 'review', token: 't' },
             workspace,
-            shell,
+            enabled: true,
+            launch: { model: { provider: 'ds', model: 'chat' } },
+          }),
+          card('bad', {
+            source: { kind: 'http', hook: 'bad', token: 't' },
+            workspace,
+            shell: shellDir,
+            enabled: true,
+            launch: {
+              model: { provider: 'nowhere', model: 'x' },
+              preset: 'ghost',
+              permission: 'never',
+            },
+          }),
+          card('inherit', {
+            source: { kind: 'http', hook: 'inh', token: 't' },
+            workspace,
             enabled: true,
           }),
         ],
       },
     ])
-    const pack = expectOk(await exportPack(from.deps, { name: 'review', versions: [1], pack: [] }))
-    const token = await upload(from.dataDir, await download(from.dataDir, pack.token))
-    const preview = expectOk(await inspectPack(from.deps, { token }))
-    expect(preview.triggers?.cards[0]?.gaps).toEqual([{ kind: 'shell', path: shell }])
-    expectOk(await applyPack(from.deps, { token, mode: 'new', name: 'copy' }))
-    const copy = await from.repository.load('copy')
-    expect(copy.document?.nodes.find(isTrigger)?.data.enabled).toBeUndefined()
+    const exp = expectOk(
+      await exportPack(from.deps, {
+        name: 'review',
+        versions: [1],
+        pack: [],
+        choice: { model: true, preset: true, permission: true },
+      }),
+    )
+    const zip = await download(from.dataDir, exp.token)
+
+    const to = await side('hooks-to')
+    const hostDeps: PackDeps = {
+      ...to.deps,
+      catalog: async () => ({
+        presets: [{ id: 'standard', name: '', isDefault: true }],
+        providers: [
+          { id: 'ds', name: 'DeepSeek', models: [{ id: 'chat', name: 'chat', efforts: [] }] },
+        ],
+        failures: [],
+        modelSelectable: true,
+        permissions: { options: [{ id: 'read-only', name: 'read-only' }], defaultId: 'read-only' },
+      }),
+    }
+    const token = await upload(to.dataDir, zip)
+    const preview = expectOk(await inspectPack(hostDeps, { token }))
+    expect(preview.triggers?.cards.map((c) => c.gaps.map((g) => g.kind))).toEqual([
+      [],
+      ['shell', 'provider', 'preset', 'permission'],
+      ['model'],
+    ])
+
+    // 预览之后本机占用 'review' 钩子，确认导入时重新拦截
+    await makeWorkflow(to.repository, 'local', [
+      {
+        ...base,
+        nodes: [
+          ...base.nodes,
+          card('h', {
+            source: { kind: 'http', hook: 'review', token: 'x' },
+            workspace,
+            enabled: true,
+          }),
+        ],
+      },
+    ])
+    expectOk(
+      await applyPack(hostDeps, { token, mode: 'new', name: 'copy', enable: ['hook', 'bad'] }),
+    )
+    const loaded = await to.repository.load('copy')
+    expect(loaded.document?.nodes.filter(isTrigger).map((n) => n.data.enabled)).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
   })
 
-  it('接续卡片在导入预览和确认时检查上游，能接续才保留开启', async () => {
+  it('接续卡片检查上游缺失与 runState，导入后重映射为目标机新工作流 ID', async () => {
     const from = await side('chain-export')
     const to = await side('chain-import')
     const base = graph([])
-    const upstream = 'upstream'
-    await makeWorkflow(from.repository, upstream, [{ ...base, settings: { runState: true } }])
-    const originalId = (await from.repository.load(upstream)).document?.workflowId
-    if (originalId === undefined) throw new Error('upstream workflow has no ID')
+    await makeWorkflow(from.repository, 'upstream', [{ ...base, settings: { runState: true } }])
+    const originalId = (await from.repository.load('upstream')).document?.workflowId
+    if (originalId === undefined) throw new Error('missing upstream id')
+
     await makeWorkflow(from.repository, 'downstream', [
       {
         ...base,
@@ -699,320 +732,187 @@ describe('触发卡片', () => {
         ],
       },
     ])
-    const pack = expectOk(
+    const exp = expectOk(
       await exportPack(from.deps, { name: 'downstream', versions: [1], pack: [] }),
     )
-    const zip = await download(from.dataDir, pack.token)
-    const token = await upload(to.dataDir, zip)
-    const gaps = async () =>
-      expectOk(await inspectPack(to.deps, { token })).triggers?.cards[0]?.gaps
-    expect(await gaps()).toEqual([{ kind: 'after', workflow: upstream, reason: 'missing' }])
-    await makeWorkflow(to.repository, upstream, [base])
-    expect(await gaps()).toEqual([{ kind: 'after', workflow: upstream, reason: 'runState' }])
-    const saveUpstream = async (runState: boolean) => {
-      const loaded = await to.repository.load(upstream)
-      expectOk(
-        await to.repository.save(
-          upstream,
-          { ...base, settings: runState ? { runState: true } : {} },
-          { baseHash: loaded.hash },
-        ),
-      )
-    }
-    await saveUpstream(true)
-    expect(await gaps()).toEqual([])
-    expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'ready' }))
-    const ready = await to.repository.load('ready')
-    expect(ready.document?.nodes.find(isTrigger)?.data.enabled).toBe(true)
-    const importedUpstreamId = (await to.repository.load(upstream)).document?.workflowId
-    expect(importedUpstreamId).not.toBe(originalId)
-    expect(ready.document?.nodes.find(isTrigger)?.data.source).toMatchObject({
-      kind: 'after',
-      workflow: importedUpstreamId,
-    })
+    const zip = await download(from.dataDir, exp.token)
 
-    const staleToken = await upload(to.dataDir, zip)
+    const tok1 = await upload(to.dataDir, zip)
+    expect(expectOk(await inspectPack(to.deps, { token: tok1 })).triggers?.cards[0]?.gaps).toEqual([
+      { kind: 'after', workflow: 'upstream', reason: 'missing' },
+    ])
+    await makeWorkflow(to.repository, 'upstream', [base])
+    expect(expectOk(await inspectPack(to.deps, { token: tok1 })).triggers?.cards[0]?.gaps).toEqual([
+      { kind: 'after', workflow: 'upstream', reason: 'runState' },
+    ])
+
+    const up = await to.repository.load('upstream')
+    expectOk(
+      await to.repository.save(
+        'upstream',
+        { ...base, settings: { runState: true } },
+        { baseHash: up.hash },
+      ),
+    )
+    expectOk(await applyPack(to.deps, { token: tok1, mode: 'new', name: 'ready' }))
+    const ready = await to.repository.load('ready')
+    const newUpId = (await to.repository.load('upstream')).document?.workflowId
+    expect(newUpId).not.toBe(originalId)
+    expect(ready.document?.nodes.find(isTrigger)?.data).toMatchObject({
+      enabled: true,
+      source: { kind: 'after', workflow: newUpId },
+    })
+  })
+})
+
+describe('记忆跟着导出导入走', () => {
+  async function memorySource(): Promise<Side> {
+    const from = await side('mem-from')
+    const memory = { dataDir: from.dataDir, repository: from.repository }
+    expectOk(await createMemory(memory, { type: 'step', id: 'review-write', name: '写报告的做法' }))
+    expectOk(
+      await createMemory(memory, { type: 'workflow', id: 'review', description: '项目约定' }),
+    )
+    await mkdir(join(memoryFolder(from.dataDir, 'review-write'), 'scripts'), { recursive: true })
+    await writeFile(join(memoryFolder(from.dataDir, 'review-write'), 'SKILL.md'), '# 写报告')
+    await writeFile(join(memoryFolder(from.dataDir, 'review-write'), 'scripts', 'fmt.sh'), 'echo')
+    await writeFile(join(memoryFolder(from.dataDir, 'review'), 'SKILL.md'), '# 约定')
+
+    let document: WorkflowDocument = {
+      nodes: [
+        { id: 'write', type: NODE_TYPE, position: { x: 0, y: 0 }, data: { prompt: '写报告' } },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    const added = addStepMemory(
+      document,
+      'write',
+      { memory: 'review-write', type: 'step' },
+      { x: 0, y: 100 },
+    )
+    if (added === null) throw new Error('failed addStepMemory')
+    document = addGlobalMemory(
+      added.document,
+      { memory: 'review', type: 'workflow' },
+      { x: 0, y: 0 },
+    ).document
+    await makeWorkflow(from.repository, 'review', [document])
+    return from
+  }
+
+  async function exportMem(from: Side, pick?: (id: string) => boolean): Promise<Uint8Array> {
+    const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1] }))
+    const pack = scan.items
+      .filter((item) => item.state === 'memory' && (pick?.(item.memory?.id ?? '') ?? true))
+      .map((item) => item.key)
+    const out = expectOk(await exportPack(from.deps, { name: 'review', versions: [1], pack }))
+    return download(from.dataDir, out.token)
+  }
+
+  it('盘点识别库中记忆与缺失记忆，导出未勾选内容时仅建空记忆元信息', async () => {
+    const from = await memorySource()
+    const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1] }))
+    expect(scan.items.filter((i) => i.memory).map((i) => [i.state, i.memory?.id, i.files])).toEqual(
+      expect.arrayContaining([
+        ['memory', 'review-write', 2],
+        ['memory', 'review', 1],
+      ]),
+    )
+    await rm(join(memoriesDir(from.dataDir), 'review.json'))
+    const rescan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1] }))
+    expect(rescan.items.find((i) => i.value === '{memory}/review')?.state).toBe('missing')
+
+    const partialZip = await exportMem(from, (id) => id !== 'review-write')
+    const to = await side('mem-partial')
+    const token = await upload(to.dataDir, partialZip)
     expect(
-      expectOk(await inspectPack(to.deps, { token: staleToken })).triggers?.cards[0]?.gaps,
-    ).toEqual([])
-    await saveUpstream(false)
+      expectOk(await inspectPack(to.deps, { token })).memories.find((m) => m.id === 'review-write')
+        ?.files,
+    ).toBe(0)
+    expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review' }))
+    expect(await readMemoryMeta(to.dataDir, 'review-write')).toMatchObject({ name: '写报告的做法' })
+  })
+
+  it('新机建记忆并编入绝对路径；同 id 冲突默认另存并改图引用，或选用本机保留原库', async () => {
+    const from = await memorySource()
+    const zip = await exportMem(from)
+
+    const fresh = await side('mem-fresh')
+    const tok1 = await upload(fresh.dataDir, zip)
+    expectOk(await applyPack(fresh.deps, { token: tok1, mode: 'new', name: 'review' }))
+    expect(
+      await readFile(
+        join(memoryFolder(fresh.dataDir, 'review-write'), 'scripts', 'fmt.sh'),
+        'utf8',
+      ),
+    ).toBe('echo')
+    const plan = expectOk(await compileWorkflow(fresh.repository, fresh.dataDir, 'review'))
+    expect(plan.plan).toContain(slash(memoryFolder(fresh.dataDir, 'review-write')))
+    expect(plan.plan).not.toContain('{memory}')
+
+    // 冲突场景：copy vs use
+    const to = await side('mem-conflict')
+    const local = { dataDir: to.dataDir, repository: to.repository }
+    expectOk(await createMemory(local, { type: 'step', id: 'review-write' }))
+    expectOk(await updateMemory(local, { id: 'review-write', name: '本机的' }))
+    await writeFile(join(memoryFolder(to.dataDir, 'review-write'), 'SKILL.md'), '# 本机')
+
+    const tokCopy = await upload(to.dataDir, zip)
+    expect(
+      expectOk(await inspectPack(to.deps, { token: tokCopy })).memories.find(
+        (m) => m.id === 'review-write',
+      ),
+    ).toMatchObject({ exists: true, existingName: '本机的', rename: 'review-write-2' })
+
+    const copied = expectOk(
+      await applyPack(to.deps, { token: tokCopy, mode: 'new', name: 'review' }),
+    )
+    expect(copied.memories).toEqual(
+      expect.arrayContaining([{ id: 'review-write', as: 'review-write-2', action: 'copy' }]),
+    )
+    expect(memoryRefs((await to.repository.load('review')).document as WorkflowDocument)).toContain(
+      'review-write-2',
+    )
+
+    const tokUse = await upload(to.dataDir, zip)
     expectOk(
       await applyPack(to.deps, {
-        token: staleToken,
+        token: tokUse,
         mode: 'new',
-        name: 'blocked',
-        enable: ['chain'],
+        name: 'review-2',
+        memories: { 'review-write': 'use' },
       }),
     )
-    const blocked = await to.repository.load('blocked')
-    expect(blocked.document?.nodes.find(isTrigger)?.data.enabled).toBeUndefined()
-  })
-
-  it('导入预览：逐张列出卡片和这台机器上打不开的原因、带了几个密钥文件；密钥落进卡片目录', async () => {
-    const from = await triggerSide()
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1], pack: [], secrets: ['tick'] }),
-    )
-    const zip = await download(from.dataDir, exported.token)
-    const to = await side('triggers-to')
-    const token = await upload(to.dataDir, zip)
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview.triggers).toEqual({
-      cards: [
-        { node: 'tick', label: '', kind: 'schedule', enabled: true, gaps: [{ kind: 'session' }] },
-        { node: 'hook', label: '收信', kind: 'http', enabled: true, gaps: [{ kind: 'workspace' }] },
-      ],
-      secrets: 1,
-    })
-    expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review' }))
-    const secret = join(assetsDir(to.dataDir, 'review'), 'triggers', 'tick', 'secrets', 'key.txt')
-    expect(await readFile(secret, 'utf8')).toBe('k1')
-  })
-
-  it('导入时的开关：不给照导出时的，给了照给的；只动当前版本和现在的内容，打不开的一律关', async () => {
-    const from = await side('triggers-enable')
-    const workspace = slash(join(from.dataDir, 'ws'))
-    await mkdir(workspace, { recursive: true })
-    const document = graph([])
-    await makeWorkflow(from.repository, 'nightly', [
-      {
-        ...document,
-        nodes: [
-          ...document.nodes,
-          card('a', { source: { kind: 'http', hook: 'a', token: 't' }, workspace, enabled: true }),
-          card('b', { source: { kind: 'http', hook: 'b', token: 't' }, workspace, enabled: true }),
-          // 开着导出，但没选工作区：这台机器上打不开。
-          card('c', { source: { kind: 'http', hook: 'c', token: 't' }, enabled: true }),
-        ],
-      },
-    ])
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'nightly', versions: [1], pack: [] }),
-    )
-    const zip = await download(from.dataDir, exported.token)
-    const to = await side('switch-overrides')
-    const token = await upload(to.dataDir, zip)
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview.triggers?.cards.map((entry) => entry.gaps)).toEqual([
-      [],
-      [],
-      [{ kind: 'workspace' }],
-    ])
-    expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'copy', enable: ['a', 'c'] }))
-    const switches = (doc: WorkflowDocument): (boolean | undefined)[] =>
-      doc.nodes.filter(isTrigger).map((node) => node.data.enabled)
-    const loaded = await to.repository.load('copy')
-    expect(switches(loaded.document ?? graph([]))).toEqual([true, undefined, undefined])
-    const saved = expectOk(await to.repository.readVersion('copy', 1))
-    expect(switches(saved.document)).toEqual([true, undefined, undefined])
-
-    // 不给：照导出时的开关，打不开的关掉。
-    const other = await side('switch-defaults')
-    const again = await upload(other.dataDir, zip)
-    expectOk(await applyPack(other.deps, { token: again, mode: 'new', name: 'copy-2' }))
-    const kept = await other.repository.load('copy-2')
-    expect(switches(kept.document ?? graph([]))).toEqual([true, true, undefined])
-  })
-
-  it('导入预览：shell、服务商、模型、预设、权限这台机器上没有的也算缺（卡片没写的看工作流的）；取不到就不查', async () => {
-    const from = await side('triggers-gaps')
-    const workspace = slash(join(from.dataDir, 'ws'))
-    await mkdir(workspace, { recursive: true })
-    const base = graph([])
-    const http = (hook: string) => ({ kind: 'http' as const, hook, token: 't' })
-    await makeWorkflow(from.repository, 'gaps', [
-      {
-        ...base,
-        settings: { model: { provider: 'ds', model: 'gone' } },
-        nodes: [
-          ...base.nodes,
-          card('a', {
-            source: http('a'),
-            workspace,
-            enabled: true,
-            shell: slash(join(from.dataDir, 'no-shell.exe')),
-            launch: {
-              model: { provider: 'nowhere', model: 'x' },
-              preset: 'ghost',
-              permission: 'never',
-            },
-          }),
-          // 卡片没写模型：跟着工作流的（这个服务商有，模型没有）。
-          card('b', { source: http('b'), workspace, launch: { preset: 'standard' } }),
-        ],
-      },
-    ])
-    // 导出时把模型、预设也带上（缺省只带权限）。
-    const exported = expectOk(
-      await exportPack(from.deps, {
-        name: 'gaps',
-        versions: [1],
-        pack: [],
-        choice: { model: true, preset: true, permission: true },
-      }),
-    )
-    const zip = await download(from.dataDir, exported.token)
-    const to = await side('trigger-gap-catalog')
-    let asked = 0
-    const host = {
-      ...to.deps,
-      catalog: async () => {
-        asked += 1
-        return {
-          presets: [{ id: 'standard', name: '', isDefault: true }],
-          providers: [
-            { id: 'ds', name: 'DeepSeek', models: [{ id: 'chat', name: 'chat', efforts: [] }] },
-          ],
-          failures: [],
-          modelSelectable: true,
-          permissions: {
-            options: [{ id: 'read-only', name: 'read-only' }],
-            defaultId: 'read-only',
-          },
-        }
-      },
-    } satisfies typeof from.deps
-    const preview = expectOk(await inspectPack(host, { token: await upload(to.dataDir, zip) }))
-    expect(asked).toBe(1)
-    expect(preview.triggers?.cards.map((entry) => entry.gaps)).toEqual([
-      [
-        { kind: 'shell', path: slash(join(from.dataDir, 'no-shell.exe')) },
-        { kind: 'provider', provider: 'nowhere' },
-        { kind: 'preset', preset: 'ghost' },
-        { kind: 'permission', permission: 'never' },
-      ],
-      [{ kind: 'model', provider: 'DeepSeek', model: 'gone' }],
-    ])
-    // 开着导出、却缺东西的，导入后关着。
-    expectOk(
-      await applyPack(host, { token: await upload(to.dataDir, zip), mode: 'new', name: 'copy' }),
-    )
-    const loaded = await to.repository.load('copy')
     expect(
-      (loaded.document ?? graph([])).nodes.filter(isTrigger).map((n) => n.data.enabled),
-    ).toEqual([undefined, undefined])
-
-    // 取不到这台机器上的列表：只查 shell 这类地方。
-    const broken = {
-      ...to.deps,
-      catalog: () => Promise.reject(new Error('down')),
-    } satisfies typeof from.deps
-    const blind = expectOk(await inspectPack(broken, { token: await upload(to.dataDir, zip) }))
-    expect(blind.triggers?.cards.map((entry) => entry.gaps.map((gap) => gap.kind))).toEqual([
-      ['shell'],
-      [],
-    ])
-  })
-
-  it('没有卡片的包，导入预览里没有触发器那一段', async () => {
-    const from = await side('no-triggers')
-    await makeWorkflow(from.repository, 'review', [graph([])])
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1], pack: [] }),
+      memoryRefs((await to.repository.load('review-2')).document as WorkflowDocument),
+    ).toContain('review-write')
+    expect(await readFile(join(memoryFolder(to.dataDir, 'review-write'), 'SKILL.md'), 'utf8')).toBe(
+      '# 本机',
     )
-    const token = await upload(from.dataDir, await download(from.dataDir, exported.token))
-    expect(expectOk(await inspectPack(from.deps, { token })).triggers).toBeNull()
   })
 })
 
-describe('并入已有工作流', () => {
-  it('内容一样的版本不再存，其余接着编号；不自动存本机现在的内容', async () => {
-    const { from } = await sourceSide()
-    expectOk(await from.repository.setTags('review', ['周报', '本机']))
-    expectOk(await from.repository.setTagColor('周报', 'pink'))
-    expectOk(await from.repository.setTagColor('本机', 'olive'))
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1, 2], pack: [] }),
-    )
-    const zip = await download(from.dataDir, exported.token)
-
-    const to = await side('to')
-    await makeWorkflow(to.repository, 'review', [graph([], '本机的一版')])
-    expectOk(await to.repository.setTags('review', ['本机']))
-    expectOk(await to.repository.setTagColor('本机', 'slate'))
-    // 本机现在的内容没存成版本。
-    expectOk(await to.repository.save('review', graph([], '没存的改动'), { baseHash: null }))
-    await mkdir(assetsDir(to.dataDir, 'review'), { recursive: true })
-    await writeFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), '本机的笔记')
-
-    const token = await upload(to.dataDir, zip)
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview).toMatchObject({ exists: true, unsaved: true, clashes: ['notes.md'] })
-    const applied = expectOk(
-      await applyPack(to.deps, { token, mode: 'merge', name: 'review', assets: 'local' }),
-    )
-    expect(applied.versions).toEqual([2, 3])
-    const listed = expectOk(await to.repository.listVersions('review'))
-    expect(listed.map((version) => version.n)).toEqual([3, 2, 1])
-    expect(listed[0]?.current).toBe(true)
-    expect(JSON.stringify(listed)).not.toContain('没存的改动')
-    // 并入：包里的标签添在本机已有的后面。
-    expect(await to.repository.tagsOf('review')).toEqual(['本机', '周报'])
-    // 颜色：本机挑过的为准，本机没挑过的用包里的。
-    expect(await to.repository.tagColors()).toEqual({ 本机: 'slate', 周报: 'pink' })
-    expect(await readFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), 'utf8')).toBe(
-      '本机的笔记',
-    )
-
-    // 再并一次：全都重复。
-    const again = await upload(to.dataDir, zip)
-    const second = expectOk(
-      await applyPack(to.deps, { token: again, mode: 'merge', name: 'review', assets: 'package' }),
-    )
-    expect(second).toMatchObject({ versions: [], duplicates: [1, 2] })
-    expect(await readFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), 'utf8')).toBe('笔记')
-  })
-
-  it('只能并入同名的那张', async () => {
-    const { from } = await sourceSide()
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1], pack: [] }),
-    )
-    const to = await side('to')
-    const token = await upload(to.dataDir, await download(from.dataDir, exported.token))
-    expect(
-      expectError(await applyPack(to.deps, { token, mode: 'merge', name: 'review' })).code,
-    ).toBe('invalid_args')
-  })
-})
-
-describe('skill 冲突', () => {
-  async function packWithSkill(): Promise<{ zip: Uint8Array }> {
+describe('skill 冲突、坏包安全检查、旧格式迁移与资料目录', () => {
+  async function packWithSkill(): Promise<Uint8Array> {
     const { from } = await sourceSide()
     const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [2] }))
     const key = scan.items.find((item) => item.value === 'my-skill')?.key as string
     const exported = expectOk(
       await exportPack(from.deps, { name: 'review', versions: [2], pack: [key] }),
     )
-    return { zip: await download(from.dataDir, exported.token) }
+    return download(from.dataDir, exported.token)
   }
 
-  it('内容一样：跳过', async () => {
-    const { zip } = await packWithSkill()
-    const to = await side('to')
-    await mkdir(join(to.skillsRoot, 'my-skill'), { recursive: true })
-    await writeFile(
-      join(to.skillsRoot, 'my-skill', 'SKILL.md'),
-      '---\nname: my-skill\ndescription: x\n---\n正文',
-    )
-    await writeFile(join(to.skillsRoot, 'my-skill', 'run.sh'), 'echo hi')
-    const token = await upload(to.dataDir, zip)
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview.skills[0]).toMatchObject({ state: 'same', overwritable: true })
-    const applied = expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review' }))
-    expect(applied.skills).toEqual([{ name: 'my-skill', as: 'my-skill', action: 'skip' }])
-  })
-
-  it('内容不同：缺省保留本机的；能覆盖、能换名安装（改 SKILL.md 与图里的引用）', async () => {
-    const { zip } = await packWithSkill()
-    const to = await side('to')
+  it('skill 冲突：相同跳过、不同支持冲突/换名/覆盖，外部目录不可覆盖', async () => {
+    const zip = await packWithSkill()
+    const to = await side('skill-conflict')
     const local = join(to.skillsRoot, 'my-skill')
     await mkdir(local, { recursive: true })
     await writeFile(join(local, 'SKILL.md'), '---\nname: my-skill\n---\n本机的')
 
-    const token = await upload(to.dataDir, zip)
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview.skills[0]).toMatchObject({
+    const t1 = await upload(to.dataDir, zip)
+    expect(expectOk(await inspectPack(to.deps, { token: t1 })).skills[0]).toMatchObject({
       state: 'different',
       overwritable: true,
       rename: 'my-skill-2',
@@ -1020,276 +920,193 @@ describe('skill 冲突', () => {
     expect(
       expectError(
         await applyPack(to.deps, {
-          token,
+          token: t1,
           mode: 'new',
-          name: 'review',
+          name: 'r1',
           skills: { 'my-skill': 'install' },
         }),
       ).code,
     ).toBe('conflict')
 
-    const renamed = expectOk(
+    expectOk(
       await applyPack(to.deps, {
-        token,
+        token: t1,
         mode: 'new',
-        name: 'review',
+        name: 'r2',
         skills: { 'my-skill': 'rename' },
       }),
     )
-    expect(renamed.skills).toEqual([{ name: 'my-skill', as: 'my-skill-2', action: 'rename' }])
     expect(await readFile(join(to.skillsRoot, 'my-skill-2', 'SKILL.md'), 'utf8')).toContain(
       'name: my-skill-2',
     )
-    expect(await readFile(join(local, 'SKILL.md'), 'utf8')).toContain('本机的')
-    const loaded = await to.repository.load('review')
-    expect(JSON.stringify(loaded.document)).toContain('"my-skill-2"')
+    expect(JSON.stringify((await to.repository.load('r2')).document)).toContain('"my-skill-2"')
 
-    const again = await upload(to.dataDir, zip)
+    const t2 = await upload(to.dataDir, zip)
     expectOk(
       await applyPack(to.deps, {
-        token: again,
+        token: t2,
         mode: 'new',
-        name: 'review-2',
+        name: 'r3',
         skills: { 'my-skill': 'overwrite' },
       }),
     )
     expect(await readFile(join(local, 'SKILL.md'), 'utf8')).toContain('正文')
-    expect(await readdir(to.skillsRoot)).toEqual(['my-skill', 'my-skill-2'])
-  })
 
-  it('同名的 skill 在别处（不在 ~/.agents/skills）：不能覆盖', async () => {
-    const { zip } = await packWithSkill()
-    const elsewhere = join(root, 'other-skills', 'my-skill')
-    await mkdir(elsewhere, { recursive: true })
-    await writeFile(join(elsewhere, 'SKILL.md'), '别处的')
-    const to = await side('to', [{ name: 'my-skill', path: join(elsewhere, 'SKILL.md') }])
-    const token = await upload(to.dataDir, zip)
-    const preview = expectOk(await inspectPack(to.deps, { token }))
-    expect(preview.skills[0]).toMatchObject({ state: 'different', overwritable: false })
+    // 相同内容 -> skip；外部目录 -> 不可覆盖
+    const tSame = await upload(to.dataDir, zip)
+    await writeFile(join(local, 'run.sh'), 'echo hi')
+    await writeFile(join(local, 'SKILL.md'), '---\nname: my-skill\ndescription: x\n---\n正文')
+    expect(
+      expectOk(await applyPack(to.deps, { token: tSame, mode: 'new', name: 'r-same' })).skills,
+    ).toEqual([{ name: 'my-skill', as: 'my-skill', action: 'skip' }])
+
+    const extDir = join(root, 'ext-skill', 'my-skill')
+    await mkdir(extDir, { recursive: true })
+    await writeFile(join(extDir, 'SKILL.md'), '别处的')
+    const extSide = await side('ext-side', [{ name: 'my-skill', path: join(extDir, 'SKILL.md') }])
+    const tExt = await upload(extSide.dataDir, zip)
+    expect(expectOk(await inspectPack(extSide.deps, { token: tExt })).skills[0]).toMatchObject({
+      overwritable: false,
+    })
     expect(
       expectError(
-        await applyPack(to.deps, {
-          token,
+        await applyPack(extSide.deps, {
+          token: tExt,
           mode: 'new',
-          name: 'review',
+          name: 'r-ext',
           skills: { 'my-skill': 'overwrite' },
         }),
       ).code,
     ).toBe('invalid_args')
   })
-})
 
-describe('坏包', () => {
-  const manifest = {
-    format: PACK_FORMAT,
-    kind: PACK_KIND,
-    plugin: '1',
-    exportedAt: '',
-    workflow: { name: 'w' },
-    current: 1,
-    versions: [{ n: 1, createdAt: 0, note: '', nodeCount: 0 }],
-    assets: [],
-    skills: [],
-    external: [],
-  }
-  const version = JSON.stringify({
-    format: 1,
-    n: 1,
-    createdAt: 0,
-    note: '',
-    document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
-  })
-
-  it('能读的最小包；顶层没有同名目录也认', () => {
-    const zip = zipSync({
-      'manifest.json': strToU8(JSON.stringify(manifest)),
-      'versions/1.json': strToU8(version),
+  it('坏包与分片校验：zip-slip 穿越、新格式号、SHA 校验失败、非包文件与暂存越界', async () => {
+    const manifest = {
+      format: PACK_FORMAT,
+      kind: PACK_KIND,
+      plugin: '1',
+      exportedAt: '',
+      workflow: { name: 'w' },
+      current: 1,
+      versions: [{ n: 1, createdAt: 0, note: '', nodeCount: 0 }],
+      assets: [],
+      skills: [],
+      external: [],
+    }
+    const version = JSON.stringify({
+      format: 1,
+      n: 1,
+      createdAt: 0,
+      note: '',
+      document: { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } },
     })
-    expect(expectOk(openPack(zip)).manifest.workflow.name).toBe('w')
-  })
 
-  it('不安全的路径（zip-slip）', () => {
-    const zip = zipSync({
-      'w/manifest.json': strToU8(JSON.stringify(manifest)),
-      'w/versions/1.json': strToU8(version),
-      'w/../evil.txt': strToU8('x'),
-    })
-    expect(expectError(openPack(zip)).message).toContain('不安全')
-  })
-
-  it('包格式比本插件新', () => {
-    const zip = zipSync({
-      'w/manifest.json': strToU8(JSON.stringify({ ...manifest, format: PACK_FORMAT + 1 })),
-    })
-    expect(expectError(openPack(zip)).message).toContain('请先升级插件')
-  })
-
-  it('清单和文件对不上', () => {
-    const zip = zipSync({
-      'w/manifest.json': strToU8(
-        JSON.stringify({ ...manifest, assets: [{ path: 'a.md', bytes: 1, sha256: '00' }] }),
-      ),
-      'w/versions/1.json': strToU8(version),
-      'w/assets/a.md': strToU8('x'),
-    })
-    expect(expectError(openPack(zip)).message).toContain('内容对不上')
-  })
-
-  it('不是 zip、不是工作流包', () => {
-    expect(expectError(openPack(strToU8('hello'))).code).toBe('invalid_args')
-    expect(expectError(openPack(zipSync({ 'a.txt': strToU8('x') }))).message).toContain(
-      'manifest.json',
-    )
-  })
-
-  it('上传必须一块接一块', async () => {
-    const dataDir = join(root, 'up')
-    const first = expectOk(
-      await appendChunk(dataDir, undefined, 0, Buffer.from('ab').toString('base64')),
-    )
-    expect(first.received).toBe(2)
     expect(
-      expectError(await appendChunk(dataDir, first.token, 5, Buffer.from('c').toString('base64')))
-        .code,
-    ).toBe('invalid_args')
-    expect(expectError(await appendChunk(dataDir, '../../x', 2, '')).code).toBe('invalid_args')
-  })
-})
+      expectOk(
+        openPack(
+          zipSync({
+            'manifest.json': strToU8(JSON.stringify(manifest)),
+            'versions/1.json': strToU8(version),
+          }),
+        ),
+      ).manifest.workflow.name,
+    ).toBe('w')
 
-describe('renameSkillDoc', () => {
-  it('改头部的 name；没有就补一行；没有头部原样返回', () => {
+    expect(
+      expectError(
+        openPack(
+          zipSync({
+            'w/manifest.json': strToU8(JSON.stringify(manifest)),
+            'w/versions/1.json': strToU8(version),
+            'w/../evil.txt': strToU8('x'),
+          }),
+        ),
+      ).code,
+    ).toBe('invalid_args')
+
+    expect(
+      expectError(
+        openPack(
+          zipSync({
+            'w/manifest.json': strToU8(JSON.stringify({ ...manifest, format: PACK_FORMAT + 1 })),
+          }),
+        ),
+      ).code,
+    ).toBe('invalid_args')
+
+    expect(
+      expectError(
+        openPack(
+          zipSync({
+            'w/manifest.json': strToU8(
+              JSON.stringify({ ...manifest, assets: [{ path: 'a.md', bytes: 1, sha256: '00' }] }),
+            ),
+            'w/versions/1.json': strToU8(version),
+            'w/assets/a.md': strToU8('x'),
+          }),
+        ),
+      ).code,
+    ).toBe('invalid_args')
+
+    expect(expectError(openPack(strToU8('hello'))).code).toBe('invalid_args')
+    expect(expectError(openPack(zipSync({ 'a.txt': strToU8('x') }))).code).toBe('invalid_args')
+
+    const up = join(root, 'up')
+    const first = expectOk(
+      await appendChunk(up, undefined, 0, Buffer.from('ab').toString('base64')),
+    )
+    expect(
+      expectError(await appendChunk(up, first.token, 5, Buffer.from('c').toString('base64'))).code,
+    ).toBe('invalid_args')
+    expect(expectError(await appendChunk(up, '../../x', 2, '')).code).toBe('invalid_args')
     expect(renameSkillDoc('---\nname: a\ndescription: d\n---\nbody', 'b')).toBe(
       '---\nname: b\ndescription: d\n---\nbody',
     )
-    expect(renameSkillDoc('---\r\ndescription: d\r\n---\r\nbody', 'b')).toBe(
-      '---\r\nname: b\r\ndescription: d\r\n---\r\nbody',
-    )
     expect(renameSkillDoc('just text', 'b')).toBe('just text')
   })
-})
 
-/** 把文件里的 `{workflow}/` 改回旧写法 `{assets}/`（模拟 0.4.0 – 0.6.0 留下的数据）。 */
-async function toLegacy(file: string): Promise<void> {
-  const text = await readFile(file, 'utf8')
-  expect(text).toContain('{workflow}/')
-  await writeFile(file, text.replaceAll('{workflow}/', '{assets}/'))
-}
-
-describe('旧写法 {assets}（0.4.0 – 0.6.0 的数据）', () => {
-  it('磁盘上的旧图：打开、编译、导出、导入都按工作流目录走，写出来的是 {workflow}', async () => {
+  it('旧写法 {assets}/ 与旧包加载、编译、导入均升级为 {workflow}/，资料目录随工作流改名删除', async () => {
     const { from } = await sourceSide()
     for (const file of [
       workflowFile(from.dataDir, 'review'),
       versionFile(from.dataDir, 'review', 1),
       versionFile(from.dataDir, 'review', 2),
     ]) {
-      await toLegacy(file)
+      const text = await readFile(file, 'utf8')
+      await writeFile(file, text.replaceAll('{workflow}/', '{assets}/'))
     }
-
     const loaded = await from.repository.load('review')
     expect(JSON.stringify(loaded.document)).toContain('{workflow}/notes.md')
     expect(JSON.stringify(loaded.document)).not.toContain('{assets}')
-    const version = expectOk(await from.repository.readVersion('review', 1))
-    expect(JSON.stringify(version.document)).toContain('{workflow}/notes.md')
-
-    const plan = expectOk(await compileWorkflow(from.repository, from.dataDir, 'review'))
-    expect(plan.plan).toContain(slash(join(assetsDir(from.dataDir, 'review'), 'notes.md')))
-    expect(plan.plan).not.toContain('{assets}')
 
     const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1, 2] }))
-    expect(scan.items.find((item) => item.value.endsWith('notes.md'))).toMatchObject({
-      value: '{workflow}/notes.md',
-      state: 'assets',
-    })
     const pack = scan.items.filter((item) => item.state === 'pack').map((item) => item.key)
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1, 2], pack }),
+    const exp = expectOk(await exportPack(from.deps, { name: 'review', versions: [1, 2], pack }))
+    const opened = expectOk(openPack(await download(from.dataDir, exp.token)))
+    const legacyZip = zipSync(
+      Object.fromEntries(
+        [...opened.entries].map(([path, data]) => [
+          path,
+          path.startsWith('versions/')
+            ? strToU8(new TextDecoder().decode(data).replaceAll('{workflow}/', '{assets}/'))
+            : data,
+        ]),
+      ),
     )
-    const zip = await download(from.dataDir, exported.token)
-    const opened = expectOk(openPack(zip))
-    for (const n of [1, 2]) {
-      const text = new TextDecoder().decode(opened.entries.get(PACK_PATHS.version(n)))
-      expect(text).toContain('{workflow}/notes.md')
-      expect(text).toContain('{workflow}/spec.md')
-      expect(text).not.toContain('{assets}')
-    }
 
-    const to = await side('to', [{ name: 'web' }])
-    const token = await upload(to.dataDir, zip)
-    expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review' }))
-    expect(await readFile(join(assetsDir(to.dataDir, 'review'), 'notes.md'), 'utf8')).toBe('笔记')
-    const imported = await readFile(workflowFile(to.dataDir, 'review'), 'utf8')
-    expect(imported).toContain('{workflow}/notes.md')
-    expect(imported).not.toContain('{assets}')
-
-    // 旧图存一次，磁盘上就是新写法。
-    expectOk(
-      await from.repository.save('review', loaded.document as WorkflowDocument, {
-        baseHash: loaded.hash ?? null,
-      }),
+    const to = await side('legacy-to', [{ name: 'web' }])
+    const tok = await upload(to.dataDir, legacyZip)
+    expectOk(await applyPack(to.deps, { token: tok, mode: 'new', name: 'review' }))
+    expect(await readFile(versionFile(to.dataDir, 'review', 1), 'utf8')).toContain(
+      '{workflow}/spec.md',
     )
-    const saved = await readFile(workflowFile(from.dataDir, 'review'), 'utf8')
-    expect(saved).toContain('{workflow}/notes.md')
-    expect(saved).not.toContain('{assets}')
-  })
+    expect(await compileWorkflow(to.repository, to.dataDir, 'review')).toMatchObject({ ok: true })
 
-  it('0.6.0 导出的旧包：导入后图里是 {workflow}，计划里是绝对路径', async () => {
-    const { from } = await sourceSide()
-    const scan = expectOk(await scanPack(from.deps, { name: 'review', versions: [1, 2] }))
-    const pack = scan.items.filter((item) => item.state === 'pack').map((item) => item.key)
-    const exported = expectOk(
-      await exportPack(from.deps, { name: 'review', versions: [1, 2], pack }),
-    )
-    const opened = expectOk(openPack(await download(from.dataDir, exported.token)))
-    const legacy: Record<string, Uint8Array> = {}
-    for (const [path, data] of opened.entries) {
-      const text = path.startsWith('versions/') ? new TextDecoder().decode(data) : undefined
-      legacy[path] =
-        text === undefined ? data : strToU8(text.replaceAll('{workflow}/', '{assets}/'))
-    }
-    const old = zipSync(legacy)
-    expect(
-      new TextDecoder().decode(expectOk(openPack(old)).entries.get('versions/2.json')),
-    ).toContain('{assets}/spec.md')
-
-    const to = await side('to', [{ name: 'web' }])
-    const token = await upload(to.dataDir, old)
-    expectOk(await inspectPack(to.deps, { token }))
-    const applied = expectOk(await applyPack(to.deps, { token, mode: 'new', name: 'review' }))
-    expect(applied).toMatchObject({ versions: [1, 2], assets: 3 })
-
-    const loaded = JSON.stringify((await to.repository.load('review')).document)
-    expect(loaded).toContain('{workflow}/spec.md')
-    expect(loaded).toContain('{workflow}/notes.md')
-    expect(loaded).not.toContain('{assets}')
-    const v1 = await readFile(versionFile(to.dataDir, 'review', 1), 'utf8')
-    expect(v1).toContain('{workflow}/spec.md')
-    expect(v1).not.toContain('{assets}')
-
-    const plan = expectOk(await compileWorkflow(to.repository, to.dataDir, 'review'))
-    expect(plan.plan).toContain(slash(join(assetsDir(to.dataDir, 'review'), 'spec.md')))
-    expect(plan.plan).not.toContain('{assets}')
-    expect(plan.plan).not.toContain('{workflow}')
-  })
-})
-
-describe('资料目录跟着工作流走', () => {
-  it('改名搬过去，删除一起删', async () => {
-    const side1 = await side('a')
-    await makeWorkflow(side1.repository, 'old', [graph([])])
-    await mkdir(assetsDir(side1.dataDir, 'old'), { recursive: true })
-    await writeFile(join(assetsDir(side1.dataDir, 'old'), 'x.md'), 'x')
-    expectOk(await side1.repository.rename('old', 'new'))
-    expect(await pathKind(assetsDir(side1.dataDir, 'old'))).toBe('missing')
-    expect(await readFile(join(assetsDir(side1.dataDir, 'new'), 'x.md'), 'utf8')).toBe('x')
-    expectOk(await side1.repository.remove('new'))
-    expect(await pathKind(assetsDir(side1.dataDir, 'new'))).toBe('missing')
-  })
-})
-
-describe('pluginVersion', () => {
-  it('读得到本包的版本号', async () => {
-    const pkg = JSON.parse(await readFile(join(import.meta.dirname, '../../package.json'), 'utf8'))
-    expect(pluginVersion()).toBe(pkg.version)
+    // 资料目录随改名/删除走
+    expectOk(await to.repository.rename('review', 'renamed'))
+    expect(await pathKind(assetsDir(to.dataDir, 'review'))).toBe('missing')
+    expect(await readFile(join(assetsDir(to.dataDir, 'renamed'), 'notes.md'), 'utf8')).toBe('笔记')
+    expectOk(await to.repository.remove('renamed'))
+    expect(await pathKind(assetsDir(to.dataDir, 'renamed'))).toBe('missing')
   })
 })

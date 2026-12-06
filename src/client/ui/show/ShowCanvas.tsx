@@ -15,11 +15,14 @@ import {
   BackgroundVariant,
   getViewportForBounds,
   ReactFlow,
+  ReactFlowProvider,
+  useOptionsStore,
   useReactFlow,
   ViewportPortal,
 } from '@xyflow/react'
 import {
   type MutableRefObject,
+  memo,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -28,29 +31,25 @@ import {
   useState,
 } from 'react'
 import type { GraphAnalysis } from '../../../shared/graph.ts'
+import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
 import type { MemoryEntry } from '../../../shared/memoryLib.ts'
 import { isResource } from '../../../shared/model.ts'
-import type { NodeRunState } from '../../../shared/runState.ts'
+import type { InstanceOrigin, NodeRunState } from '../../../shared/runState.ts'
 import type {
   InputAnswer,
   Viewport,
   WorkflowDocument,
   WorkflowEntry,
 } from '../../../shared/types.ts'
+import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
 import type { T } from '../../i18n.ts'
 import { measurePath } from '../../model/pathSample.ts'
 import { chipWidth } from '../../model/showLanes.ts'
-import {
-  type Box,
-  type ShowLayout,
-  type ShowLine,
-  type ShowPick,
-  type ShowView,
-  showLayout,
-} from '../../model/showLayout.ts'
+import type { Box, ShowLayout, ShowLine, ShowPick, ShowView } from '../../model/showLayout.ts'
+import { cachedShowLayout } from '../../model/showLayoutCache.ts'
 import { type ShowLegendKey, showLegendKeys } from '../../model/showLegend.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
@@ -65,9 +64,13 @@ import type { FlowEdge, FlowNode } from '../canvas/types.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
-import { uncoverCanvas } from '../motion/canvasCover.ts'
 import { setCanvasMoving } from '../motion/canvasMoving.ts'
-import { finishCssAnimations } from '../motion/shared.ts'
+import {
+  keepFrozenCanvas,
+  useCanvasReadiness,
+  useCanvasSession,
+  useCanvasZoomBridge,
+} from '../motion/canvasSession.tsx'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { CARD_TOP, CARD_W, PREVIEW_W, type PreviewSide, ShowCard } from './ShowCard.tsx'
 import { dockWidthOf } from './ShowDockBox.tsx'
@@ -82,12 +85,14 @@ import { type ShowPoint, ShowScene } from './ShowScene.tsx'
 import css from './show.module.css'
 import { useAim } from './useAim.ts'
 import { useLeaving } from './useLeaving.ts'
-import { useLineStages } from './useLineStages.ts'
+import { ENTER_DONE_MS, useLineStages } from './useLineStages.ts'
 import { SHRINK_MS } from './useSeatMotion.ts'
 
 const REDUCED = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches === true
 /** 看全图时最多放到多大（再大字发虚、看不全）。 */
 const FIT_MAX = 1
+/** 等卡片量完尺寸最多等多久（量一遍两百多毫秒，留够余量）。 */
+const PLACE_MAX_MS = 1500
 
 /** 视口平移落在整像素（设备像素）上：落在半像素时，每张卡 1px 的描边都跨两个像素，糊成两道浅线。 */
 function crisp(view: Viewport): Viewport {
@@ -132,8 +137,14 @@ export interface ShowCanvasProps {
   steps?: Readonly<Record<string, NodeRunState>> | undefined
   /** 实例里执行前提问的回答。 */
   answers?: Readonly<Record<string, InputAnswer>> | undefined
+  /** 实例从哪来（触发卡的短卡说本实例是不是它触发的）。 */
+  runOrigin?: InstanceOrigin | undefined
   memories?: readonly MemoryEntry[] | null | undefined
+  /** 这台 DSH 的 MCP 服务清单（停靠条、短卡写 MCP 的状态）；没读到是 `null`。 */
+  mcp?: McpCatalog | null | undefined
   workflows?: readonly WorkflowEntry[] | undefined
+  /** 预设、模型清单：小机器人的提示里写名字；没读到是 `null`（写 id）。 */
+  agents?: HostAgentsResponse | null | undefined
   display: Omit<DisplayEnv, 't'>
   /** Skill 的说明（短卡里的预览、查看框）。 */
   host?: HostAccess | undefined
@@ -148,32 +159,90 @@ export interface ShowCanvasProps {
   onLegend?: ((keys: readonly ShowLegendKey[]) => void) | undefined
   /** 这一份图摆进视口之后（和编辑画布的同名回调一样，外面据此结束「正在打开」）。 */
   onSettled?: (() => void) | undefined
+  /** 正在切回编辑模式（保留给飞回动画读取位置，不占主 `wl-show` 标识与缩放条）。 */
+  exiting?: boolean | undefined
+  /**
+   * 复用仍在 DOM 里的展示画布（从编辑中途切回展示）时，交给外面的连线重长句柄：
+   * 传入本次展示卡片滑入的时长，线先收住并在卡片快到位时重新长出，长完再报 `onEntered`。
+   */
+  enterRef?: MutableRefObject<((flyMs: number) => void) | null> | undefined
+  /** 外层容器尺寸（编辑切过来时直接给出，首帧就能算折行布局和初始视口）。 */
+  initialSize?: { width: number; height: number } | null | undefined
+  /** 首次摆好并准备露面时回调（通知模式切换控制器揭开旧编辑画布）。 */
+  onReady?: (() => void) | undefined
+  /**
+   * 进场放完时回调：首次露面后（从编辑切过来时卡片滑入、连线长出；没有进场就紧跟在 `onReady` 之后），
+   * 和每次藏过又露出来、线重新长完之后（模式切换控制器据此卸掉藏着的旧编辑画布）。
+   */
+  onEntered?: (() => void) | undefined
+  /** 当前仅作切走时的退场旧层：冻结让边，避免新模式开侧栏时触发重排与 400 卡重算。 */
+  frozen?: boolean | undefined
 }
 
 type Offsets = ReadonlyMap<string, { dx: number; dy: number }>
 
+interface GlideState {
+  phase: 'a' | 'b'
+  delay: number
+  offsets: Offsets
+}
+
 export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
-  const { t, doc, analysis, pick, run, insets } = props
+  return (
+    <ReactFlowProvider
+      initialWidth={props.initialSize?.width}
+      initialHeight={props.initialSize?.height}
+    >
+      <ShowCanvasInner {...props} />
+    </ReactFlowProvider>
+  )
+}
+
+const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): React.JSX.Element {
+  const { t, doc, analysis, pick, run } = props
+  const frozenInsetsRef = useRef(props.insets)
+  if (props.frozen !== true) frozenInsetsRef.current = props.insets
+  const insets = props.frozen === true ? frozenInsetsRef.current : props.insets
   const flow = useReactFlow<FlowNode, FlowEdge>()
+  const canvasSession = useCanvasSession()
+  const reportReadiness = useCanvasReadiness()
+  useCanvasZoomBridge(props.exiting !== true)
   const wrapRef = useRef<HTMLDivElement>(null)
   useWheelZoom({ wrapRef, flow, settle: crisp })
   const dockWidth = useMemo(
     () => dockWidthOf(doc, props.memories, props.answers),
-    [t, doc, props.memories, props.answers],
+    [doc, props.memories, props.answers],
   )
-  const view = useViewSize(wrapRef, insets)
+  const view = useViewSize(wrapRef, insets, props.initialSize)
   // 看板没选外观时跟着设置：镂空的虚线框画在卡外，悬停虚线要接到框上。
   const look = useDisplayLook()
   const layout = useMemo(
-    () => showLayout(doc, analysis, pick, dockWidth, view ?? undefined, look),
-    [doc, analysis, pick, dockWidth, view, look],
+    () =>
+      view === null
+        ? null
+        : cachedShowLayout({
+            doc,
+            analysis,
+            pick,
+            dockWidth,
+            view,
+            look,
+            memories: props.memories,
+            answers: props.answers,
+          }),
+    [doc, analysis, pick, dockWidth, view, look, props.memories, props.answers],
   )
-  const legendKeys = useMemo(() => showLegendKeys(layout), [layout])
+  const legendKeys = useMemo(() => (layout === null ? null : showLegendKeys(layout)), [layout])
   const reportLegend = useRef(props.onLegend)
   reportLegend.current = props.onLegend
   // 键一样就不重报：布局重排（换显示类型）不一定换了图例。
-  const legendSig = legendKeys.join()
-  useEffect(() => reportLegend.current?.(legendKeys), [legendSig])
+  const legendSig = legendKeys?.join() ?? null
+  useEffect(() => {
+    if (legendKeys !== null) reportLegend.current?.(legendKeys)
+  }, [legendSig])
+  /** 这一刻画布量出来的大小（和上面比变化用的 `viewRef` 不同，这个是实时的）。 */
+  const viewNow = useRef(view)
+  viewNow.current = view
   const layoutRef = useRef(layout)
   const docRef = useRef(doc)
   docRef.current = doc
@@ -192,10 +261,8 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const { shown: card, leaving: cardLeaving } = useLeaving(peek, CARD_EXIT_MS)
   const [skill, setSkill] = useState<string | null>(null)
   const [live, setLive] = useState<string | null>(null)
-  const [enter, setEnter] = useState<Offsets | null>(null)
-  /** 换布局时线的先后（先收、卡片滑、再长出来）；`holdMs` 是卡片要在旧位置等多久（等旧线收完）。 */
-  const { fx: lineFx, begin: beginLines } = useLineStages()
-  const holdMs = useRef(0)
+  /** 换布局时线的先后（先收、卡片滑、再长出来）。 */
+  const { fx: lineFx, begin: beginLines, regrow: regrowLines } = useLineStages()
   /** 程序在挪视口（走到下一步、看全图）：这时的移动不收短卡。 */
   const steering = useRef(false)
   /** 这一次拖、缩放开始时的视口：挪得很少（手抖）不算动。 */
@@ -207,31 +274,19 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     (shown: ShowLayout): Viewport | null => {
       const wrap = wrapRef.current
       if (wrap === null) return null
-      const width = wrap.clientWidth
-      const height = wrap.clientHeight
-      const b = shown.bounds
-      if (width === 0 || height === 0 || b.w === 0) return null
-      const pad = fitPadding(insets)
-      const fit = getViewportForBounds(
-        { x: b.x, y: b.y, width: b.w, height: b.h },
-        width,
-        height,
-        MIN_ZOOM,
-        FIT_MAX,
-        {
-          top: `${pad.top}px`,
-          right: `${pad.right}px`,
-          bottom: `${pad.bottom}px`,
-          left: `${pad.left}px`,
-        },
+      return computeFitViewport(
+        shown,
+        { width: wrap.clientWidth, height: wrap.clientHeight },
+        insets,
       )
-      return crisp(fit)
     },
     [insets],
   )
 
   const fitAll = useCallback((): void => {
-    const next = fitViewport(layoutRef.current)
+    const currentLayout = layoutRef.current
+    if (currentLayout === null) return
+    const next = fitViewport(currentLayout)
     if (next === null) return
     steering.current = true
     closeCard()
@@ -239,75 +294,145 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   }, [fitViewport, flow, closeCard])
   props.fitRef.current = fitAll
 
+  // 首次挂载且外层已给出尺寸：直接算出首帧视口与进场位移，ZoomPane 挂载即用 `defaultViewport` 落定，无需二轮重排。
+  const [mountFit] = useState<{ key: string; viewport: Viewport } | null>(() => {
+    if (layout === null || props.initialSize == null) return null
+    const vp = computeFitViewport(layout, props.initialSize, insets)
+    return vp === null ? null : { key: props.loadKey, viewport: vp }
+  })
+  const mountAppliedRef = useRef(false)
+  const [glide, setGlide] = useState<GlideState | null>(() => {
+    if (mountFit === null || layout === null || props.from === null || REDUCED) return null
+    return {
+      phase: 'a',
+      delay: 0,
+      offsets: enterOffsets(doc, layout, props.from, mountFit.viewport),
+    }
+  })
+
   // 换了一份图：摆进视口；刚从编辑模式切过来时，卡片从编辑位置滑过来。
-  // React Flow 挂上之后自己会定一次视口，所以隔一帧再摆（和编辑画布恢复视角一样）；摆好之前整层藏着。
   const from = useRef(props.from)
   const settled = useRef(props.onSettled)
   settled.current = props.onSettled
+  const fitViewportRef = useRef(fitViewport)
+  fitViewportRef.current = fitViewport
   const [ready, setReady] = useState(false)
   const readyRef = useRef(ready)
   readyRef.current = ready
+  /** 从编辑切过来的进场（线的先后）从什么时候开始；没有进场是 `null`。 */
+  const enterStart = useRef<number | null>(null)
+  const startEnter = useCallback((): number => {
+    enterStart.current = performance.now()
+    return beginLines(null, [])
+  }, [beginLines])
   // 只在换图时摆一次（依赖只写 loadKey）。
   useEffect(() => {
+    if (mountFit !== null && mountFit.key === props.loadKey && !mountAppliedRef.current) {
+      mountAppliedRef.current = true
+      if (from.current !== null && !REDUCED) startEnter()
+      from.current = null
+      setReady(true)
+      reportReadiness(true, mountFit.viewport.zoom)
+      settled.current?.()
+      return
+    }
+    let alive = true
     let tries = 0
+    const deadline = performance.now() + PLACE_MAX_MS
     let frame = 0
     const place = (): void => {
-      const next = fitViewport(layoutRef.current)
+      if (!alive) return
+      // 画布自己的尺寸得到位：量之前不排无界版。
+      if (
+        (viewNow.current === null || layoutRef.current === null) &&
+        performance.now() < deadline
+      ) {
+        frame = requestAnimationFrame(place)
+        return
+      }
+      const currentLayout = layoutRef.current
+      const next = currentLayout === null ? null : fitViewportRef.current(currentLayout)
       // 视图还没量出尺寸：再等一帧（最多等十帧）。
       if (next === null && tries < 10) {
         tries += 1
         frame = requestAnimationFrame(place)
         return
       }
-      if (next !== null) {
-        void flow.setViewport(next)
-        const was = from.current
-        if (was !== null && !REDUCED) {
-          holdMs.current = beginLines(null, [])
-          setEnter(enterOffsets(doc, layoutRef.current, was, next))
-        }
+      const was = from.current
+      if (next !== null && currentLayout !== null && was !== null && !REDUCED) {
+        const delay = startEnter()
+        setGlide({
+          phase: 'a',
+          delay,
+          offsets: enterOffsets(docRef.current, currentLayout, was, next),
+        })
       }
       from.current = null
-      setReady(true)
-      // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的旧图副本（交叉淡过去）。
-      // 第一次露出来的那回在下面「场景露出来的这次提交」里揭。
-      if (readyRef.current) uncoverCanvas(wrapRef.current?.parentElement)
-      settled.current?.()
+      // 等视口真的写进去再露面：setViewport 落到画布上要一次提交，
+      // 先露面那一帧会停在默认视口（100%），看着就是「先摆错、再跳一下」。
+      const written = next === null ? Promise.resolve() : flow.setViewport(next)
+      void written.then(() => {
+        if (!alive) return
+        setReady(true)
+        reportReadiness(true, next?.zoom ?? flow.getViewport().zoom)
+        // 换了一份图（切工作流、切实例）：场景早就露着，新的一份摆好了就揭掉盖着的幕布。
+        // 第一次露出来的那回在下面「场景露出来的这次提交」里揭。
+        if (readyRef.current) canvasSession.uncover(wrapRef.current?.parentElement)
+        settled.current?.()
+      })
     }
     frame = requestAnimationFrame(place)
-    return () => cancelAnimationFrame(frame)
-  }, [props.loadKey])
-  // 场景露出来的这次提交里揭掉切换时盖着的编辑画布副本（同一帧画出来，中间不空）。
-  // 从编辑画布滑过来的块本来就在屏幕上（副本里就是它们）：入场的淡入直接放完，不从半透明再淡一遍。
-  useLayoutEffect(() => {
-    if (!ready) return
-    const wrap = wrapRef.current
-    if (enter !== null && wrap !== null) {
-      finishCssAnimations((target) => target.hasAttribute('data-box') && wrap.contains(target))
-    }
-    uncoverCanvas(wrap?.parentElement)
-  }, [ready])
-  useEffect(() => {
-    if (enter === null) return
-    // 先按旧位置画一帧（要等旧线收完的话，多等一阵），再去掉位移，过渡把它们带到展示位置。
-    let first = 0
-    let second = 0
-    const wait = window.setTimeout(() => {
-      first = requestAnimationFrame(() => {
-        second = requestAnimationFrame(() => setEnter(null))
-      })
-    }, holdMs.current)
     return () => {
-      window.clearTimeout(wait)
-      cancelAnimationFrame(first)
-      cancelAnimationFrame(second)
+      alive = false
+      cancelAnimationFrame(frame)
     }
-  }, [enter])
+  }, [props.loadKey, canvasSession, reportReadiness, flow, startEnter, mountFit])
+  // 告诉缩放条这份画布摆好了没有（换图时头几帧还停在缺省视口，这时不跟着走）。
+  useLayoutEffect(() => {
+    reportReadiness(ready, flow.getViewport().zoom)
+  }, [ready, flow, reportReadiness])
+  const onReadyRef = useRef(props.onReady)
+  onReadyRef.current = props.onReady
+  const onEnteredRef = useRef(props.onEntered)
+  onEnteredRef.current = props.onEntered
+  const notifiedReady = useRef(false)
+  const enteredTimer = useRef(0)
+  useEffect(() => () => window.clearTimeout(enteredTimer.current), [])
+  const portalReady = useOptionsStore((state) => state.domNode !== null)
+  useLayoutEffect(() => {
+    if (!ready || !portalReady) return
+    canvasSession.uncover(wrapRef.current?.parentElement)
+    if (!notifiedReady.current) {
+      notifiedReady.current = true
+      onReadyRef.current?.()
+      const start = enterStart.current
+      const left = start === null ? 0 : Math.max(0, start + ENTER_DONE_MS - performance.now())
+      enteredTimer.current = window.setTimeout(() => onEnteredRef.current?.(), left)
+    }
+  }, [ready, portalReady, canvasSession])
+
+  // 复用仍在 DOM 里的展示画布（编辑中途切回展示）：卡片由外部从编辑实时位置滑入，
+  // 这里的线、小牌子先收住，等卡片快到位再按本次飞行时长重新长出，长完再报一次 `onEntered`。
+  const triggerEnter = useCallback(
+    (flyMs: number): void => {
+      window.clearTimeout(enteredTimer.current)
+      const left = REDUCED ? 0 : regrowLines(flyMs)
+      enteredTimer.current = window.setTimeout(() => onEnteredRef.current?.(), left)
+    },
+    [regrowLines],
+  )
+  const enterRef = props.enterRef
+  if (enterRef !== undefined) enterRef.current = triggerEnter
+  useEffect(() => {
+    if (enterRef === undefined) return
+    enterRef.current = triggerEnter
+    return () => {
+      if (enterRef.current === triggerEnter) enterRef.current = null
+    }
+  }, [enterRef, triggerEnter])
 
   // 换了显示的类型、开关了说明：整张图的范围变了，重新看全图（新出来的触发、看板不会落在视图外面）。
-  // 布局重排和视口移动不能叠在一起（卡片在画布里挪、画布又在屏幕上挪，看着晃）：视口当场换成新的，
-  // 两份布局里都有的卡片从旧的屏幕位置直接滑到新的屏幕位置（同「编辑 → 展示」的进场）。
-  // 要在绘制前做完：先画一帧新布局配旧视口的话，卡片会先朝错的地方滑一下。
+  // 视口当场换成新的，两份布局里都有的卡片按 `@keyframes showGlideA/B` 从旧的屏幕位置直接滑到新位置。
   const pickRef = useRef(pick)
   /** 上一次渲染的布局（下面 `useLayoutEffect` 的顺序保证：换类型那次拿到的还是换之前的）。 */
   const shownBefore = useRef(layout)
@@ -319,19 +444,20 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     if (keyRef.current !== props.loadKey) {
       keyRef.current = props.loadKey
       pickRef.current = pick
+      setGlide(null)
       return
     }
     if (pickRef.current === pick) return
     pickRef.current = pick
-    if (!ready) return
+    if (!ready || before === null || layout === null) return
     const next = fitViewport(layout)
     if (next === null) return
     closeCard()
     const was = flow.getViewport()
     void flow.setViewport(next)
     if (REDUCED) return
-    const glide = glideOffsets(before, layout, was, next)
-    if ([...glide.values()].some((one) => Math.abs(one.dx) >= 0.5 || Math.abs(one.dy) >= 0.5)) {
+    const offsets = glideOffsets(before, layout, was, next)
+    if ([...offsets.values()].some((one) => Math.abs(one.dx) >= 0.5 || Math.abs(one.dy) >= 0.5)) {
       // 旧布局的线在旧的屏幕位置上先收回去：画布坐标 = 旧坐标 × k + 位移。
       const k = was.zoom / next.zoom
       // 新布局里画成整条的线自己带着旧路径收回去；其余的（没了的、新布局里断开画的）留着旧线演完。
@@ -346,11 +472,15 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
               y: (was.y - next.y) / next.zoom,
               origin: { x: layout.bounds.x - 40, y: layout.bounds.y - 40 },
             }
-      holdMs.current = beginLines(
+      const delay = beginLines(
         ghost,
         before.lines.filter((line) => !kept.has(line.id)),
       )
-      setEnter(glide)
+      setGlide((prev) => ({
+        phase: prev?.phase === 'a' ? 'b' : 'a',
+        delay,
+        offsets,
+      }))
     }
   }, [pick, ready, layout, fitViewport, flow, closeCard, beginLines, props.loadKey])
 
@@ -364,6 +494,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
 
   // 图变了、短卡指着的步骤或停靠条没了：收起来。
   useEffect(() => {
+    if (layout === null) return
     if (peek !== null && !shows(layout, peek)) closeCard()
     if (live !== null && !layout.boards.some((board) => board.id === live)) setLive(null)
   }, [layout, peek, live, closeCard])
@@ -376,14 +507,15 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const cardAt = useCallback(
     (id: string, viewport: Viewport): CardAt | null => {
       const wrap = wrapRef.current
-      const step = boxOf(layoutRef.current, id)
-      if (wrap === null || step === undefined) return null
+      const currentLayout = layoutRef.current
+      const step = currentLayout === null ? undefined : boxOf(currentLayout, id)
+      if (wrap === null || currentLayout === null || step === undefined) return null
       const z = viewport.zoom
       const right = (step.x + step.w) * z + viewport.x + 12
       const leftEdge = step.x * z + viewport.x - 12
       const min = insets.left + 12
       const limit = wrap.clientWidth - insets.right - 12
-      const one = cardItem(docRef.current, layoutRef.current, id) !== null
+      const one = cardItem(docRef.current, currentLayout, id) !== null
       const both = one ? CARD_W : CARD_W + 8 + PREVIEW_W
       let raw: number
       let side: PreviewSide
@@ -408,16 +540,17 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const showLineCard = useCallback(
     (id: string): void => {
       const wrap = wrapRef.current
-      const line = layoutRef.current.lines.find((one) => one.id === id)
+      const currentLayout = layoutRef.current
+      const line = currentLayout?.lines.find((one) => one.id === id)
       const anchor = line === undefined ? null : lineAnchor(line)
-      if (wrap === null || anchor === null) return
+      if (wrap === null || currentLayout === null || anchor === null) return
       const view = flow.getViewport()
       const screen = { x: anchor.x * view.zoom + view.x, y: anchor.y * view.zoom + view.y }
       const place = placeLineCard(
         { ...anchor, ...screen },
         { w: wrap.clientWidth, h: wrap.clientHeight },
         insets,
-        around(layoutRef.current, line, view),
+        around(currentLayout, line, view),
       )
       setCard({
         id,
@@ -453,7 +586,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     (dir: 1 | -1): void => {
       const wrap = wrapRef.current
       const shown = layoutRef.current
-      if (wrap === null || shown.order.length === 0) return
+      if (wrap === null || shown === null || shown.order.length === 0) return
       // 开着的是停靠条：从它停的那一步接着走。
       const from = peek === null ? null : stepOf(shown, peek)
       const index =
@@ -510,7 +643,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
     },
     [closeCard],
   )
-  /** 点步骤、停靠条：直接弹它的短卡；点的就是开着的那一张，收起。 */
+  /** 点步骤、停靠条、触发卡：直接弹它的短卡；点的就是开着的那一张，收起。 */
   const onPick = useCallback(
     (id: string): void =>
       peekRef.current?.id === id && peekRef.current.kind === 'node' ? closeCard() : showCard(id),
@@ -538,18 +671,21 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
   const peekId = peek?.kind === 'node' ? peek.id : null
   const peekLine = peek?.kind === 'line' ? peek.id : null
   const cardLine =
-    card?.kind === 'line' ? layout.lines.find((line) => line.id === card.id) : undefined
+    card?.kind === 'line' && layout !== null
+      ? layout.lines.find((line) => line.id === card.id)
+      : undefined
   /** 短卡讲的是哪张卡：停靠条讲它所在的资源；只讲一项时（拆开的一条、只有一项的资源组）带上第几项。 */
-  const peekDock = card === null ? undefined : layout.docks.find((dock) => dock.id === card.id)
-  const peekItem = card === null ? null : cardItem(doc, layout, card.id)
+  const peekDock =
+    card === null || layout === null ? undefined : layout.docks.find((dock) => dock.id === card.id)
+  const peekItem = card === null || layout === null ? null : cardItem(doc, layout, card.id)
   return (
     // biome-ignore lint/a11y/noStaticElementInteractions: 在这一层收展示画布里的按键（左右键、Esc）
     <div
       ref={wrapRef}
       className={css.wrap}
       tabIndex={-1}
-      data-testid="wl-show"
-      data-ready={ready || undefined}
+      data-testid={props.exiting ? undefined : 'wl-show'}
+      data-ready={(ready && portalReady) || undefined}
       onKeyDown={onKeyDown}
       onPointerMove={aim.track}
       onDoubleClick={(event) => {
@@ -563,6 +699,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
         <ReactFlow<FlowNode, FlowEdge>
           nodes={NO_NODES}
           edges={NO_EDGES}
+          defaultViewport={mountFit?.viewport}
           minZoom={MIN_ZOOM}
           maxZoom={MAX_ZOOM}
           deleteKeyCode={null}
@@ -571,7 +708,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
           disableKeyboardA11y
           zoomOnDoubleClick={false}
           zoomOnScroll={false}
-          paneClickDistance={CLICK_SLOP}
+          paneDragThreshold={CLICK_SLOP}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable={false}
@@ -596,6 +733,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             if (!steering.current && !still) closeCard()
           }}
           onMoveEnd={(event, view) => {
+            reportReadiness(true, view.zoom)
             setCanvasMoving(false)
             publishZoom(wrapRef.current, view.zoom)
             steering.current = false
@@ -609,28 +747,35 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.6} color="var(--wl-dot)" />
           <ViewportPortal>
-            <ShowScene
-              t={t}
-              doc={doc}
-              layout={layout}
-              desc={pick.desc}
-              run={run}
-              answers={props.answers}
-              memories={props.memories}
-              workflows={props.workflows}
-              peek={peekId}
-              peekLine={peekLine}
-              point={point}
-              live={live}
-              enter={enter}
-              fx={lineFx}
-              onStep={onPick}
-              onDock={onPick}
-              onStatus={onStatus}
-              onLine={onLine}
-              onBoard={onBoard}
-              onBoardOpen={onBoardOpen}
-            />
+            {layout !== null && (
+              <ShowScene
+                t={t}
+                doc={doc}
+                layout={layout}
+                desc={pick.desc}
+                run={run}
+                answers={props.answers}
+                memories={props.memories}
+                mcp={props.mcp ?? null}
+                workflows={props.workflows}
+                agents={props.agents ?? null}
+                peek={peekId}
+                peekLine={peekLine}
+                point={point}
+                live={live}
+                enter={glide?.offsets ?? null}
+                glidePhase={glide?.phase ?? null}
+                glideDelay={glide?.delay ?? 0}
+                fx={lineFx}
+                onStep={onPick}
+                onDock={onPick}
+                onTrigger={onPick}
+                onStatus={onStatus}
+                onLine={onLine}
+                onBoard={onBoard}
+                onBoardOpen={onBoardOpen}
+              />
+            )}
           </ViewportPortal>
         </ReactFlow>
 
@@ -664,7 +809,10 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
             files={run?.files}
             memories={props.memories}
             answers={props.answers}
+            workflows={props.workflows}
+            runOrigin={props.runOrigin}
             host={props.host}
+            mcp={props.mcp ?? null}
             desktop={props.desktop}
             at={card}
             origin={card.origin}
@@ -683,7 +831,7 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
         <SkillPreview t={t} host={props.host} name={skill} onClose={() => setSkill(null)} />
       )}
 
-      {layout.steps.length === 0 && (
+      {layout !== null && layout.steps.length === 0 && (
         <div className={css.empty} data-testid="wl-show-empty">
           <div className={cx(ui.panel, css.emptyCard, ui.rise)}>
             <p className={css.emptyTitle}>{t('show.empty')}</p>
@@ -693,34 +841,80 @@ export function ShowCanvas(props: ShowCanvasProps): React.JSX.Element {
       )}
     </div>
   )
+}, keepFrozenCanvas)
+
+/** 把展示布局摆进给定尺寸的视口（不读 DOM）。 */
+function computeFitViewport(
+  shown: ShowLayout,
+  size: { width: number; height: number },
+  insets: { left: number; right: number },
+): Viewport | null {
+  const b = shown.bounds
+  if (size.width === 0 || size.height === 0 || b.w === 0) return null
+  const pad = fitPadding(insets)
+  return crisp(
+    getViewportForBounds(
+      { x: b.x, y: b.y, width: b.w, height: b.h },
+      size.width,
+      size.height,
+      MIN_ZOOM,
+      FIT_MAX,
+      {
+        top: `${pad.top}px`,
+        right: `${pad.right}px`,
+        bottom: `${pad.bottom}px`,
+        left: `${pad.left}px`,
+      },
+    ),
+  )
 }
 
 /** 视图量化到几像素（拖着改窗口大小时不每一像素都重排）。 */
 const VIEW_STEP = 16
 
+function viewFromSize(
+  size: { width: number; height: number } | null | undefined,
+  insets: { left: number; right: number },
+): ShowView | null {
+  if (size == null || size.width === 0 || size.height === 0) return null
+  const pad = fitPadding(insets)
+  const q = (n: number): number => Math.max(VIEW_STEP, Math.round(n / VIEW_STEP) * VIEW_STEP)
+  return {
+    w: q(size.width - pad.left - pad.right),
+    h: q(size.height - pad.top - pad.bottom),
+  }
+}
+
 /**
  * 摆展示布局用的视图大小：画布去掉看全图时四周让开的边（屏幕像素），跟着窗口、浮层变；
- * 挂上时在绘制前先量一次（第一次摆进视口就按它折行）。还没量出来是 `null`。
+ * 给了 `initialSize` 时在首帧就直接有值（无需 `useLayoutEffect` 同步读 DOM），随后只跟 `ResizeObserver` 更新。
  */
 function useViewSize(
   wrapRef: React.RefObject<HTMLDivElement | null>,
   insets: { left: number; right: number },
+  initialSize?: { width: number; height: number } | null,
 ): ShowView | null {
-  const [view, setView] = useState<ShowView | null>(null)
+  const rawRef = useRef<{ width: number; height: number } | null>(initialSize ?? null)
+  const [view, setView] = useState<ShowView | null>(() => viewFromSize(initialSize, insets))
   const { left, right } = insets
-  useLayoutEffect(() => {
+  useEffect(() => {
+    const apply = (size: { width: number; height: number }): void => {
+      if (size.width === 0 || size.height === 0) return
+      rawRef.current = size
+      const next = viewFromSize(size, { left, right })
+      if (next === null) return
+      setView((was) => (was !== null && was.w === next.w && was.h === next.h ? was : next))
+    }
+    if (rawRef.current !== null) apply(rawRef.current)
     const wrap = wrapRef.current
     if (wrap === null) return
-    const measure = (): void => {
-      const pad = fitPadding({ left, right })
-      const q = (n: number): number => Math.max(VIEW_STEP, Math.round(n / VIEW_STEP) * VIEW_STEP)
-      const w = q(wrap.clientWidth - pad.left - pad.right)
-      const h = q(wrap.clientHeight - pad.top - pad.bottom)
-      if (wrap.clientWidth === 0 || wrap.clientHeight === 0) return
-      setView((was) => (was !== null && was.w === w && was.h === h ? was : { w, h }))
+    if (typeof ResizeObserver === 'undefined') {
+      if (rawRef.current === null) apply({ width: wrap.clientWidth, height: wrap.clientHeight })
+      return
     }
-    measure()
-    const observer = new ResizeObserver(measure)
+    const observer = new ResizeObserver(() => {
+      apply({ width: wrap.clientWidth, height: wrap.clientHeight })
+    })
     observer.observe(wrap)
     return () => observer.disconnect()
   }, [wrapRef, left, right])
@@ -775,9 +969,13 @@ function stepOf(shown: ShowLayout, at: CardAt): string {
   return shown.docks.find((dock) => dock.id === at.id)?.step ?? at.id
 }
 
-/** 一张步骤或停靠条在展示布局里的框。 */
+/** 一张步骤、停靠条或触发卡在展示布局里的框（能弹短卡的那几样）。 */
 function boxOf(shown: ShowLayout, id: string): Box | undefined {
-  return shown.steps.find((one) => one.id === id) ?? shown.docks.find((one) => one.id === id)
+  return (
+    shown.steps.find((one) => one.id === id) ??
+    shown.docks.find((one) => one.id === id) ??
+    shown.triggers.find((one) => one.id === id)
+  )
 }
 
 /**

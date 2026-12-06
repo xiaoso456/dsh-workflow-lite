@@ -4,7 +4,7 @@
  * 能看的：小文本（原样）、Markdown（默认预览，相对路径的图片按文档所在目录读）、HTML（默认在沙箱里渲染），
  * 后两种可切源码；图片整张显示、点一下放大。
  * 大文件、二进制、还没生成的只说明原因，
- * 并留着「用其他程序打开」。框子本身是 {@link DocViewer}。
+ * 并留着「用其他程序打开」（看存下的一版时打开存下的那份）。框子本身是 {@link DocViewer}。
  * 资源里的文件存过几版的（循环迭代时每一轮一版），标题行多一个「版本」：挑一版看、挑两版对比（见 `FileHistory.tsx`）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/files/FileViewer
@@ -164,9 +164,14 @@ export function FileViewer(props: {
   const [mode, setMode] = useState<VersionsMode>('view')
   const [pick, setPick] = useState<number | null>(null)
   const [pair, setPair] = useState<VersionPair | null>(null)
+  // 按行读的旧版：读回来的元信息记在它是第几版名下（换了一版、新的还没回来时不拿上一版的）。
+  const [keptLines, setKeptLines] = useState<{ v: number; meta: RunLinesResponse } | null>(null)
   const hasVersions = item !== null && line.dots.length >= 2
-  // 看的是哪一版：栏收起来就回到最新。
-  const kept = hasVersions && panel ? (line.dots[dotIndex(line, pick)]?.v ?? null) : null
+  // 看的是哪一版：栏收起来就回到最后有产物的那一版（现行文件在就是最新，不在就是最后一版）。
+  const kept =
+    hasVersions && panel
+      ? (line.dots[dotIndex(line, pick)]?.v ?? null)
+      : (line.dots.at(-1)?.v ?? null)
   const keptTarget =
     item !== null && kept !== null
       ? { ...versionTarget(item, kept), ...(tail ? { tail: true } : {}) }
@@ -180,6 +185,14 @@ export function FileViewer(props: {
   const shownPair = pair ?? defaultPair(line, pick)
   const keptVersion = kept === null ? null : (line.dots[dotIndex(line, kept)]?.version ?? null)
   const cut = file?.cut ?? 0
+  // 「用其他程序打开」：看现在的文件打开它；看存下的一版打开数据目录里存的那份（不拿现在的文件冒充旧版）。
+  const openPath =
+    kept === null
+      ? liveFile?.exists === true
+        ? liveFile.path
+        : null
+      : ((byLines ? (keptLines?.v === kept ? keptLines.meta.stored : undefined) : file?.stored) ??
+        null)
   const body = comparing
     ? {
         kind: 'node' as const,
@@ -215,6 +228,7 @@ export function FileViewer(props: {
               filter={props.filter}
               onMeta={(response) => {
                 if (kept === null) setLinesMeta(response)
+                else setKeptLines({ v: kept, meta: response })
               }}
             />
           ),
@@ -257,8 +271,7 @@ export function FileViewer(props: {
       lead={cut > 0 && !comparing && !byLines && <TailNote t={t} file={file} />}
       startAtEnd={!comparing && !byLines && (cut > 0 || extensionOf(props.title) === 'log')}
       copyPath={liveFile?.path ?? null}
-      // 看着旧版时「用其他程序打开」打开的是现在的文件，容易看岔：先收起来。
-      openPath={kept === null && liveFile?.exists === true ? liveFile.path : null}
+      openPath={openPath}
       desktop={props.desktop}
       testId="wl-file-viewer"
       note={note}

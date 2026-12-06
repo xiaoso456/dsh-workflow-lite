@@ -17,7 +17,12 @@ import { COORD_DECIMALS } from './limits.ts'
 import { isWorkflowId } from './naming.ts'
 import { normalizeRoot, WORKSPACE_ROOT } from './outputPaths.ts'
 import { memoryPath, upgradeWorkflowPath } from './pathVars.ts'
-import { readSessionChoice, sameSessionChoice } from './sessionChoice.ts'
+import {
+  readExecutorChoice,
+  readSessionChoice,
+  sameModelChoice,
+  sameSessionChoice,
+} from './sessionChoice.ts'
 import { canonicalTrigger, cloneTriggerData, readTriggerData } from './trigger.ts'
 import {
   type EdgeData,
@@ -65,7 +70,17 @@ import {
 } from './types.ts'
 
 /** node 的 data 键序。 */
-const DATA_KEYS = ['label', 'description', 'icon', 'color', 'prompt', 'output'] as const
+const DATA_KEYS = [
+  'label',
+  'description',
+  'icon',
+  'color',
+  'prompt',
+  'pauseAfter',
+  'preset',
+  'model',
+  'output',
+] as const
 /** 输入节点的 data 键序。 */
 const INPUT_KEYS = [
   'question',
@@ -182,6 +197,12 @@ export function readNodeData(raw: unknown): NodeData {
   if (isStepIcon(raw.icon)) data.icon = raw.icon
   if (isStepColor(raw.color)) data.color = raw.color
   if (typeof raw.prompt === 'string') data.prompt = raw.prompt
+  // 微停只在开着时写盘：读进来只认 `true`，别的都当不停。
+  if (raw.pauseAfter === true) data.pauseAfter = true
+  // 执行设置：认不出的预设、模型当没写（= 跟随主 agent）。
+  const executor = readExecutorChoice(raw)
+  if (executor.preset !== undefined) data.preset = executor.preset
+  if (executor.model !== undefined) data.model = executor.model
   if (typeof raw.output === 'string') data.output = raw.output
   else if (raw.output === false) data.output = false
   else if (Array.isArray(raw.output)) {
@@ -228,6 +249,9 @@ export function sameNodeData(a: NodeData, b: NodeData): boolean {
     a.icon === b.icon &&
     a.color === b.color &&
     a.prompt === b.prompt &&
+    Boolean(a.pauseAfter) === Boolean(b.pauseAfter) &&
+    a.preset === b.preset &&
+    sameModelChoice(a.model, b.model) &&
     JSON.stringify(canonicalOutput(a.output) ?? null) ===
       JSON.stringify(canonicalOutput(b.output) ?? null)
   )
@@ -698,7 +722,7 @@ export function itemShortName(item: ResourceItem): string {
     const host = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]+)/iu.exec(value)?.[1]
     return host ?? value
   }
-  if (item.kind === 'skill') return value
+  if (item.kind === 'skill' || item.kind === 'mcp') return value
   return 'custom'
 }
 
@@ -902,6 +926,15 @@ export function readDocument(text: string): ParseOutcome {
 // 写出（canonical writer）
 // ─────────────────────────────────────────────────────────────
 
+/**
+ * 写盘时一项 `data` 的值：产出先取规范写法，微停只认开着的 `true`（别的都当没写，老文件逐字节不变）。
+ */
+function dataValue(data: NodeData, key: (typeof DATA_KEYS)[number]): unknown {
+  if (key === 'output') return canonicalOutput(data.output)
+  if (key === 'pauseAfter') return data.pauseAfter === true ? true : undefined
+  return data[key]
+}
+
 /** 按固定键序挑键——凡是键序表之外的字段一律不写（白名单）。 */
 function pickNode(node: WorkflowNode): Record<string, unknown> {
   const position = { x: normalizeCoord(node.position.x), y: normalizeCoord(node.position.y) }
@@ -916,7 +949,7 @@ function pickNode(node: WorkflowNode): Record<string, unknown> {
   }
   const data: Record<string, unknown> = {}
   for (const key of DATA_KEYS) {
-    const value = key === 'output' ? canonicalOutput(node.data.output) : node.data[key]
+    const value = dataValue(node.data, key)
     if (value !== undefined) data[key] = value
   }
   return {

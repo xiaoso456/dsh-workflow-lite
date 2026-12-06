@@ -128,9 +128,9 @@ function renderPlan(
     overviewSection(facts, ctx, inline),
     runSection(facts, ctx, inline),
     beforeSection(facts, ctx, options),
-    executionSection(facts, ctx),
+    executionSection(facts, ctx, inline),
     conventionsSection(ctx, inline, options),
-    flowSection(facts, ctx, inline),
+    flowSection(facts, ctx, inline, options),
     resourcesSection(ctx, inline),
   ]
   // 只放影响执行的警告；提示（hint）是写给画图的人的修图建议，执行者用不上。

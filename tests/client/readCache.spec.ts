@@ -41,4 +41,18 @@ describe('readCache', () => {
     expect(cache.get('b', 0)).toBe('1234')
     expect(cache.get('c', 0)).toBe('1234')
   })
+
+  it('recent 返回最近存的值与信号并刷新最近使用顺序', () => {
+    const cache = readCache<string>({ entries: 2 })
+    cache.put('a', 's1', 'valA')
+    cache.put('b', 's2', 'valB')
+
+    expect(cache.recent('missing')).toBeUndefined()
+    expect(cache.recent('a')).toEqual({ value: 'valA', signal: 's1' })
+
+    // 刚查过 a，再塞入 c 应挤掉 b 而不是 a。
+    cache.put('c', 's3', 'valC')
+    expect(cache.get('b', 's2')).toBeUndefined()
+    expect(cache.get('a', 's1')).toBe('valA')
+  })
 })

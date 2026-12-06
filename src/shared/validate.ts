@@ -13,6 +13,7 @@
  * @module @xiaoso/dsh-workflow-lite/shared/validate
  */
 
+import { executorsApply, hasExecutor } from './executor.ts'
 import {
   analyzeGraph,
   byId,
@@ -50,7 +51,7 @@ import {
   resourceGraph,
   resourceTitle,
 } from './resources.ts'
-import { sourceProblem } from './trigger.ts'
+import { launchOf, sourceProblem } from './trigger.ts'
 import type {
   InputData,
   ResourceData,
@@ -381,7 +382,7 @@ export function validateDocument(
         mk(
           'compile',
           'resource_unwritable',
-          `${info.writers.map((writer) => writer.id).join(' / ')} 写资源「${resource.id}」，但它里面没有文件或文件夹——网址、Skill、自定义只能读`,
+          `${info.writers.map((writer) => writer.id).join(' / ')} 写资源「${resource.id}」，但它里面没有文件或文件夹——网址、Skill、MCP、自定义只能读`,
           { node: resource.id },
         ),
       )
@@ -440,6 +441,50 @@ export function validateDocument(
           'warning',
           'mixed_conditional_edges',
           `节点 ${node.id} 混用了有/无条件出边——并行还是分支有歧义`,
+          { node: node.id },
+        ),
+      )
+    }
+  }
+  // 执行设置只在派得出执行者的执行方式下生效：串行、自动时留着，但这次不会用上。
+  if (!executorsApply(document.settings?.mode)) {
+    for (const node of steps) {
+      if (!hasExecutor(node.data)) continue
+      hint.push(
+        mk(
+          'hint',
+          'executor_mode_ignored',
+          `步骤 ${node.id} 设了执行者用的预设或模型，但执行方式不是「主 agent + 子代理」或「Agent 团队」，这次不会生效`,
+          { node: node.id },
+        ),
+      )
+    }
+  }
+  // 微停：等用户确认的这段时间里这次执行不算结束（结束只认 done / failed / cancelled）。
+  const pauses = steps.filter((node) => node.data.pauseAfter === true)
+  if (pauses.length > 0) {
+    const listed = pauses
+      .map((node) => node.id)
+      .sort(byId)
+      .join(' / ')
+    // 设定目标让主 agent 把整次执行当目标做完（长流程不做一半就停），跟微停对着干。
+    if (document.settings?.setGoal !== false) {
+      warning.push(
+        mk(
+          'warning',
+          'pause_after_goal_conflict',
+          `步骤 ${listed} 要等你确认才继续，但工作流开着「设定目标」——主 agent 会把这次执行当目标做完，不会停在中途。关掉「设定目标」，或去掉这几步的微停`,
+        ),
+      )
+    }
+    // 跳过 / 排队按运行状态判断上一次结束没有：微停期间不算结束，卡片会一直等。
+    for (const node of document.nodes) {
+      if (!isTrigger(node) || launchOf(node.data).overlap === 'parallel') continue
+      warning.push(
+        mk(
+          'warning',
+          'pause_after_trigger_overlap',
+          `触发卡片 ${node.id} 选了「上次执行未结束时」跳过 / 排队：微停时这次执行不算结束，卡片会一直跳过或排队。把它改成「同时运行」，或去掉这几步的微停`,
           { node: node.id },
         ),
       )
@@ -689,6 +734,9 @@ function inputProblem(data: InputData): { message: string } | null {
 /** skill 名的写法（DSH 的 kebab-case 约定）。 */
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 
+/** MCP 服务名的写法（DSH 里 MCP 服务的名字规则）。 */
+const MCP_NAME = /^[A-Za-z0-9_-]{1,32}$/u
+
 /** 资源里一项的写法与长度（保存级）。属性面板的编辑框也拿它当场提示。 */
 export function itemProblem(item: ResourceItem): { message: string } | null {
   if (item.kind === 'text') {
@@ -703,6 +751,11 @@ export function itemProblem(item: ResourceItem): { message: string } | null {
   }
   if (item.kind === 'skill' && value !== '' && !SKILL_NAME.test(value)) {
     return { message: `skill 名 ${value} 不合法（小写字母、数字与 -）` }
+  }
+  if (item.kind === 'mcp' && value !== '' && !MCP_NAME.test(value)) {
+    return {
+      message: `MCP 服务名 ${value} 不合法（字母、数字、_ 和 -，最多 32 个字符）`,
+    }
   }
   if ((item.kind === 'file' || item.kind === 'folder') && /^~([\\/]|$)/u.test(value)) {
     return { message: '不支持 ~（不会被展开），请写完整路径' }

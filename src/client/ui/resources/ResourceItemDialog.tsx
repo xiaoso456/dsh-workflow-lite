@@ -15,6 +15,8 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { MAX_RESOURCE_TEXT_CODEPOINTS, MAX_TEXT_CODEPOINTS } from '../../../shared/limits.ts'
+import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
+import { mcpIssue as mcpIssueOf } from '../../../shared/mcp/check.ts'
 import { codepointLength } from '../../../shared/naming.ts'
 import { isAbsoluteRoot, resolveItemPath } from '../../../shared/outputPaths.ts'
 import type { ResourceItem, ResourceKind } from '../../../shared/types.ts'
@@ -31,6 +33,7 @@ import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import ins from '../panel/panel.module.css'
 import { HostPicker } from './HostPicker.tsx'
+import { McpPicker } from './McpPicker.tsx'
 import type { ItemNote } from './ResourceItems.tsx'
 import shared from './resource.module.css'
 import css from './resourceItemDialog.module.css'
@@ -43,6 +46,7 @@ const VALUE_LABEL: Record<ResourceKind, LocaleKey> = {
   folder: 'res.valueFolder',
   url: 'res.valueUrl',
   skill: 'res.valueSkill',
+  mcp: 'res.valueMcp',
   text: 'res.valueText',
 }
 
@@ -51,6 +55,7 @@ const PLACEHOLDER: Record<ResourceKind, LocaleKey> = {
   folder: 'res.folderPlaceholder',
   url: 'res.urlPlaceholder',
   skill: 'res.skillPlaceholder',
+  mcp: 'res.mcpPlaceholder',
   text: 'res.textPlaceholder',
 }
 
@@ -94,8 +99,10 @@ export function ResourceItemDialog(props: {
   const [note, setNote] = useState(initial?.note ?? fallback ?? '')
   const [browsing, setBrowsing] = useState(false)
   const [choosing, setChoosing] = useState(false)
+  const [choosingMcp, setChoosingMcp] = useState(false)
   const [previewing, setPreviewing] = useState<string | null>(null)
   const [catalog, setCatalog] = useState<HostSkillsResponse | null>(null)
+  const [mcpCatalog, setMcpCatalog] = useState<McpCatalog | null>(null)
   const valueRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
   const noteRef = useRef<HTMLTextAreaElement>(null)
   const pathLike = kind === 'file' || kind === 'folder'
@@ -114,6 +121,20 @@ export function ResourceItemDialog(props: {
     void props.host.skills().then(
       (next) => {
         if (alive) setCatalog(next)
+      },
+      () => {},
+    )
+    return () => {
+      alive = false
+    }
+  }, [kind, props.host])
+
+  useEffect(() => {
+    if (kind !== 'mcp') return
+    let alive = true
+    void props.host.mcpServers().then(
+      (next) => {
+        if (alive) setMcpCatalog(next)
       },
       () => {},
     )
@@ -145,6 +166,10 @@ export function ResourceItemDialog(props: {
     kind === 'skill' && catalog !== null && catalog.available
       ? catalog.skills.find((entry) => entry.name === trimmed)
       : undefined
+  // 找不到 / 停用不是保存级问题：照常能加，只在下面说一句（「检查」里也会列出来）。
+  const mcpFound = kind === 'mcp' ? mcpIssueOf(mcpCatalog, trimmed) : null
+  const mcpIssue: LocaleKey | null =
+    mcpFound === 'missing' ? 'res.mcpUnknown' : mcpFound === 'disabled' ? 'res.mcpDisabled' : null
 
   const submit = (): void => {
     if (valid) props.onSave(draft)
@@ -233,6 +258,17 @@ export function ResourceItemDialog(props: {
                     {t('res.chooseSkill')}
                   </button>
                 )}
+                {kind === 'mcp' && (
+                  <button
+                    type="button"
+                    className={cx(ui.btn, ui.small, ui.soft, shared.valueAction)}
+                    data-testid="wl-resource-choose-mcp"
+                    onClick={() => setChoosingMcp(true)}
+                  >
+                    <Icon name="wrench" size={13} />
+                    {t('res.chooseMcp')}
+                  </button>
+                )}
                 {kind === 'url' && (
                   <a
                     className={cx(ui.btn, ui.small, ui.soft, shared.valueAction)}
@@ -300,20 +336,22 @@ export function ResourceItemDialog(props: {
                   <code className={ins.rootPreviewResult}>{located}</code>
                 </div>
               ) : (
-                <p className={ins.help}>
+                <p className={mcpIssue === null ? ins.help : cx(ins.help, css.mcpNote)}>
                   {kind === 'skill' && catalog?.available === true && !blank && known === undefined
                     ? t('res.skillUnknown')
-                    : t(
-                        pathLike
-                          ? isAbsoluteRoot(trimmed.replace(/\\/gu, '/'))
-                            ? 'res.absoluteHint'
-                            : 'res.pathHint'
-                          : kind === 'url'
-                            ? 'res.urlHint'
-                            : kind === 'skill'
-                              ? 'res.skillHint'
-                              : 'res.textHint',
-                      )}
+                    : kind === 'mcp'
+                      ? t(mcpIssue ?? 'res.mcpHint')
+                      : t(
+                          pathLike
+                            ? isAbsoluteRoot(trimmed.replace(/\\/gu, '/'))
+                              ? 'res.absoluteHint'
+                              : 'res.pathHint'
+                            : kind === 'url'
+                              ? 'res.urlHint'
+                              : kind === 'skill'
+                                ? 'res.skillHint'
+                                : 'res.textHint',
+                        )}
                 </p>
               )}
             </section>
@@ -444,6 +482,22 @@ export function ResourceItemDialog(props: {
           host={props.host}
           name={previewing}
           onClose={() => setPreviewing(null)}
+        />
+      )}
+      {choosingMcp && (
+        <McpPicker
+          t={t}
+          host={props.host}
+          single
+          existing={props.others
+            .filter((other) => other.kind === 'mcp')
+            .map((other) => other.value.trim())}
+          onPick={(names) => {
+            setChoosingMcp(false)
+            const [first] = names
+            if (first !== undefined) setValue(first)
+          }}
+          onClose={() => setChoosingMcp(false)}
         />
       )}
     </>

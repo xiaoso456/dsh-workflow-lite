@@ -83,8 +83,8 @@ export function RunFileBody(props: {
   const previewing = preview !== undefined
   const view = useMemo(() => ({ shown, previewing }), [shown, previewing])
   const { shown: settled, previewing: settledPreview } = useSettled(view, SETTLE_MS)
-  // 显示的是最新那点：读现在的文件（最新那点也可能就是存下的最后一版，读哪个都一样，读现在的）。
-  const kept = settled === null ? null : (line.dots[dotIndex(line, settled)]?.v ?? null)
+  // 显示的是最后那点：有现行文件时读现行文件（`v === null`），现行文件不在时读最后有产物的那一版。
+  const kept = line.dots[dotIndex(line, settled)]?.v ?? null
   // 换一版：新的从行进方向滑进来（往后的版从右边进）。
   const layer = kept === null ? 'live' : `v${kept}`
   const dir = useTrend(line.dots.length < 2 ? 0 : dotIndex(line, settled))
@@ -98,13 +98,15 @@ export function RunFileBody(props: {
     return () => window.clearTimeout(timer)
   }, [fresh])
   const live = props.writing && kept === null && stat?.exists === true
+  // 当前文件不在但已知有历史版本，且版本列表还在问：先显示加载中，别闪一下「还没生成」。
+  const waitingHistory = stat?.exists !== true && (stat?.versions ?? 0) > 0 && history === null
   const [match, setMatch] = useState<string | null>(null)
   const filter = props.display.lines.filter
 
   return (
     <>
       <div {...props.frame}>
-        {props.seen ? (
+        {props.seen && !waitingHistory ? (
           <SlideSwap id={layer} dir={dir}>
             {(id) => (
               <RunFileView
@@ -172,7 +174,8 @@ export function RunFileBody(props: {
           onPreview={setPreview}
           onPin={(v) => {
             setPreview(undefined)
-            setPinned(v === null ? null : { v, latest: latestKey })
+            const atLast = v === null || v === line.dots.at(-1)?.v
+            setPinned(atLast ? null : { v, latest: latestKey })
           }}
         />
       )}

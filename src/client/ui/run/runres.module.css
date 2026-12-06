@@ -64,6 +64,10 @@
   cursor: pointer;
 }
 
+.main[data-static] {
+  cursor: default;
+}
+
 .main:focus-visible {
   outline: 2px solid var(--wl-accent);
   outline-offset: -2px;
@@ -121,12 +125,11 @@
   content: "·";
 }
 
-/* 在不在：生成了 / 在是绿点，没生成 / 不在是空心圈。 */
+/* 在不在：生成了 / 在是绿点，没生成 / 不在是灰点（都是实心，颜色见 marks.module.css 的 dotState）。 */
 .dot {
   flex: none;
   width: 7px;
   height: 7px;
-  border: 1.5px solid currentcolor;
   border-radius: 50%;
 }
 

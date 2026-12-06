@@ -29,6 +29,7 @@ export const zh = {
   'session.effortDefault': '默认',
   'session.followDefault': '跟随默认',
   'session.followWorkflow': '跟随工作流',
+  'session.followLead': '跟随主 agent',
   'session.nowIs': '现在是 {name}',
   'session.dshDefault': 'DSH 的默认',
   'session.efforts': '思考：{list}',
@@ -64,6 +65,15 @@ export const zh = {
   'session.issue.permission': '权限「{name}」在这台机器上没有，执行时用默认权限。',
   'session.issue.permissionUnsupported': '这个 DSH 版本不能给会话设权限，执行时用默认权限。',
   'session.issue.permissionVersion': '给会话设权限要 DSH 0.2.2 或更新。',
+  'session.issue.executorPresetMissing':
+    '预设「{name}」在这台机器上用不了，执行者会跟随主 agent 的预设。',
+  'session.issue.executorModelMissing':
+    '模型 {name} 在这台机器上没有，执行者会跟随主 agent 的模型。',
+  'session.issue.executorUnavailable':
+    '这个 DSH 不能由插件派出执行者，这一步会照常派，执行设置不生效。',
+  'session.issue.executorPreset': '这个 DSH 不能给执行者指定预设，执行者会跟随主 agent 的预设。',
+  'session.issue.executorModel': '这个 DSH 不能给执行者指定模型，执行者会跟随主 agent 的模型。',
+  'session.issue.executorVersion': '按步骤指定执行者要 DSH 0.2.2 或更新。',
   'session.fallback.permission': '权限 {name} 没设上，用了默认权限',
   'session.fallback.permissionUnsupported': '这个 DSH 版本不能给会话设权限，用了默认权限',
 } as const
@@ -91,6 +101,7 @@ export const en: Record<keyof typeof zh, string> = {
   'session.effortDefault': 'Default',
   'session.followDefault': 'Follow default',
   'session.followWorkflow': 'Follow workflow',
+  'session.followLead': 'Follow main agent',
   'session.nowIs': 'Now {name}',
   'session.dshDefault': 'DSH default',
   'session.efforts': 'Effort: {list}',
@@ -132,6 +143,17 @@ export const en: Record<keyof typeof zh, string> = {
   'session.issue.permissionUnsupported':
     "This DSH version can't set permissions per session, so the default permission is used.",
   'session.issue.permissionVersion': 'Setting permissions per session needs DSH 0.2.2 or later.',
+  'session.issue.executorPresetMissing':
+    "Preset “{name}” can't be used on this machine; the executor will follow the main agent's preset.",
+  'session.issue.executorModelMissing':
+    "Model {name} isn't on this machine; the executor will follow the main agent's model.",
+  'session.issue.executorUnavailable':
+    "This DSH can't let the plugin dispatch executors; this step is dispatched as usual and its executor settings are ignored.",
+  'session.issue.executorPreset':
+    "This DSH can't set a preset for executors; the executor will follow the main agent's preset.",
+  'session.issue.executorModel':
+    "This DSH can't set a model for executors; the executor will follow the main agent's model.",
+  'session.issue.executorVersion': 'Per-step executors need DSH 0.2.2 or later.',
   'session.fallback.permission': 'Permission {name} not applied, used the default permission',
   'session.fallback.permissionUnsupported':
     "This DSH version can't set permissions per session, used the default permission",

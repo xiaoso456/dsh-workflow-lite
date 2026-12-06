@@ -5,6 +5,7 @@
  */
 
 import { useEffect, useState } from 'react'
+import { warmImage } from '../../../app/imageWarm.ts'
 import { readCache } from '../../../app/readCache.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
 
@@ -21,6 +22,21 @@ interface LoadedImage {
   at: string | number | null
 }
 
+function initialImageState(
+  cacheKey: string,
+  version: string | number | null,
+  signal: string | number | null,
+): LoadedImage {
+  const hit = version === null ? undefined : images.get(cacheKey, version)
+  if (hit !== undefined) return { url: hit, error: null, at: signal }
+  // 刚挂上，修改时间还没问回来：先用这张最近读过的那一份及其信号顶着（见 readCache 的 `recent`）。
+  // 信号回来若一致，保持同一个 `at` 不会再换层淡入。
+  const stale = images.recent(cacheKey)
+  return stale === undefined
+    ? { url: null, error: null, at: null }
+    : { url: stale.value, error: null, at: stale.signal }
+}
+
 /**
  * 实例里的一张图：`signal` 变了重读（现在的文件拿修改时间，`null` 不读）；`kept` 给了就读存下的那一版。
  */
@@ -35,33 +51,45 @@ export function useDisplayImage(
   const cacheKey = `${instance}|${node}#${item}@${kept}`
   // 旧版不会再变；现在的图按修改时间认。
   const version = kept === null ? signal : 'kept'
-  const [state, setState] = useState<LoadedImage>(() => {
-    const hit = version === null ? undefined : images.get(cacheKey, version)
-    return { url: hit ?? null, error: null, at: hit === undefined ? null : signal }
-  })
+  const [state, setState] = useState<{ key: string; data: LoadedImage }>(() => ({
+    key: cacheKey,
+    data: initialImageState(cacheKey, version, signal),
+  }))
+  const current = state.key === cacheKey ? state.data : initialImageState(cacheKey, version, signal)
   useEffect(() => {
-    if (signal === null || version === null) return
+    const seeded = initialImageState(cacheKey, version, signal)
+    if (signal === null || version === null) {
+      setState((last) => (last.key === cacheKey ? last : { key: cacheKey, data: seeded }))
+      return
+    }
     const hit = images.get(cacheKey, version)
     if (hit !== undefined) {
       setState((last) =>
-        last.url === hit && last.at === signal ? last : { url: hit, error: null, at: signal },
+        last.key === cacheKey && last.data.url === hit && last.data.at === signal
+          ? last
+          : { key: cacheKey, data: { url: hit, error: null, at: signal } },
       )
       return
     }
+    setState((last) => (last.key === cacheKey ? last : { key: cacheKey, data: seeded }))
     let alive = true
     rpc
       .call('run/image', { id: instance, node, item, ...(kept === null ? {} : { version: kept }) })
-      .then(({ mime, data }) => {
+      .then(async ({ mime, data }) => {
         const url = `data:${mime};base64,${data}`
         images.put(cacheKey, version, url)
-        if (alive) setState({ url, error: null, at: signal })
+        // 解码并进这段等待（见 app/imageWarm.ts）：挂上去的那一帧就是完整的图。
+        if (alive) await warmImage(url)
+        if (alive) setState({ key: cacheKey, data: { url, error: null, at: signal } })
       })
       .catch((reason: unknown) => {
-        if (alive) setState({ url: null, error: errorMessage(reason), at: signal })
+        if (alive) {
+          setState({ key: cacheKey, data: { url: null, error: errorMessage(reason), at: signal } })
+        }
       })
     return () => {
       alive = false
     }
   }, [rpc, instance, node, item, kept, signal, cacheKey, version])
-  return state
+  return current
 }

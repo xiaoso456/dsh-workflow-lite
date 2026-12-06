@@ -1,17 +1,13 @@
 /**
- * `src/client/model/cull.ts`：大图只挂视口附近的——区域怎么定、什么时候换、区域里挂哪些。
+ * `src/client/model/cull.ts`、`canvasGeometry.ts`、`useCanvasGeometry.ts`：
+ * 大图视口裁剪、卡片矩形与整图外框、尺寸表共享与换文档清空。
  */
 
 import { describe, expect, it } from 'vitest'
-import {
-  decide,
-  MARGIN,
-  mountedIn,
-  regionFor,
-  sameMounted,
-  viewOf,
-} from '../../src/client/model/cull.ts'
-import { tidy } from '../../src/client/model/layout.ts'
+import { boundsOf, cardRect } from '../../src/client/model/canvasGeometry.ts'
+import { decide, MARGIN, mountedIn, regionFor, viewOf } from '../../src/client/model/cull.ts'
+import { cardSize, NODE_H, NODE_W, tidy } from '../../src/client/model/layout.ts'
+import { sizeTableOf } from '../../src/client/ui/canvas/hooks/useCanvasGeometry.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import { idKey } from '../../src/shared/model.ts'
 import type { WorkflowDocument, WorkflowNode } from '../../src/shared/types.ts'
@@ -27,8 +23,8 @@ const step = (id: string, x: number, y: number): WorkflowNode => ({
 const NONE = new Set<string>()
 const noPath = (): undefined => undefined
 
-describe('视口与区域', () => {
-  it('视口换算成画布坐标；区域每边多出 MARGIN', () => {
+describe('视口与区域（cull）', () => {
+  it('viewOf / regionFor：画布坐标换算与每边 MARGIN 留白', () => {
     const view = viewOf([-200, -100, 2], 1000, 600)
     expect(view).toEqual({ x: 100, y: 50, w: 500, h: 300, zoom: 2 })
     const region = regionFor(view)
@@ -37,27 +33,15 @@ describe('视口与区域', () => {
     expect(region.zoom).toBe(2)
   })
 
-  it('没有区域就当场定；在区域中间挪一点不换', () => {
+  it('decide：null→now，区域中心 keep，偏移/放大→later，逼近边缘/缩到超出→now', () => {
     const view = viewOf([0, 0, 1], 1000, 600)
     expect(decide(view, null)).toBe('now')
     const region = regionFor(view)
     expect(decide(view, region)).toBe('keep')
     expect(decide(viewOf([-100, -50, 1], 1000, 600), region)).toBe('keep')
-  })
-
-  it('偏离中心较远：停下来再换；快到区域边上：当场换', () => {
-    const region = regionFor(viewOf([0, 0, 1], 1000, 600))
-    // 往右挪了 0.4 个视口宽：还有余量，但偏了中心。
     expect(decide(viewOf([-400, 0, 1], 1000, 600), region)).toBe('later')
-    // 挪了 0.6 个视口宽：右边只剩 0.15，不够 RESERVE。
     expect(decide(viewOf([-600, 0, 1], 1000, 600), region)).toBe('now')
-  })
-
-  it('放大很多：停下来再换（挂得太多）；缩小到区域装不下：当场换', () => {
-    const region = regionFor(viewOf([0, 0, 1], 1000, 600))
-    // 绕视口中心放大到 2 倍。
     expect(decide(viewOf([-500, -300, 2], 1000, 600), region)).toBe('later')
-    // 绕视口中心缩到一半：视口变成两倍大，超出区域。
     expect(decide(viewOf([250, 150, 0.5], 1000, 600), region)).toBe('now')
   })
 })
@@ -72,8 +56,8 @@ describe('mountedIn', () => {
   } as WorkflowDocument
   const region = { x: -100, y: -100, w: 1000, h: 600 }
 
-  it('挂区域里的卡片和线，区域外的不挂', () => {
-    const got = mountedIn({
+  it('挂区域内卡片/线与钉住的卡片/线（含线两端）', () => {
+    const inView = mountedIn({
       doc,
       sizes: new Map(),
       region,
@@ -81,12 +65,10 @@ describe('mountedIn', () => {
       pinnedEdges: NONE,
       pathOf: noPath,
     })
-    expect([...got.nodes].sort()).toEqual(['a', 'b'])
-    expect([...got.edges]).toEqual(['a->b'])
-  })
+    expect([...inView.nodes].sort()).toEqual(['a', 'b'])
+    expect([...inView.edges]).toEqual(['a->b'])
 
-  it('钉住的卡片、线照挂；钉住的线两头一起挂', () => {
-    const got = mountedIn({
+    const pinned = mountedIn({
       doc,
       sizes: new Map(),
       region,
@@ -94,17 +76,16 @@ describe('mountedIn', () => {
       pinnedEdges: new Set(['far->far2']),
       pathOf: noPath,
     })
-    expect(got.nodes.has('far')).toBe(true)
-    expect(got.nodes.has('far2')).toBe(true)
-    expect(got.edges.has('far->far2')).toBe(true)
+    expect(pinned.nodes.has('far') && pinned.nodes.has('far2')).toBe(true)
+    expect(pinned.edges.has('far->far2')).toBe(true)
   })
 
-  it('横穿区域的长线：两头都在区域外，线和两头照挂', () => {
+  it('横穿长线、lane/bend 走廊伸入与量测大尺寸节点均挂上', () => {
     const across = {
       nodes: [step('l', -5000, 100), step('r', 5000, 100)],
       edges: [{ id: 'l->r', source: 'l', target: 'r' }],
     } as WorkflowDocument
-    const got = mountedIn({
+    const gotAcross = mountedIn({
       doc: across,
       sizes: new Map(),
       region,
@@ -112,11 +93,9 @@ describe('mountedIn', () => {
       pinnedEdges: NONE,
       pathOf: noPath,
     })
-    expect([...got.nodes].sort()).toEqual(['l', 'r'])
-    expect([...got.edges]).toEqual(['l->r'])
-  })
+    expect([...gotAcross.nodes].sort()).toEqual(['l', 'r'])
+    expect([...gotAcross.edges]).toEqual(['l->r'])
 
-  it('走廊伸进区域的线也挂：按走法的 lane / 折点算外框', () => {
     const below = {
       nodes: [step('p', 0, -3000), step('q', 400, -3000)],
       edges: [{ id: 'p->q', source: 'p', target: 'q' }],
@@ -127,18 +106,16 @@ describe('mountedIn', () => {
     expect(
       mountedIn({ ...base, pathOf: () => ({ bend: [[100, 100] as const] }) }).edges.has('p->q'),
     ).toBe(true)
-  })
 
-  it('量出来的尺寸更大：按量出来的算', () => {
     const tall = { nodes: [step('t', 0, -2000)], edges: [] } as unknown as WorkflowDocument
-    const base = { doc: tall, region, pinnedNodes: NONE, pinnedEdges: NONE, pathOf: noPath }
-    expect(mountedIn({ ...base, sizes: new Map() }).nodes.size).toBe(0)
+    const tallBase = { doc: tall, region, pinnedNodes: NONE, pinnedEdges: NONE, pathOf: noPath }
+    expect(mountedIn({ ...tallBase, sizes: new Map() }).nodes.size).toBe(0)
     expect(
-      mountedIn({ ...base, sizes: new Map([['t', { width: 300, height: 2000 }]]) }).nodes.size,
+      mountedIn({ ...tallBase, sizes: new Map([['t', { width: 300, height: 2000 }]]) }).nodes.size,
     ).toBe(1)
   })
 
-  it('挂着的每条线两头都挂着（大图上逐个视口核对）', async () => {
+  it('大图逐视口不变式：挂着的每条线两头都挂着', async () => {
     const graph = bigGraph(4) as WorkflowDocument
     const positions = await tidy(graph, analyzeGraph(graph))
     const laid = {
@@ -167,14 +144,43 @@ describe('mountedIn', () => {
         if (got.nodes.size > 0 && got.nodes.size < laid.nodes.length) partial += 1
       }
     }
-    // 确实有只挂了一部分的视口（不是全挂、也不是全不挂）。
     expect(partial).toBeGreaterThan(3)
   })
+})
 
-  it('两次挑出来一样就判成相同', () => {
-    const a = { nodes: new Set(['a', 'b']), edges: new Set(['x']) }
-    expect(sameMounted(a, { nodes: new Set(['b', 'a']), edges: new Set(['x']) })).toBe(true)
-    expect(sameMounted(a, { nodes: new Set(['a']), edges: new Set(['x']) })).toBe(false)
-    expect(sameMounted(a, { nodes: new Set(['a', 'c']), edges: new Set(['x']) })).toBe(false)
+describe('canvasGeometry 与 sizeTableOf', () => {
+  it('cardRect（量测尺寸、标称兜底、拖动坐标）与 boundsOf（整图外框/空图 null）', () => {
+    const node = step('a', 10, 20)
+    expect(cardRect(node, new Map())).toEqual({ x: 10, y: 20, w: NODE_W, h: NODE_H })
+    expect(cardRect(node, new Map([['a', { width: 300, height: 90 }]]))).toEqual({
+      x: 10,
+      y: 20,
+      w: 300,
+      h: 90,
+    })
+    expect(cardRect(node, new Map(), { x: -5, y: 7 })).toMatchObject({ x: -5, y: 7 })
+    expect(cardSize(node)).toEqual({ w: NODE_W, h: NODE_H })
+
+    const sizes = new Map([['b', { width: 100, height: 400 }]])
+    expect(boundsOf([step('a', 0, 0), step('b', 500, -100)], sizes)).toEqual({
+      x: 0,
+      y: -100,
+      w: 600,
+      h: Math.max(NODE_H + 100, 400),
+    })
+    expect(boundsOf([], sizes)).toBeNull()
+  })
+
+  it('sizeTableOf 按 getState 共用同一张表，换 loadKey 时清空', () => {
+    const getState = (): void => {}
+    sizeTableOf({ getState }).set('a', { width: 200, height: 80 })
+    expect(sizeTableOf({ getState }).get('a')).toEqual({ width: 200, height: 80 })
+    expect(sizeTableOf({ getState: (): void => {} }).size).toBe(0)
+
+    const store = { getState: (): void => {} }
+    sizeTableOf(store, 'a#1').set('s1', { width: 216, height: 76 })
+    expect(sizeTableOf(store).get('s1')).toEqual({ width: 216, height: 76 })
+    expect(sizeTableOf(store, 'a#1').size).toBe(1)
+    expect(sizeTableOf(store, 'run:x').size).toBe(0)
   })
 })

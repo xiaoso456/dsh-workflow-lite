@@ -31,8 +31,11 @@ import {
   WORKFLOW_LITE_ROW_ID,
   type WorkflowLiteSettings,
 } from './host/config.ts'
+import { DispatchService } from './host/executors/dispatch.ts'
+import { createExecutorPort } from './host/executors/subagents.ts'
 import { createFollowPort } from './host/followTasks.ts'
 import type { SkillLister } from './host/hostFs.ts'
+import { createMcpServers } from './host/mcp/discovery.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
 import { registerWorkflowLiteRpc } from './host/rpc.ts'
 import { DerivedRuns } from './host/runs/derived.ts'
@@ -92,6 +95,10 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       }),
     )
   const dataDir = (): string => dataDirAtStart
+  // 这台 DSH 配的 MCP 服务：随时会加、停用，用到时现读。
+  const mcpServers = createMcpServers(ctx, (message) =>
+    ctx.logger.warn(`[workflow-lite] ${message}`),
+  )
   // 插件共用的 SQLite 数据库（各功能自己建表；第一次用到时才打开），插件停下时关掉。
   const database = new PluginDatabase(() => join(dataDirAtStart, DATABASE_FILE))
   ctx.effect(() => () => database.close(), 'workflow-lite: database')
@@ -149,6 +156,27 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     warn: (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
   })
   ctx.effect(() => triggers.start(), 'workflow-lite: triggers')
+
+  // 插件派发：按步骤的执行设置经 DSH 的子代理服务建执行者。服务可选、不写进依赖——
+  // 写进去的话版本对不上时宿主会整个跳过插件；不在时 `dispatch` 回错误，主 agent 改用 `subagent`。
+  // 和 skills、settings 一样经注入它的子上下文拿：服务卸下时这里跟着清掉。
+  let subagents: unknown
+  ctx.inject(['subagents'], (subagentsCtx) => {
+    subagents = (subagentsCtx as unknown as { subagents: unknown }).subagents
+    subagentsCtx.effect(
+      () => () => {
+        subagents = undefined
+      },
+      'workflow-lite: subagent service',
+    )
+  })
+  const executors = createExecutorPort(() => subagents)
+  const dispatch = new DispatchService({
+    locate: (id, session) => runs.locate(id, session),
+    catalog: () => sessions.catalog().catch(() => null),
+    port: executors,
+  })
+  const executorSupport = () => executors.support()
   const repository = wakeOnGraphWrites(stored, () => triggers.graphsChanged())
 
   // 按需 skill：怎么设计一张图（workflow-authoring），运行状态的字段与 `state` 动作的用法（workflow-run-state），
@@ -182,6 +210,26 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     }, 'workflow-lite: workflow-trigger skill')
   })
 
+  const liveConfig = () => ({
+    dataDir: config.dataDir.get(),
+    maxNodes: config.maxNodes.get(),
+    saveDebounceMs: config.saveDebounceMs.get(),
+    maxResultBytes: config.maxResultBytes.get(),
+    installSkill: config.installSkill.get(),
+    triggerPort: config.triggerPort.get(),
+    triggerHost: config.triggerHost.get(),
+    triggerShell: config.triggerShell.get(),
+    triggerOutputLines: config.triggerOutputLines.get(),
+  })
+  // 导入导出（工具与画布共用）：skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。
+  const skillViewer = createSkillViewer(ctx, () => skills)
+  const pack = {
+    skillsRoot: join(homedir(), '.agents', 'skills'),
+    plugin: pluginVersion(),
+    validate,
+    mcp: mcpServers,
+  }
+
   // 唯一的工具：**始终注册**，没有 `off`/`read`/`readwrite` 那套档位——
   // 装不装这个插件才是开关；要临时限制用 DSH 自己的工具过滤。
   ctx.effect(
@@ -192,6 +240,18 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
         maxResultBytes: () => config.maxResultBytes.get(),
         runs,
         triggers,
+        sessions,
+        config: liveConfig,
+        executors: executorSupport,
+        mcp: mcpServers,
+        dispatch,
+        pack: () => ({
+          dataDir: dataDir(),
+          repository,
+          skills: skillViewer,
+          ...pack,
+          catalog: () => sessions.catalog(),
+        }),
       }),
     'workflow-lite: workflow_lite tool',
   )
@@ -211,17 +271,6 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       () => settingsCtx.settings.configure({ auto: false }, ctx.fiber),
       'workflow-lite: own settings page',
     )
-  })
-  const liveConfig = () => ({
-    dataDir: config.dataDir.get(),
-    maxNodes: config.maxNodes.get(),
-    saveDebounceMs: config.saveDebounceMs.get(),
-    maxResultBytes: config.maxResultBytes.get(),
-    installSkill: config.installSkill.get(),
-    triggerPort: config.triggerPort.get(),
-    triggerHost: config.triggerHost.get(),
-    triggerShell: config.triggerShell.get(),
-    triggerOutputLines: config.triggerOutputLines.get(),
   })
 
   // 跟随任务：`specrune-task` 服务出现时订阅（可选依赖，对方不在就什么都不做）。
@@ -246,16 +295,13 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
       derived,
       triggers,
       sessions,
+      executors: executorSupport,
       follow,
       sessionQuery,
-      skills: createSkillViewer(ctx, () => skills),
+      skills: skillViewer,
+      mcp: mcpServers,
       config: { port: () => settings, live: liveConfig },
-      // 导入的 skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。
-      pack: {
-        skillsRoot: join(homedir(), '.agents', 'skills'),
-        plugin: pluginVersion(),
-        validate,
-      },
+      pack,
     })
   })
 }

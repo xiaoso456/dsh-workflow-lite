@@ -16,6 +16,10 @@
  * 新会话建好时 DSH 已按用户的默认钉好一套，这里在发第一条消息之前换掉。能选的只列可作为新会话默认的那几套
  * （`defaultOptions`：不含只能在会话里临时切的 `auto`）。没有这个服务、或设的那套不在，照默认发，回退记在结果里。
  *
+ * 团队模式：工作流的执行方式是 Agent 团队时，新建的会话在发第一条消息之前打开 DSH 的「使用智能体团队」
+ * （`agentTeams.setEnabled`，只改这个会话），模型才拿得到共享任务板和团队规则。发进现成的会话不动它的开关。
+ * 没有这个服务（profile 没装团队插件）、或打开时出错，照常发、`logger.warn`，计划里交代了没开时怎么办。
+ *
  * @module @xiaoso/dsh-workflow-lite/host/triggers/sessions
  */
 
@@ -29,11 +33,13 @@ import type {
   ModelProviderEntry,
 } from '../../shared/wire/host.ts'
 
-/** 给刚建好、还没发消息的会话装上的：标题、模型、权限（都可缺）。 */
+/** 给刚建好、还没发消息的会话装上的：标题、模型、权限、团队模式（都可缺）。 */
 export interface PrepareChoice {
   title?: string
   model?: ModelChoice
   permission?: string
+  /** 打开团队模式（工作流的执行方式是 Agent 团队）。 */
+  team?: boolean
 }
 
 /** 取不到会话 agent 时，设了的几项各记一条回退。 */
@@ -57,6 +63,8 @@ export interface SessionPort {
     cwd: string
     title: string
     choice?: SessionChoice
+    /** 打开团队模式（工作流的执行方式是 Agent 团队）。 */
+    team?: boolean
   }): Promise<{ session: string; fallbacks: ChoiceFallback[] }>
   /** 把一条用户消息发进会话：空闲就开一轮，正在跑就排在后面。会话不在就抛错。 */
   send(session: string, text: string): Promise<void>
@@ -64,7 +72,10 @@ export interface SessionPort {
   stop(session: string): Promise<void>
   /** 这个会话的 agent 是不是在跑（空闲 = `false`；老宿主没有 status 时按空闲算）。会话不在就抛错。 */
   running(session: string): Promise<boolean>
-  /** 给刚建好、还没发消息的会话起标题、装上模型、设好权限（画布「执行」：会话在前端建）。用不上的回退默认，不抛。 */
+  /**
+   * 给刚建好、还没发消息的会话起标题、装上模型、设好权限、打开团队模式（画布「执行」：会话在前端建）。
+   * 用不上的回退默认，不抛。
+   */
   prepare(session: string, choice: PrepareChoice): Promise<ChoiceFallback[]>
   /** 能选的预设、模型、权限；给了 `session` 就拿它试一下能不能只给一个会话换模型。 */
   catalog(session?: string): Promise<HostAgentsResponse>
@@ -125,6 +136,11 @@ interface PermissionPresetsLike {
   set(session: unknown, name: string): void
 }
 
+/** 用到的 `agentTeams`：给一个根会话（连同它的子代理树）开关团队模式。 */
+interface AgentTeamsLike {
+  setEnabled(agent: unknown, enabled: boolean): Promise<void>
+}
+
 /** `agents` 服务：按会话 id 取正活着的 agent（不唤醒）。 */
 interface AgentsLike {
   get(session: string): AgentLike | undefined
@@ -149,6 +165,10 @@ export function createSessionPort(ctx: Context): SessionPort {
   const workspaces = (): WorkspaceRegistryLike | undefined => get('workspaceRegistry')
   const presets = (): AgentPresetsLike | undefined => get('agentPresets')
   const agents = (): AgentsLike | undefined => get('agents')
+  const teams = (): AgentTeamsLike | undefined => {
+    const service = get<Partial<AgentTeamsLike>>('agentTeams')
+    return typeof service?.setEnabled === 'function' ? (service as AgentTeamsLike) : undefined
+  }
   const permissions = (): PermissionPresetsLike | undefined => {
     const service = get<Partial<PermissionPresetsLike>>('permissionPresets')
     return typeof service?.set === 'function' && typeof service.catalog === 'function'
@@ -281,14 +301,28 @@ export function createSessionPort(ctx: Context): SessionPort {
     }
   }
 
-  /** 给刚建好的会话装上模型、设好权限；取不到 agent 时设了的几项都回退。 */
+  /** 打开团队模式：这个 DSH 没有团队服务、或打开时出错，照常发（不抛），并告警。 */
+  async function enableTeam(agent: AgentLike): Promise<void> {
+    const service = teams()
+    if (service === undefined) {
+      warn('这个 DSH 里没有团队服务（agentTeams），打不开团队模式，按计划里的退路执行')
+      return
+    }
+    try {
+      await service.setEnabled(agent, true)
+    } catch (error) {
+      warn(`给会话打开团队模式没成，按计划里的退路执行：${messageOf(error)}`)
+    }
+  }
+
+  /** 给刚建好的会话装上模型、设好权限、打开团队模式；取不到 agent 时设了的几项都回退。 */
   async function install(
     sessions: SessionControllerLike,
     session: string,
     choice: PrepareChoice,
   ): Promise<ChoiceFallback[]> {
-    const { model, permission } = choice
-    if (model === undefined && permission === undefined) return []
+    const { model, permission, team } = choice
+    if (model === undefined && permission === undefined && team !== true) return []
     let agent: AgentLike
     try {
       const found = await sessions.resolveAgent(session)
@@ -298,6 +332,7 @@ export function createSessionPort(ctx: Context): SessionPort {
       warn(`给会话装模型、设权限时取不到 agent，用默认的：${messageOf(error)}`)
       return unreached(choice, messageOf(error))
     }
+    if (team === true) await enableTeam(agent)
     return [
       ...(model === undefined ? [] : await installModel(sessions, agent, model)),
       ...(permission === undefined ? [] : installPermission(agent, permission)),
@@ -335,7 +370,7 @@ export function createSessionPort(ctx: Context): SessionPort {
       return null
     },
 
-    async open({ cwd, title, choice }) {
+    async open({ cwd, title, choice, team }) {
       const sessions = controller()
       const registry = workspaces()
       if (sessions === undefined || registry === undefined) throw new Error('会话服务不在')
@@ -358,6 +393,7 @@ export function createSessionPort(ctx: Context): SessionPort {
         ...(await install(sessions, sessionId, {
           ...(choice?.model === undefined ? {} : { model: choice.model }),
           ...(choice?.permission === undefined ? {} : { permission: choice.permission }),
+          ...(team === true ? { team } : {}),
         })),
       )
       return { session: sessionId, fallbacks }

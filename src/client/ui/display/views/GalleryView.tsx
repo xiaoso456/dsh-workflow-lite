@@ -8,6 +8,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { GALLERY_GAP, galleryLayout, galleryTracks } from '../../../../shared/display.ts'
 import type { RunDirEntry, RunDirResponse } from '../../../../shared/wire/run.ts'
 import { publishFolderFacts } from '../../../app/cardFacts.ts'
+import { warmImage } from '../../../app/imageWarm.ts'
 import { readCache } from '../../../app/readCache.ts'
 import { displayKey } from '../../../app/useDisplayStats.ts'
 import type { T } from '../../../i18n.ts'
@@ -65,9 +66,11 @@ function useGalleryImages(
       if (tiles.get(key, entry.mtime) !== undefined) continue
       rpc
         .call('run/image', { id: instance, node, item, sub: entry.name })
-        .then(({ mime, data }) => {
+        .then(async ({ mime, data }) => {
           const url = `data:${mime};base64,${data}`
           tiles.put(key, entry.mtime, url)
+          // 解码并进这段等待（见 app/imageWarm.ts）：格子挂上去的那一帧就是完整的图。
+          if (alive) await warmImage(url)
           if (alive) setUrls((last) => ({ ...last, [entry.name]: url }))
         })
         .catch(() => {

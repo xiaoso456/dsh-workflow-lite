@@ -8,10 +8,10 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useCulling
  */
 
-import { useStoreApi } from '@xyflow/react'
+import { useReactFlowStoreApi } from '@xyflow/react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { idKey } from '../../../../shared/model.ts'
-import type { Point, WorkflowDocument } from '../../../../shared/types.ts'
+import type { Point, Viewport, WorkflowDocument } from '../../../../shared/types.ts'
 import type { SizeTable } from '../../../model/canvasGeometry.ts'
 import {
   CULL_MIN_NODES,
@@ -31,11 +31,25 @@ import type { FlowEdge, FlowNode } from '../types.ts'
 /** 一块什么都碰不到的区域。 */
 const NOWHERE: Viewbox = { x: 0, y: 0, w: 0, h: 0, zoom: 1 }
 
+export interface InitialCullView {
+  viewport: Viewport
+  size: { width: number; height: number }
+}
+
 /** 当前要挂的区域；`enabled` 为假（小图）时是 `null`。 */
-export function useCullRegion(enabled: boolean): Viewbox | null {
-  const store = useStoreApi()
-  const [region, setRegion] = useState<Viewbox | null>(null)
-  const regionRef = useRef<Viewbox | null>(null)
+export function useCullRegion(
+  enabled: boolean,
+  initialView?: InitialCullView | null,
+): Viewbox | null {
+  const { viewportStore } = useReactFlowStoreApi()
+  const initialRegion = (() => {
+    if (!enabled || initialView == null) return null
+    const { viewport, size } = initialView
+    if (size.width === 0 || size.height === 0) return null
+    return regionFor(viewOf([viewport.x, viewport.y, viewport.zoom], size.width, size.height))
+  })()
+  const [region, setRegion] = useState<Viewbox | null>(initialRegion)
+  const regionRef = useRef<Viewbox | null>(initialRegion)
   useEffect(() => {
     if (!enabled) {
       regionRef.current = null
@@ -45,7 +59,7 @@ export function useCullRegion(enabled: boolean): Viewbox | null {
     let alive = true
     let waiting = false
     const current = (): Viewbox | null => {
-      const { transform, width, height } = store.getState()
+      const { transform, width, height } = viewportStore.getState()
       return width === 0 || height === 0 ? null : viewOf(transform, width, height)
     }
     const apply = (view: Viewbox): void => {
@@ -69,12 +83,12 @@ export function useCullRegion(enabled: boolean): Viewbox | null {
       }
     }
     check()
-    const unsubscribe = store.subscribe(check)
+    const unsubscribe = viewportStore.subscribe(check)
     return () => {
       alive = false
       unsubscribe()
     }
-  }, [enabled, store])
+  }, [enabled, viewportStore])
   return enabled ? region : null
 }
 
@@ -91,14 +105,17 @@ export interface CulledFlowInput {
   dragging: Record<string, Point>
   /** 正在拖的线从哪张卡拖出来。 */
   dragFrom: string | null
+  /** 首帧已知的视口与容器大小：避免先按 `(0, 0)` 挂一批卡片再立刻换掉。 */
+  initialView?: InitialCullView | null | undefined
 }
 
 /** 交给 React Flow 的节点和连线：小图原样交回；大图只交视口附近的、钉住的。 */
 export function useCulledFlow(input: CulledFlowInput): { nodes: FlowNode[]; edges: FlowEdge[] } {
-  const { doc, nodes, edges, sizes, sized, routes, selection, dragging, dragFrom } = input
+  const { doc, nodes, edges, sizes, sized, routes, selection, dragging, dragFrom, initialView } =
+    input
   const enabled = doc.nodes.length >= CULL_MIN_NODES
   // 大图还不知道视口（画布刚挂上、还没量出大小）时只挂钉住的：别先把整张图挂上再拔掉。
-  const region = useCullRegion(enabled) ?? (enabled ? NOWHERE : null)
+  const region = useCullRegion(enabled, initialView) ?? (enabled ? NOWHERE : null)
   // 钉住的卡片按 id 串成一个键：拖动中坐标每帧都变，挂哪些不跟着重挑。
   const pinKey = [
     selection?.kind ?? '',

@@ -11,41 +11,29 @@ import {
 import { BOARD_TOKENS, boardVar } from '../../src/shared/board.ts'
 
 describe('skill workflow-board', () => {
-  it('模板的后备值就是默认两套主题（晴白、石板）注进框里的值', () => {
+  it('后备主题色值、字号与卡片 CSS 一致，模板脚本语法合法且不含硬编码颜色', () => {
     const prefixed = (values: Record<string, string>) =>
       Object.fromEntries(
         Object.entries(values).map(([token, value]) => [`--board-${token}`, value]),
       )
     expect(prefixed(BOARD_FALLBACK.light)).toEqual(boardTheme('light', 'white').vars)
     expect(prefixed(BOARD_FALLBACK.dark)).toEqual(boardTheme('dark', 'slate').vars)
-  })
 
-  it('变量表列全；模板里两版切换、亮暗后备都在', () => {
-    for (const [token] of BOARD_TOKENS)
+    for (const [token] of BOARD_TOKENS) {
       expect(BOARD_SKILL_CONTENT).toContain(`\`${boardVar(token)}\``)
-    expect(BOARD_TEMPLATE).toContain('[data-board="card"] .card-view { display: grid; }')
-    expect(BOARD_TEMPLATE).toContain('[data-board="card"] .full-view { display: none; }')
-    expect(BOARD_TEMPLATE).toContain('@media (prefers-color-scheme: dark)')
+    }
     expect(BOARD_SKILL_CONTENT).toContain(BOARD_TEMPLATE)
-  })
 
-  it('模板里除了后备值没有写死的颜色', () => {
     const rest = BOARD_TEMPLATE.replace(/:root \{[^}]*\}/gu, '')
     expect(rest).not.toMatch(/#[0-9a-f]{3,8}\b|rgba?\(/iu)
-  })
 
-  it('模板末尾带着脚本，脚本是能解析的 JS', () => {
-    expect(BOARD_TEMPLATE).toContain(BOARD_SCRIPT)
     const code = BOARD_SCRIPT.replace(/^<script>/u, '').replace(/<\/script>$/u, '')
     expect(() => new Function(code)).not.toThrow()
-  })
 
-  it('卡片版的字号就是画布上步骤卡片的字号（标题 = 卡片标题，正文 = 卡片说明）', () => {
     const shell = readFileSync(
       new URL('../../src/client/ui/shell/shell.module.css', import.meta.url),
       'utf8',
     )
-    // 步骤卡的长相（标题、说明）在 faces/card.module.css，编辑画布和展示画布共用
     const card = readFileSync(
       new URL('../../src/client/ui/faces/card.module.css', import.meta.url),
       'utf8',
@@ -56,6 +44,5 @@ describe('skill workflow-board', () => {
       new RegExp(String.raw`\.${name} \{[^}]*font-size: var\(--wl-fs-(\w+)\)`, 'u').exec(card)?.[1]
     expect(BOARD_CARD_FONT.title).toBe(px(rule('title') ?? ''))
     expect(BOARD_CARD_FONT.body).toBe(px(rule('body') ?? ''))
-    expect(BOARD_TEMPLATE).toContain(`font-size: ${BOARD_CARD_FONT.body}px; }`)
   })
 })

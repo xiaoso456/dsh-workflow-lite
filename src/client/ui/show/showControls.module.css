@@ -25,7 +25,7 @@
 
 .modeText {
   color: var(--wl-accent-text);
-  transition: opacity 180ms linear 100ms;
+  transition: opacity 180ms linear 60ms;
 }
 
 /* 字原来的左边：内边距 10 + 图标 14 + 间距 6。 */
@@ -61,7 +61,7 @@
   flex: none;
   gap: 2px;
   align-items: center;
-  transition: opacity 180ms linear 90ms;
+  transition: opacity 180ms linear 50ms;
 }
 
 .pickSeat[data-on="false"] {

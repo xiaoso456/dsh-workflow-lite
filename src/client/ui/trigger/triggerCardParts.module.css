@@ -1,0 +1,28 @@
+/*
+ * 触发卡片底行（TriggerCardParts.tsx）：编辑画布、展示画布的触发卡共用。
+ */
+
+.foot {
+  display: flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 16px;
+  min-width: 0;
+}
+
+.note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot[data-state="invalid"] .note,
+.foot[data-state="error"] .note,
+.foot[data-state="stopped"] .note {
+  color: var(--wl-danger);
+}

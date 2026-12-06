@@ -28,7 +28,7 @@ export function resourceUpsertOf(
   input: ResourceArgs,
 ): ResourceUpsert | string {
   const upsert: ResourceUpsert = node === undefined || node === '' ? {} : { id: node }
-  for (const key of ['label', 'description'] as const) {
+  for (const key of ['label', 'description', 'color'] as const) {
     const value = input[key]
     if (value === undefined) continue
     if (typeof value !== 'string') return `resource.${key} 必须是文字`

@@ -1,6 +1,6 @@
 /**
- * dsh-workflow-lite — 导出页上触发卡片和新建会话设置那两块的算账：缺省怎么勾、勾了之后多出多少字节、
- * 交给宿主的几项、各处写了哪些会话设置。纯函数，不碰 RPC。
+ * dsh-workflow-lite — 导出页上触发卡片那一块的算账：缺省怎么勾、勾了之后多出多少字节、交给宿主的几项。
+ * 纯函数，不碰 RPC。会话设置那几样见 `packChoices.ts`。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/packTriggers
  */
@@ -11,8 +11,7 @@ import {
   type PackTrigger,
   packsScripts,
 } from '../../shared/pack.ts'
-import type { ChoiceKeep, ChoiceSpot } from '../../shared/sessionChoice.ts'
-import type { SessionChoice } from '../../shared/types.ts'
+import type { ChoiceKeep } from '../../shared/sessionChoice.ts'
 
 /** 导出时各张卡片怎么带：留不留、带不带密钥、带不带脚本数据（都是卡片 id）。 */
 export interface TriggerPick {
@@ -92,17 +91,4 @@ export function triggerRequest(
       return choice === undefined ? [] : [{ node, choice }]
     }),
   }
-}
-
-/** 每处会话设置的三组选项（呈现顺序）。 */
-export const CHOICE_PARTS: readonly (keyof ChoiceKeep)[] = ['model', 'preset', 'permission']
-
-/** 一组选项在各版本里设了什么，只留这一项的值。 */
-export function choicePlaces(
-  spots: readonly ChoiceSpot[],
-  part: keyof ChoiceKeep,
-): { spot: ChoiceSpot; choice: SessionChoice }[] {
-  return spots
-    .filter((spot) => spot.choice[part] !== undefined)
-    .map((spot) => ({ spot, choice: { [part]: spot.choice[part] } }))
 }

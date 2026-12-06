@@ -200,12 +200,14 @@ export function useFloat<A extends HTMLElement>(options: {
       setPlace({ left, top: up ? aboveTop : inView(below), up, maxHeight })
     }
     measure(false)
-    const content = panelRef.current?.firstElementChild
+    const panel = panelRef.current
     const observer =
-      content == null || typeof ResizeObserver === 'undefined'
+      panel === null || typeof ResizeObserver === 'undefined'
         ? null
         : new ResizeObserver(() => measure(true))
-    if (content != null) observer?.observe(content)
+    if (panel !== null && observer !== null) {
+      for (const child of panel.children) observer.observe(child)
+    }
     const onResize = (): void => measure(false)
     window.addEventListener('resize', onResize)
     return () => {

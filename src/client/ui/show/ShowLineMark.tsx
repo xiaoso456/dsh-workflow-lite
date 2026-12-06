@@ -80,7 +80,7 @@ export const ShowLineMark = memo(function ShowLineMark(props: {
       style={
         {
           translate: `calc(${line.chip?.x ?? 0}px - 50%) calc(${line.chip?.y ?? 0}px - 50%)`,
-          '--wl-chip': props.color,
+          '--wl-chip-base': props.color,
         } as React.CSSProperties
       }
       data-opened={props.open || undefined}

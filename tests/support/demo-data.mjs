@@ -8,12 +8,15 @@ import { createRepository } from '../../src/host/store/repository.ts'
 import { newFireId, TriggerStore } from '../../src/host/triggers/store.ts'
 import { addGlobalMemory } from '../../src/shared/presets.ts'
 import { rpc } from '../lib/web-session.mjs'
+import { MOCK_KEY_ENV } from './shots-env.mjs'
 
 export const DEMO_WORKFLOW = '触发器一览'
 export const EXPORT_DEMO_WORKFLOW = '触发器导出演示'
 const UPSTREAM = '夜间巡检'
 const RELEASE = '发版检查'
 const REVIEW = '代码评审'
+const EXECUTORS = '竞品调研'
+const THINK = 'mock-think'
 
 const memories = [
   ['ops-notes', 'workflow', '巡检检查清单', '先查服务健康度，再按严重程度汇总异常。'],
@@ -21,6 +24,84 @@ const memories = [
   ['review-checklist', 'step', '评审时要看的问题', '先核对边界条件、错误处理和回归覆盖。'],
   ['weekly-summary', 'step', '周报摘要模板', '列出本周完成、待跟进事项和下周计划。'],
 ]
+
+/**
+ * 演示用的 agent 预设（`[id, 名字, 说明]`）：多到要靠搜索找、列表要在框里滚。
+ * 只有人格和说明，不带工具——演示里的模型是假的，这里只看下拉怎么列、怎么搜。
+ * 起实例时交给 `startShotsEnv` 的 `agentPresets`，写进 profile 补丁。
+ */
+export const DEMO_AGENT_PRESETS = [
+  ['code-review', '代码评审', '只读仓库，按边界条件、错误处理、回归覆盖逐项给意见，不改代码。'],
+  [
+    'doc-writer',
+    '文档撰写',
+    '面向使用者写说明文档：先结论后细节，配截图位，术语与界面名称保持一致。',
+  ],
+  ['release-helper', '发版助手', '整理 CHANGELOG、核对版本号、生成发布说明。'],
+  ['ops-patrol', '运维巡检', '查服务健康度、磁盘、证书到期，按严重程度汇总。'],
+  ['data-analyst', '数据分析', '读 CSV / 数据库导出，给出关键数字和图表建议。'],
+  ['test-writer', '测试补全', '按改动补单元测试，先写会失败的用例再修。'],
+  ['translator', '中英翻译', '界面文案与文档互译，名称取 i18n 原文，不自行意译。'],
+  ['security-audit', '安全审计', '查依赖漏洞、密钥泄露、权限过宽的配置，只报告不修复。'],
+  ['refactor', '重构顾问', '找重复、过长函数和耦合，给分步重构方案。'],
+  ['ui-polish', '界面打磨', '对齐、间距、配色、动效逐项检查，附改动前后对比。'],
+  ['sql-tuner', 'SQL 调优', '读执行计划，给索引和改写建议。'],
+  ['incident', '故障复盘', '按时间线整理日志和操作，写根因、影响面和改进项。'],
+  ['onboarding', '新人引导', '带新人读代码库：入口、模块划分、常用命令。'],
+  ['minimal-quiet', '安静模式', '少说话，只给结果。'],
+  [
+    'long-description',
+    '说明很长的预设',
+    '这一套的说明故意写得很长，用来看下拉里两行的项怎么截断：标准模式全部能力，外加更严格的审批、更详细的计划和更多的自检步骤，适合需要反复确认的长任务。',
+  ],
+]
+
+/**
+ * 演示另加的服务商：两个模型也接假模型（不发真实请求），一个分档思考、一个不分档，
+ * 步骤的执行者设置里才有模型可换、有思考强度可选。
+ */
+export function demoProviders(mockUrl) {
+  return `${THINK}:
+  displayName: Mock 分档
+  apiKeyEnv: ${MOCK_KEY_ENV}
+  api: openai-completions
+  baseURL: ${mockUrl}
+  models:
+    - id: mock-thinker
+      name: 深思（演示）
+      contextWindow: 100000
+      input: [text]
+      reasoningEfforts:
+        low: low
+        medium: medium
+        high: high
+    - id: mock-fast
+      name: 快写（演示）
+      contextWindow: 100000
+      input: [text]`
+}
+
+/** 「竞品调研」各步的执行者：预设、模型、思考强度各种搭配，最后一步跟随主 agent。 */
+const executors = {
+  'step-1': {
+    preset: 'data-analyst',
+    model: { provider: THINK, model: 'mock-thinker', effort: 'high' },
+  },
+  'step-2': { preset: 'doc-writer', model: { provider: THINK, model: 'mock-fast' } },
+  'step-3': { model: { provider: THINK, model: 'mock-thinker', effort: 'low' } },
+}
+
+function withExecutors(document) {
+  return {
+    ...document,
+    nodes: document.nodes.map((node) =>
+      executors[node.id] === undefined
+        ? node
+        : { ...node, data: { ...node.data, ...executors[node.id] } },
+    ),
+    settings: { ...document.settings, mode: 'subagent' },
+  }
+}
 
 const daily = (time, weekdays) => ({
   kind: 'schedule',
@@ -224,6 +305,7 @@ async function seedWorkflows(session) {
       ['研发', '发版'],
     ],
     [REVIEW, workflow(['读改动', '列问题', '写审查结论'], []), ['研发']],
+    [EXECUTORS, withExecutors(workflow(['收集资料', '写初稿', '审稿', '汇总'], [])), ['调研']],
     [
       DEMO_WORKFLOW,
       switchOn(workflow(['扫描改动', '跑检查', '写报告'], triggers), session.cwd),
@@ -250,6 +332,8 @@ async function seedRuns(dataDir, session, documents) {
     [RELEASE, 'waiting', '等待发版审批'],
     [REVIEW, 'cancelled', '取消重复的评审'],
     [REVIEW, 'pending', '检查下一批改动'],
+    [EXECUTORS, 'done', '调研上季度的竞品'],
+    [EXECUTORS, 'running', '调研本季度的竞品'],
     [DEMO_WORKFLOW, 'running', '检查今天的改动'],
   ]
   for (const [name, status, goal] of examples) {

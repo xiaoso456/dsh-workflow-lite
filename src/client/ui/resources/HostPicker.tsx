@@ -32,6 +32,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Modal } from '../kit/Modal.tsx'
 import overlay from '../kit/overlay.module.css'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
 import { Presence } from '../motion/exits.tsx'
 import { useResizeFlip, useTrail } from '../motion/flip.ts'
@@ -85,6 +86,7 @@ export function HostPicker(props: {
   const [hidden, setHidden] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
+  const listScrollFade = useScrollFade(listRef)
   const crumbRef = useRef<HTMLElement | null>(null)
   const seq = useRef(0)
   const stage = useStage()
@@ -336,7 +338,7 @@ export function HostPicker(props: {
         <div className={css.listWrap} ref={stage.wrap}>
           <div
             className={cx(picker.list, ui.scrollFade)}
-            ref={listRef}
+            ref={listScrollFade}
             data-testid="wl-picker-list"
             data-loading={loading}
           >

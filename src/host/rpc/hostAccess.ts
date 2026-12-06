@@ -61,9 +61,16 @@ export async function dispatchHost(
       return ok(outcome.result)
     }
 
+    case 'host/mcpServers': {
+      return ok(deps.mcp?.() ?? { available: false, complete: false, servers: [] })
+    }
+
     case 'host/agents': {
       const session = optionalString(asRecord(payload), 'session')
-      return ok(await deps.sessions.catalog(session))
+      const catalog = await deps.sessions.catalog(session)
+      return ok(
+        deps.executors === undefined ? catalog : { ...catalog, executors: deps.executors() },
+      )
     }
 
     case 'host/prepareSession': {
@@ -78,6 +85,7 @@ export async function dispatchHost(
           ...(title === undefined || title.trim() === '' ? {} : { title }),
           ...(model === undefined ? {} : { model }),
           ...(permission === undefined || permission === '' ? {} : { permission }),
+          ...(input.team === true ? { team: true } : {}),
         }),
       })
     }

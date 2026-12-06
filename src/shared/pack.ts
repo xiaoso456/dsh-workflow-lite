@@ -83,10 +83,17 @@ export interface PackSkill {
  * - `not-packed` 用户没勾；`missing` 导出时本机就找不到；`builtin` 内置或插件注册的 skill（没有目录）；
  * - `relative` 相对工作区的路径（换台机器照样按工作区找）；`root` 绝对路径的产出根目录。
  */
-export type PackExternalWhy = 'not-packed' | 'missing' | 'builtin' | 'relative' | 'root'
+export type PackExternalWhy =
+  | 'not-packed'
+  | 'missing'
+  | 'builtin'
+  | 'relative'
+  | 'root'
+  /** 配在 DSH 里的服务（MCP）：本来就打不进包。 */
+  | 'host'
 
 export interface PackExternal {
-  kind: 'file' | 'folder' | 'skill' | 'root'
+  kind: 'file' | 'folder' | 'skill' | 'mcp' | 'root'
   value: string
   why: PackExternalWhy
 }
@@ -141,8 +148,8 @@ function readFiles(value: unknown): PackFile[] | null {
   return files
 }
 
-const EXTERNAL_KINDS = new Set(['file', 'folder', 'skill', 'root'])
-const EXTERNAL_WHY = new Set(['not-packed', 'missing', 'builtin', 'relative', 'root'])
+const EXTERNAL_KINDS = new Set(['file', 'folder', 'skill', 'mcp', 'root'])
+const EXTERNAL_WHY = new Set(['not-packed', 'missing', 'builtin', 'relative', 'root', 'host'])
 
 /** 读 `manifest.json`：格式不对就说哪里不对；包格式比本插件新就带上 `newer`。 */
 export function readManifest(raw: unknown): ManifestRead {
@@ -313,6 +320,8 @@ export type PackItemState =
   | 'assets'
   /** 记忆库里的一条（`{memory}/<id>`）：元数据总是带上，内容勾了才带（缺省勾上）。 */
   | 'memory'
+  /** 配在这台 DSH 里的 MCP 服务：打不进包，对方要配好同名服务。 */
+  | 'host'
 
 export interface PackScanItem {
   /** 选中时回传的键。 */
@@ -387,10 +396,12 @@ export function packsScripts(triggers: readonly PackTrigger[], keep: ReadonlySet
 export interface PackExportRequest extends PackScanRequest {
   /** 要打包的项（`PackScanItem.key`）。 */
   pack: string[]
-  /** 工作流设置带哪些会话设置。旧请求没给 triggerChoices 时也用于所有触发卡片。 */
+  /** 工作流设置带哪些会话设置。旧请求没给 triggerChoices / stepChoices 时也用于所有触发卡片 / 步骤。 */
   choice?: ChoiceKeep
   /** 各卡片单独勾选的会话设置。列表中未指定的卡片沿用缺省勾选。 */
   triggerChoices?: { node: string; choice: ChoiceKeep }[]
+  /** 各步骤单独勾选的执行设置（只看模型、预设）。列表中未指定的步骤沿用缺省勾选。 */
+  stepChoices?: { step: string; choice: ChoiceKeep }[]
   /** 留下的触发卡片（id）；不给 = 全留。没留的从包里各版本去掉。 */
   triggers?: string[]
   /** 带上密钥（`secrets/`）的卡片。 */

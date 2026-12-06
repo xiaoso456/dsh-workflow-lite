@@ -76,6 +76,12 @@ export interface ModelChoice {
  * 缺省 = 跟随（触发卡片跟随工作流，工作流跟随 DSH 的默认）。新建的触发卡片权限直接写成 `TRIGGER_PERMISSION`。
  * 只在插件新建会话时用（触发器新建、画布「执行」新建），发进现成的会话时沿用那个会话的。
  */
+/**
+ * 一个步骤的执行者用什么跑（步骤的执行设置）：agent 预设、模型（含思考强度）。设了任何一项，
+ * 执行方式是「主 agent + 子代理」或「Agent Team」时这一步由插件派发（见 `shared/executor.ts`）。
+ */
+export type ExecutorChoice = Pick<SessionChoice, 'preset' | 'model'>
+
 export interface SessionChoice {
   preset?: string
   model?: ModelChoice
@@ -171,9 +177,10 @@ export interface ResourceNode {
  * - `file` 文件、`folder` 文件夹：`value` 是路径。绝对路径原样用；相对路径在有步骤写这个资源时
  *   放在产出根目录下，只被读时相对工作区（见 `shared/outputPaths.ts` 的 `resolveItemPath`）；
  *   记忆（{@link MemoryPreset}）例外，在插件的记忆库里（`{memory}/<id>`）；
- * - `url` 网址；`skill` DSH 能识别的 skill 名；`text` 自定义（一段原样交给执行者的提示词）。
+ * - `url` 网址；`skill` DSH 能识别的 skill 名；`mcp` DSH 里配的 MCP 服务名；
+ *   `text` 自定义（一段原样交给执行者的提示词）。
  */
-export const RESOURCE_KINDS = ['file', 'folder', 'url', 'skill', 'text'] as const
+export const RESOURCE_KINDS = ['file', 'folder', 'url', 'skill', 'mcp', 'text'] as const
 export type ResourceKind = (typeof RESOURCE_KINDS)[number]
 
 /** 步骤能写的种类（其余的只能读）。 */
@@ -521,6 +528,18 @@ export interface NodeData {
   /** 提示词正文，逐字交给执行者。**缺失或为空串 = 编译级**（允许落盘、阻塞编译）。 */
   prompt?: string
   /**
+   * 本步完成后微停：产出写完先停下来等用户看过、说继续再往下走。
+   * 缺省 = 不停（不停时不写盘，只存开着时的 `true`）。
+   */
+  pauseAfter?: boolean
+  /**
+   * 执行者用的 agent 预设（执行设置）：执行方式是「主 agent + 子代理」或「Agent Team」时，插件按它派出这一步的执行者。
+   * 缺省 = 跟随主 agent。和 `model` 一起见 {@link ExecutorChoice}。
+   */
+  preset?: string
+  /** 执行者用的模型与思考强度（执行设置）；缺省 = 跟随主 agent。 */
+  model?: ModelChoice
+  /**
    * 产出契约——**只在步骤模板里用**（模板放到画布上时展开成资源节点，每个产出一个文件项）；
    * 图里的产出是资源节点。
    * - 字符串 = 一个产出文件；数组 = 一个或多个，每个可带生成规则；`false` = 不产出文件。
@@ -674,14 +693,19 @@ export type ValidationCode =
   | 'shared_output'
   | 'resource_overwritten'
   | 'file_looks_folder'
+  | 'mcp_unavailable'
   | 'read_and_update'
   | 'input_default_invalid'
   | 'input_options_placeholder'
   | 'memory_missing'
   | 'memory_misplaced'
+  | 'pause_after_goal_conflict'
+  | 'pause_after_trigger_overlap'
+  | 'executor_mode_ignored'
   | 'unknown_node_type'
   | 'unknown_fields_dropped'
   | 'tags_not_updated'
+  | 'choice_unavailable'
   // 提示
   | 'branch_not_exhaustive'
   | 'freeform_when'
@@ -704,7 +728,7 @@ export interface ValidationProblem {
 }
 
 // ─────────────────────────────────────────────────────────────
-// 工具线格式（唯一工具 workflow_lite，19 个 action）
+// 工具线格式（唯一工具 workflow_lite）
 // ─────────────────────────────────────────────────────────────
 
 export const TOOL_NAME = 'workflow_lite'
@@ -730,7 +754,14 @@ export const ACTIONS = [
   'runs',
   'resume',
   'state',
+  'dispatch',
   'decline',
+  'host_info',
+  'version',
+  'tag',
+  'export_workflow',
+  'import_workflow',
+  'export_skill',
 ] as const
 
 export type Action = (typeof ACTIONS)[number]
@@ -848,8 +879,8 @@ export interface MemoryIndexEntry {
   usedBy: string[]
 }
 
-/** `read` 不给 `node` 时的索引——**绝不含 `prompt`**。 */
-export interface NodeIndexEntry {
+/** `read` 不给 `node` 时索引里的一个步骤——**绝不含 `prompt`**；设了执行者的带上 `preset` / `model`。 */
+export interface NodeIndexEntry extends ExecutorChoice {
   id: string
   label?: string
   /** 前置步骤（含回边）的 `id`，按 `id` 码位序。 */
@@ -906,6 +937,8 @@ export interface ReadIndexResult {
   triggers?: TriggerIndexEntry[]
   /** 本机的触发器 shell（仅在 include 要了 shells 时返回）。 */
   triggerShells?: TriggerShellsResponse
+  /** 这个工作流所有触发卡片的触发记录，新的在前（仅在 include 要了 history 时返回）。 */
+  triggerHistory?: Record<string, unknown>[]
   /** 阻塞编译的问题（有才给）。 */
   problems?: ValidationProblem[]
   warnings: ToolWarning[]
@@ -943,6 +976,10 @@ export interface ReadNodeResult {
 export type TriggerIndexEntry = { id: string } & TriggerData & {
     state?: string
     problem?: string
+    /** 排着队的有几个。 */
+    queued?: number
+    /** 连续失败了几次（到 `launch.maxFailures` 自动停用）。 */
+    failures?: number
   }
 
 export interface WriteResult {

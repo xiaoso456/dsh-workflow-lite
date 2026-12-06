@@ -29,13 +29,29 @@
   content: "";
 }
 
-/* 选中环：画在伪元素上，渐显只动 opacity。 */
+/*
+ * 选中环：画在伪元素上，渐显只动 opacity。一道 2px 的线描着纸的轮廓，不带外晕（外晕在斜边上接不起来，粗细会断一截）。
+ * 右上角顺着折角的斜边走：方角那块沿斜边裁掉，斜边上补一道同粗的线（16px 见方、和折角重合的一块渐变）。
+ * 线色读 `--wl-ring`、粗细读 `--wl-ring-w`：换色、换粗细改这两个变量（斜边那道跟着变），不要只改 `border-color`。
+ * 没有折角的外观（毛玻璃、镂空）把 `clip-path`、`background` 关掉。
+ */
 .paper::after {
+  --wl-ring: var(--wl-accent);
+  --wl-ring-w: 2px;
   position: absolute;
   inset: -1px;
-  border: 2px solid var(--wl-accent);
+  border: var(--wl-ring-w) solid var(--wl-ring);
   border-radius: var(--wl-r-self);
-  box-shadow: 0 0 0 4px var(--wl-accent-soft);
+  background:
+    linear-gradient(
+      225deg,
+      transparent 50%,
+      var(--wl-ring) 50%,
+      var(--wl-ring) calc(50% + var(--wl-ring-w)),
+      transparent calc(50% + var(--wl-ring-w))
+    )
+    right top / 16px 16px no-repeat border-box;
+  clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 16px, 100% 100%, 0 100%);
   content: "";
   opacity: 0;
   pointer-events: none;

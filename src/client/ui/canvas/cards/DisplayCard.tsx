@@ -26,7 +26,7 @@ import { shortTime } from '../../../model/time.ts'
 import { DisplayHead } from '../../display/DisplayHead.tsx'
 import { DisplayOptions, useDisplayFloat } from '../../display/DisplaySettings.tsx'
 import dcss from '../../display/display.module.css'
-import { DisplayContext, HistorySlotContext } from '../../display/displayEnv.ts'
+import { DisplayContext, displayContent, HistorySlotContext } from '../../display/displayEnv.ts'
 import { DisplayBody } from '../../display/ResourceDisplay.tsx'
 import paper from '../../faces/paper.module.css'
 import { cx } from '../../kit/cx.ts'
@@ -89,22 +89,16 @@ export function DisplayCard(
     if (closed && cardRef.current?.matches(':hover') !== true) onFocusFile(null)
   }, [settingsOpen, onFocusFile])
   const canInteract = display.info.kind !== 'image'
-  const canOpen = env?.open !== undefined && (display.item.kind === 'text' || display.made === true)
+  // 有没有内容、能不能打开：和展示画布的看板同一套。「隐藏标题」只在有内容时生效（草图、读不了的说明藏了标题就认不出是哪张）。
+  const { filled, canOpen } = displayContent(env, id, display.info.item, display.item, display.made)
   // 模板画布上，展示的是最近一次执行生成的：标题行悬停时多一个钟，点了打开那个实例。
   const latest = env?.run === null ? env.latest : undefined
   const found =
     display.item.kind === 'file' || display.item.kind === 'folder'
       ? latest?.outputs[displayKey(id, display.info.item)]
       : undefined
-  // 有内容了才换成卡片以外的样子：草图、读不了的说明还是放在卡面上。
-  const filled =
-    display.item.kind === 'text' ||
-    (env?.run === null ? found !== undefined : display.made === true)
-  // 换外观（这张卡自己改了、设置里改了默认、内容刚生成出来）时新旧两个样子交叉淡。
-  const look = useCrossfade<ViewLook>(
-    filled ? (display.info.look ?? fallbackLook) : 'card',
-    cardRef,
-  )
+  // 外观和展示画布的看板一样，草图也跟着换；换外观（这张卡自己改了、设置里改了默认）时新旧两个样子交叉淡。
+  const look = useCrossfade<ViewLook>(display.info.look ?? fallbackLook, cardRef)
   const shown: Display = { ...display.info, ...live, look }
   // 镂空 / 无框的左右连接点挪到卡外的虚线框上：换进换出这两种外观时点挪了、卡片尺寸没变，React Flow 不会自己重量。
   const framed = look === 'clear' || look === 'bare'
@@ -240,6 +234,7 @@ export function DisplayCard(
         tint={data.tint}
         title={data.title}
         tip={data.note}
+        liveText={display.liveText}
         onStatus={setStatus}
         onSlot={setSlot}
       >
@@ -337,7 +332,7 @@ export function DisplayCard(
           />
         </HistorySlotContext.Provider>
       </div>
-      <span ref={setRail} className={own.historyRail} />
+      <span ref={setRail} className={dcss.historyRail} />
       {data.shared && (
         <span
           className={css.resShared}

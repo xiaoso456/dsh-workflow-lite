@@ -10,9 +10,12 @@
 
 import {
   type ChoiceFallback,
+  type ExecutorChoice,
   type ModelChoice,
+  NODE_TYPE,
   type SessionAgent,
   type SessionChoice,
+  type StepNode,
   TRIGGER_TYPE,
   type TriggerNode,
   type WorkflowDocument,
@@ -45,6 +48,15 @@ export function readModelChoice(raw: unknown): ModelChoice | undefined {
 /** 从一个对象里读出 `preset` / `model` / `permission`（固定键序）；都没有回空对象。 */
 export function readSessionChoice(raw: Record<string, unknown>): SessionChoice {
   return pickChoice(readId(raw.preset), readModelChoice(raw.model), readId(raw.permission))
+}
+
+/** 从一个对象里读出步骤的执行设置（`preset` / `model`，固定键序）；都没有回空对象。 */
+export function readExecutorChoice(raw: Record<string, unknown>): ExecutorChoice {
+  const { preset, model } = pickChoice(readId(raw.preset), readModelChoice(raw.model), undefined)
+  return {
+    ...(preset === undefined ? {} : { preset }),
+    ...(model === undefined ? {} : { model }),
+  }
 }
 
 /** 按固定键序拼一份，没有的项不出现。 */
@@ -186,11 +198,16 @@ export function withoutSessionChoice<T extends SessionChoice>(value: T): T {
   return keptChoice(value, { model: false, preset: false, permission: false })
 }
 
-/** 图里设了新建会话用的设置的一处：工作流设置（没有 `node`）或一张触发卡片。 */
+/**
+ * 图里设了预设、模型、权限的一处：工作流设置（没有 `node`、`step`）、一个步骤的执行设置（`step`），或一张触发卡片（`node`）。
+ * 导出时三种各自勾选（{@link ChoicePicks}）。
+ */
 export interface ChoiceSpot {
-  /** 触发卡片的 id；工作流设置上的没有。 */
+  /** 触发卡片的 id；工作流设置、步骤上的没有。 */
   node?: string
-  /** 触发卡片的名字（有才给）。 */
+  /** 步骤的 id（步骤的执行设置）。 */
+  step?: string
+  /** 触发卡片、步骤的名字（有才给）。 */
   label?: string
   /** 同时选了多个版本时，这处设置所在的版本。 */
   version?: number
@@ -202,6 +219,17 @@ export function documentChoices(document: WorkflowDocument): ChoiceSpot[] {
   const spots: ChoiceSpot[] = []
   const settings = readSessionChoice({ ...document.settings })
   if (hasSessionChoice(settings)) spots.push({ choice: settings })
+  for (const node of document.nodes) {
+    if (node.type !== NODE_TYPE) continue
+    const { data } = node as StepNode
+    const choice = readExecutorChoice({ ...data })
+    if (!hasSessionChoice(choice)) continue
+    spots.push({
+      step: node.id,
+      ...(data.label === undefined ? {} : { label: data.label }),
+      choice,
+    })
+  }
   for (const node of document.nodes) {
     if (node.type !== TRIGGER_TYPE) continue
     const { data } = node as TriggerNode
@@ -216,21 +244,38 @@ export function documentChoices(document: WorkflowDocument): ChoiceSpot[] {
   return spots
 }
 
-/** 按工作流和各卡片的勾选去掉会话设置；旧请求没分开勾选时沿用同一份。 */
+/** 导出时各处会话设置带哪些。 */
+export interface ChoicePicks {
+  /** 工作流设置。 */
+  workflow: ChoiceKeep
+  /** 各触发卡片（按卡片 id，没列出的按缺省）；不给 = 跟工作流设置同一份（旧请求没分开勾选）。 */
+  triggers?: ReadonlyMap<string, ChoiceKeep>
+  /** 各步骤的执行设置（按步骤 id，没列出的按缺省；步骤没有运行权限）；不给 = 跟工作流设置同一份。 */
+  steps?: ReadonlyMap<string, ChoiceKeep>
+}
+
+/** 按工作流、各步骤、各卡片的勾选去掉会话设置。 */
 export function documentWithChoice(
   document: WorkflowDocument,
-  keep: ChoiceKeep,
-  triggerChoices?: ReadonlyMap<string, ChoiceKeep>,
+  picks: ChoicePicks,
 ): WorkflowDocument {
+  const keep = picks.workflow
+  const pick = (map: ReadonlyMap<string, ChoiceKeep> | undefined, id: string): ChoiceKeep =>
+    map === undefined ? keep : (map.get(id) ?? DEFAULT_CHOICE_KEEP)
   let changed = false
   const nodes = document.nodes.map((node): WorkflowNode => {
+    if (node.type === NODE_TYPE) {
+      const step = node as StepNode
+      const data = keptChoice(step.data, { ...pick(picks.steps, node.id), permission: true })
+      if (data === step.data) return node
+      changed = true
+      return { ...step, data }
+    }
     if (node.type !== TRIGGER_TYPE) return node
     const trigger = node as TriggerNode
     const launch = trigger.data.launch
     if (launch === undefined) return node
-    const choice =
-      triggerChoices === undefined ? keep : (triggerChoices.get(node.id) ?? DEFAULT_CHOICE_KEEP)
-    const rest = keptChoice(launch, choice)
+    const rest = keptChoice(launch, pick(picks.triggers, node.id))
     if (rest === launch) return node
     changed = true
     const { launch: _launch, ...data } = trigger.data

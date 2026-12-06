@@ -1,0 +1,148 @@
+/*
+ * dsh-workflow-lite — 展示模式触发卡短卡（ShowTriggerCard）自己的几样：触发方式的说明与等宽字、当前状态的字段表、
+ * 出问题的原因、最近一次触发那一行、卡底的链接。卡片骨架（标题行、分区、分隔线）用 showCard.module.css。
+ */
+
+.mark {
+  flex: none;
+}
+
+.how {
+  margin: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+}
+
+/* 命令、地址：等宽字，最多两行。 */
+.code {
+  display: -webkit-box;
+  overflow: hidden;
+  padding: 5px 8px;
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text-2);
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.quiet {
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+/* 当前状态：左边字段名、右边值，值写不下省略。 */
+.rows {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  margin: 0;
+  font-size: var(--wl-fs-meta);
+}
+
+.row {
+  display: contents;
+}
+
+.row > dt {
+  color: var(--wl-text-3);
+  white-space: nowrap;
+}
+
+.value {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  overflow: hidden;
+  min-width: 0;
+  margin: 0;
+  color: var(--wl-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mono {
+  display: block;
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+  line-height: 1.7;
+}
+
+/* 出了问题：只用红字，不铺底。 */
+.problem {
+  margin: 0;
+  color: var(--wl-danger);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+}
+
+/* 最近一次触发：色点 · 时刻 · 结果（原因，写不下省略）· 查看实例。 */
+.fire {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  height: 28px;
+  margin: 0 -6px;
+  padding: 0 6px;
+  border-radius: calc(6px * var(--wl-round, 1));
+  font-size: var(--wl-fs-meta);
+}
+
+/* 打开时还没看过的失败。 */
+.fire[data-new] {
+  background: var(--wl-danger-soft);
+}
+
+.fireTime {
+  flex: none;
+  color: var(--wl-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.fireText {
+  overflow: hidden;
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--fire-text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.foot {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--wl-line);
+}
+
+.link {
+  flex: none;
+  overflow: hidden;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--wl-accent-text);
+  font: inherit;
+  font-size: var(--wl-fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.link:hover,
+.link:focus-visible {
+  text-decoration: underline;
+}
+
+:global([data-look="swiss"]) .code {
+  background: transparent;
+  box-shadow: inset 2px 0 0 currentcolor;
+}

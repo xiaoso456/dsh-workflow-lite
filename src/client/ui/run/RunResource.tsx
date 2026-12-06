@@ -4,11 +4,12 @@
  * 右栏只放缩略信息，细节都在点开之后的详情框里：
  * - 描述（最多三行）；
  * - **内容**：每项一行——图标、名字，下面一行是它此刻的样子（文件：生成没有 · 大小 · 修改时间；
- *   文件夹：在不在 · 修改时间；网址：路径；Skill：一句话说明；自定义：字数）；有说明的挂一个「说明」小签
+ *   文件夹：在不在 · 修改时间；网址：路径；Skill：一句话说明；MCP 服务：这台 DSH 里配没配、停没停用；
+ *   自定义：字数）；有说明的挂一个「说明」小签
  *   （和模板里一样，全文在悬停提示与查看框里）。行尾是「查看」和
  *   「打开」（文件 / 文件夹交给系统程序，网址在浏览器里开）；点这一行也是查看。
  *   查看按种类不同：文件读正文（{@link FileViewer}），文件夹列里面有什么，网址、自定义文字显示全文，
- *   Skill 读 SKILL.md；每种都把这一项的说明放在正文前。
+ *   Skill 读 SKILL.md；每种都把这一项的说明放在正文前。MCP 服务没有可看的内容，这一行不能点，说明在悬停提示里。
  * - **用到它的步骤**：谁产出、谁更新、谁读，带各自的运行状态，点一下跳过去。
  * - **画布展示**：和模板里同一块设置，改的只是这个实例（进草稿栏，存的时候不通知模型）。
  *
@@ -16,6 +17,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react'
+import type { McpCatalog } from '../../../shared/mcp/catalog.ts'
 import { isStep } from '../../../shared/model.ts'
 import { resourceGraph, underOutputRoot } from '../../../shared/resources.ts'
 import type { RunState } from '../../../shared/runState.ts'
@@ -31,6 +33,7 @@ import { runFolderSource } from '../../app/useBrowse.ts'
 import { type FileTarget, useRunFile } from '../../app/useRunFile.ts'
 import type { T } from '../../i18n.ts'
 import { fileBaseName, formatBytes } from '../../model/fileKind.ts'
+import { mcpItemView } from '../../model/mcpStatus.ts'
 import { shortTime } from '../../model/time.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { DisplaySettings } from '../display/DisplaySettings.tsx'
@@ -48,6 +51,7 @@ import ui from '../kit/ui.module.css'
 import { DotState } from '../motion/marks.tsx'
 import row from '../panel/linkrow.module.css'
 import ins from '../panel/panel.module.css'
+import { McpStatus } from '../resources/McpStatus.tsx'
 import res from '../resources/resource.module.css'
 import { SkillPreview } from '../resources/SkillPreview.tsx'
 import { itemDisplayPath } from './RunFiles.tsx'
@@ -270,6 +274,8 @@ function ItemRow(props: {
     )
   } else if (item.kind === 'skill') {
     line = <SkillLine t={t} host={props.host} name={item.value.trim()} />
+  } else if (item.kind === 'mcp') {
+    line = <McpLine t={t} host={props.host} name={item.value.trim()} />
   } else {
     line = (
       <span className={css.metaText}>
@@ -278,33 +284,49 @@ function ItemRow(props: {
     )
   }
 
+  const face = (
+    <>
+      <span className={cx(badge.kindIcon, tints.tint, badge.icon)} data-kind={item.kind}>
+        <Icon name={KIND_ICON[item.kind]} size={14} />
+      </span>
+      <span className={css.name}>{name}</span>
+      <span className={css.meta} data-mono={item.kind === 'url'}>
+        {line}
+      </span>
+      {note !== '' && (
+        <span className={css.noteTag} data-testid="wl-run-item-note">
+          {t('res.note')}
+        </span>
+      )}
+    </>
+  )
+  // MCP 服务没有能看的内容：不给点，也不挂「查看」。
+  const viewable = item.kind !== 'mcp'
+
   return (
     <li className={css.row} data-kind={item.kind} data-testid="wl-run-resource-item">
-      <button type="button" className={css.main} data-wl-tip={title} onClick={props.onView}>
-        <span className={cx(badge.kindIcon, tints.tint, badge.icon)} data-kind={item.kind}>
-          <Icon name={KIND_ICON[item.kind]} size={14} />
-        </span>
-        <span className={css.name}>{name}</span>
-        <span className={css.meta} data-mono={item.kind === 'url'}>
-          {line}
-        </span>
-        {note !== '' && (
-          <span className={css.noteTag} data-testid="wl-run-item-note">
-            {t('res.note')}
-          </span>
-        )}
-      </button>
-      <span className={css.actions}>
-        <button
-          type="button"
-          className={cx(ui.btn, ui.icon, ui.small)}
-          data-wl-tip={item.kind === 'file' ? t('file.view') : t('res.detail')}
-          aria-label={item.kind === 'file' ? t('file.view') : t('res.detail')}
-          data-testid="wl-run-item-view"
-          onClick={props.onView}
-        >
-          <Icon name="eye" size={15} />
+      {viewable ? (
+        <button type="button" className={css.main} data-wl-tip={title} onClick={props.onView}>
+          {face}
         </button>
+      ) : (
+        <div className={css.main} data-static="" data-wl-tip={title}>
+          {face}
+        </div>
+      )}
+      <span className={css.actions}>
+        {viewable && (
+          <button
+            type="button"
+            className={cx(ui.btn, ui.icon, ui.small)}
+            data-wl-tip={item.kind === 'file' ? t('file.view') : t('res.detail')}
+            aria-label={item.kind === 'file' ? t('file.view') : t('res.detail')}
+            data-testid="wl-run-item-view"
+            onClick={props.onView}
+          >
+            <Icon name="eye" size={15} />
+          </button>
+        )}
         {pathLike && (
           <OpenWith
             t={t}
@@ -348,6 +370,27 @@ function SkillLine(props: { t: T; host: HostAccess; name: string }): React.JSX.E
     }
   }, [props.host, props.name])
   return <span className={css.metaText}>{description ?? props.t(KIND_LABEL.skill)}</span>
+}
+
+/** MCP 服务那一行：这台 DSH 里配没配、停没停用、连没连上（每次现问，问不到、说不准就写「MCP」）。 */
+function McpLine(props: { t: T; host: HostAccess; name: string }): React.JSX.Element {
+  const { t } = props
+  const [catalog, setCatalog] = useState<McpCatalog | null>(null)
+  useEffect(() => {
+    let alive = true
+    props.host
+      .mcpServers()
+      .then((found) => {
+        if (alive) setCatalog(found)
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [props.host])
+  const view = mcpItemView(t, catalog, props.name)
+  if (view === null) return <span className={css.metaText}>{t(KIND_LABEL.mcp)}</span>
+  return <McpStatus view={view} className={css.metaText} testId="wl-run-item-state" />
 }
 
 function stepLook(doc: WorkflowDocument, id: string) {

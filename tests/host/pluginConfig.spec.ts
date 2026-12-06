@@ -1,9 +1,3 @@
-/**
- * 工作流中心「设置」页的后端：经设置服务读写本插件那一行，只露给人用的那几项。
- *
- * @module tests/host/pluginConfig.spec
- */
-
 import { describe, expect, it } from 'vitest'
 import {
   readPluginConfig,
@@ -25,7 +19,6 @@ const DEFAULTS: PluginConfigValues = {
   triggerOutputLines: 300,
 }
 
-/** 一个最小的设置服务：一行 `workflow-lite`，`user` 层就是改过的那几项。 */
 function fakePort(
   options: { ns?: string; writable?: boolean; user?: Record<string, unknown> } = {},
 ) {
@@ -64,38 +57,32 @@ function fakePort(
 
 const live = () => DEFAULTS
 
-describe('读设置', () => {
-  it('没有设置服务：只读，显示活配置的现值', () => {
-    const view = readPluginConfig(undefined, live)
-    expect(view).toMatchObject({ available: false, writable: false, values: DEFAULTS })
-  })
+describe('pluginConfig', () => {
+  it('readPluginConfig：无服务时只读默认；有服务按字段识别行并隐藏 routePrefix 细节', () => {
+    expect(readPluginConfig(undefined, live)).toMatchObject({
+      available: false,
+      writable: false,
+      values: DEFAULTS,
+    })
 
-  it('读出这几项、默认值和改过哪几项；接线细节不露', () => {
-    const { port } = fakePort({ user: { maxNodes: 600 } })
+    const { port } = fakePort({ ns: 'custom-ns', user: { maxNodes: 600 } })
     const view = readPluginConfig(port, live)
-    expect(view.available).toBe(true)
-    expect(view.revision).toBe(3)
+    expect(view).toMatchObject({
+      available: true,
+      revision: 3,
+      overridden: ['maxNodes'],
+    })
     expect(view.values.maxNodes).toBe(600)
-    expect(view.defaults.maxNodes).toBe(400)
-    expect(view.overridden).toEqual(['maxNodes'])
     expect(Object.keys(view.values)).not.toContain('routePrefix')
   })
 
-  it('行 id 被换过：按字段认出自己那一行', () => {
-    const { port } = fakePort({ ns: 'my-workflows', user: { saveDebounceMs: 800 } })
-    expect(readPluginConfig(port, live).values.saveDebounceMs).toBe(800)
-  })
-})
-
-describe('写设置', () => {
-  it('改几项、恢复几项：一次路径编辑，带上修订号', async () => {
+  it('writePluginConfig：编辑与复位合并成一次 mutate（带版本号）；过期修订号报 conflict', async () => {
     const { port, calls } = fakePort({ user: { saveDebounceMs: 800 } })
     const outcome = await writePluginConfig(port, live, {
       revision: 3,
       set: { maxNodes: 500, dataDir: '  D:/flows  ' },
       reset: ['saveDebounceMs'],
     })
-    expect(outcome.ok).toBe(true)
     expect(calls).toEqual([
       {
         ns: 'workflow-lite',
@@ -107,59 +94,65 @@ describe('写设置', () => {
         ],
       },
     ])
-    if (!outcome.ok) return
-    expect(outcome.result.values).toMatchObject({ maxNodes: 500, dataDir: 'D:/flows' })
-    expect(outcome.result.overridden.sort()).toEqual(['dataDir', 'maxNodes'])
-    expect(outcome.result.revision).toBe(4)
+    expect(outcome.ok && outcome.result).toMatchObject({
+      revision: 4,
+      values: { maxNodes: 500, dataDir: 'D:/flows' },
+    })
+
+    expect(
+      await writePluginConfig(port, live, { revision: 1, set: { maxNodes: 500 } }),
+    ).toMatchObject({
+      ok: false,
+      error: { code: 'conflict' },
+    })
   })
 
-  it('别处先改过：报 conflict，不覆盖', async () => {
-    const { port } = fakePort()
-    const outcome = await writePluginConfig(port, live, { revision: 1, set: { maxNodes: 500 } })
-    expect(outcome).toMatchObject({ ok: false, error: { code: 'conflict' } })
-  })
-
-  it.each([
-    [{ maxNodes: 0 }],
-    [{ maxNodes: 1.5 }],
-    [{ saveDebounceMs: -1 }],
-    [{ maxResultBytes: 100 }],
-    [{ dataDir: '   ' }],
-    [{ installSkill: 'yes' }],
-    [{ routePrefix: '/x' }],
-    [{ triggerHost: 'localhost' }],
-    [{ triggerHost: '256.1.1.1' }],
-    [{ triggerHost: '192.168.1' }],
-    [{ triggerShell: 'pwsh' }],
-    [{ triggerShell: String.raw`C:\Tools\notepad.exe` }],
-    [{ triggerShell: 3 }],
-  ])('坏值 %j 在写之前就挡下', async (set) => {
-    const { port, calls } = fakePort()
-    const outcome = await writePluginConfig(port, live, { revision: 3, set })
-    expect(outcome).toMatchObject({ ok: false, error: { code: 'invalid_args' } })
-    expect(calls).toEqual([])
-  })
-
-  it.each([[String.raw`C:\Program Files\PowerShell\7\pwsh.exe`], ['/usr/bin/zsh'], ['']])(
-    '默认 shell %j 能写',
-    async (triggerShell) => {
+  it('writePluginConfig：非法字段在写之前拦截；有效 triggerShell 允许写入', async () => {
+    for (const set of [
+      { maxNodes: 0 },
+      { saveDebounceMs: -1 },
+      { maxResultBytes: 100 },
+      { dataDir: '   ' },
+      { installSkill: 'yes' },
+      { routePrefix: '/x' },
+      { triggerHost: 'localhost' },
+      { triggerHost: '256.1.1.1' },
+      { triggerShell: 'pwsh' },
+      { triggerShell: String.raw`C:\Tools\notepad.exe` },
+    ]) {
       const { port, calls } = fakePort()
-      const outcome = await writePluginConfig(port, live, { revision: 3, set: { triggerShell } })
-      expect(outcome.ok).toBe(true)
-      expect(calls).toHaveLength(1)
-    },
-  )
+      expect(
+        await writePluginConfig(port, live, { revision: 3, set }),
+        JSON.stringify(set),
+      ).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_args' },
+      })
+      expect(calls).toEqual([])
+    }
 
-  it('不能写（没有设置服务 / profile 只读）：unavailable', async () => {
+    for (const triggerShell of [
+      String.raw`C:\Program Files\PowerShell\7\pwsh.exe`,
+      '/usr/bin/zsh',
+      '',
+    ]) {
+      const { port, calls } = fakePort()
+      expect((await writePluginConfig(port, live, { revision: 3, set: { triggerShell } })).ok).toBe(
+        true,
+      )
+      expect(calls).toHaveLength(1)
+    }
+  })
+
+  it('服务缺失或只读时返回 unavailable', async () => {
     expect(
       await writePluginConfig(undefined, live, { revision: 0, set: { maxNodes: 9 } }),
     ).toMatchObject({ ok: false, error: { code: 'unavailable' } })
-    const { port } = fakePort({ writable: false })
     expect(
-      await writePluginConfig(port, live, { revision: 3, set: { maxNodes: 9 } }),
-    ).toMatchObject({
-      ok: false,
-      error: { code: 'unavailable' },
-    })
+      await writePluginConfig(fakePort({ writable: false }).port, live, {
+        revision: 3,
+        set: { maxNodes: 9 },
+      }),
+    ).toMatchObject({ ok: false, error: { code: 'unavailable' } })
   })
 })

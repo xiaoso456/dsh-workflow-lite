@@ -4,19 +4,39 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/Highlight
  */
 
-import { matchRange } from '../../model/switcherSearch.ts'
+import { Fragment } from 'react'
+import { matchRange, matchRanges } from '../../model/switcherSearch.ts'
 import ui from './ui.module.css'
 
-/** `needle` 是已归一的搜索词（见 `normalizeNeedle`）；空 = 原样输出。 */
-export function Highlight(props: { text: string; needle: string }): React.JSX.Element {
-  const range = matchRange(props.text, props.needle)
-  if (range === null) return <>{props.text}</>
-  const [from, to] = range
-  return (
-    <>
-      {props.text.slice(0, from)}
-      <mark className={ui.hit}>{props.text.slice(from, to)}</mark>
-      {props.text.slice(to)}
-    </>
-  )
+/** `needle` 是已归一的搜索词或词组（见 `normalizeNeedle` / `searchWords`）；空 = 原样输出。 */
+export function Highlight(props: {
+  text: string
+  needle: string | readonly string[]
+}): React.JSX.Element {
+  const { text, needle } = props
+  const ranges =
+    typeof needle === 'string'
+      ? (() => {
+          const hit = matchRange(text, needle)
+          return hit === null ? [] : [hit]
+        })()
+      : matchRanges(text, needle)
+  if (ranges.length === 0) return <>{text}</>
+  const parts: React.JSX.Element[] = []
+  let cursor = 0
+  for (const [from, to] of ranges) {
+    if (from > cursor) {
+      parts.push(<Fragment key={`t:${cursor}`}>{text.slice(cursor, from)}</Fragment>)
+    }
+    parts.push(
+      <mark key={`m:${from}`} className={ui.hit}>
+        {text.slice(from, to)}
+      </mark>,
+    )
+    cursor = to
+  }
+  if (cursor < text.length) {
+    parts.push(<Fragment key={`t:${cursor}`}>{text.slice(cursor)}</Fragment>)
+  }
+  return <>{parts}</>
 }

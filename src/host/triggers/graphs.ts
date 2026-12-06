@@ -28,6 +28,8 @@ export interface TriggerDefinition {
   choice: SessionChoice
   /** 工作流设置里写的那一份（卡片上「跟随工作流」后面写的就是它）。 */
   workflowChoice: SessionChoice
+  /** 所在工作流的执行方式是 Agent 团队（新建的会话要打开团队模式）。 */
+  team: boolean
 }
 
 export interface WorkflowTrigger extends TriggerDefinition {
@@ -130,6 +132,7 @@ export function createTriggerGraphs(repository: Repository): TriggerGraphs {
         const settings = load.document.settings
         const runState = settings?.runState === true
         const workflowChoice = resolveSessionChoice(undefined, settings)
+        const team = settings?.mode === 'team'
         value = {
           kind: 'ok',
           workflow: load.name,
@@ -142,6 +145,7 @@ export function createTriggerGraphs(repository: Repository): TriggerGraphs {
             runState,
             choice: resolveSessionChoice(node.data.launch, settings),
             workflowChoice,
+            team,
           })),
           ...(blocking.length === 0
             ? {}

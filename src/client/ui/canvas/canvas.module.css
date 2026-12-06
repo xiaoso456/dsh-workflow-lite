@@ -14,11 +14,27 @@
   position: absolute;
   inset: 0;
   outline: none;
+  /* 画布内插拔只重算这一层，不再扩大到整个视图外壳。 */
+  contain: style;
 }
 
 .wrap :global(.react-flow) {
+  color-scheme: inherit;
   --xy-background-color: transparent;
   background: transparent;
+}
+
+/*
+ * 还没摆进视口（刚换图的那一两帧）：盖一块画布底色。
+ * 用盖的、不用 `visibility: hidden`：被藏起来的层浏览器常常先不光栅化，露出来的头一帧会缺连线、缺卡片内容。
+ */
+.wrap[data-view="pending"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: var(--wl-canvas);
+  pointer-events: none;
 }
 
 .wrap :global(.react-flow__pane) {
@@ -381,10 +397,15 @@ span.memToggle {
 }
 
 /* 能连的目标那张卡：Canvas 给它的节点挂 `.dropOn`。 */
-.wrap[data-drag] .dropOn .card::after,
-.wrap[data-drag] .dropOn .resCard::after {
+.wrap[data-drag] .dropOn .card::after {
   border-color: var(--wl-drag);
   box-shadow: 0 0 0 4px color-mix(in srgb, var(--wl-drag) 18%, transparent);
+  opacity: 1;
+}
+
+/* 资源卡的环是纸面那一道线（不带外晕，见 faces/paper.module.css）：只换线色。 */
+.wrap[data-drag] .dropOn .resCard::after {
+  --wl-ring: var(--wl-drag);
   opacity: 1;
 }
 

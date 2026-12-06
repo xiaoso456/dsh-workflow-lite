@@ -20,19 +20,33 @@ import { defineTool } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { DisplaySpec } from '../../shared/display.ts'
 import { compareByCodepoint } from '../../shared/graph.ts'
+import type { McpCatalog } from '../../shared/mcp/catalog.ts'
+import { mcpItemIssues } from '../../shared/mcp/check.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { memoryOf } from '../../shared/presets.ts'
+import {
+  hasSessionChoice,
+  readExecutorChoice,
+  readSessionChoice,
+} from '../../shared/sessionChoice.ts'
 import { commandOf } from '../../shared/trigger.ts'
 import type {
+  ExecutorChoice,
   MemoryIndexEntry,
   ReadIndexResult,
   ReadNodeResult,
+  ResourceItem,
+  SessionChoice,
   StepNode,
   ToolWarning,
   ValidationProblem,
   WorkflowDocument,
 } from '../../shared/types.ts'
 import { type Action, TOOL_NAME, type TriggerNode } from '../../shared/types.ts'
+import type { PluginConfigValues } from '../../shared/wire/config.ts'
+import type { ExecutorSupport } from '../../shared/wire/host.ts'
+import type { DispatchService } from '../executors/dispatch.ts'
+import type { PackDeps } from '../pack/exporter.ts'
 import { compileDocument } from '../plan.ts'
 import type { SessionRef } from '../runs/runCore.ts'
 import type { RunService } from '../runs/service.ts'
@@ -42,6 +56,7 @@ import type { NodeUpsert } from '../store/repoNodes.ts'
 import { problemsToWarnings } from '../store/repoResult.ts'
 import type { Repository } from '../store/repository.ts'
 import { placeKit } from '../triggers/kit.ts'
+import type { SessionPort } from '../triggers/sessions.ts'
 import {
   answersOf,
   handoffOf,
@@ -50,9 +65,13 @@ import {
   toJsonValue,
   type WorkflowLiteArgs,
 } from './args.ts'
+import { choicePatchOf, choiceWarnings, executorWarnings, hasChoiceArgs } from './choiceArgs.ts'
+import { hostInfo } from './hostInfo.ts'
 import { indexEntry, inputEntries, resourceEntries } from './indexEntries.ts'
+import { tagAction, versionAction } from './manageActions.ts'
 import { writeMemoryCard } from './memoryCard.ts'
 import { saveNodeAsTemplate } from './nodeTemplate.ts'
+import { exportSkillTo, exportWorkflowTo, importWorkflowFrom } from './packActions.ts'
 import { displaySpecOf, resourceUpsertOf } from './resourceArgs.ts'
 import { DESCRIPTION, PARAMETERS } from './schema.ts'
 import {
@@ -66,6 +85,7 @@ import {
   triggerIndex,
   triggerOverview,
   withRule,
+  workflowHistory,
 } from './triggerActions.ts'
 
 /** 工具需要的三个活依赖（`dataDir` / `maxResultBytes` 是活配置，所以取函数而不是值）。 */
@@ -80,6 +100,18 @@ export interface ToolDeps {
    * 不给就当没有这块能力（只能读、写图里的定义）。
    */
   triggers?: TriggerPort
+  /** 能选的预设、模型、权限（`host_info`，写设置时核对）；不给就不列、不核对。 */
+  sessions?: Pick<SessionPort, 'catalog'>
+  /** 插件设置的现值（`host_info` 只读）。 */
+  config?: () => PluginConfigValues
+  /** 导入导出用到的那几样（`export_workflow` / `import_workflow` / `export_skill`）；不给就没有这块能力。 */
+  pack?: () => PackDeps
+  /** 插件能不能按步骤的执行设置建子代理（`host_info`，写执行设置时核对）；不给就不列、不核对。 */
+  executors?: () => ExecutorSupport
+  /** 插件派发（`dispatch`）；不给就没有这块能力，`dispatch` 回错误让主 agent 改用 `subagent`。 */
+  dispatch?: DispatchService
+  /** 这台 DSH 配的 MCP 服务（`host_info`，写资源时核对）；不给就不列、不核对。 */
+  mcp?: () => McpCatalog
 }
 
 /** 参数与返回值里的 `{ error }` 形状（工具返回它，不抛）。 */
@@ -151,11 +183,14 @@ function splitProblems(problems: readonly ValidationProblem[]): {
 
 /** `execute` 真正用到的那一小块执行上下文（完整 `ToolRunContext` 结构上兼容它）。 */
 export interface ToolExecView {
+  /** 调用的 agent：`dispatch` 把执行者登记在它名下（原样交给 DSH，不读别的字段）。 */
   agent?: {
     session?: {
       header?: { id?: string; cwd?: string; origin?: string; parentSession?: string }
     }
   }
+  /** 这次调用的中止信号（`dispatch` 建执行者时用）。 */
+  signal?: AbortSignal
 }
 
 /**
@@ -256,6 +291,9 @@ export function createWorkflowLiteHandler(
               : {}),
             ...(args.include?.includes('shells') && deps.triggers !== undefined
               ? { triggerShells: await deps.triggers.shells() }
+              : {}),
+            ...(args.include?.includes('history') && deps.triggers !== undefined
+              ? { triggerHistory: await workflowHistory(deps.triggers, name, args.limit) }
               : {}),
             // 索引就是自检的入口：阻塞编译的问题也在这里给，不必为了看问题去编译（编译会建实例）。
             ...(compile.length === 0 ? {} : { problems: compile }),
@@ -431,10 +469,32 @@ export function createWorkflowLiteHandler(
         }
         if (args.description !== undefined) upsert.description = args.description
         if (args.no_output === true) upsert.noOutput = true
+        if (args.pause_after !== undefined) upsert.pauseAfter = args.pause_after
+        if (args.permission !== undefined) {
+          return errorValue({
+            error: {
+              code: 'invalid_args',
+              message: '步骤不设运行权限（permission 只在 configure 里用）',
+            },
+          })
+        }
+        const executor = choicePatchOf({
+          ...(args.preset === undefined ? {} : { preset: args.preset }),
+          ...(args.model === undefined ? {} : { model: args.model }),
+        })
+        if (typeof executor === 'string') {
+          return errorValue({ error: { code: 'invalid_args', message: executor } })
+        }
+        Object.assign(upsert, executor)
         if (args.from_template !== undefined) upsert.fromTemplate = args.from_template
+        if (args.icon !== undefined) upsert.icon = args.icon
+        if (args.color !== undefined) upsert.color = args.color
         const outcome = await repository.writeNode(name, upsert)
         if (!outcome.ok) return errorValue(outcome)
-        return finish(outcome.result)
+        return finish(outcome.result, [
+          ...outcome.result.warnings,
+          ...(await checkExecutor(deps, readExecutorChoice({ ...executor }))),
+        ])
       }
 
       case 'set_label': {
@@ -543,14 +603,20 @@ export function createWorkflowLiteHandler(
           args.mode === undefined &&
           args.reuse === undefined &&
           args.set_goal === undefined &&
-          args.run_state === undefined
+          args.run_state === undefined &&
+          !hasChoiceArgs(args)
         ) {
           return errorValue({
             error: {
               code: 'invalid_args',
-              message: 'configure 需要 output_root、mode、reuse、set_goal 或 run_state',
+              message:
+                'configure 需要 output_root、mode、reuse、set_goal、run_state、preset、model 或 permission',
             },
           })
+        }
+        const choice = choicePatchOf(args)
+        if (typeof choice === 'string') {
+          return errorValue({ error: { code: 'invalid_args', message: choice } })
         }
         const outcome = await repository.configure(name, {
           ...(args.output_root === undefined ? {} : { outputRoot: args.output_root }),
@@ -558,9 +624,13 @@ export function createWorkflowLiteHandler(
           ...(args.reuse === undefined ? {} : { reuse: args.reuse }),
           ...(args.set_goal === undefined ? {} : { setGoal: args.set_goal }),
           ...(args.run_state === undefined ? {} : { runState: args.run_state }),
+          ...choice,
         })
         if (!outcome.ok) return errorValue(outcome)
-        return finish(outcome.result)
+        return finish(outcome.result, [
+          ...outcome.result.warnings,
+          ...(await checkChoice(deps, readSessionChoice({ ...choice }))),
+        ])
       }
 
       case 'write_resource': {
@@ -599,7 +669,10 @@ export function createWorkflowLiteHandler(
         }
         const outcome = await repository.writeResource(name, upsert)
         if (!outcome.ok) return errorValue(outcome)
-        return finish(outcome.result)
+        return finish(outcome.result, [
+          ...outcome.result.warnings,
+          ...mcpWarnings(deps, upsert.items ?? []),
+        ])
       }
 
       case 'write_trigger': {
@@ -666,13 +739,21 @@ export function createWorkflowLiteHandler(
           }
           local = await localNow(deps.triggers, deps.dataDir(), name, card, Date.now())
         }
-        return finish({
-          ...(written === undefined ? {} : written.result),
-          trigger: { id: card.id, ...card.data },
-          ...withRule(card.data.source),
-          ...(local === undefined ? {} : { local }),
-          next: nextStep(local),
-        })
+        const launch = (trigger as Record<string, unknown>).launch
+        const launchChoice =
+          typeof launch === 'object' && launch !== null && !Array.isArray(launch)
+            ? readSessionChoice(launch as Record<string, unknown>)
+            : {}
+        return finish(
+          {
+            ...(written === undefined ? {} : written.result),
+            trigger: { id: card.id, ...card.data },
+            ...withRule(card.data.source),
+            ...(local === undefined ? {} : { local }),
+            next: nextStep(local),
+          },
+          [...(written?.result.warnings ?? []), ...(await checkChoice(deps, launchChoice))],
+        )
       }
 
       case 'test_trigger':
@@ -713,6 +794,128 @@ export function createWorkflowLiteHandler(
         return finish({ declined: args.fire, next: '已记下，这次不执行工作流；到这里结束。' })
       }
 
+      case 'dispatch': {
+        if (args.node === undefined || args.node === '') {
+          return errorValue({
+            error: { code: 'invalid_args', message: 'dispatch 需要 node（步骤 id）' },
+          })
+        }
+        if (deps.dispatch === undefined || exec?.agent === undefined) {
+          return errorValue({
+            error: {
+              code: 'blocked',
+              message: '插件建不了执行者（这里没有派发这块能力）。改用 subagent 派这一步。',
+            },
+          })
+        }
+        const outcome = await deps.dispatch.dispatch({
+          ...(args.instance === undefined || args.instance === ''
+            ? {}
+            : { instance: args.instance }),
+          step: args.node,
+          ...(args.message === undefined ? {} : { handoff: args.message }),
+          ...(args.agent_name === undefined || args.agent_name === ''
+            ? {}
+            : { name: args.agent_name }),
+          ...(session.id === undefined ? {} : { session: session.id }),
+          parent: exec.agent,
+          signal: exec.signal ?? new AbortController().signal,
+        })
+        if (!outcome.ok) return errorValue(outcome)
+        return finish(outcome.result)
+      }
+
+      case 'host_info': {
+        const { sessions, triggers, config, executors, mcp } = deps
+        return finish(
+          await hostInfo({
+            ...(sessions === undefined ? {} : { catalog: () => sessions.catalog() }),
+            ...(executors === undefined ? {} : { executors }),
+            ...(mcp === undefined ? {} : { mcp }),
+            ...(config === undefined ? {} : { config }),
+            ...(triggers === undefined ? {} : { httpStatus: () => triggers.httpStatus() }),
+          }),
+        )
+      }
+
+      case 'version': {
+        const name = requireWorkflow(args.workflow)
+        if (name === null) return missingWorkflow()
+        const outcome = await versionAction(repository, name, {
+          op: args.op,
+          ...(args.version === undefined ? {} : { version: args.version }),
+          ...(args.note === undefined ? {} : { note: args.note }),
+          ...(args.trigger_switches === undefined ? {} : { triggers: args.trigger_switches }),
+        })
+        if (!outcome.ok) return errorValue(outcome)
+        return finish(outcome.result)
+      }
+
+      case 'tag': {
+        const outcome = await tagAction(repository, {
+          op: args.op,
+          ...(args.workflow === undefined ? {} : { workflow: args.workflow }),
+          ...(args.tags === undefined ? {} : { tags: args.tags }),
+          ...(args.tag === undefined ? {} : { tag: args.tag }),
+          ...(args.to === undefined ? {} : { to: args.to }),
+          ...(args.tag_color === undefined ? {} : { color: args.tag_color }),
+        })
+        if (!outcome.ok) return errorValue(outcome)
+        return finish(outcome.result)
+      }
+
+      case 'export_workflow':
+      case 'import_workflow':
+      case 'export_skill': {
+        if (deps.pack === undefined) {
+          return errorValue({
+            error: { code: 'invalid_args', message: '导入导出不可用（插件没有装配这块能力）' },
+          })
+        }
+        const scope = {
+          ...(session.cwd === undefined ? {} : { cwd: session.cwd }),
+          ...(session.id === undefined ? {} : { session: session.id }),
+        }
+        const file = {
+          ...(args.path === undefined ? {} : { path: args.path }),
+          ...(args.replace === undefined ? {} : { replace: args.replace }),
+        }
+        if (action === 'import_workflow') {
+          const outcome = await importWorkflowFrom(deps.pack(), {
+            ...scope,
+            ...file,
+            ...(args.import ?? {}),
+          })
+          if (!outcome.ok) return errorValue(outcome)
+          return finish(outcome.result)
+        }
+        const name = requireWorkflow(args.workflow)
+        if (name === null) return missingWorkflow()
+        if (action === 'export_workflow') {
+          const outcome = await exportWorkflowTo(deps.pack(), {
+            ...scope,
+            ...file,
+            workflow: name,
+            ...(args.versions === undefined ? {} : { versions: args.versions }),
+          })
+          if (!outcome.ok) return errorValue(outcome)
+          return finish(outcome.result)
+        }
+        const skill = args.skill ?? {}
+        const outcome = await exportSkillTo(deps.pack(), {
+          ...scope,
+          ...file,
+          workflow: name,
+          ...(args.version === undefined ? {} : { version: args.version }),
+          ...(skill.name === undefined ? {} : { name: skill.name }),
+          ...(skill.description === undefined ? {} : { description: skill.description }),
+          ...(skill.when_to_use === undefined ? {} : { whenToUse: skill.when_to_use }),
+          ...(skill.install === undefined ? {} : { install: skill.install }),
+        })
+        if (!outcome.ok) return errorValue(outcome)
+        return finish(outcome.result)
+      }
+
       default: {
         // switch 必须穷尽：走到这里说明 `ACTIONS` 与分派不同步。
         const exhaustive: never = action
@@ -749,6 +952,37 @@ export function registerWorkflowLiteTool(ctx: Context, deps: ToolDeps): () => vo
       execute: createWorkflowLiteHandler(deps),
     }),
   )
+}
+
+/** 写下的预设、模型、权限在这台机器上用不用得上（用不上只提醒，照样存）。 */
+async function checkChoice(deps: ToolDeps, choice: SessionChoice): Promise<ToolWarning[]> {
+  if (deps.sessions === undefined || !hasSessionChoice(choice)) return []
+  const catalog = await deps.sessions.catalog().catch(() => undefined)
+  return choiceWarnings(choice, catalog)
+}
+
+/** 写下的执行设置在这台机器上用不用得上（用不上只提醒，照样存：派发时去掉那一项）。 */
+async function checkExecutor(deps: ToolDeps, choice: ExecutorChoice): Promise<ToolWarning[]> {
+  if (deps.sessions === undefined || deps.executors === undefined) return []
+  if (choice.preset === undefined && choice.model === undefined) return []
+  const catalog = await deps.sessions.catalog().catch(() => null)
+  return executorWarnings(
+    choice,
+    catalog === null ? null : { ...catalog, executors: deps.executors() },
+  )
+}
+
+/** 资源里写的 MCP 服务在这台 DSH 上用不用得上（用不上只提醒，照样存：执行时它的工具不会出现）。 */
+function mcpWarnings(deps: ToolDeps, items: readonly ResourceItem[]): ToolWarning[] {
+  if (deps.mcp === undefined || !items.some((item) => item.kind === 'mcp')) return []
+  return mcpItemIssues(deps.mcp(), items).map(({ name, kind }) => ({
+    level: 'warning',
+    code: 'mcp_unavailable',
+    message:
+      kind === 'missing'
+        ? `这台 DSH 没有配 MCP 服务 ${name}（或名字不对，以 host_info 的 mcp 为准），执行时它的工具不会出现`
+        : `MCP 服务 ${name} 在这台 DSH 里停用了，执行时它的工具不会出现`,
+  }))
 }
 
 function document0(): WorkflowDocument {

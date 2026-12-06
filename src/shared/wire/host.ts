@@ -1,9 +1,10 @@
 /**
- * dsh-workflow-lite — 线格式：`host/*` 端点形状：列主机上的目录与 skill（资源节点选文件、文件夹、skill 用）。
+ * dsh-workflow-lite — 线格式：`host/*` 端点形状：列主机上的目录、skill、MCP 服务（资源节点选用），新建会话用什么跑。
  *
  * @module @xiaoso/dsh-workflow-lite/shared/wire/host
  */
 
+import type { McpCatalog } from '../mcp/catalog.ts'
 import type { ChoiceFallback } from '../types.ts'
 
 export type { ChoiceFallback } from '../types.ts'
@@ -72,6 +73,10 @@ export interface HostSkillResponse extends HostSkillEntry {
   content: string
 }
 
+/** `host/mcpServers`：这个 DSH 配了哪些 MCP 服务（资源里选服务、「检查」里提醒用）。 */
+export type HostMcpRequest = Record<string, never>
+export type HostMcpResponse = McpCatalog
+
 // ── 新建会话用什么跑（agent 预设、模型）─────────
 
 /** 一个 agent 预设。内置的几个不带 `name`（界面按 id 译名）。 */
@@ -126,6 +131,24 @@ export interface HostAgentsResponse {
   permissions?: { options: PermissionEntry[]; defaultId: string }
   /** 这个 DSH 里没有会话服务（列不出来）。 */
   unavailable?: string
+  /** 能不能按步骤的执行设置派出执行者；没有这个键 = 不知道（不报用不了）。 */
+  executors?: ExecutorSupport
+}
+
+/**
+ * 插件能不能按步骤的执行设置派出执行者（用 DSH 的子代理服务建）。
+ * 建不了（`available` 为假）时设了执行设置的步骤由主 agent 照常用 `subagent` 派，设置不生效；
+ * 建得了但不能指定预设或模型时只丢掉那一项。
+ */
+export interface ExecutorSupport {
+  /** 能建执行者。 */
+  available: boolean
+  /** 能给执行者指定 agent 预设。 */
+  preset: boolean
+  /** 能给执行者指定模型与思考强度。 */
+  model: boolean
+  /** 用不了（或只能用一部分）的原因，写给人看。 */
+  reason?: string
 }
 
 /** 一套权限：DSH 权限预设的名字（如 `workspace-write`）、显示名（没配时就是名字本身）、一句说明。 */
@@ -135,12 +158,17 @@ export interface PermissionEntry {
   description?: string
 }
 
-/** `host/prepareSession`：给刚建好、还没发消息的会话起标题、装上模型、设好权限（画布「执行」新建会话后、发消息前）。 */
+/**
+ * `host/prepareSession`：给刚建好、还没发消息的会话起标题、装上模型、设好权限、打开团队模式
+ * （画布「执行」新建会话后、发消息前）。
+ */
 export interface HostPrepareSessionRequest {
   session: string
   title?: string
   model?: { provider: string; model: string; effort?: string }
   permission?: string
+  /** 打开团队模式（工作流的执行方式是 Agent 团队）。 */
+  team?: boolean
 }
 export interface HostPrepareSessionResponse {
   /** 没用上的那几项；全用上了是空的。 */

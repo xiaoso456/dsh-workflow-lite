@@ -3,6 +3,7 @@
  *
  * 流水的时刻是插件改状态时自己记的（不靠模型写），一步从「开始」到「完成 / 失败」是一段；停下等用户是另一段；
  * 重跑就是新的一段。还开着的段：实例还在跑（执行中、等待用户）就拉到现在，否则停在最后一次记录（模型没收尾）。
+ * 模型没标「开始」、直接标完成 / 失败的一步，从它前面最近的一条记录算起（那时上一件事刚做完）。
  * 纯计算，不碰界面。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/runSpans
@@ -21,13 +22,6 @@ export interface StepSpan {
   round?: number
   /** 还开着：拉到了现在。 */
   open?: true
-}
-
-/** ISO 时间 → epoch 毫秒；读不出来回 `undefined`。 */
-function timeOf(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined
-  const time = Date.parse(value)
-  return Number.isNaN(time) ? undefined : time
 }
 
 export interface RunSpans {
@@ -58,13 +52,14 @@ export function runSpans(
   /** 历史快照（从投影恢复的实例）：状态是 `running` 也只是当时的样子，横轴右端不拉到现在。 */
   options: { finishedOnly?: boolean } = {},
 ): RunSpans {
-  const live =
-    options.finishedOnly === true ? false : state.status === 'running' || state.status === 'waiting'
+  const live = options.finishedOnly === true
+    ? false
+    : state.status === 'running' || state.status === 'waiting'
   const opened = new Map<string, Opened>()
   const steps = new Map<string, StepSpan[]>()
   let first = createdAt
   // 没有事件时用 `createdAt` 兜底；有事件就只看事件（派生实例的 `createdAt` 是「实例创建时刻」，
-  // 不是任务开始时刻——拿它当右端会把「任务耗时」算成「到打开实例为止」的墙钟时间，R1-1）。
+  // 不是任务开始时刻——拿它当右端会把「任务耗时」算成「到打开实例为止」的墙钟时间）。
   let last: number | null = null
   const touch = (from: number, to: number): void => {
     first = Math.min(first, from)
@@ -75,9 +70,10 @@ export function runSpans(
     list.push(span)
     steps.set(id, list)
   }
-  const close = (id: string, at: number, status: SpanStatus): void => {
+  /** 收掉这一步开着的段；没有开着的就不画，返回 false。 */
+  const close = (id: string, at: number, status: SpanStatus): boolean => {
     const open = opened.get(id)
-    if (open === undefined) return
+    if (open === undefined) return false
     opened.delete(id)
     push(id, {
       from: open.from,
@@ -85,11 +81,15 @@ export function runSpans(
       status,
       ...(open.round === undefined ? {} : { round: open.round }),
     })
+    touch(open.from, Math.max(open.from, at))
+    return true
   }
 
   for (const entry of state.log) {
     const at = Date.parse(entry.at)
     if (Number.isNaN(at)) continue
+    // 这一条之前最近的时刻（没标开始的一步从这里算起）。
+    const before = Math.min(last ?? at, at)
     touch(at, at)
     const id = entry.node
     if (id === undefined) continue
@@ -111,7 +111,14 @@ export function runSpans(
       }
       case 'done':
       case 'failed':
-        close(id, at, entry.event)
+        if (!close(id, at, entry.event)) {
+          push(id, {
+            from: before,
+            to: at,
+            status: entry.event,
+            ...(entry.round === undefined ? {} : { round: entry.round }),
+          })
+        }
         break
       case 'skipped':
         close(id, at, 'stopped')
@@ -123,37 +130,6 @@ export function runSpans(
       default:
         break
     }
-  }
-
-  // 派生实例没有流水（`state.log` 为空，状态由跟随任务直接写 `nodes`）：没有段的步骤用
-  // `startedAt` / `finishedAt` 补一段。否则会出现「图标是 ✓、文字写还没开始」的不一致
-  // （用户反馈，req 8）。
-  //
-  // 跳过 `opened`：流水里只有 `start`、还没 `done` 的步骤在 `opened` 里（下面统一落盘），
-  // 它同时有 `nodes[id].startedAt`（普通实例同一时刻写两处）——不跳过会补出第二段。
-  for (const [id, node] of Object.entries(state.nodes)) {
-    if (steps.has(id) || opened.has(id)) continue
-    const from = timeOf(node.startedAt) ?? timeOf(node.finishedAt)
-    if (from === undefined) continue
-    const to = timeOf(node.finishedAt) ?? (live ? now : from)
-    const status: SpanStatus =
-      node.status === 'done'
-        ? 'done'
-        : node.status === 'failed'
-          ? 'failed'
-          : node.status === 'running'
-            ? 'running'
-            : node.status === 'waiting'
-              ? 'waiting'
-              : 'stopped'
-    push(id, {
-      from,
-      to: Math.max(from, to),
-      status,
-      ...(node.round === undefined ? {} : { round: node.round }),
-      ...(status === 'running' && live ? { open: true as const } : {}),
-    })
-    touch(from, Math.max(from, to))
   }
 
   const updated = Date.parse(state.updatedAt)
@@ -170,7 +146,7 @@ export function runSpans(
       ...(live ? { open: true as const } : {}),
     })
   }
-  return { start: first, end: Math.max(end, createdAt), live, steps }
+  return { start: first, end: Math.max(end, last ?? createdAt), live, steps }
 }
 
 const MINUTE = 60_000

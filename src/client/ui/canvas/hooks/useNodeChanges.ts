@@ -5,7 +5,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useNodeChanges
  */
 
-import type { NodeChange } from '@xyflow/react'
+import type { OnNodesChange } from '@xyflow/react'
 import { useCallback } from 'react'
 import type { Point } from '../../../../shared/types.ts'
 import type { Size } from '../../../model/canvasGeometry.ts'
@@ -31,8 +31,8 @@ export function useNodeChanges({
   steady,
   onEdit,
 }: NodeChangesInput) {
-  const onNodesChange = useCallback(
-    (changes: NodeChange<FlowNode>[]): void => {
+  const onNodesChange = useCallback<OnNodesChange<FlowNode>>(
+    (changes): void => {
       let moved: Record<string, Point> | null = null
       let resized = false
       const settled: Record<string, Point> = {}

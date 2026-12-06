@@ -17,6 +17,7 @@ import { resolveHandoff, stepResources } from '../resources.ts'
 import type { CycleGroup, PlanFacts, WorkflowEdge } from '../types.ts'
 import {
   incomingInOrder,
+  isSolo,
   type RenderContext,
   sortOutgoing,
   sourceIdOf,
@@ -24,6 +25,7 @@ import {
   targetIdOf,
 } from './context.ts'
 import { code, quoteLines } from './format.ts'
+import type { PlanOptions } from './options.ts'
 
 /** 「流程」的小标题。执行批次的括注只说图里有的：没有循环不提回边，没有分支不提互斥分支。 */
 function batchHeading(loops: boolean, branches: boolean): string {
@@ -33,6 +35,9 @@ function batchHeading(loops: boolean, branches: boolean): string {
 }
 const BRANCH_HEADING = '**分支**：'
 const HANDOFF_HEADING = '**交接**（下面这几条线另有安排，其余的线只交执行结果）：'
+/** 微停检查点的小标题：带上是哪几步（已写成行内代码）。 */
+const pauseHeading = (steps: string): string =>
+  `**微停检查点**：${steps}（做完先停下，等用户确认再往下走）`
 const LOOP_HEADING =
   '**循环**（每转一圈都重新读一次任务描述；循环里的产出会被反复覆盖，验收以**最终一轮**为准）：'
 
@@ -63,7 +68,12 @@ function condition(text: string): string {
 }
 
 /** 流程：清单表（按执行顺序）、执行批次、分支、循环、交接（另有安排的线）。 */
-export function flowSection(facts: PlanFacts, ctx: RenderContext, inline: boolean): string {
+export function flowSection(
+  facts: PlanFacts,
+  ctx: RenderContext,
+  inline: boolean,
+  options?: PlanOptions,
+): string {
   const branches = branchLines(ctx)
   const loops = cycleLines(ctx)
   const lines = [
@@ -79,6 +89,18 @@ export function flowSection(facts: PlanFacts, ctx: RenderContext, inline: boolea
   if (loops.length > 0) lines.push('', LOOP_HEADING, ...loops)
   const handoffs = handoffLines(ctx)
   if (handoffs.length > 0) lines.push('', HANDOFF_HEADING, ...handoffs)
+  const pauses = stepOrder(ctx).filter((id) => ctx.nodes.get(id)?.data.pauseAfter === true)
+  if (pauses.length > 0) {
+    lines.push(
+      '',
+      pauseHeading(pauses.map(code).join('、')),
+      ctx.dialect.pauseCheckpoint({
+        // 计划里有「运行状态」段，才有地方记 `waiting`。
+        state: options?.runState !== undefined,
+        solo: isSolo(ctx),
+      }),
+    )
+  }
   return lines.join('\n')
 }
 

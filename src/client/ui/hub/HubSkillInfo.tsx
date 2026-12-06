@@ -31,6 +31,7 @@ import { useConfirm } from '../kit/Confirm.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import overlay from '../kit/overlay.module.css'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import { Staged } from '../motion/stage.tsx'
@@ -83,6 +84,7 @@ export function HubSkillInfo(props: {
   const [preview, setPreview] = useState<SkillPreviewResponse | null>(null)
   const [viewing, setViewing] = useState(false)
   const confirm = useConfirm<HTMLButtonElement>()
+  const scrollFade = useScrollFade()
   const packKey = props.pack.join('\n')
 
   // 只在版本、打包项变了时重编（packKey 代表 pack；填头部不用重编）。
@@ -216,7 +218,11 @@ export function HubSkillInfo(props: {
   return (
     <>
       <Staged at="ready" order={0} className={pack.flow}>
-        <div className={cx(pack.scroll, ui.scrollFade)} data-testid="wl-skill-info">
+        <div
+          ref={scrollFade}
+          className={cx(pack.scroll, ui.scrollFade)}
+          data-testid="wl-skill-info"
+        >
           {blocked ? (
             <Callout tone="error" testId="wl-skill-blocked">
               {t('skillExport.blocked')}

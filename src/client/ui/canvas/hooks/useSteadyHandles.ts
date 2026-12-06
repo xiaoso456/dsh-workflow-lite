@@ -4,7 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/canvas/hooks/useSteadyHandles
  */
 
-import { useStoreApi, useUpdateNodeInternals } from '@xyflow/react'
+import { useReactFlowStoreApi, useUpdateNodeInternals } from '@xyflow/react'
 import { useCallback, useEffect, useRef } from 'react'
 
 /** 卡片还歪着（拖着、悬停抬起）时隔多久再看一眼。 */
@@ -40,7 +40,7 @@ function bent(card: HTMLElement): boolean {
  * transform 归位以后强制重量一次。
  */
 export function useSteadyHandles(): (id: string) => void {
-  const store = useStoreApi()
+  const { optionsStore } = useReactFlowStoreApi()
   const remeasure = useUpdateNodeInternals()
   const waiting = useRef(new Set<string>())
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>())
@@ -59,7 +59,7 @@ export function useSteadyHandles(): (id: string) => void {
   const settle = useCallback(
     (id: string): void => {
       if (!alive.current) return
-      const card = cardOf(store.getState().domNode, id)
+      const card = cardOf(optionsStore.getState().domNode, id)
       if (card === null) {
         waiting.current.delete(id)
         return
@@ -82,17 +82,17 @@ export function useSteadyHandles(): (id: string) => void {
       waiting.current.delete(id)
       remeasure(id)
     },
-    [store, remeasure],
+    [optionsStore, remeasure],
   )
 
   return useCallback(
     (id: string): void => {
       if (waiting.current.has(id)) return
-      const card = cardOf(store.getState().domNode, id)
+      const card = cardOf(optionsStore.getState().domNode, id)
       if (card === null || (finite(card).length === 0 && !bent(card))) return
       waiting.current.add(id)
       settle(id)
     },
-    [store, settle],
+    [optionsStore, settle],
   )
 }

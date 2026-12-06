@@ -166,14 +166,29 @@ const emit = (text, data) => {
 
 ## 查看、修改、排队
 
-- 查：`read` 给 `node`，返回定义（`effective` 是连缺省值的过滤和执行设置）和 `local`：开没开、状态 `state`、问题 `problem`、下一次 `next`、最近一次 `last`、排着几个 `queued`、在等的上次执行 `waiting`，设置（`workspace`、`shell`、`cwd`、`session`、HTTP 的 `endpoint`），卡片目录 `cardDir`、脚本的数据目录 `dataDir`、用户放令牌和密钥的密钥目录 `secretsDir`（真打开和试运行读的都是它）。`include: ["history"]` 再带触发记录（跳过、失败的原因都在里面），`["output"]` 带检查命令、监视程序最近的输出，`["queue"]` 带排着的；`fire` 给一个触发编号看那次的全文。
-- 所有工作流的卡片一览：`list` 的 `triggers.cards`。
+- 查：`read` 给 `node`，返回定义（`effective` 是连缺省值的过滤和执行设置）和 `local`：
+  - 现在怎样：开没开、状态 `state`、问题 `problem`、下一次 `next`、最近一次 `last`、排着几个 `queued`、在等的上次执行 `waiting`；
+  - 失败：连续失败了几次 `failures`（到 `launch.maxFailures` 自动停用，发出去一次清零）、最近一次失败的时刻 `lastFailure`；
+  - 监视程序：这次启动的时刻 `since`；退出了等重启时，下一次重启 `restartAt`、连着重启了几次 `restarts`；
+  - 接续：等的工作流 `upstreamWorkflow` 和它最新的实例 `upstream`（编号、状态、最近动静）；
+  - 新建会话实际用的预设、模型、权限 `choice`（卡片没写的项跟随工作流，都没写的不出现 = DSH 的默认）；
+  - 设置（`workspace`、`shell`、`cwd`、`session`、HTTP 的 `endpoint`），卡片目录 `cardDir`、脚本的数据目录 `dataDir`、用户放令牌和密钥的密钥目录 `secretsDir`（真打开和试运行读的都是它）。
+- 再带上（`include`，条数用 `limit`，缺省 10、最多 50）：
+  - `["history"]` 触发记录：跳过、失败的原因（`reason`），发进了哪个会话、实例，模型不执行的理由（`declined`），新建会话时设的预设、模型和没用上的那几项（`agent.fallbacks`）；
+  - `["output"]` 检查命令、监视程序最近的输出：退出码 `code`、一句说法 `note`、最新几次的末尾几行（`[err]` 是错误输出）；`output_filter: "fail"` 只看没跑成的、`"met"` 只看触发了的，`outputCounts` 是各档次数，`outputDropped` 是更早的已经超出保留行数丢掉了；
+  - `["queue"]` 排着的。
+  - `fire` 给一个触发编号看那次的全文。
+  - `output_entry` 给 `output` 里某一次的 `id`，看那一次输出的行（最多最后 400 行，`omitted` 是前面没给的行数）；只有最新几次带了行，更早的只有一行 `preview`，要看就用它。
+- 一个工作流所有卡片的触发记录：`read` 这个工作流（不给 `node`）带 `include: ["history"]`，返回 `triggerHistory`。
+- 所有工作流的卡片一览：`list` 的 `triggers.cards`，每张带状态、问题、排着几个、连续失败次数、最近失败和最近一次的结果。
+- HTTP 触发的端口现在怎样（开着、被占用、没有 DSH 在负责）：`host_info` 的 `triggerHttp`；插件设置（端口、监听地址、默认 shell、输出保留行数）在 `plugin` 里，只读，要改请用户在工作流中心「设置」页改。
 - 改定义：`write_trigger` 给 `node`，只写要改的字段，没写的保持原样；`source`、`filter`、`launch` 也只写里面要改的那几项：
   - 只改时间：`{ "source": { "schedule": { "time": "09:30" } } }`，规则类型、星期都不动；
   - 只改排队：`{ "launch": { "overlap": "queue" } }`，次数上限、失败停用都不动；
   - 换触发方式要给 `kind`，旧方式的设置不带过去：`{ "source": { "kind": "listen", "command": "…" } }`；
   - 数组整份替换（`include`、`exclude`、`weekdays`）；对象写 `null` 回到缺省（`"filter": null` 去掉过滤、`"check": null` 去掉检查命令）；单项回到缺省就写缺省值（各项的缺省见参数说明）。
   返回的 `trigger` 是存下来的样子，超出范围的值会被丢掉，和你写的对一下。
+- 新建会话用的预设、模型、权限：写在 `launch` 的 `preset` / `model` / `permission`（`settings.md`）；id 用 `host_info` 查，不要猜。
 - 只改开关和运行设置：`write_trigger` 给 `node` 和 `local`，不给 `trigger`。HTTP 换令牌给 `local.resetToken: true`，或 `local.token` 指定一个。
 - 排队：`trigger_queue` 的 `queue`：`waive` 把上次执行视为已结束、放行下一个；`clear` 清空排着的；`cancel` 带 `fire` 取消排着的一个。用户要求时才做。
 
@@ -183,8 +198,8 @@ const emit = (text, data) => {
 
 用户说触发器没反应、出错了、被停了，或让你检查一下时：
 
-1. `list`，看 `triggers.cards` 里 `state`、`problem` 不对的卡片；`triggers.paused` 有值是全部暂停着，请用户在工作流中心「触发」页恢复。
-2. `read` 那张卡片，带 `include: ["history", "output"]`。
+1. `list`，看 `triggers.cards` 里 `state`、`problem` 不对的，`failures`、`lastFailure` 有值的卡片；`triggers.paused` 有值是全部暂停着，请用户在工作流中心「触发」页恢复。
+2. `read` 那张卡片，带 `include: ["history", "output"]`；输出多时加 `output_filter: "fail"` 只看没跑成的；要看更早那几次的完整输出，用 `output_entry` 带它的 `id`。
 3. 按下表找原因、改好，`test_trigger` 试到对。
 4. 自动停用的，修好、试过之后用 `local.enabled: true` 重新打开。
 5. 告诉用户原因和改了什么；改了脚本要说清楚改了哪里。
@@ -205,6 +220,10 @@ const emit = (text, data) => {
 | 触发得太频繁 | `every` 处理完下一次还返回 0；`change` 比较的内容里带时间戳；关键字太宽 | 改脚本或过滤 |
 | `queued` 越积越多，`waiting` 一直是同一个 | 上次执行的运行状态没改成结束 | 看那个实例的状态；确实结束了，经用户同意用 `trigger_queue` 的 `waive` |
 | `history` 里有 `declined` | 执行的模型按触发条件判断不需要 | 看它的理由，不对就改触发条件 |
+| `failures` 不是 0（还没停用） | 最近几次都失败了，再失败到 `maxFailures` 次就自动停用 | 看 `history` 里 `failed` 的 `reason`，修好后 `test_trigger` |
+| `restarts` 一直往上涨 | 监视程序起来一会儿就退出 | 看 `output` 里带 `[err]` 的行和 `note`，用 `test_trigger` 复现 |
+| 记录里有 `agent.fallbacks` | 设的预设、模型、权限这台机器上用不上，回退了默认 | `host_info` 查能选的，改 `launch` 或工作流设置（`configure`） |
+| HTTP 收不到请求，`triggerHttp.state` 是 `error` 或 `away` | 端口被占用 / 没有 DSH 进程在负责触发 | `error` 请用户在插件设置里换端口；`away` 请用户开着 DSH |
 | 触发了，但工作流没做对 | 不是触发器的问题 | 用 `runs`、`state` 看那个实例；背景信息不够就改脚本输出或触发说明 |
 
 ## 交付前自检

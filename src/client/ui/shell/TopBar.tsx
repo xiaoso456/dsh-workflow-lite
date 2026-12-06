@@ -8,13 +8,16 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/TopBar
  */
 
-import { useRef } from 'react'
+import { useCallback, useLayoutEffect, useRef } from 'react'
+import type { ValidationProblem } from '../../../shared/types.ts'
+import { withHostProblems } from '../../app/agents.ts'
 import type { Runs } from '../../app/useRuns.ts'
 import type { Workflow } from '../../app/useWorkflow.ts'
 import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { isDirty } from '../../model/editor.ts'
 import { Issues } from '../chrome/Issues.tsx'
+import { ToolsPill } from '../chrome/ToolsPill.tsx'
 import css from '../chrome/topbar.module.css'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -75,6 +78,8 @@ export interface TopBarProps {
   onReloadRun(): void
   /** 模板的「编辑 / 展示」与「显示」（左边药丸后面单独一颗）；展示模式里右边改图的那组按钮收起来。 */
   canvas: ShowControlsProps
+  /** 「检查」里这台机器才有的问题（预设、模型用不了），接在图本身的问题后面。 */
+  hostProblems: readonly ValidationProblem[]
 }
 
 type SaveTone = 'loading' | 'saving' | 'error' | 'dirty' | 'saved'
@@ -98,9 +103,50 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
   const ready = state.phase === 'ready' || (loading && last.current.phase === 'ready')
   const inRun = props.runId !== null
   const view = loading ? last.current : state
-  const glide = useGlide()
+  /** 「编辑 / 展示」那颗的位置：名字药丸一变宽就被挤过去，跟着底面一起滑（见 useGlide 的 followers）。 */
+  const modeSeat = useRef<HTMLDivElement | null>(null)
+  const pillBox = useRef<HTMLDivElement | null>(null)
+  const loadingNow = state.phase === 'loading'
+  const loadingRef = useRef(loadingNow)
+  loadingRef.current = loadingNow
+  const heldWidth = useRef(0)
+  const lastIdleWidth = useRef(0)
+  // hold 传 0：换图时主线程被画布占着，宽度变化要等一两帧才被观察到；再等 260ms 才收，
+  // 会先按新位置画一下、再弹回旧宽度，看起来就是跳一下又把右边那颗盖住。
+  const glideTo = useGlide(
+    0,
+    'left',
+    () => (modeSeat.current === null ? [] : [modeSeat.current]),
+    (width) => {
+      if (!loadingRef.current) lastIdleWidth.current = width
+    },
+  )
+  const glide = useCallback(
+    (element: HTMLDivElement | null): void => {
+      pillBox.current = element
+      glideTo(element)
+    },
+    [glideTo],
+  )
   const showing = props.canvas.mode === 'show'
   const libraryOn = props.libraryOpen && !inRun && !showing
+
+  // 换图加载中名字、状态字一变，药丸就跟着换宽窄——那会让右边那颗在画布还在读的时候被推着跳，
+  // 换完再动。加载期间先钉住宽度，画布好了再放开，回到同一段 glide 里。
+  useLayoutEffect(() => {
+    const element = pillBox.current
+    if (element === null) return
+    if (!loadingNow) {
+      if (heldWidth.current === 0) return
+      heldWidth.current = 0
+      element.style.minWidth = ''
+      return
+    }
+    // 宽度在空闲时已经由 ResizeObserver 记好了：这里不读 offsetWidth，避免换图正忙时逼整页重排。
+    if (heldWidth.current === 0) heldWidth.current = lastIdleWidth.current
+    if (heldWidth.current === 0) return
+    element.style.minWidth = `${heldWidth.current}px`
+  }, [loadingNow])
 
   const tone: SaveTone =
     state.phase === 'loading'
@@ -189,8 +235,15 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
         )}
       </div>
 
-      {inRun && <span ref={props.slotRefs.mode} style={{ display: 'contents' }} />}
-      {ready && !inRun && <ModePill t={t} {...props.canvas} />}
+      {(inRun || ready) && (
+        <div ref={modeSeat} className={css.modeSeat}>
+          {inRun ? (
+            <span ref={props.slotRefs.mode} style={{ display: 'contents' }} />
+          ) : (
+            <ModePill t={t} {...props.canvas} />
+          )}
+        </div>
+      )}
 
       <span className={ui.grow} />
 
@@ -202,11 +255,18 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
           data-busy={loading || undefined}
           {...(loading ? { inert: '' } : {})}
         >
-          <div
-            className={cx(ui.panel, css.pill, css.tools)}
-            data-gone={showing}
-            aria-hidden={showing}
-            {...(showing ? { inert: '' } : {})}
+          <ToolsPill
+            showing={showing}
+            issues={
+              // 空图的"没有步骤"不必亮红：画布中间的空态已经在说这件事。
+              view.doc !== null && view.doc.nodes.length > 0 ? (
+                <Issues
+                  t={t}
+                  problems={withHostProblems(view.problems, props.hostProblems)}
+                  onLocate={props.onLocate}
+                />
+              ) : null
+            }
           >
             <button
               type="button"
@@ -277,14 +337,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             >
               <Icon name="sliders" size={16} />
             </button>
-            {/* 空图的"没有步骤"不必亮红：画布中间的空态已经在说这件事。 */}
-            {view.doc !== null && view.doc.nodes.length > 0 && (
-              <>
-                <span className={ui.divider} />
-                <Issues t={t} problems={view.problems} onLocate={props.onLocate} />
-              </>
-            )}
-          </div>
+          </ToolsPill>
 
           <Launch
             t={t}

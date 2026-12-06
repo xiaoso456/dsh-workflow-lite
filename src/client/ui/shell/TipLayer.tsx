@@ -11,6 +11,7 @@
  * - 文字比窗口还高、上下都放不下：放在空处大的一边，截到放得下为止，末尾淡出。
  * - 默认在元素正下方居中，下面放不下翻到上方，左右夹在视图里；长文字折行，`\n` 换行。
  *   窄栏里的短字配长提示（比如工作区名配完整路径）写 `data-wl-tip-align="start"`：和元素左边对齐、往右展开，不越出栏外。
+ * - 提示就是元素本身的字、只在截断时才有用的，写 `data-wl-tip-overflow`：字放得下就不弹。
  * - 按下指针、滚动、滚轮、Esc 都收起；按过的那个元素在指针离开前不再弹，点完按钮不挡视线。
  * - `data-wl-tip` 变了（比如「复制路径」→「已复制」）跟着换字；元素没了就收起。
  * - 亮着时指向相邻的元素（扫一排工具按钮）：提示滑到新位置、换字，不先收再弹；
@@ -67,7 +68,14 @@ function tipOf(node: EventTarget | null, areas: readonly HTMLElement[]): HTMLEle
   if (!(node instanceof Element)) return null
   const element = node.closest<HTMLElement>('[data-wl-tip]')
   if (element === null || !areas.some((area) => area.contains(element))) return null
-  return (element.dataset.wlTip ?? '') === '' ? null : element
+  if ((element.dataset.wlTip ?? '') === '') return null
+  if (element.dataset.wlTipOverflow !== undefined && !clipped(element)) return null
+  return element
+}
+
+/** 元素里的字有没有被截掉（放不下、出了省略号）。 */
+function clipped(element: HTMLElement): boolean {
+  return element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight
 }
 
 export function TipLayer(props: {

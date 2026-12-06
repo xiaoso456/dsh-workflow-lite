@@ -334,7 +334,20 @@ export function useResizeFlip(
           }
         }
       }
-      const sizes = new ResizeObserver(settle)
+      /*
+       * 尺寸变化也放到下一帧再量：ResizeObserver 的回调就在这一帧的排版之后、画之前，和点下去那一次提交同一帧——
+       * 二十行各读一次 offsetWidth/offsetHeight，400 张卡的页面上就是一百多毫秒，全压在按下去的那一帧里，
+       * 底块的滑动只能等它算完。挪到下一帧量，滑动的起点差一帧，看起来一样。
+       */
+      let pending = 0
+      const settleSoon = (): void => {
+        if (pending !== 0) return
+        pending = requestAnimationFrame(() => {
+          pending = 0
+          settle()
+        })
+      }
+      const sizes = new ResizeObserver(settleSoon)
       let soon: (() => void) | null = null
       const watch = (): void => {
         for (const child of list.children) {
@@ -393,6 +406,7 @@ export function useResizeFlip(
       children.observe(list, { childList: true })
       stop.current = () => {
         soon?.()
+        if (pending !== 0) cancelAnimationFrame(pending)
         sizes.disconnect()
         children.disconnect()
       }

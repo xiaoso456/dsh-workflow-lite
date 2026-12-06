@@ -45,7 +45,10 @@ export function isLive(version: RunVersion, live: LiveFile | undefined): boolean
   return live?.exists === true && live.size === version.size && live.mtime === version.mtime
 }
 
-/** 排成一行：存下的各版，加上「最新」。一版都没存过是空的。 */
+/**
+ * 排成一行：存下的各版，加上「最新」（当前文件在且和最后存的那版不一样时补在末尾；
+ * 当前文件还没生成或已不在时，不补空点，停在最后有产物的那一版）。一版都没存过是空的。
+ */
 export function historyLine(
   history: RunHistoryResponse | null,
   live: LiveFile | undefined,
@@ -58,11 +61,13 @@ export function historyLine(
     version,
     tone: toneOf(version),
   }))
-  const last = dots.at(-1) as HistoryDot
-  if (last.version !== null && isLive(last.version, live)) {
-    last.v = null
-  } else {
-    dots.push({ v: null, key: `live:${live?.mtime ?? 0}`, version: null, tone: null })
+  if (live?.exists === true) {
+    const last = dots.at(-1) as HistoryDot
+    if (last.version !== null && isLive(last.version, live)) {
+      last.v = null
+    } else {
+      dots.push({ v: null, key: `live:${live.mtime}`, version: null, tone: null })
+    }
   }
   return { dots, dropped: history?.dropped ?? 0 }
 }
@@ -94,13 +99,13 @@ export function versionName(
 }
 
 /**
- * 刻度盘主刻度下的短标记：每轮第一版写「第 N 轮」，第一轮之前存下的写「初始」，最后一点写「最新」，其余不写
+ * 刻度盘主刻度下的短标记：每轮第一版写「第 N 轮」，第一轮之前存下的写「初始」，现行文件写「最新」，其余不写
  * （一版一个标记会挤，轮次在一组里只标一次）。轮次按存下的那一版算，没存过的「最新」不算进哪一轮。
  */
 export function roundMarks(t: T, line: HistoryLine): (string | null)[] {
   let group: number | null = null
-  return line.dots.map((dot, index) => {
-    if (index === line.dots.length - 1) return t('history.live')
+  return line.dots.map((dot) => {
+    if (dot.v === null) return t('history.live')
     const version = dot.version
     if (version === null) return null
     const at = version.phase === 'before' && version.round <= 1 ? 0 : version.round

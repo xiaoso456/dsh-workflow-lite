@@ -31,45 +31,47 @@ function base(): RunState {
 }
 
 describe('runDraft', () => {
-  it('同一字段第一次改记下改前；改回原值就撤掉', () => {
+  it('setField 保留初次改前值且改回原值即撤销', () => {
     let draft = setField([], base(), ['status'], 'waiting')
-    expect(draft).toEqual([{ path: ['status'], from: 'running', to: 'waiting' }])
     draft = setField(draft, base(), ['status'], 'cancelled')
     expect(draft).toEqual([{ path: ['status'], from: 'running', to: 'cancelled' }])
     expect(setField(draft, base(), ['status'], 'running')).toEqual([])
   })
 
-  it('改状态连带改轮次与时间；叠到状态上就是画布看到的样子', () => {
-    const draft = setNodeStatus([], base(), 'review', 'done', NOW)
-    expect(draft).toEqual([
-      { path: ['nodes', 'review', 'status'], from: 'running', to: 'done' },
-      { path: ['nodes', 'review', 'finishedAt'], from: null, to: NOW },
-    ])
-    const shown = applyDraft(base(), draft)
-    expect(shown.nodes.review).toEqual({ status: 'done', round: 1, startedAt: T, finishedAt: NOW })
-    expect(editedNodes(draft)).toEqual(new Set(['review']))
-  })
-
-  it('叠草稿只复制改到的步骤：其余步骤原样沿用，原状态不被改动', () => {
+  it('setNodeStatus 与 applyDraft 同步轮次时间戳，空草稿返回原状态、局部改动复用未改节点引用', () => {
     const state = base()
+    expect(applyDraft(state, [])).toBe(state)
+
     const draft = setNodeStatus([], state, 'review', 'done', NOW)
+    expect(editedNodes(draft)).toEqual(new Set(['review']))
+
     const shown = applyDraft(state, draft)
+    expect(shown.nodes.review).toEqual({ status: 'done', round: 1, startedAt: T, finishedAt: NOW })
     expect(shown.nodes.scan).toBe(state.nodes.scan)
     expect(shown.nodes.fix).toBe(state.nodes.fix)
-    expect(shown.nodes.review).not.toBe(state.nodes.review)
     expect(state.nodes.review).toEqual({ status: 'running', round: 1, startedAt: T })
-    expect(applyDraft(state, [])).toBe(state)
   })
 
-  it('重跑：做过的步骤一起改回待执行、清掉结束时间', () => {
+  it('rerun 清空已完成步骤结束时间、跳过未执行步骤；downstreamOf 沿步骤边含回边收集下游', () => {
     const draft = rerun([], base(), ['scan', 'review', 'fix'], NOW)
     const shown = applyDraft(base(), draft)
     expect(shown.nodes.scan).toEqual({ status: 'pending', round: 1, startedAt: T })
     expect(shown.nodes.review?.status).toBe('pending')
     expect(draft.some((edit) => edit.path[1] === 'fix')).toBe(false)
+
+    const edges = [
+      { source: 'scan', target: 'review' },
+      { source: 'review', target: 'fix' },
+      { source: 'fix', target: 'review' },
+      { source: 'review', target: 'file-x' },
+    ]
+    expect(downstreamOf(edges, new Set(['scan', 'review', 'fix']), 'review').sort()).toEqual([
+      'fix',
+      'review',
+    ])
   })
 
-  it('刷新后：模型也改成了同样的值就撤掉；改成别的就是冲突；两种了结', () => {
+  it('rebase 合并同值改动、检测冲突并按 theirs/mine 了结', () => {
     const draft = [
       ...setField([], base(), ['status'], 'waiting'),
       ...setField([], base(), ['nodes', 'review', 'status'], 'skipped'),
@@ -87,19 +89,6 @@ describe('runDraft', () => {
     expect(resolve(result.draft, conflict, 'theirs')).toEqual([])
     expect(resolve(result.draft, conflict, 'mine')).toEqual([
       { path: ['nodes', 'review', 'status'], from: 'done', to: 'skipped' },
-    ])
-  })
-
-  it('下游：沿步骤之间的线走，含回边，只认步骤', () => {
-    const edges = [
-      { source: 'scan', target: 'review' },
-      { source: 'review', target: 'fix' },
-      { source: 'fix', target: 'review' },
-      { source: 'review', target: 'file-x' },
-    ]
-    expect(downstreamOf(edges, new Set(['scan', 'review', 'fix']), 'review').sort()).toEqual([
-      'fix',
-      'review',
     ])
   })
 })

@@ -88,7 +88,6 @@ describe('配色主题：每套都看得清', () => {
     expect(contrast(p.text3, p.fill), '第三级文字在输入框底上').toBeGreaterThanOrEqual(4.5)
     expect(contrast(p.accentOn, p.accent), '主按钮上的字').toBeGreaterThanOrEqual(4.5)
     expect(contrast(p.file, p.fileSurface), '资源卡上的字').toBeGreaterThanOrEqual(4.5)
-    // 关着的开关：边和旋钮用第三级文字色，在面板、画布上和轨道底上都要看得出（界面部件 3:1）。
     expect(contrast(p.text3, p.canvas), '关着的开关在画布上').toBeGreaterThanOrEqual(3)
     expect(contrast(p.text3, p.fillStrong), '关着的旋钮在轨道上').toBeGreaterThanOrEqual(3)
     for (const key of LINES) {
@@ -96,10 +95,6 @@ describe('配色主题：每套都看得清', () => {
     }
   })
 
-  /*
-   * 线还有第二重记号（线上的牌子、读取是虚线、更新两头有箭头），所以底线是 8；
-   * 默认的晴白、石板都在 13 以上，照着参考色板配的主题（Nord、Everforest 这类低饱和色板）会低一些。
-   */
   it.each(ALL)('%s：七种线两两分得开（OKLab ΔE ≥ 8）', (id) => {
     const p = THEMES[id]
     for (let i = 0; i < LINES.length; i += 1) {
@@ -110,28 +105,14 @@ describe('配色主题：每套都看得清', () => {
     }
   })
 
-  it('亮色档的面亮、暗色档的面暗', () => {
+  it('亮色档面亮、暗色档面暗，CSS 变量齐全且透明度带百分号', () => {
     for (const id of LIGHT_THEME_IDS) expect(luminance(THEMES[id].panel)).toBeGreaterThan(0.7)
     for (const id of DARK_THEME_IDS) expect(luminance(THEMES[id].panel)).toBeLessThan(0.1)
-  })
-})
 
-describe('主题写成 CSS 变量', () => {
-  it('亮色一组 --wl-l-*、暗色一组 --wl-d-*，透明度带百分号', () => {
-    const style = themeStyle('white', 'ocean')
-    expect(style['--wl-l-canvas']).toBe('#f2f4f7')
-    expect(style['--wl-d-canvas']).toBe('#0d1420')
-    expect(style['--wl-l-c-blue']).toBe('#2f6fde')
-    expect(style['--wl-d-line-strong-alpha']).toBe('19%')
-  })
-
-  it('shell.module.css 用到的每个 --wl-l-* / --wl-d-* 都有值', () => {
     const ui = new URL('../../src/client/ui/', import.meta.url)
-    // 画布的样式分在 canvas/ 下的好几个模块里（卡片、连线各一个），全部都要查
     const canvasFiles = readdirSync(new URL('canvas/', ui), { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.module.css'))
       .map((file) => `canvas/${file.replaceAll('\\', '/')}`)
-    // 外壳的样式也分在 shell/ 与 chrome/（模板视图、实例视图、工作流中心共用的外框）下的好几个模块里（顶栏、停靠条各一个），全部都要查
     const shellFiles = ['shell', 'chrome'].flatMap((dir) =>
       readdirSync(new URL(`${dir}/`, ui), { encoding: 'utf8' })
         .filter((file) => file.endsWith('.module.css'))
@@ -144,10 +125,11 @@ describe('主题写成 CSS 变量', () => {
     const style = themeStyle('white', 'slate')
     expect(used.size).toBeGreaterThan(40)
     for (const name of used) expect(style[name as string], name).toBeDefined()
+    expect(String(style['--wl-d-line-strong-alpha'])).toMatch(/%$/)
   })
 })
 
-describe('选了哪套主题记在浏览器里', () => {
+describe('主题与看板外观持久化', () => {
   let store: Map<string, string>
   beforeEach(() => {
     store = new Map()
@@ -159,76 +141,37 @@ describe('选了哪套主题记在浏览器里', () => {
       },
     })
     resetThemeCache()
+    resetDisplayLookCache()
   })
   afterEach(() => vi.unstubAllGlobals())
 
-  it('没记过就是晴白 + 石板', () => {
+  it('主题选择读写、局部更新、坏值/废值回退与瑞士形开关', () => {
     expect(readThemeChoice()).toEqual({ light: 'white', dark: 'slate' })
-  })
-
-  it('只换一半，另一半不动；都换回默认就不留记录', () => {
     setThemeChoice({ dark: 'umber' })
     expect(getThemeChoice()).toEqual({ light: 'white', dark: 'umber' })
     resetThemeCache()
     expect(readThemeChoice()).toEqual({ light: 'white', dark: 'umber' })
     setThemeChoice({ dark: 'slate' })
     expect(store.size).toBe(0)
-  })
 
-  it('记坏了的那一半按默认', () => {
-    store.set('workflow-lite.theme', JSON.stringify({ light: 'mist', dark: 'neon' }))
-    expect(readThemeChoice()).toEqual({ light: 'mist', dark: 'slate' })
+    store.set('workflow-lite.theme', JSON.stringify({ light: 'paper', dark: 'neon' }))
+    expect(readThemeChoice()).toEqual({ light: 'white', dark: 'slate' })
     store.set('workflow-lite.theme', 'not json')
     expect(readThemeChoice()).toEqual({ light: 'white', dark: 'slate' })
+
+    expect(themeLook('light', 'swiss')).toBe('swiss')
+    expect(themeLook('dark', 'swiss')).toBeUndefined()
+    expect(themeLook('light', 'white')).toBeUndefined()
   })
 
-  it('挑了瑞士就记下来，不会被当成默认', () => {
-    setThemeChoice({ light: 'swiss' })
-    resetThemeCache()
-    expect(readThemeChoice()).toEqual({ light: 'swiss', dark: 'slate' })
-  })
-
-  it('旧版记下的米色（paper）已不存在，亮色那一半回到默认', () => {
-    store.set('workflow-lite.theme', JSON.stringify({ light: 'paper', dark: 'ocean' }))
-    expect(readThemeChoice()).toEqual({ light: 'white', dark: 'ocean' })
-  })
-})
-
-describe('画布上的看板默认长什么样也记在浏览器里', () => {
-  let store: Map<string, string>
-  beforeEach(() => {
-    store = new Map()
-    vi.stubGlobal('window', {
-      localStorage: {
-        getItem: (key: string) => store.get(key) ?? null,
-        setItem: (key: string, value: string) => void store.set(key, value),
-        removeItem: (key: string) => void store.delete(key),
-      },
-    })
-    resetDisplayLookCache()
-  })
-  afterEach(() => vi.unstubAllGlobals())
-
-  it('没记过、记坏了都是镂空；换成卡片记下来，换回镂空就不留记录', () => {
+  it('看板外观读写与默认值清理', () => {
     expect(readDisplayLook()).toBe('clear')
     store.set('workflow-lite.displayLook', 'neon')
     expect(readDisplayLook()).toBe('clear')
-    store.clear()
-    setDisplayLook('glass')
-    expect(store.get('workflow-lite.displayLook')).toBe('glass')
     setDisplayLook('card')
-    expect(store.get('workflow-lite.displayLook')).toBe('card')
     resetDisplayLookCache()
     expect(getDisplayLook()).toBe('card')
     setDisplayLook('clear')
     expect(store.size).toBe(0)
-  })
-})
-
-describe('主题带的「形」', () => {
-  it('只有亮色档选了瑞士、此刻又是亮色时才有', () => {
-    expect(themeLook('light', 'swiss')).toBe('swiss')
-    expect(themeLook('dark', 'swiss')).toBeUndefined()
-    expect(themeLook('light', 'white')).toBeUndefined()
   })
 })

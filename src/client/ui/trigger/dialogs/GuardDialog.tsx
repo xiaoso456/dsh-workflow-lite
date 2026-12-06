@@ -22,8 +22,8 @@ import { Stepper } from '../../kit/NumberStep.tsx'
 import { Segmented } from '../../kit/Segmented.tsx'
 import ui from '../../kit/ui.module.css'
 import { Presence } from '../../motion/exits.tsx'
-import { SwitchTrack } from '../../motion/marks.tsx'
 import ins from '../../panel/panel.module.css'
+import { SwitchRow } from '../../panel/SwitchRow.tsx'
 import { ProblemMark } from '../ProblemMark.tsx'
 import { TriggerMark } from '../TriggerMark.tsx'
 import css from '../trigger.module.css'
@@ -244,32 +244,6 @@ function RunStateMark(props: {
         onConfirm: enable,
       })}
     </>
-  )
-}
-
-/** 一行开关：标题加一句说明，整行可点（和面板里别的开关行一样）。 */
-function SwitchRow(props: {
-  on: boolean
-  title: string
-  desc: string
-  testId: string
-  onToggle(on: boolean): void
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={props.on}
-      className={ins.required}
-      data-testid={props.testId}
-      onClick={() => props.onToggle(!props.on)}
-    >
-      <SwitchTrack on={props.on} />
-      <span className={ins.requiredText}>
-        <span className={ins.requiredTitle}>{props.title}</span>
-        <span className={ins.requiredDesc}>{props.desc}</span>
-      </span>
-    </button>
   )
 }
 

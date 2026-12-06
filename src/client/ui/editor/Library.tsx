@@ -26,6 +26,7 @@ import {
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { StepMark } from '../kit/StepMark.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
 import { Presence } from '../motion/exits.tsx'
 import { FadeMark, FadeText } from '../motion/marks.tsx'
@@ -167,6 +168,7 @@ export function Library(props: {
   onClose: () => void
 }): React.JSX.Element {
   const { t, focus } = props
+  const scrollFade = useScrollFade()
   const [hinting, setHinting] = useState(0)
   const [nudge, setNudge] = useState(0)
   const [collapsed, setCollapsed] = useState<Section[]>(readCollapsed)
@@ -204,7 +206,7 @@ export function Library(props: {
         </button>
       </header>
 
-      <div className={cx(css.scroll, ui.scrollFade)}>
+      <div ref={scrollFade} className={cx(css.scroll, ui.scrollFade)}>
         <SectionHead
           label={t('lib.basic')}
           count={5}

@@ -140,8 +140,15 @@ interface Source {
   h: number
 }
 
-/** 最近一次按下指针：落在哪个控件上（记下当时的矩形——点完菜单会收起，之后就量不到了）。 */
-let lastPress: { box: Source; at: number } | null = null
+/**
+ * 最近一次按下指针落在哪个控件上（1.5 秒内算数）。
+ *
+ * 这里**只记元素、不当场量**：量一次矩形会让浏览器先把整页样式和排版算完，大图上是几百毫秒；
+ * 这一次量又排在任何「按下去该有的反应」（列表里的底块、按钮的按下态）前面，手感就砸在这儿。
+ * 真要弹窗时（`openSource`）才量——弹窗本来就是个重开销，而且那时多半已经画过一帧。
+ */
+let pressed: Element | null = null
+let pressedAt = 0
 /** 最近一次操作是键盘还是指针（关模态框时决定要不要把焦点还回去）。 */
 let lastInput: 'keyboard' | 'pointer' = 'pointer'
 if (typeof document !== 'undefined') {
@@ -157,19 +164,9 @@ if (typeof document !== 'undefined') {
     (event) => {
       lastInput = 'pointer'
       const target = event.target instanceof Element ? event.target : null
-      const control =
+      pressed =
         target?.closest('button, a, [role="button"], [role="menuitem"], [role="option"]') ?? null
-      const rect = control?.getBoundingClientRect()
-      lastPress =
-        rect !== undefined && rect.width > 0 && rect.height > 0
-          ? {
-              box: { x: rect.left, y: rect.top, w: rect.width, h: rect.height },
-              at: performance.now(),
-            }
-          : {
-              box: { x: event.clientX - 16, y: event.clientY - 16, w: 32, h: 32 },
-              at: performance.now(),
-            }
+      pressedAt = performance.now()
     },
     true,
   )
@@ -180,7 +177,11 @@ if (typeof document !== 'undefined') {
  * 都没有（焦点在 body 上、过了很久才弹出来）返回 `null`，弹窗从自己的中心浮起。
  */
 function openSource(): Source | null {
-  if (lastPress !== null && performance.now() - lastPress.at < 1500) return lastPress.box
+  if (pressed !== null && performance.now() - pressedAt < 1500) {
+    const box = pressed.isConnected ? pressed.getBoundingClientRect() : null
+    if (box !== null && box.width > 0 && box.height > 0)
+      return { x: box.left, y: box.top, w: box.width, h: box.height }
+  }
   const focused = document.activeElement
   if (focused instanceof HTMLElement && focused !== document.body) {
     const rect = focused.getBoundingClientRect()

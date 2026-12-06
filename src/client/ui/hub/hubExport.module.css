@@ -4,16 +4,18 @@
  * 动效只动 transform / opacity。
  */
 
-/* 页上的说明（不在哪一节里）：和步骤指示、底栏一样顶着页边，不像节里的说明那样跟标题缩进 2px。 */
-.pageHint {
-  margin-inline: 0;
-}
-
 /*
  * 标题和最右的箭头共用一个按钮，打包开关在箭头左边，单独操作。
  * 钉在滚动框顶上：滚到哪一类，那一类的标题留在上面，下一类的标题上来时把它顶走（钉的范围是自己这一节）。
  * 左右各伸出 6px 盖住行的悬停底色，右侧控件与行末文字留同样的边距。
  */
+/* 一类：标题下面直接接清单，不留间距（间距不会跟着清单收起，最后一下会跳）。 */
+.category {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
 .catHead {
   position: sticky;
   top: 0;
@@ -154,12 +156,13 @@
   grid-row: 1;
 }
 
-.trgKids {
+/* 可展开的一行（触发卡片、步骤）下面挂的勾选。 */
+.rowKids {
   display: flex;
   flex-direction: column;
   /* 标题起点 32px，扣掉 16px 方框在 24px 勾选列里的左留白 4px。 */
   padding-inline-start: 28px;
-  animation: trgKidsIn 240ms var(--wl-ease) backwards;
+  animation: rowKidsIn 240ms var(--wl-ease) backwards;
   animation-delay: 84ms;
 }
 
@@ -180,7 +183,7 @@
   color: var(--wl-ok);
 }
 
-@keyframes trgKidsIn {
+@keyframes rowKidsIn {
   from {
     opacity: 0;
     transform: translateX(-6px);
