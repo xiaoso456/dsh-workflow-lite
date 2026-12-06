@@ -719,6 +719,11 @@ export interface InstanceSummary {
   createdAt: number
   /** 它是怎么来的；早先建的实例没有。 */
   origin?: InstanceOrigin
+  /**
+   * 从投影恢复的**历史快照**（重启后按缓存建回来的派生实例）：没有正在跟随的会话，
+   * 状态是 `running` 也只是当时的样子——甘特条不该拉到「现在」（`runSpans` 的 `finishedOnly`）。
+   */
+  restored?: true
   /** 是不是请求方会话的当前实例。 */
   current: boolean
   status?: RunStatus

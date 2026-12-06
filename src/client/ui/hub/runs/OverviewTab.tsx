@@ -18,7 +18,13 @@ import type { InstanceSummary, InstanceView, NodeStatus } from '../../../../shar
 import { useNow } from '../../../app/useNow.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import { nodeTitle } from '../../../model/nodeName.ts'
-import { runSpans, type SpanStatus, type StepSpan, spanTicks } from '../../../model/runSpans.ts'
+import {
+  ganttSpan,
+  runSpans,
+  type SpanStatus,
+  type StepSpan,
+  spanTicks,
+} from '../../../model/runSpans.ts'
 import { type StepLine, stepCounts } from '../../../model/runSteps.ts'
 import { clockTime, durationText, shortTime } from '../../../model/time.ts'
 import { RUN_TEXT } from '../../faces/runFace.ts'
@@ -119,9 +125,11 @@ function Progress(props: {
   if (steps.length > rows) setRows(steps.length)
   const state = view.state
   if (state === null) return null
-  const spans = runSpans(state, props.item.createdAt, now)
-  // 下限 1 秒：零跨度实例（恢复的历史任务拿不到时间）每段只差 1ms，用 1ms 下限会把它们放大成满宽条。
-  const span = Math.max(1000, spans.end - spans.start)
+  // 恢复的历史快照（`restored`）：状态里的 `running` 是当时的样子，横轴不拉到「现在」。
+  const spans = runSpans(state, props.item.createdAt, now, {
+    finishedOnly: props.item.restored === true,
+  })
+  const span = ganttSpan(spans.start, spans.end)
   /** 某个时刻在横轴上的位置（百分比）。 */
   const pct = (at: number): number => ((at - spans.start) / span) * 100
   const label = (at: number): string => (span >= 86_400_000 ? shortTime(at) : clockTime(at))

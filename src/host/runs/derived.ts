@@ -277,6 +277,8 @@ export class DerivedRuns {
       // 实例页的横轴右端与「耗时」会拿它兜底（`runSpans`），用创建时刻会把耗时算成
       // 「从首个事件到打开实例」的墙钟时间（R1-1）。有步骤时间就用最早的那个。
       createdAt: earliestStartedAt(instance) ?? instance.createdAt,
+      // 从投影恢复的历史快照：状态是 `running` 也只是当时的样子（横轴别拉到打开实例的时刻）。
+      ...(instance.restored === true ? { restored: true as const } : {}),
       current: false,
       status: instance.state.status,
       done: progress.done,

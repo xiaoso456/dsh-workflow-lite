@@ -1042,12 +1042,15 @@ describe('graph/load', () => {
     try {
       const task = followTask()
       const savedAt = '2026-12-03T17:16:17.395Z'
+      // `cursor.time` 故意与 `savedAt` **不同**：兜底要用 `savedAt`（投影写入时刻），
+      // 两者同值时测不出优先级（check R1-2）。
+      const cursorTime = Date.parse('2026-12-01T00:00:00.000Z')
       await mkdir(join(dir, 'projections'), { recursive: true })
       await writeFile(
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           task: task.fact,
-          cursor: { seq: 0, time: Date.parse(savedAt) },
+          cursor: { seq: 0, time: cursorTime },
           steps: [
             { id: '1.1', via: 'main' },
             { id: '2.1', via: 'main' },
@@ -1085,9 +1088,10 @@ describe('graph/load', () => {
       await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
       const view = fresh.view(derivedId(task.name))
       if (view === undefined || view.state === null) throw new Error('实例应该在')
-      // 时间 = 投影写入时刻（历史），不是「现在」。
+      // 时间 = 投影写入时刻（历史），不是「现在」，也不是 `cursor.time`。
       expect(Date.parse(view.state.updatedAt)).toBe(Date.parse(savedAt))
       expect(view.summary.createdAt).toBe(Date.parse(savedAt))
+      expect(Date.parse(view.state.updatedAt)).not.toBe(cursorTime)
     } finally {
       await rm(dir, { recursive: true, force: true })
     }

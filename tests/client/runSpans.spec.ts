@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { runSpans, spanTicks } from '../../src/client/model/runSpans.ts'
+import { ganttSpan, runSpans, spanTicks } from '../../src/client/model/runSpans.ts'
 import { runTimeline } from '../../src/client/model/runTimeline.ts'
 import { MAP_CARD, runMap } from '../../src/client/ui/hub/runs/runMap.ts'
 import type { RunLogEntry, RunState } from '../../src/shared/runState.ts'
@@ -250,5 +250,48 @@ describe('runSpans 的左端', () => {
       T0 + 60 * MIN,
     )
     expect(spans.start).toBe(T0 - 10 * MIN)
+  })
+})
+
+describe('ganttSpan（甘特横轴下限）', () => {
+  it('零跨度实例用 1 秒下限：1ms 的差不放大成满宽条', () => {
+    // 恢复的历史任务：start/end 只差 1ms，每段也只差 1ms。
+    expect(ganttSpan(1_000, 1_001)).toBe(1000)
+    // 1ms 的段在 1 秒轴上 = 0.1%（不是 100%）。
+    expect(((1 / ganttSpan(1_000, 1_001)) * 100).toFixed(3)).toBe('0.100')
+  })
+
+  it('真实跨度不受影响：140 分钟还是 140 分钟', () => {
+    expect(ganttSpan(0, 140 * 60_000)).toBe(140 * 60_000)
+  })
+})
+
+describe('runSpans 的 finishedOnly（恢复的历史快照）', () => {
+  it('restored 实例的 running 段不拉到 now：横轴右端是状态文件里的 updatedAt', () => {
+    const now = 1_000_000_000_000
+    const state = {
+      instance: 'x',
+      workflow: 'x',
+      plan: '',
+      graph: '',
+      mode: 'auto',
+      createdAt: '',
+      updatedAt: new Date(now - 3 * 3_600_000).toISOString(),
+      status: 'running',
+      nodes: {
+        '1.0': {
+          status: 'done',
+          startedAt: new Date(now - 3 * 3_600_000).toISOString(),
+          finishedAt: new Date(now - 2 * 3_600_000).toISOString(),
+        },
+        '2.1': { status: 'running', startedAt: new Date(now - 2 * 3_600_000).toISOString() },
+      },
+      log: [],
+    } as unknown as Parameters<typeof runSpans>[0]
+    const live = runSpans(state, now - 4 * 3_600_000, now)
+    const frozen = runSpans(state, now - 4 * 3_600_000, now, { finishedOnly: true })
+    // 活实例右端 = now（4 小时）；历史快照右端 = 最后状态时刻（2 小时），不拉到打开实例的时刻。
+    expect(live.end).toBe(now)
+    expect(frozen.end).toBeLessThan(live.end)
   })
 })
