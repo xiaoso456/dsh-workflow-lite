@@ -168,6 +168,31 @@ describe('followPatch', () => {
     expect(nodes['1.0']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
   })
 
+  it('own 早于前一步的有效时间：被 cursor 挡住（不是 nextOwn），零宽（R1-1）', () => {
+    // 3.1 的 3000 **早于**前面 2.4 的有效时间 5000，但**晚于**链尾 3.3 的 9000——
+    // 只有 cursor 校验能挡住它（单靠 nextOwn 会放行成倒序）。
+    const steps = [
+      { id: '1.0', title: '创建', prompt: '', at: 1000 },
+      { id: '2.2', title: '审查', prompt: '', at: 5000 },
+      { id: '2.4', title: '回滚', prompt: '', at: 6000 },
+      { id: '3.1', title: '更新规范', prompt: '', at: 3000 },
+      { id: '3.3', title: '提交', prompt: '', at: 9000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    const nodes = patch.nodes
+    // 2.2 有效（1000→5000）；2.4 的 6000 晚于后面的 3.1（3000）→ 无效，停在 5000。
+    expect(nodes['2.2']).toMatchObject({ at: 5000, from: 1000 })
+    expect(nodes['2.4']).toMatchObject({ at: 5000, from: 5000 })
+    // 3.1 的 3000 < cursor(5000) → 无效，停在 5000（不是 3000，那会倒序）。
+    expect(nodes['3.1']).toMatchObject({ at: 5000, from: 5000 })
+    // 3.3 的 9000 有效。
+    expect(nodes['3.3']).toMatchObject({ at: 9000, from: 5000 })
+    // 位置从不倒回。
+    const list = ['1.0', '2.2', '2.4', '3.1', '3.3'].map((id) => nodes[id]?.at ?? 0)
+    expect(list).toEqual([1000, 5000, 5000, 5000, 9000])
+  })
+
   it('步骤时间按顺序预计算：位置不倒回，也不拿另一个无效步骤的时间（R1）', () => {
     // 历史任务的 at 三处来源互相矛盾：2.2 的时间晚于后面的 3.3，2.3 无时间。
     const steps = [

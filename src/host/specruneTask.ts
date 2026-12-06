@@ -153,7 +153,8 @@ export function followPatch(
       own !== undefined &&
       (cursor === undefined || own >= cursor) &&
       (nextOwn === undefined || own <= nextOwn)
-    const at = ok ? own : cursor
+    // 无效时退到前一步的有效时间；**第一步**还没有 cursor，退到后面最近的（仍零宽，不编区间）。
+    const at = ok ? own : (cursor ?? nextOwn)
     if (at === undefined) {
       times.push({})
       continue
