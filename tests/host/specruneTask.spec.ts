@@ -96,7 +96,7 @@ beforeEach(() => {
 })
 
 /**
- * 不变量：派生实例的时间序列必须满足这五条（见 `.specrune/spec/plugins/workflow-lite-bridge.md` 的
+ * 不变量：派生实例的时间序列必须满足这几条（见 `.specrune/spec/plugins/workflow-lite-bridge.md` 的
  * 「派生实例的时间契约」）。它们描述的是**类**的性质——新增一种病态输入只需调一次这个助手，
  * 不用重写断言。失败信息带上是哪条、哪一步。
  */
