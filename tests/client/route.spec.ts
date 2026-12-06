@@ -113,7 +113,7 @@ describe('流程线、走廊与直角绕卡', () => {
       const t = i / 100
       const u = 1 - t
       const x = u ** 3 * sx! + 3 * u * u * t * c1x! + 3 * u * t * t * c2x! + t ** 3 * tx!
-      const y = u ** 3 * sy! + 3 * u * u * t * sy! + 3 * u * t * t * ty! + t ** 3 * ty!
+      const y = u ** 3 * sy! + 3 * u * u * t * c1y! + 3 * u * t * t * c2y! + t ** 3 * ty!
       if (y > 118) expect(x).toBeGreaterThanOrEqual(264)
     }
 
@@ -371,8 +371,18 @@ describe('读线的 outLeft 只用于资源卡（ask 边仍用 out）', () => {
     const { INPUT_TYPE } = await import('../../src/shared/types.ts')
     const doc = {
       nodes: [
-        { id: '1.0', type: 'wfNode', position: { x: 80, y: 80 }, data: { label: '步骤', prompt: '' } },
-        { id: 'ask-1', type: INPUT_TYPE, position: { x: 520, y: 80 }, data: { question: '问一句?' } },
+        {
+          id: '1.0',
+          type: 'wfNode',
+          position: { x: 80, y: 80 },
+          data: { label: '步骤', prompt: '' },
+        },
+        {
+          id: 'ask-1',
+          type: INPUT_TYPE,
+          position: { x: 520, y: 80 },
+          data: { question: '问一句?' },
+        },
       ],
       edges: [{ id: 'e-ask', source: 'ask-1', target: '1.0' }],
       viewport: { x: 0, y: 0, zoom: 1 },
