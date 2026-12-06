@@ -139,17 +139,31 @@ export function followPatch(
     }
     return undefined
   }
+  /** 前面最近一个「有效」的 `at`（≤ `ceiling`）；串进来的晚时间跳过。 */
+  const beforeAt = (index: number, ceiling: number): number | undefined => {
+    for (let at = index - 1; at >= 0; at -= 1) {
+      const time = follow.steps[at]?.at
+      if (time === undefined) continue
+      if (time <= ceiling) return time
+    }
+    return undefined
+  }
   const timesOf = (index: number): Pick<NodePatch, 'at' | 'from'> => {
-    // 推断步骤（1.5 / 2.4）：从没真跑过，不该被「后面最近」摊出一段假区间——
-    // 用前一步的时刻（零宽），位置正确、甘特条不会多出一根长条。
-    if (follow.steps[index]?.inferred === true) {
-      const before = nearestAt(index - 1, -1)
+    // 步骤的事件时间必须**按顺序单调不减**：本步的 `at` 晚于后面最近的步骤，说明那条事件不属本任务
+    // （会话边界之后别的任务跑了同一个 `--step`，扫描时被串进来了）——当它没有时间。
+    // 例：1.1@07:48 而 1.3@05:07，1.1 的条会横跨整个任务（用户看到的「占满整行」）。
+    const own = follow.steps[index]?.at
+    const nextAt = nearestAt(index + 1, 1)
+    const at = own !== undefined && (nextAt === undefined || own <= nextAt) ? own : undefined
+    if (at === undefined) {
+      // 没有（有效的）时间：用前一步的时刻，**零宽**。不再用「后面最近」夹区间——
+      // 那会给推断步骤（1.5）和无时间的普通步骤编造一段假跨度。
+      const before = nearestAt(index - 1, -1) ?? nextAt
       return before === undefined ? {} : { at: before, from: before }
     }
-    const at = nearestAt(index, 1) ?? nearestAt(index, -1)
-    if (at === undefined) return {}
-    const from = nearestAt(index - 1, -1) ?? at
-    return { at, from: Math.min(from, at) }
+    // `from` 只取**前面有效**的时间（≤ 本步的 `at`）：跳过那些同样串错的（比如 1.1 的 7000）。
+    const from = beforeAt(index, at) ?? at
+    return { at, from }
   }
   const nodes: Record<string, NodePatch> = {}
   if (task.phase === 'finish') {

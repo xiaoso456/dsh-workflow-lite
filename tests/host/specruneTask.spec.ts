@@ -151,7 +151,7 @@ describe('followPatch', () => {
     expect(nodes['2.1']).toMatchObject({ status: 'done', at: 5000, from: 1000 })
   })
 
-  it('中间步骤没有 at：用后面最近的事件时间兜底（不落到 now，R1-1/R1-2）', () => {
+  it('中间步骤没有 at：用前一步的时刻（零宽），不夹出假区间（R1-1/R1-2）', () => {
     const steps = [
       { id: '1.0', title: '创建', prompt: '', at: 1000 },
       { id: '1.5', title: '推断', prompt: '' },
@@ -160,12 +160,27 @@ describe('followPatch', () => {
     const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
     if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
     const nodes = patch.nodes
-    // 1.5 没有 at：at 取后面最近的 3000，from 取前面最近的 1000。
-    expect(nodes['1.5']).toMatchObject({ status: 'done', at: 3000, from: 1000 })
+    // 1.5 没有 at：用前一步（1000），零宽——不再拿后面最近的 3000 夹出 2000ms 的假区间。
+    expect(nodes['1.5']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
     // 2.1 有自己的 at：from 用前一个**有时间的**步骤（1.0 的 1000，不是 1.5 的空）。
     expect(nodes['2.1']).toMatchObject({ status: 'done', at: 3000, from: 1000 })
     // 1.0 首步：from = at（零宽，design 内）。
     expect(nodes['1.0']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
+  })
+
+  it('at 晚于后面步骤（别的任务串进来的事件）：当它没有时间，零宽（R1）', () => {
+    // 1.1 的事件时间（7000）晚于它后面的 1.3（3000）：那不是本任务的事件。
+    const steps = [
+      { id: '1.0', title: '创建', prompt: '', at: 1000 },
+      { id: '1.1', title: '需求', prompt: '', at: 7000 },
+      { id: '1.3', title: '上下文', prompt: '', at: 3000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    const nodes = patch.nodes
+    // 1.1 零宽（用前一步 1000），不是 1000→7000 的 6 秒假区间。
+    expect(nodes['1.1']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
+    expect(nodes['1.3']).toMatchObject({ status: 'done', at: 3000, from: 1000 })
   })
 
   it('按 follow.steps 顺序带事件时间：首步 from = at，次步 from = 上一步的 at', () => {
