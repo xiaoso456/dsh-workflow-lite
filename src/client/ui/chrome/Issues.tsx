@@ -1,13 +1,15 @@
 /**
  * dsh-workflow-lite — 顶栏的检查结果：一个小牌子（没有问题 / x 个问题），点开列出每一条，点一条定位到那个节点。
  * 模板编辑和实例视图共用（两边是同一套规则，见 `shared/validate.ts`）。
+ * 模板编辑时清单顶上多一行：问题数 + 「交给模型修」（在本工作区新建一个会话，把这些问题发过去，让模型改图）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/chrome/Issues
  */
 
 import { useMemo, useState } from 'react'
-import type { ValidationLevel, ValidationProblem } from '../../../shared/types.ts'
+import type { ValidationProblem } from '../../../shared/types.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
+import { countedIssues, LEVEL_TEXT, sortedIssues } from '../../model/issueList.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
@@ -15,32 +17,31 @@ import ui from '../kit/ui.module.css'
 import { SwapIcon, SwapText } from '../motion/swapText.tsx'
 import css from './issues.module.css'
 
-const LEVEL_TEXT: Record<ValidationLevel, LocaleKey> = {
-  save: 'issues.level.save',
-  compile: 'issues.level.compile',
-  warning: 'issues.level.warning',
-  hint: 'issues.level.hint',
+/** 「交给模型修」：能不能点、正在发、点了做什么。 */
+export interface IssueFix {
+  /** 为什么不能点（`null` = 能点）。 */
+  blocked: LocaleKey | null
+  busy: boolean
+  onFix(): void
 }
-
-const LEVEL_ORDER: Record<ValidationLevel, number> = { save: 0, compile: 1, warning: 2, hint: 3 }
 
 export function Issues(props: {
   t: T
   problems: readonly ValidationProblem[]
   /** 没有问题时那句说明。 */
   noneBody?: LocaleKey
+  /** 给了就在清单顶上放「交给模型修」（有算进徽标的问题时）。 */
+  fix?: IssueFix
   onLocate(nodeId: string): void
 }): React.JSX.Element {
-  const { t, problems } = props
+  const { t, problems, fix } = props
   const [open, setOpen] = useState(false)
-  const sorted = useMemo(
-    () => [...problems].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
-    [problems],
-  )
-  // 建议（hint）不计数：它们不挡任何事，只是顺手一提。
+  const sorted = useMemo(() => sortedIssues(problems), [problems])
   const errors = problems.filter((p) => p.level === 'save' || p.level === 'compile').length
-  const warnings = problems.filter((p) => p.level === 'warning').length
-  const counted = errors + warnings
+  const counted = countedIssues(problems).length
+  const warnings = counted - errors
+  const countText = `${counted} ${t('issues.unit')}`
+  const fixOff = fix !== undefined && (fix.blocked !== null || fix.busy)
   const tone = errors > 0 ? 'error' : warnings > 0 ? 'warn' : 'ok'
   return (
     <Popover
@@ -59,7 +60,7 @@ export function Issues(props: {
           onClick={() => setOpen((value) => !value)}
         >
           <SwapIcon name={tone === 'ok' ? 'check' : 'alert'} size={15} />
-          <SwapText text={counted === 0 ? t('issues.none') : `${counted} ${t('issues.unit')}`} />
+          <SwapText text={counted === 0 ? t('issues.none') : countText} />
         </button>
       }
     >
@@ -72,30 +73,54 @@ export function Issues(props: {
           <p className={css.allGoodBody}>{t(props.noneBody ?? 'issues.noneBody')}</p>
         </div>
       ) : (
-        <div className={css.issueList} data-testid="wl-issue-list">
-          {sorted.map((problem) => {
-            const node = problem.node
-            return (
+        <>
+          {fix !== undefined && counted > 0 && (
+            <div className={css.head}>
+              <span className={css.headCount}>{countText}</span>
               <button
-                // 级别 + 归属 + 原文：同一条问题不会在同一个位置报两遍。
-                key={`${problem.code}:${node ?? ''}:${problem.edge ?? ''}:${problem.message}`}
                 type="button"
-                className={css.issue}
-                disabled={node === undefined}
+                className={cx(ui.btn, ui.small, css.fix)}
+                data-wl-tip={fix.blocked === null ? t('issues.fixTip') : t(fix.blocked)}
+                data-testid="wl-issues-fix"
+                data-busy={fix.busy || undefined}
+                // 不能点时也要看得到原因：灰掉但保留悬停提示。
+                aria-disabled={fixOff}
                 onClick={() => {
-                  if (node === undefined) return
+                  if (fixOff) return
                   setOpen(false)
-                  props.onLocate(node)
+                  fix.onFix()
                 }}
               >
-                <span className={css.issueLevel} data-level={problem.level}>
-                  {t(LEVEL_TEXT[problem.level])}
-                </span>
-                <span className={css.issueText}>{problem.message}</span>
+                <SwapIcon name={fix.busy ? 'reload' : 'bot'} size={14} />
+                {t('issues.fix')}
               </button>
-            )
-          })}
-        </div>
+            </div>
+          )}
+          <div className={css.issueList} data-testid="wl-issue-list">
+            {sorted.map((problem) => {
+              const node = problem.node
+              return (
+                <button
+                  // 级别 + 归属 + 原文：同一条问题不会在同一个位置报两遍。
+                  key={`${problem.code}:${node ?? ''}:${problem.edge ?? ''}:${problem.message}`}
+                  type="button"
+                  className={css.issue}
+                  disabled={node === undefined}
+                  onClick={() => {
+                    if (node === undefined) return
+                    setOpen(false)
+                    props.onLocate(node)
+                  }}
+                >
+                  <span className={css.issueLevel} data-level={problem.level}>
+                    {t(LEVEL_TEXT[problem.level])}
+                  </span>
+                  <span className={css.issueText}>{problem.message}</span>
+                </button>
+              )
+            })}
+          </div>
+        </>
       )}
     </Popover>
   )

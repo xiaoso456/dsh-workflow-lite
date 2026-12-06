@@ -734,6 +734,7 @@ export const TOOL_NAME = 'workflow_lite'
 export const ACTIONS = [
   'list',
   'read',
+  'check',
   'compile',
   'create',
   'write_node',
@@ -929,6 +930,13 @@ export interface ReadIndexResult {
   /** 阻塞编译的问题（有才给）。 */
   problems?: ValidationProblem[]
   warnings: ToolWarning[]
+}
+
+/** `check`：一张图的全部问题，和画布顶栏「检查」同一份；空的就是没有问题。 */
+export interface CheckResult {
+  workflow: string
+  /** 图本身的问题（各级都有）和这台机器上用不上的设置，按级别排：保存级、编译级、警告、提示。 */
+  issues: ValidationProblem[]
 }
 
 /** 跑命令用的 shell 是哪一类，决定命令怎么交给它。 */

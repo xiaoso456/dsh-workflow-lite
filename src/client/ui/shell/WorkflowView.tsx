@@ -13,7 +13,7 @@ import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
 import type { Point } from '../../../shared/types.ts'
-import { agentCatalog, useDocCatalog, useHostProblems } from '../../app/agents.ts'
+import { agentCatalog, useDocCatalog, useHostProblems, withHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { useDocMcp } from '../../app/mcp.ts'
 import { readSessionPick, writeSessionPick } from '../../app/sessionPick.ts'
@@ -66,6 +66,7 @@ import { readLibraryPref } from './workflowView/libraryPref.ts'
 import { ShellDialogs } from './workflowView/ShellDialogs.tsx'
 import { useBooting } from './workflowView/useBooting.ts'
 import { useCanvasDisplay } from './workflowView/useCanvasDisplay.ts'
+import { useFixWithModel } from './workflowView/useFixWithModel.ts'
 import { useFreshRun } from './workflowView/useFreshRun.ts'
 import { useLaunch } from './workflowView/useLaunch.ts'
 import { useMatchesVersion } from './workflowView/useMatchesVersion.ts'
@@ -455,6 +456,16 @@ function Shell(props: {
   const readMcp = useCallback(() => props.rpc.call('host/mcpServers', {}), [props.rpc])
   const mcp = useDocMcp(readMcp, doc)
   const hostProblems = useHostProblems(t, catalog, doc, mcp)
+  const fixIssues = useFixWithModel({
+    t,
+    rpc: props.rpc,
+    wf,
+    session: props.session,
+    sessions: props.sessions,
+    cwd: sessionCwd,
+    canCreate,
+    problems: withHostProblems(state.problems, hostProblems),
+  })
   const live = state.phase === 'ready' || state.phase === 'loading'
   const openHub = (): void => {
     const workflow = shown?.name ?? state.name
@@ -774,6 +785,7 @@ function Shell(props: {
                     onRun: launch,
                   }}
                   hostProblems={hostProblems}
+                  fixIssues={fixIssues}
                   onSettings={() => setSettingsOpen(true)}
                   onVersions={() => setVersionsOpen(true)}
                   runs={runs}

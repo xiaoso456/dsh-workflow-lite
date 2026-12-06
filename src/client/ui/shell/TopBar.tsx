@@ -16,7 +16,7 @@ import type { Workflow } from '../../app/useWorkflow.ts'
 import type { WorkflowTriggerMarks } from '../../app/useWorkflowTriggerMarks.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { isDirty } from '../../model/editor.ts'
-import { Issues } from '../chrome/Issues.tsx'
+import { type IssueFix, Issues } from '../chrome/Issues.tsx'
 import { ToolsPill } from '../chrome/ToolsPill.tsx'
 import css from '../chrome/topbar.module.css'
 import { cx } from '../kit/cx.ts'
@@ -71,6 +71,8 @@ export interface TopBarProps {
   canvas: ShowControlsProps
   /** 「检查」里这台机器才有的问题（预设、模型用不了），接在图本身的问题后面。 */
   hostProblems: readonly ValidationProblem[]
+  /** 「检查」里的「交给模型修」。 */
+  fixIssues: IssueFix
 }
 
 type SaveTone = 'loading' | 'saving' | 'error' | 'dirty' | 'saved'
@@ -254,6 +256,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
                 <Issues
                   t={t}
                   problems={withHostProblems(view.problems, props.hostProblems)}
+                  fix={props.fixIssues}
                   onLocate={props.onLocate}
                 />
               ) : null

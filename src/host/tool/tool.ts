@@ -9,6 +9,7 @@
  *   blocked, conflict, io_error}`）——它是**返回**而不是抛，好让模型读到结构化失败。
  * - **`problems` 只在 `compile` 里出现**，装编译级错误。
  * - **`warnings` 装警告与提示**，每条带 `level`，任何 action 都能带。
+ * - `check` 的 `issues` 是一张图的全部问题（各级都有，加上这台机器上用不上的设置），改完一轮自查用。
  *
  * 定位一律用 `id`；`label` 只用于显示。
  * @module @xiaoso/dsh-workflow-lite/host/tool/tool
@@ -21,16 +22,12 @@ import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { DisplaySpec } from '../../shared/display.ts'
 import { compareByCodepoint } from '../../shared/graph.ts'
 import type { McpCatalog } from '../../shared/mcp/catalog.ts'
-import { mcpItemIssues } from '../../shared/mcp/check.ts'
 import { idKey, isInput, isResource, isStep, isTrigger } from '../../shared/model.ts'
 import { memoryOf } from '../../shared/presets.ts'
-import {
-  hasSessionChoice,
-  readExecutorChoice,
-  readSessionChoice,
-} from '../../shared/sessionChoice.ts'
+import { readExecutorChoice, readSessionChoice } from '../../shared/sessionChoice.ts'
 import { commandOf } from '../../shared/trigger.ts'
 import type {
+  CheckResult,
   ExecutorChoice,
   MemoryIndexEntry,
   ReadIndexResult,
@@ -39,6 +36,7 @@ import type {
   SessionChoice,
   StepNode,
   ToolWarning,
+  ValidationLevel,
   ValidationProblem,
   WorkflowDocument,
 } from '../../shared/types.ts'
@@ -65,9 +63,10 @@ import {
   toJsonValue,
   type WorkflowLiteArgs,
 } from './args.ts'
-import { choicePatchOf, choiceWarnings, executorWarnings, hasChoiceArgs } from './choiceArgs.ts'
+import { choicePatchOf, hasChoiceArgs } from './choiceArgs.ts'
 import { hostInfo } from './hostInfo.ts'
 import { indexEntry, inputEntries, resourceEntries } from './indexEntries.ts'
+import { checkChoice, checkExecutor, machineWarnings, mcpWarnings } from './machineCheck.ts'
 import { tagAction, versionAction } from './manageActions.ts'
 import { writeMemoryCard } from './memoryCard.ts'
 import { saveNodeAsTemplate } from './nodeTemplate.ts'
@@ -325,6 +324,30 @@ export function createWorkflowLiteHandler(
             )
             .sort((a, b) => compareByCodepoint(a.id, b.id)),
           warnings,
+        }
+        return finish(result)
+      }
+
+      case 'check': {
+        const name = requireWorkflow(args.workflow)
+        if (name === null) return missingWorkflow()
+        const load = await repository.load(name)
+        if (!load.exists) {
+          return errorValue({ error: { code: 'not_found', message: `图 ${name} 不存在` } })
+        }
+        const machine =
+          load.loadable && load.document !== null ? await machineWarnings(deps, load.document) : []
+        const result: CheckResult = {
+          workflow: name,
+          issues: [
+            ...load.problems,
+            ...machine.map(({ level, code, message, nodes }) => ({
+              level,
+              code,
+              message,
+              ...(nodes?.[0] === undefined ? {} : { node: nodes[0] }),
+            })),
+          ].sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level]),
         }
         return finish(result)
       }
@@ -954,36 +977,8 @@ export function registerWorkflowLiteTool(ctx: Context, deps: ToolDeps): () => vo
   )
 }
 
-/** 写下的预设、模型、权限在这台机器上用不用得上（用不上只提醒，照样存）。 */
-async function checkChoice(deps: ToolDeps, choice: SessionChoice): Promise<ToolWarning[]> {
-  if (deps.sessions === undefined || !hasSessionChoice(choice)) return []
-  const catalog = await deps.sessions.catalog().catch(() => undefined)
-  return choiceWarnings(choice, catalog)
-}
-
-/** 写下的执行设置在这台机器上用不用得上（用不上只提醒，照样存：派发时去掉那一项）。 */
-async function checkExecutor(deps: ToolDeps, choice: ExecutorChoice): Promise<ToolWarning[]> {
-  if (deps.sessions === undefined || deps.executors === undefined) return []
-  if (choice.preset === undefined && choice.model === undefined) return []
-  const catalog = await deps.sessions.catalog().catch(() => null)
-  return executorWarnings(
-    choice,
-    catalog === null ? null : { ...catalog, executors: deps.executors() },
-  )
-}
-
-/** 资源里写的 MCP 服务在这台 DSH 上用不用得上（用不上只提醒，照样存：执行时它的工具不会出现）。 */
-function mcpWarnings(deps: ToolDeps, items: readonly ResourceItem[]): ToolWarning[] {
-  if (deps.mcp === undefined || !items.some((item) => item.kind === 'mcp')) return []
-  return mcpItemIssues(deps.mcp(), items).map(({ name, kind }) => ({
-    level: 'warning',
-    code: 'mcp_unavailable',
-    message:
-      kind === 'missing'
-        ? `这台 DSH 没有配 MCP 服务 ${name}（或名字不对，以 host_info 的 mcp 为准），执行时它的工具不会出现`
-        : `MCP 服务 ${name} 在这台 DSH 里停用了，执行时它的工具不会出现`,
-  }))
-}
+/** `check` 的排序：挡得越多越靠前。 */
+const LEVEL_ORDER: Record<ValidationLevel, number> = { save: 0, compile: 1, warning: 2, hint: 3 }
 
 function document0(): WorkflowDocument {
   return { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 } }

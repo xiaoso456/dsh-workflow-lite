@@ -88,6 +88,14 @@ export const zh = {
     '资源「{name}」里的 MCP 服务「{server}」这台 DSH 没有配，执行时它的工具不会出现。',
   'issues.host.mcpDisabled':
     '资源「{name}」里的 MCP 服务「{server}」在这台 DSH 里停用了，执行时它的工具不会出现。',
+  'issues.fix': '交给模型修',
+  'issues.fixTip': '新建一个会话，把这些问题发过去让模型改图',
+  'issues.fixUnreachable': '这里建不了新会话，交不了模型',
+  'issues.fixConflict': '先处理顶部的冲突',
+  'issues.fixFailed': '没能交给模型',
+  'issues.fixPrompt': '工作流「{name}」检查出下面这些问题，帮我改掉，改完用 check 再查一遍：',
+  'issues.fixTitle': '修图',
+  'issues.fixSent': '已发到「{title}」',
 } as const
 
 /** 英文。键与 `zh` 同构，少一个键或多一个键都过不了类型检查。 */
@@ -182,4 +190,13 @@ export const en: Record<keyof typeof zh, string> = {
     'MCP server “{server}” in resource “{name}” is not configured in this DSH; its tools will not be available at run time.',
   'issues.host.mcpDisabled':
     'MCP server “{server}” in resource “{name}” is disabled in this DSH; its tools will not be available at run time.',
+  'issues.fix': 'Ask the model to fix',
+  'issues.fixTip': 'Start a new session and send these issues for the model to fix',
+  'issues.fixUnreachable': 'Cannot start a new session from here',
+  'issues.fixConflict': 'Resolve the conflict at the top first',
+  'issues.fixFailed': 'Could not hand off to the model',
+  'issues.fixPrompt':
+    'Workflow “{name}” has the issues below. Please fix them, then run check again:',
+  'issues.fixTitle': 'Fix',
+  'issues.fixSent': 'Sent to “{title}”',
 }

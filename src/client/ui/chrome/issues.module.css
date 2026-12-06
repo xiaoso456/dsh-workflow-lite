@@ -25,6 +25,40 @@
   padding: 6px;
 }
 
+/* 清单顶上那一行：问题数 + 「交给模型修」。 */
+.head {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 6px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--wl-line);
+}
+
+.headCount {
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  font-weight: 600;
+}
+
+/* 悬停仍是强调色（按钮默认悬停换成正文色），底色换浅强调色。 */
+.fix {
+  --btn-hover: var(--wl-accent-soft);
+  --btn-hover-text: var(--wl-accent-text);
+
+  color: var(--wl-accent-text);
+}
+
+.fix[aria-disabled="true"] {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.fix[aria-disabled="true"]::before {
+  opacity: 0;
+}
+
 .issueList {
   display: flex;
   flex-direction: column;
@@ -123,4 +157,8 @@
   margin: 0;
   color: var(--wl-text-3);
   font-size: var(--wl-fs-meta);
+}
+
+:global([data-look="swiss"]) .head {
+  border-bottom-color: var(--wl-text);
 }
