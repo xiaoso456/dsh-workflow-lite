@@ -3130,6 +3130,11 @@ describe('派生图的设置与派发计划', () => {
         },
       }
       index = { tasks: [scoped], byName: new Map([[scoped.name, scoped]]) }
+      // 旧活跃目录里**也**写一份 prd.md：这样投影的 `document` 才会带资源节点（旧路径），
+      // 「计划不含旧路径」这条负断言才有意义（否则资源节点根本不生成，断言恒真）。
+      const staleDir = join(taskDir, '12-01-demo')
+      await mkdir(staleDir, { recursive: true })
+      await writeFile(join(staleDir, 'prd.md'), '# prd\n')
       // 投影是归档前写的：`document` 里的资源路径指向**旧活跃目录**，而那里已经没有 prd.md。
       const projected = deriveDocument({
         task: {
