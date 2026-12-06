@@ -23,21 +23,6 @@ import {
 } from './shared.ts'
 import { swappedAt } from './swap.tsx'
 
-/**
- * 项在列表里的纵向位置（相对列表本身，不是相对页面）。
- *
- * `offsetTop` 是相对最近的定位祖先算的：列表没定位时，列表上面的东西（标题、状态行、刚读完的提示）
- * 一变高，所有项的 `offsetTop` 都跟着变，可它们在列表里根本没动——拿这个比会让整列先往上蹿再滑回来。
- */
-function topIn(list: HTMLElement, child: HTMLElement): number {
-  return child.offsetParent === list ? child.offsetTop : child.offsetTop - list.offsetTop
-}
-
-/** 项在列表里的横向位置（同 {@link topIn}：相对列表本身）。 */
-function leftIn(list: HTMLElement, child: HTMLElement): number {
-  return child.offsetParent === list ? child.offsetLeft : child.offsetLeft - list.offsetLeft
-}
-
 const FLIP_MS = 240
 
 /** 正在滑的项：位置又变了时，从它此刻看上去的地方接着滑，不是先跳回上一次的起点。 */
@@ -115,10 +100,27 @@ function* flipItems(list: HTMLElement): Generator<HTMLElement> {
   }
 }
 
-/** 列表里各项（{@link flipItems}）各在哪（按键）。 */
+/**
+ * 不触发布局的快速隐藏判断（供提交期 `useLayoutEffect` 与紧随提交的 `MutationObserver` 使用）：
+ * 绝不在脏 DOM 上读 `clientHeight / clientWidth`（否则会当场逼出整页 `:has()` 重排）。
+ */
+function hasHiddenAncestor(list: HTMLElement): boolean {
+  return !list.isConnected || list.closest('[hidden], [data-hidden="true"]') !== null
+}
+
+/** 排版后（`ResizeObserver` / `rAF` / `afterLayout`）可用的完整隐藏判断。 */
+function isHidden(list: HTMLElement): boolean {
+  return hasHiddenAncestor(list) || (list.clientHeight === 0 && list.clientWidth === 0)
+}
+
+/** 列表里各项（{@link flipItems}）各在哪（按键），一次读完 `list.offsetTop` 不在循环里重复读。 */
 function flipTops(list: HTMLElement): Map<string, number> {
   const tops = new Map<string, number>()
-  for (const child of flipItems(list)) tops.set(child.dataset.flip ?? '', topIn(list, child))
+  const baseTop = list.offsetTop
+  for (const child of flipItems(list)) {
+    const top = child.offsetParent === list ? child.offsetTop : child.offsetTop - baseTop
+    tops.set(child.dataset.flip ?? '', top)
+  }
   return tops
 }
 
@@ -161,6 +163,10 @@ export function useFlip(
   useLayoutEffect(() => {
     const list = ref.current
     if (list === null) return
+    if (hasHiddenAncestor(list)) {
+      tops.current = null
+      return
+    }
     const first = tops.current === null
     const still = REDUCED?.matches === true
     if (first) {
@@ -186,40 +192,51 @@ export function useFlip(
         }
       }
       return afterPaint(() => {
-        if (list.isConnected) tops.current = flipTops(list)
+        if (!isHidden(list)) tops.current = flipTops(list)
       })
     }
     const next = flipTops(list)
-    let band: ReturnType<typeof clipBand> | null = null
-    let entered = 0
-    for (const child of flipItems(list)) {
-      const key = child.dataset.flip ?? ''
-      const top = next.get(key) ?? 0
-      const was = tops.current?.get(key)
-      if (still) continue
-      if (was === undefined) {
-        if (enter && entered <= STAGGER_MAX) {
-          band ??= clipBand(list)
-          const box = child.getBoundingClientRect()
-          if (seen(band, box.top, box.height)) {
-            child.animate(
-              [
-                { opacity: 0, transform: 'translateX(-6px)' },
-                { opacity: 1, transform: 'none' },
-              ],
-              { duration: ENTER_MS, easing: EASE, fill: 'backwards' },
-            )
-            entered += 1
+    if (!still) {
+      // 读写彻底分离：第一轮只用算术判断可视区并读完正在滑的偏移，不逐项调 getBoundingClientRect，也不中途写样式。
+      let band: ReturnType<typeof clipBand> | null = null
+      let origin = 0
+      const enters: HTMLElement[] = []
+      const moves: { child: HTMLElement; fromY: number; fromX: number }[] = []
+      for (const child of flipItems(list)) {
+        const key = child.dataset.flip ?? ''
+        const top = next.get(key) ?? 0
+        const was = tops.current?.get(key)
+        if (was === undefined) {
+          if (enter && enters.length <= STAGGER_MAX) {
+            if (band === null) {
+              band = clipBand(list)
+              origin = list.getBoundingClientRect().top - (isScroller(list) ? list.scrollTop : 0)
+            }
+            if (seen(band, origin + top, child.offsetHeight)) enters.push(child)
+          }
+        } else if (was !== top) {
+          if (band === null) {
+            band = clipBand(list)
+            origin = list.getBoundingClientRect().top - (isScroller(list) ? list.scrollTop : 0)
+          }
+          const height = child.offsetHeight
+          if (seen(band, origin + top, height) || seen(band, origin + was, height)) {
+            const [currentX, currentY] = slideOffset(child)
+            moves.push({ child, fromY: was - top + currentY, fromX: currentX })
           }
         }
-      } else if (was !== top) {
-        band ??= clipBand(list)
-        const box = child.getBoundingClientRect()
-        const offset = was - top
-        if (seen(band, box.top, box.height) || seen(band, box.top + offset, box.height)) {
-          slide(child, offset)
-        }
       }
+      // 第二轮只写动画。
+      for (const child of enters) {
+        child.animate(
+          [
+            { opacity: 0, transform: 'translateX(-6px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: ENTER_MS, easing: EASE, fill: 'backwards' },
+        )
+      }
+      for (const move of moves) slideFrom(move.child, move.fromY, move.fromX, FLIP_MS)
     }
     tops.current = next
   }, [layout])
@@ -330,6 +347,8 @@ export function useResizeFlip(
       if (list === null || typeof ResizeObserver === 'undefined') return
       const measure = (): Map<HTMLElement, Slot> => {
         const slots = new Map<HTMLElement, Slot>()
+        const baseTop = list.offsetTop
+        const baseLeft = list.offsetLeft
         for (const child of list.children) {
           if (
             !(child instanceof HTMLElement) ||
@@ -337,9 +356,10 @@ export function useResizeFlip(
             child.hasAttribute('data-no-flip')
           )
             continue
+          const direct = child.offsetParent === list
           slots.set(child, {
-            top: topIn(list, child),
-            left: leftIn(list, child),
+            top: direct ? child.offsetTop : child.offsetTop - baseTop,
+            left: direct ? child.offsetLeft : child.offsetLeft - baseLeft,
             width: child.offsetWidth,
             height: child.offsetHeight,
           })
@@ -350,6 +370,11 @@ export function useResizeFlip(
       // 当场量会逼浏览器先把这一下改脏的整页样式、布局算一遍——换选中时右栏整块换掉，就卡在这里。
       let slots: Map<HTMLElement, Slot> | null = null
       const settle = (): void => {
+        // 容器藏着（例如常驻隐藏的切换下拉）：直接清空基线跳过量取，避免把几百行隐藏项都量成 0、下次展开误触发整列 FLIP。
+        if (isHidden(list)) {
+          slots = null
+          return
+        }
         const next = measure()
         const before = slots
         slots = next
@@ -361,18 +386,31 @@ export function useResizeFlip(
           list.querySelector('[data-moving]') !== null
         )
           return
-        // 只给看得见的项放动画：目录里成百上千行时，屏幕外的项滑不滑看不出来，不白费。
+        // 第一轮只读：一次求可视区与列表原点，纯算术筛选可见行（不逐行调 getBoundingClientRect，也不与写样式交错）。
         let band: ReturnType<typeof clipBand> | null = null
+        let origin = 0
+        const moves: { child: HTMLElement; fromY: number; fromX: number }[] = []
         for (const [child, slot] of next) {
           const was = before.get(child)
           if (was === undefined || (was.top === slot.top && was.left === slot.left)) continue
-          band ??= clipBand(list)
-          const now = child.getBoundingClientRect()
-          const offset = was.top - slot.top
-          if (seen(band, now.top, now.height) || seen(band, now.top + offset, now.height)) {
-            slide(child, offset, was.left - slot.left)
+          if (band === null) {
+            band = clipBand(list)
+            origin = list.getBoundingClientRect().top - (isScroller(list) ? list.scrollTop : 0)
+          }
+          if (
+            seen(band, origin + slot.top, slot.height) ||
+            seen(band, origin + was.top, was.height)
+          ) {
+            const [currentX, currentY] = slideOffset(child)
+            moves.push({
+              child,
+              fromY: was.top - slot.top + currentY,
+              fromX: was.left - slot.left + currentX,
+            })
           }
         }
+        // 第二轮只写动画。
+        for (const move of moves) slideFrom(move.child, move.fromY, move.fromX, FLIP_MS)
       }
       /*
        * 尺寸变化也放到下一帧再量：ResizeObserver 的回调就在这一帧的排版之后、画之前，和点下去那一次提交同一帧——
@@ -397,6 +435,12 @@ export function useResizeFlip(
       sizes.observe(list)
       watch()
       const children = new MutationObserver((records) => {
+        // 提交后微任务里只做纯 DOM 属性判断（不读 clientHeight，避免逼出整页同步重排）。
+        if (hasHiddenAncestor(list)) {
+          slots = null
+          watch()
+          return
+        }
         const changed = records.reduce(
           (sum, record) => sum + record.removedNodes.length + record.addedNodes.length,
           0,

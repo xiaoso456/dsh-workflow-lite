@@ -27,6 +27,7 @@ import type { HostAccess } from '../../app/host.ts'
 import type { T } from '../../i18n.ts'
 import { type Edit, type FocusFile, findNode, type Selection } from '../../model/editor.ts'
 import { type WhenKind, whenKind } from '../../model/whenKind.ts'
+import { useInspectorActive } from '../chrome/InspectorSlot.tsx'
 import { PreviewCard } from '../files/PreviewCard.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -153,6 +154,7 @@ export function Inspector(props: InspectorProps): React.JSX.Element | null {
 // ─────────────────────────────────────────────────────────────
 
 function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, node, doc, analysis, onEdit, onSelect } = props
   const merge = (field: string): string => `${idKey(node.id)}:${field}`
   const [templating, setTemplating] = useState(false)
@@ -188,7 +190,7 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
     <aside
       ref={swap}
       className={cx(ui.panel, css.panel)}
-      data-testid="wl-inspector"
+      data-testid={active ? 'wl-inspector' : undefined}
       aria-label={t('ins.name')}
     >
       <StepHead
@@ -233,7 +235,7 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
           testId="wl-ins-prompt-card"
           lines={6}
           help={t('ins.promptHint')}
-          autoEdit={props.focusPrompt}
+          autoEdit={active && props.focusPrompt}
           edit={{
             placeholder: t('ins.promptPlaceholder'),
             testId: 'wl-ins-prompt',
@@ -419,6 +421,7 @@ export function edgeSwap(
 }
 
 function EdgePanel(props: InspectorProps & { edge: WorkflowEdge }): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, edge, doc, analysis, onEdit, onSelect } = props
   const spot = edgeSwap(doc, edge)
   const swapEdge = useSwap<HTMLElement>(spot.key, spot.at, EDIT_VIEW)
@@ -463,7 +466,7 @@ function EdgePanel(props: InspectorProps & { edge: WorkflowEdge }): React.JSX.El
     <aside
       ref={swapEdge}
       className={cx(ui.panel, css.panel)}
-      data-testid="wl-inspector"
+      data-testid={active ? 'wl-inspector' : undefined}
       aria-label={t('edge.title')}
     >
       <EdgeHead

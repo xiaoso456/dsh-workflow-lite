@@ -13,6 +13,7 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { whenStill } from '../motion/canvasMoving.ts'
 import { useCanvasSwitching } from '../motion/canvasSession.tsx'
 import { afterLayout, afterPaint, EASE, REDUCED } from '../motion/shared.ts'
 
@@ -170,21 +171,37 @@ export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
       }
     })
   }, [key])
-  // 这一排画完落定后再记一份，下次换版式直接用它当起点：不抢在换图 / 换模式的首帧提交里量样式。
+  // 这一排画完且画布彻底停稳后再记一份，下次换版式直接用它当起点：
+  // 切换刚结束时旧画布可能正在同帧卸载，延后到停稳 + 下一帧绘制后再量，避免逼出整页 `:has()` 样式重算。
   useEffect(() => {
     if (switching) return
-    return afterPaint(() => {
-      const node = slot.current
-      const dock = node?.parentElement
-      if (node === null || !dock || !node.isConnected) return
-      const items = new Map<string, Seen>()
-      if (REDUCED?.matches !== true && spread(node)) {
-        for (const [id, el] of parts(node)) {
-          items.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
-        }
-      }
-      settled.current = { dockWidth: dock.offsetWidth, items }
+    let alive = true
+    let cancelPaint: (() => void) | null = null
+    let timer = 0
+    whenStill(() => {
+      if (!alive || switchingRef.current) return
+      cancelPaint = afterPaint(() => {
+        if (!alive || switchingRef.current) return
+        timer = window.setTimeout(() => {
+          if (!alive || switchingRef.current) return
+          const node = slot.current
+          const dock = node?.parentElement
+          if (node === null || !dock || !node.isConnected) return
+          const items = new Map<string, Seen>()
+          if (REDUCED?.matches !== true && spread(node)) {
+            for (const [id, el] of parts(node)) {
+              items.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
+            }
+          }
+          settled.current = { dockWidth: dock.offsetWidth, items }
+        }, 60)
+      })
     })
+    return () => {
+      alive = false
+      cancelPaint?.()
+      window.clearTimeout(timer)
+    }
   }, [key, switching])
   return slot
 }

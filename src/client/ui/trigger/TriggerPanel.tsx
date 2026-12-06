@@ -23,6 +23,7 @@ import type { TriggerData, TriggerNode } from '../../../shared/types.ts'
 import type { T } from '../../i18n.ts'
 import type { Edit, Selection } from '../../model/editor.ts'
 import { filterSummary } from '../../model/triggerSummary.ts'
+import { useInspectorActive } from '../chrome/InspectorSlot.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
@@ -52,6 +53,7 @@ export interface TriggerPanelProps {
 }
 
 export function TriggerPanel(props: TriggerPanelProps): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, node, onEdit } = props
   const env = useTriggerEnv()
   const swap = useSwap<HTMLElement>(idKey(node.id), node.position.x, EDIT_VIEW)
@@ -76,7 +78,7 @@ export function TriggerPanel(props: TriggerPanelProps): React.JSX.Element {
       className={cx(ui.panel, ins.panel)}
       // 短标签那一列的宽度按语言给：各行控件左边对齐（见 trigger.module.css 的 .lead）。
       style={{ '--wl-trigger-lead': t('trigger.leadWidth') } as React.CSSProperties}
-      data-testid="wl-inspector"
+      data-testid={active ? 'wl-inspector' : undefined}
       aria-label={t('trigger.title')}
     >
       <PanelHead

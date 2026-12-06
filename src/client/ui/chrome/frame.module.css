@@ -62,6 +62,42 @@
     panelFade 180ms linear backwards;
 }
 
+/* 常驻右栏槽位：打开重放弹簧滑入，收起走合成器平滑退场并在退完后跳渲染，不插拔 DOM。 */
+.inspectorResident {
+  animation: none;
+}
+
+.inspectorOpen {
+  opacity: 1;
+  transform: none;
+  animation:
+    slideIn 460ms var(--wl-spring) backwards,
+    panelFade 180ms linear backwards;
+}
+
+.inspectorClosed {
+  opacity: 0;
+  transform: translateX(24px);
+  pointer-events: none;
+  transition:
+    transform 200ms var(--wl-ease-out),
+    opacity 160ms linear;
+}
+
+.inspectorResident[data-hidden="true"] {
+  visibility: hidden;
+  content-visibility: hidden;
+  transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inspectorOpen,
+  .inspectorClosed {
+    animation: none;
+    transition: none;
+  }
+}
+
 @keyframes slideIn {
   from {
     transform: translateX(64px);
@@ -155,6 +191,18 @@
     width: auto;
     height: min(62%, 460px);
     animation-name: sheetIn;
+  }
+
+  .inspectorResident {
+    animation-name: none;
+  }
+
+  .inspectorOpen {
+    animation-name: sheetIn;
+  }
+
+  .inspectorClosed {
+    transform: translateY(24px);
   }
 }
 

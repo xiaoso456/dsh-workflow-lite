@@ -76,6 +76,36 @@
   scrollbar-width: thin;
 }
 
+/* 常驻右栏切卡原地过渡：只动正文合成层 transform + opacity，不插拔影子 DOM。 */
+.panel[data-swap="a"] > .body {
+  animation: panelSwapA 220ms var(--wl-ease-out) backwards;
+}
+
+.panel[data-swap="b"] > .body {
+  animation: panelSwapB 220ms var(--wl-ease-out) backwards;
+}
+
+@keyframes panelSwapA {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--wl-swap-dir, 0) * 12px));
+  }
+}
+
+@keyframes panelSwapB {
+  from {
+    opacity: 0;
+    transform: translateX(calc(var(--wl-swap-dir, 0) * 12px));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel[data-swap="a"] > .body,
+  .panel[data-swap="b"] > .body {
+    animation: none;
+  }
+}
+
 .field {
   position: relative;
   display: flex;

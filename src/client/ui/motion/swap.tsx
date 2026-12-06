@@ -8,6 +8,7 @@
  */
 
 import { type RefObject, useLayoutEffect, useRef } from 'react'
+import { useInspectorActive, useInspectorResident } from '../chrome/InspectorSlot.tsx'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
 import { whenStill } from './canvasMoving.ts'
 import { afterPaint, EASE, EASE_OUT, REDUCED } from './shared.ts'
@@ -220,14 +221,21 @@ export const EDIT_VIEW = 1
  * 只放 Web Animation（transform / opacity），不重新挂载，焦点、输入都留着。
  */
 export function useSwap<E extends HTMLElement>(key: string, at: number, view = 0): RefObject<E> {
+  const resident = useInspectorResident()
+  const open = useInspectorActive()
   const ref = useRef<E>(null)
   /** 屏幕上现在是哪一项、哪一面。 */
   const shown = useRef({ key, at, view })
   const pending = useRef<Snapshot | null>(null)
   const scrolls = useRef(new Map<Element, readonly [number, number]>())
-  // 渲染阶段 DOM 还没换：拍旧内容只能在这里（提交之后就已经是新的了）。
+  const wasOpen = useRef(open)
+  const swapPhase = useRef<'a' | 'b'>('a')
+  const residentRef = useRef(resident)
+  residentRef.current = resident
+  // 渲染阶段 DOM 还没换：拍旧内容只能在这里（提交之后就已经是新的了）；常驻槽位模式不克隆影子 DOM。
   const live = ref.current
   if (
+    !resident &&
     live !== null &&
     (key !== shown.current.key || view !== shown.current.view) &&
     pending.current === null &&
@@ -243,10 +251,13 @@ export function useSwap<E extends HTMLElement>(key: string, at: number, view = 0
     // 里面的子组件（选中块、列表）先于这里的 layout effect 跑：在这儿就记下"正在换内容"。
     // 只换面时里面的东西没换（选中块该滑还是滑）。
     if (key !== shown.current.key) swappedAt = performance.now()
+  } else if (resident && open && key !== shown.current.key) {
+    // 无论开着切卡还是收起后再点另一张卡，里面的连接清单整批换项都算「换内容」，不放逐行增删动画。
+    swappedAt = performance.now()
   }
   useLayoutEffect(() => {
     const panel = ref.current
-    if (panel === null) return
+    if (panel === null || residentRef.current) return
     const tracked = scrolls.current
     tracked.clear()
     const onScroll = (event: Event): void => {
@@ -311,11 +322,30 @@ export function useSwap<E extends HTMLElement>(key: string, at: number, view = 0
     const snap = pending.current
     pending.current = null
     const was = shown.current
+    const prevOpen = wasOpen.current
     shown.current = { key, at, view }
+    wasOpen.current = open
     const panel = ref.current
-    if (snap !== null && panel !== null && (was.key !== key || was.view !== view)) {
+    if (panel === null) return
+    if (resident) {
+      if (!open) {
+        panel.removeAttribute('data-swap')
+        return
+      }
+      if (prevOpen && (was.key !== key || was.view !== view) && REDUCED?.matches !== true) {
+        const sameItem = was.key === key
+        const dir = sameItem ? (view >= was.view ? 1 : -1) : Math.sign(at - was.at)
+        swapPhase.current = swapPhase.current === 'a' ? 'b' : 'a'
+        panel.style.setProperty('--wl-swap-dir', String(dir))
+        panel.setAttribute('data-swap', swapPhase.current)
+      } else if (!prevOpen) {
+        panel.removeAttribute('data-swap')
+      }
+      return
+    }
+    if (snap !== null && (was.key !== key || was.view !== view)) {
       swapIn(panel, snap, at, view, was.key === key)
     }
-  }, [key, at, view])
+  }, [key, at, view, resident, open])
   return ref as RefObject<E>
 }

@@ -68,7 +68,9 @@
 | 抓起卡片那一下打开右侧面板，头几帧卡住 | 拖动的卡片松手时才选中 | `ui/canvas/Canvas.tsx` |
 | 切编辑 / 展示时卸旧画布的长帧落在进场途中 | 旧画布藏着挂到进场放完再卸，藏着时跳过渲染 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/frame.module.css` |
 | 提交期同步强排拖慢选卡、换图、切展示 | `scrollFade` / `ShowLineMark` / `useOverflow` 改由 `ResizeObserver` 批处理（平移与切图期延后）；`legendSwap` / `PickThumb` / `useSwap` 延后量取并避开浮动面板的 `pinOver` | `ui/kit/scrollFade.ts`、`ui/show/ShowLineMark.tsx`、`ui/display/views/follow.ts`、`ui/chrome/legendSwap.ts`、`ui/motion/thumb.tsx`、`ui/motion/swap.tsx` |
-| 选卡、切卡、取消选中触发全图边改类与光带插拔 | 聚光灯压暗下沉到画布根 `data-spotlight` CSS；步骤间切卡复用 `NodePanel`；`FlowStreaks` 改由标签层 DOM 槽位池复用、不摘 DOM；未激活的边不订阅移动/遮盖上下文 | `ui/canvas/canvas.module.css`、`ui/canvas/flow/buildEdges.ts`、`ui/editor/Inspector.tsx`、`ui/faces/streakPool.ts`、`ui/faces/FlowStreaks.tsx` |
+| 选卡、切卡、取消选中触发全图边改类、光带与右栏插拔 | 聚光灯压暗下沉到画布根 `data-spotlight` CSS；步骤间切卡复用 `NodePanel`；`InspectorSlot` 常驻右栏槽位（收起走合成器退场后 `content-visibility: hidden`、不摘 DOM，切卡改用 `.panel[data-swap] > .body` 原地过渡不克隆影子）；`FlowStreaks` 改由标签层 DOM 槽位池复用、不摘 DOM；未激活的边不订阅移动/遮盖上下文 | `ui/canvas/canvas.module.css`、`ui/canvas/flow/buildEdges.ts`、`ui/chrome/InspectorSlot.tsx`、`ui/shell/workflowView/InspectorPanes.tsx`、`ui/motion/swap.tsx`、`ui/editor/Inspector.tsx`、`ui/faces/streakPool.ts`、`ui/faces/FlowStreaks.tsx` |
+| 切换列表隐藏/展开或换图时逐行重排 | `useFlip` / `useResizeFlip` 在隐藏祖先下跳过量取并清空基线（提交期微任务只查 DOM 属性不读 `clientHeight`）；可见项读写彻底分离并用算术筛可视区，消除逐行 `getBoundingClientRect` 交替强排 | `ui/motion/flip.ts` |
+| 编辑 ↔ 展示模式切换时同步 `focus()` 与图例重排 | `useCanvasModeSwitch` 将 `transferFocus` 延后到 `afterPaint`；`legendSwap` 在画布停稳且完成绘制后再采基线快照 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/legendSwap.ts` |
 | 连续滚轮缩放中途反复重挂与重渲染 | `ZoomPercent` 独立成叶组件；`holdCanvasMove` 跨滚轮间隙保持移动态合并裁剪；`publishZoom` 量化限幅且仅落在连线层；缩放留白随 `zoom` 收敛并推迟缩小中途重挂 | `ui/chrome/Dock.tsx`、`ui/motion/canvasMoving.ts`、`ui/canvas/hooks/useWheelZoom.ts`、`model/cull.ts` |
 | 换图双轮挂载与局部量尺寸全图重算走线 | 换图同步预估目标视口并立即切裁剪区域；先裁剪再构造节点/边视图数组；`buildRoutes` 将 `RouteBase` 增量复用扩展到尺寸变化；`nudge` 按轴预排序与按簇预筛障碍框 | `ui/canvas/hooks/useCanvasGeometry.ts`、`ui/canvas/hooks/useCulling.ts`、`ui/canvas/flow/buildNodes.ts`、`ui/canvas/flow/buildRoutes.ts`、`model/nudge.ts` |
 | 展示模式 DOM 庞大且平移误触悬停 | `ShowLinkPool` 池化悬停虚线遮罩（大图零初始挂载）；`cullShowLayout` 放大时视口裁剪（全图走 O(1) 快速通道）；拖动中抑制 `ShowScene` 悬停重渲染 | `ui/show/ShowLinkPool.tsx`、`model/showCull.ts`、`ui/show/ShowScene.tsx`、`ui/show/ShowCanvas.tsx` |
@@ -185,6 +187,7 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 | `tests/client/canvasMoving.spec.ts` | 视口移动与 `holdCanvasMove` 跨滚轮合并停稳回调 |
 | `tests/client/buildRoutes.spec.ts` | 卡片量出新尺寸后 `buildRoutes` 增量走线与全量重算一致 |
 | `tests/client/viewport.spec.ts` | 视口持久化、`resolveTargetViewport` 首帧视口预估、`publishZoom` 量化与去重 |
+| `tests/client/inspectorSlot.spec.ts` | 常驻右栏槽位上下文（默认打开/非常驻，槽位托管时透传 `open` 与 `resident` 状态） |
 | `tests/client/docShape.spec.ts` | 判成一样的，图分析、步骤事实、全图走线真的一样；动了相关输入的判成不同 |
 | `tests/client/samePlain.spec.ts` | 逐项比较与 JSON 口径一致；结构共享 |
 | `tests/client/readCache.spec.ts` | 目标 + 信号命中、条数 / 大小上限、最近用过的优先留 |

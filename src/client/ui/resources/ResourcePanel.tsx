@@ -27,6 +27,7 @@ import type { HostAccess } from '../../app/host.ts'
 import { findMemory, useMemories } from '../../app/memories.ts'
 import type { T } from '../../i18n.ts'
 import { type Edit, type FocusFile, findNode, type Selection } from '../../model/editor.ts'
+import { useInspectorActive } from '../chrome/InspectorSlot.tsx'
 import { DisplaySettings } from '../display/DisplaySettings.tsx'
 import { FolderDialog } from '../files/FolderDialog.tsx'
 import { cx } from '../kit/cx.ts'
@@ -67,6 +68,7 @@ export function ResourcePanel(props: {
   /** 换一条记忆、把资源卡换成记忆：弹「选已有的 / 新建」。 */
   onPickMemory?: PickMemory
 }): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, doc, node } = props
   const swap = useSwap<HTMLElement>(idKey(node.id), node.position.x, EDIT_VIEW)
   // 断开一个步骤：那一行淡出，其余的滑上来；最后一行断了，整组淡出、换成「还没有」。
@@ -156,7 +158,7 @@ export function ResourcePanel(props: {
     <aside
       ref={swap}
       className={cx(ui.panel, ins.panel)}
-      data-testid="wl-inspector"
+      data-testid={active ? 'wl-inspector' : undefined}
       aria-label={t('res.title')}
       onPointerEnter={() => props.onFocusFile(node.id)}
       onPointerLeave={() => props.onFocusFile(null)}
