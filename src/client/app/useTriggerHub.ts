@@ -18,8 +18,8 @@ import type {
   TriggerTryRequest,
   TriggerTryResponse,
 } from '../../shared/wire/trigger.ts'
-import { shareSame } from '../model/samePlain.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../rpc.ts'
+import { hubCache, putHubSnapshot } from './hubCache.ts'
 import { createOutputAccess, type OutputAccess } from './triggerOutput.ts'
 import { useRefresher } from './useRefresher.ts'
 import { TRIGGER_POLL_MS } from './useTriggers.ts'
@@ -61,9 +61,14 @@ export interface TriggerHub {
 
 /**
  * @param flush - 编辑页正开着的那张先把没存的改动存下去（开关按磁盘上的图来）。
+ * @param active - 这一页当前是否可见；藏着时暂停后台轮询，切回来立刻补问一次。
  */
-export function useTriggerHub(rpc: WorkflowLiteRpc, flush: () => Promise<boolean>): TriggerHub {
-  const [list, setList] = useState<TriggerAllResponse | null>(null)
+export function useTriggerHub(
+  rpc: WorkflowLiteRpc,
+  flush: () => Promise<boolean>,
+  active = true,
+): TriggerHub {
+  const [list, setList] = useState<TriggerAllResponse | null>(() => hubCache(rpc).triggers)
   const [error, setError] = useState<string | null>(null)
 
   const lister = useRefresher(
@@ -71,7 +76,8 @@ export function useTriggerHub(rpc: WorkflowLiteRpc, flush: () => Promise<boolean
       fetch: () => rpc.call('trigger/all', {}),
       apply: (result) => {
         setError(null)
-        setList((previous) => (previous === null ? result : shareSame(previous, result)))
+        const merged = putHubSnapshot(rpc, 'triggers', result)
+        setList((previous) => (previous === merged ? previous : merged))
       },
       fail: (reason) => setError(errorMessage(reason)),
     },
@@ -79,6 +85,7 @@ export function useTriggerHub(rpc: WorkflowLiteRpc, flush: () => Promise<boolean
   )
 
   useEffect(() => {
+    if (!active) return
     const ask = (): void => {
       if (document.visibilityState !== 'hidden') void lister.run(undefined)
     }
@@ -89,7 +96,7 @@ export function useTriggerHub(rpc: WorkflowLiteRpc, flush: () => Promise<boolean
       window.clearInterval(timer)
       document.removeEventListener('visibilitychange', ask)
     }
-  }, [lister])
+  }, [lister, active])
 
   const reopen = useCallback(
     async (workflow: string, node: string): Promise<string | null> => {

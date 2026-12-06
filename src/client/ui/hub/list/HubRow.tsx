@@ -51,7 +51,7 @@ export function HubRow(props: {
   const compact = useListDensity() === 'compact'
   return (
     <div
-      className={wf.wfRow}
+      className={cx(wf.wfRow, css.row)}
       data-end="none"
       data-flip={props.flip}
       data-selected={props.selected}

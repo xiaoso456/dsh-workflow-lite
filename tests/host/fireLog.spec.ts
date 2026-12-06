@@ -80,6 +80,18 @@ describe('TriggerStore', () => {
     await a.record('wf', fire('f', 'sent'))
     expect(await a.lastFailure('wf', 'f')).toBe(fAt)
     expect(await a.lastFailure('wf', 'weekly')).toBeUndefined()
+
+    const batchLast = new Map(
+      (await a.lastAll()).map((row) => [`${row.workflow}:${row.node}`, row.record.id]),
+    )
+    for (const node of ['weekly', 'chatty', 'f']) {
+      expect(batchLast.get(`wf:${node}`)).toBe((await a.last('wf', node))?.id)
+    }
+    const batchFail = new Map(
+      (await a.lastFailureAll()).map((row) => [`${row.workflow}:${row.node}`, row.at]),
+    )
+    expect(batchFail.get('wf:f')).toBe(fAt)
+    expect(batchFail.get('wf:weekly')).toBeUndefined()
   })
 
   it('长背景外存按需读写，forget 删除记录与外部详情文件', async () => {

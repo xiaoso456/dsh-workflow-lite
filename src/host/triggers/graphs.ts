@@ -12,6 +12,7 @@ import { isTrigger } from '../../shared/model.ts'
 import { resolveSessionChoice } from '../../shared/sessionChoice.ts'
 import { type TriggerSettings, triggerName } from '../../shared/trigger.ts'
 import type { SessionChoice, TriggerData } from '../../shared/types.ts'
+import { mapLimited, READ_AHEAD } from '../store/concurrency.ts'
 import { fileStamp, workflowFile } from '../store/paths.ts'
 import type { Outcome } from '../store/repoResult.ts'
 import type { Repository } from '../store/repository.ts'
@@ -72,17 +73,23 @@ interface WorkflowTriggerCard {
   trigger: WorkflowTrigger
 }
 
-/** 所有工作流里图上开着的卡片。 */
-export async function enabledTriggerCards(graphs: TriggerGraphs): Promise<WorkflowTriggerCard[]> {
+/** 从已读好的工作流列表里挑出图上开着的卡片（避免 `trigger/all` 重复扫一遍磁盘）。 */
+export function enabledCardsFrom(graphs: readonly WorkflowTriggers[]): WorkflowTriggerCard[] {
   const cards: WorkflowTriggerCard[] = []
-  for (const workflow of await graphs.names()) {
-    const graph = await graphs.read(workflow)
+  for (const graph of graphs) {
     if (graph.kind !== 'ok') continue
     for (const trigger of graph.triggers) {
-      if (trigger.data.enabled === true) cards.push({ workflow, trigger })
+      if (trigger.data.enabled === true) cards.push({ workflow: graph.workflow, trigger })
     }
   }
   return cards
+}
+
+/** 所有工作流里图上开着的卡片。 */
+export async function enabledTriggerCards(graphs: TriggerGraphs): Promise<WorkflowTriggerCard[]> {
+  const names = await graphs.names()
+  const loaded = await mapLimited(names, READ_AHEAD, (workflow) => graphs.read(workflow))
+  return enabledCardsFrom(loaded)
 }
 
 /** 按运行时的 HTTP 路由键分组。 */

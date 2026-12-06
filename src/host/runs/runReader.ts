@@ -26,6 +26,7 @@ import {
   type RunLinesResponse,
   type RunStatResponse,
 } from '../../shared/wire/run.ts'
+import { mapLimited, READ_AHEAD } from '../store/concurrency.ts'
 import type { Outcome } from '../store/repoResult.ts'
 import {
   cleanSub,
@@ -96,6 +97,7 @@ type ReaderCore = Pick<
   | 'itemFull'
   | 'readState'
   | 'summarize'
+  | 'pruneSummaries'
   | 'answersOf'
 >
 
@@ -112,10 +114,11 @@ export class RunReader {
   /** 列实例：`all` 为假时只列 `session` 的。新的在前。 */
   async list(session: string | undefined, all: boolean): Promise<InstanceSummary[]> {
     const index = await this.core.store.read()
+    this.core.pruneSummaries(new Set(index.instances.map((record) => record.id)))
     const records = index.instances
       .filter((record) => all || (session !== undefined && record.session === session))
       .sort((a, b) => b.createdAt - a.createdAt)
-    return Promise.all(records.map((record) => this.core.summarize(record, index, session)))
+    return mapLimited(records, READ_AHEAD, (record) => this.core.summarize(record, index, session))
   }
 
   /**

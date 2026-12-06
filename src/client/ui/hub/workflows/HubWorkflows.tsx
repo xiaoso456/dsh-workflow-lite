@@ -19,6 +19,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { normalizeName } from '../../../../shared/naming.ts'
 import { normalizeTags, sameTag, type TagColor } from '../../../../shared/tags.ts'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
+import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
 import { primeVersions } from '../../../app/useVersions.ts'
 import { whenPrimed } from '../../../app/whenPrimed.ts'
@@ -90,11 +91,18 @@ export function HubWorkflows(props: {
   onChanged(): void
   /** 标签没存下这类事的提示。 */
   onNotice(text: string, tone?: 'info' | 'error'): void
+  /** 当前是否处于激活可见页签（常驻隐藏时暂停文件拖放拦截，切回时静默刷新目录）。 */
+  active?: boolean
 }): React.JSX.Element {
-  const { t, rpc, current } = props
-  const [workflows, setWorkflows] = useState<WorkflowEntry[] | null>(null)
+  const { t, rpc, current, active = true } = props
+  const [workflows, setWorkflows] = useState<WorkflowEntry[] | null>(() => {
+    const cached = hubCache(rpc).workflows
+    return cached === null ? null : [...cached.workflows].sort((a, b) => b.updatedAt - a.updatedAt)
+  })
   /** 挑过颜色的标签。 */
-  const [tagColors, setTagColors] = useState<TagColors>({})
+  const [tagColors, setTagColors] = useState<TagColors>(
+    () => hubCache(rpc).workflows?.tagColors ?? {},
+  )
   /** 改过名的行沿用旧键（见 model/rowKeys.ts）。 */
   const rowKeys = useRef<RowKeys>(new Map())
   const [error, setError] = useState<string | null>(null)
@@ -118,20 +126,28 @@ export function HubWorkflows(props: {
   const load = useCallback(
     async (pick?: string): Promise<void> => {
       try {
-        const list = await rpc.call('graph/list', {})
-        setWorkflows([...list.workflows].sort((a, b) => b.updatedAt - a.updatedAt))
-        setTagColors(list.tagColors)
+        const list = putHubSnapshot(rpc, 'workflows', await rpc.call('graph/list', {}))
+        const sorted = [...list.workflows].sort((a, b) => b.updatedAt - a.updatedAt)
+        setWorkflows((previous) =>
+          previous !== null &&
+          previous.length === sorted.length &&
+          previous.every((entry, i) => entry === sorted[i])
+            ? previous
+            : sorted,
+        )
+        setTagColors((previous) => (previous === list.tagColors ? previous : list.tagColors))
         if (pick !== undefined) setPicked(pick)
       } catch (caught) {
         setError(errorMessage(caught))
-        setWorkflows([])
+        setWorkflows((previous) => previous ?? [])
       }
     },
     [rpc],
   )
   useEffect(() => {
+    if (!active) return
     void load()
-  }, [load])
+  }, [load, active])
 
   /** 先改界面上的，再存；存不下就提示、按主机重读。 */
   const patchTags = (change: (entry: WorkflowEntry) => string[] | null): void => {
@@ -206,7 +222,7 @@ export function HubWorkflows(props: {
   }
 
   // 把包拖到这一页上：直接进导入（宿主那层「拖动到此处即可添加」不弹，见 useFileDrop）。
-  const dragging = useFileDrop(openImport)
+  const dragging = useFileDrop(openImport, active)
   // 顶上的结果条收掉：条在原地淡出，下面的版本列表滑上来；新出现的从左边浮入。
   const detailRef = useResizeFlip({ exit: true, enter: true })
   const paneMotion = usePaneTransition()

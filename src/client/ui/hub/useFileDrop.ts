@@ -23,13 +23,17 @@ function fileTransferIn(event: globalThis.DragEvent): DataTransfer | null {
   return target instanceof Element && target.closest(AREA) !== null ? transfer : null
 }
 
-/** 返回「有文件正拖在区域上」；放下时把第一个文件交给 `onFile`。 */
-export function useFileDrop(onFile: (file: File) => void): boolean {
+/** 返回「有文件正拖在区域上」；放下时把第一个文件交给 `onFile`。`active` 为假时不截事件。 */
+export function useFileDrop(onFile: (file: File) => void, active = true): boolean {
   const [dragging, setDragging] = useState(false)
   const latest = useRef(onFile)
   latest.current = onFile
 
   useEffect(() => {
+    if (!active) {
+      setDragging(false)
+      return
+    }
     const onEnter = (event: globalThis.DragEvent): void => {
       if (fileTransferIn(event) === null) return
       event.stopPropagation()
@@ -74,7 +78,7 @@ export function useFileDrop(onFile: (file: File) => void): boolean {
       document.removeEventListener('drop', onDrop, true)
       window.removeEventListener('dragend', stop)
     }
-  }, [])
+  }, [active])
 
   return dragging
 }

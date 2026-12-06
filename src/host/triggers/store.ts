@@ -21,7 +21,7 @@ import type { FireRecord, FireSettled, TriggerActivitySlot } from '../../shared/
 import { ensureDir, unlinkFile, writeFileAtomic } from '../store/atomic.ts'
 import type { PluginDatabase } from '../store/database.ts'
 import type { Repository } from '../store/repository.ts'
-import { type FireDetail, FireLog, type QueuedCount } from './fireLog.ts'
+import { type FailureStamp, type FireDetail, FireLog, type QueuedCount } from './fireLog.ts'
 import { OutputLog } from './outputLog.ts'
 import { RunRecords } from './runRecords.ts'
 
@@ -107,9 +107,23 @@ export class TriggerStore {
     return record === undefined ? undefined : this.display(record)
   }
 
+  /** 全部卡片各自最近一次触发（按原始工作流键标出，便于批量组装）。 */
+  async lastAll(): Promise<{ workflow: string; node: string; record: FireRecord }[]> {
+    return this.log.lastAll().map((raw) => ({
+      workflow: raw.workflow,
+      node: raw.node,
+      record: this.display(raw),
+    }))
+  }
+
   /** 一张卡片最近一次失败的时刻；没失败过是 `undefined`。 */
   async lastFailure(workflow: string, node: string): Promise<number | undefined> {
     return this.log.lastFailure(workflow, node)
+  }
+
+  /** 全部卡片各自最近一次失败的时刻。 */
+  async lastFailureAll(): Promise<FailureStamp[]> {
+    return this.log.lastFailureAll()
   }
 
   /** 最近 `limit` 次，新的在前；不给卡片就是这个工作流所有卡片的。 */

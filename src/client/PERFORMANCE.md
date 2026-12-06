@@ -67,6 +67,7 @@
 | 存完一张图，下次点开切换下拉时整列重排 | 存完就地把这一行记成刚存过 | `model/catalog.ts` |
 | 抓起卡片那一下打开右侧面板，头几帧卡住 | 拖动的卡片松手时才选中 | `ui/canvas/Canvas.tsx` |
 | 切编辑 / 展示时卸旧画布的长帧落在进场途中 | 旧画布藏着挂到进场放完再卸，藏着时跳过渲染 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/frame.module.css` |
+| 工作流中心切页与左栏切项卡顿（触发器多时更明显） | 顶栏选中与内容切换拆开、连切冷页合并；四个主页签常驻槽位（`content-visibility: hidden` + `visibility: hidden`，不翻 `inert`）且隐藏期停轮询与重绘；列表行屏外 `content-visibility: auto`；左栏按下即预览底块；`ListThumb` / `PaneTabs` / `useFlip` / `useTagMotion` 去掉提交期同步重排；主机侧 `trigger/all` 批量查库、`run/list` 与 `memory/list` 按文件身份缓存并行读 | `model/hubSwitch.ts`、`app/hubCache.ts`、`ui/hub/HubDialog.tsx`、`ui/hub/hubSlot.tsx`、`ui/hub/list/GroupedList.tsx`、`ui/motion/thumb.tsx`、`host/triggers/service.ts`、`host/runs/runCore.ts`、`host/store/memories.ts` |
 
 ## 只挂视口附近的
 
@@ -179,6 +180,7 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 | `tests/client/runDraft.spec.ts` | 叠草稿只复制改到的步骤、不改原状态 |
 | `tests/client/route.spec.ts` | 控制点外框筛卡后，流程线、读线压没压到卡片和逐张逐点查的结果一样（随机 400 组） |
 | `tests/client/refresher.spec.ts` | 刷新排队：只再排一次、参数合并、按先后落下、`await` 拿到之后发出的那次、关掉后丢弃 |
+| `tests/client/hubSwitch.spec.ts` | 工作流中心切页调度：常驻页判断、冷页连切合并窗口、已访问集合沿用 |
 | `tests/host/store/repository.spec.ts` | 列表：文件没变不再校验；保存、外部改写、修好坏文件、删掉都马上跟上；保存级问题不随节点上限、记忆库变 |
 
 ### 真浏览器功能验收：`tests/cdp-big.mjs`

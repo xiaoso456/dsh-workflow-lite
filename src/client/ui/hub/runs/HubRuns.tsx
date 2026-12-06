@@ -15,6 +15,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { InstanceSummary, RunStatus } from '../../../../shared/runState.ts'
+import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
 import type { SessionRow } from '../../../app/sessions.ts'
 import { primeHubRun } from '../../../app/useHubRun.ts'
@@ -127,12 +128,14 @@ export function HubRuns(props: {
   runs: Runs
   /** 从实例画布打开时选中的实例。 */
   start?: string | undefined
+  /** 当前是否处于激活可见页签（常驻隐藏时跳过刷新，切回时静默重读）。 */
+  active?: boolean
   /** 打开实例；给了 `node` 就选中那一步。 */
   onOpenRun(id: string, node?: string): void
   onNotice(text: string, tone?: 'info' | 'error'): void
 }): React.JSX.Element {
-  const { t, session, sessionRows } = props
-  const [items, setItems] = useState<InstanceSummary[] | null>(null)
+  const { t, rpc, session, sessionRows, active = true } = props
+  const [items, setItems] = useState<InstanceSummary[] | null>(() => hubCache(rpc).runs)
   const [error, setError] = useState<string | null>(null)
   const [query, setQuery] = useState('')
   const [savedView, changeView] = useListView(RUN_VIEW)
@@ -158,15 +161,17 @@ export function HubRuns(props: {
   runsRef.current = props.runs
   const load = useCallback(async (): Promise<void> => {
     try {
-      setItems(await runsRef.current.all())
+      const merged = putHubSnapshot(rpc, 'runs', await runsRef.current.all())
+      setItems((previous) => (previous === merged ? previous : merged))
       setError(null)
     } catch (caught) {
       setError(errorMessage(caught))
     }
-  }, [])
+  }, [rpc])
   useEffect(() => {
+    if (!active) return
     void load()
-  }, [load])
+  }, [load, active])
 
   /** 改整体状态：存下去、刷新列表、提示一句（通知没有、送到没有；冲突时说清楚已经刷新）。 */
   const setStatus = async (

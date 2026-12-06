@@ -12,6 +12,7 @@ div.dialog {
   width: clamp(min(920px, 100%), 88%, 1320px);
   max-width: none;
   height: clamp(min(620px, 100%), 88%, 900px);
+  contain: style;
 }
 
 .head {
@@ -21,6 +22,7 @@ div.dialog {
   align-items: center;
   padding: 14px 12px 12px 16px;
   border-bottom: 1px solid var(--wl-line);
+  contain: style;
 }
 
 /* 前四页一组分段，按字宽排；标题、副标题放不下时截断。 */
@@ -72,9 +74,58 @@ div.dialog {
 }
 
 .pane {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-height: 0;
   overflow: clip;
+  contain: style;
+}
+
+/* 常驻主页面槽位：激活页正常占位，隐藏页跳过布局与绘制、屏蔽焦点与指针。 */
+.slot {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  contain: style;
+}
+
+.slot[data-active="false"] {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content-visibility: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 换页时新页沿页签方向轻移淡入（纯合成器属性，不做整块截图与 flushSync）。 */
+.slot[data-active="true"][data-dir="forward"] {
+  animation: slotInForward 160ms var(--wl-ease-out) backwards;
+}
+
+.slot[data-active="true"][data-dir="backward"] {
+  animation: slotInBackward 160ms var(--wl-ease-out) backwards;
+}
+
+@keyframes slotInForward {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+
+@keyframes slotInBackward {
+  from {
+    opacity: 0;
+    transform: translateX(-8px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .slot[data-active="true"][data-dir] {
+    animation: none;
+  }
 }

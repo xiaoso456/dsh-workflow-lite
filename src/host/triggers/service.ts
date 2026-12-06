@@ -71,6 +71,7 @@ import type {
   TriggerView,
 } from '../../shared/wire/trigger.ts'
 import { ensureDir } from '../store/atomic.ts'
+import { mapLimited, READ_AHEAD } from '../store/concurrency.ts'
 import { assetsDir } from '../store/paths.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
 import { afterInfo, afterProblem, type RunWatch } from './after.ts'
@@ -84,10 +85,12 @@ import {
 } from './cardDirs.ts'
 import { type CardTestOptions, type CardTestResult, testCard } from './cardTest.ts'
 import {
+  enabledCardsFrom,
   enabledTriggerCards,
   groupHttpHooks,
   type TriggerGraphs,
   type WorkflowTrigger,
+  type WorkflowTriggers,
 } from './graphs.ts'
 import { type HookBind, hookUrl, newHookId, newHookToken } from './hooks.ts'
 import type { IntakeBatch } from './intake.ts'
@@ -675,15 +678,30 @@ export class TriggerService {
 
   /** 这台机器上所有工作流里的触发卡片（工作流中心「触发」页）。 */
   async all(): Promise<TriggerAllResponse> {
-    const scene = await this.scene()
-    const triggers: TriggerEntry[] = []
     const names = [...(await this.graphs.names())].sort((a, b) => a.localeCompare(b))
-    for (const workflow of names) {
-      for (const { trigger, view } of await this.views(workflow, scene)) {
-        triggers.push({ workflow, name: trigger.name, data: trigger.data, view })
+    const loaded = await mapLimited(names, READ_AHEAD, (workflow) => this.graphs.read(workflow))
+    const [scene, lastRows, failureRows] = await Promise.all([
+      this.scene(loaded),
+      this.store.lastAll(),
+      this.store.lastFailureAll(),
+    ])
+    const fullScene: Scene = {
+      ...scene,
+      last: new Map(lastRows.map((row) => [cardKey(row.workflow, row.node), row.record])),
+      lastFailure: new Map(failureRows.map((row) => [cardKey(row.workflow, row.node), row.at])),
+    }
+    const perWorkflow = await mapLimited(loaded, READ_AHEAD, (graph) =>
+      graph.kind === 'ok' ? this.views(graph.workflow, fullScene, graph) : Promise.resolve([]),
+    )
+    const triggers: TriggerEntry[] = []
+    for (let i = 0; i < loaded.length; i += 1) {
+      const graph = loaded[i]
+      if (graph?.kind !== 'ok') continue
+      for (const { trigger, view } of perWorkflow[i] ?? []) {
+        triggers.push({ workflow: graph.workflow, name: trigger.name, data: trigger.data, view })
       }
     }
-    return { triggers, ...sceneHead(scene) }
+    return { triggers, ...sceneHead(fullScene) }
   }
 
   /** HTTP 触发的端口现在的样子（设置页「监听状态」）。 */
@@ -741,21 +759,22 @@ export class TriggerService {
   }
 
   /** 列卡片要用的、与具体工作流无关的那些（一次读好，「触发」页列很多工作流时不重复读）。 */
-  private async scene(): Promise<Scene> {
-    const owner = await this.lock.current()
+  private async scene(preloaded?: readonly WorkflowTriggers[]): Promise<Scene> {
+    const [owner, activeCards, queuedRows] = await Promise.all([
+      this.lock.current(),
+      preloaded === undefined
+        ? enabledTriggerCards(this.graphs)
+        : Promise.resolve(enabledCardsFrom(preloaded)),
+      this.store.queuedCounts(),
+    ])
     return {
       owner,
       runs: this.store.runs.all(),
-      clashes: hookClashes(await enabledTriggerCards(this.graphs)),
+      clashes: hookClashes(activeCards),
       live: await this.ownerLive(owner),
       unavailable: this.sessions.unavailable(),
       paused: this.store.runs.paused(),
-      queued: new Map(
-        (await this.store.queuedCounts()).map((row) => [
-          cardKey(row.workflow, row.node),
-          row.count,
-        ]),
-      ),
+      queued: new Map(queuedRows.map((row) => [cardKey(row.workflow, row.node), row.count])),
       listen: this.listen(),
       now: this.now(),
     }
@@ -764,8 +783,9 @@ export class TriggerService {
   private async views(
     workflow: string,
     scene: Scene,
+    preloaded?: Extract<WorkflowTriggers, { kind: 'ok' }>,
   ): Promise<{ trigger: WorkflowTrigger; view: TriggerView }[]> {
-    const graph = await this.graphs.read(workflow)
+    const graph = preloaded ?? (await this.graphs.read(workflow))
     if (graph.kind !== 'ok') return []
     const key = graph.workflowId
     const runs = scene.runs[key] ?? {}
@@ -774,8 +794,15 @@ export class TriggerService {
     for (const trigger of graph.triggers) {
       const { data } = trigger
       const run = runs[trigger.node] ?? {}
-      const recent = await this.store.last(key, trigger.node)
-      const lastFailure = await this.store.lastFailure(key, trigger.node)
+      const lookupKey = cardKey(key, trigger.node)
+      const recent =
+        scene.last !== undefined
+          ? scene.last.get(lookupKey)
+          : await this.store.last(key, trigger.node)
+      const lastFailure =
+        scene.lastFailure !== undefined
+          ? scene.lastFailure.get(lookupKey)
+          : await this.store.lastFailure(key, trigger.node)
       const { source } = data
       const base = {
         node: trigger.node,
@@ -1361,6 +1388,9 @@ interface Scene {
   paused: number | undefined
   /** 各卡片排着几个（{@link cardKey} → 个数，没有排着的不在里面）。 */
   queued: Map<string, number>
+  /** `trigger/all` 一次批量读好的最近一次触发与最近一次失败时刻（缺省时按卡片单查）。 */
+  last?: ReadonlyMap<string, FireRecord>
+  lastFailure?: ReadonlyMap<string, number>
   /** HTTP 触发的监听地址与端口。 */
   listen: HookBind
   now: number

@@ -169,8 +169,8 @@ export function PaneTabs<K extends string>(props: {
     const box = on === null ? undefined : boxes.current.get(on)
     if (box !== undefined) placeInk(box)
   }, [placeInk])
-  // 页签变宽变窄（数变了、字换了、整排变宽）：版面算好之后量。
-  useEffect(() => {
+  // 页签变宽变窄（数变了、字换了、整排变宽）：排版完成后、绘制之前自动量，不逼同步重排。
+  useLayoutEffect(() => {
     const list = bar.current
     if (list === null || typeof ResizeObserver === 'undefined') return
     const sizes = new ResizeObserver(measure)
@@ -178,12 +178,13 @@ export function PaneTabs<K extends string>(props: {
     for (const button of list.querySelectorAll('[data-tab]')) sizes.observe(button)
     return () => sizes.disconnect()
   }, [measure, tabs.length])
-  // 换了选中：下划线用记下的位置（页签不会因为选中挪动：选中的粗体先占好了宽度）；还没量过就当场量。
+  // 换了选中：下划线用记下的位置（页签不会因为选中挪动：选中的粗体先占好了宽度）；
+  // 首次挂载交由 ResizeObserver 在同帧画前量好，不再于提交期逼整页重排。
   useLayoutEffect(() => {
     const on = selected()
     const box = on === null ? undefined : boxes.current.get(on)
     if (box !== undefined) placeInk(box)
-    else measure()
+    else if (typeof ResizeObserver === 'undefined') measure()
   }, [value, measure, placeInk])
 
   const move = (step: 1 | -1): void => {

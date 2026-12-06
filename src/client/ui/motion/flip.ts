@@ -11,7 +11,16 @@
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
-import { afterLayout, EASE, EASE_OUT, fadeAway, leaving, REDUCED, seen } from './shared.ts'
+import {
+  afterLayout,
+  afterPaint,
+  EASE,
+  EASE_OUT,
+  fadeAway,
+  leaving,
+  REDUCED,
+  seen,
+} from './shared.ts'
 import { swappedAt } from './swap.tsx'
 
 /**
@@ -154,15 +163,13 @@ export function useFlip(
     if (list === null) return
     const first = tops.current === null
     const still = REDUCED?.matches === true
-    const next = flipTops(list)
-    let index = 0
-    for (const child of flipItems(list)) {
-      const key = child.dataset.flip ?? ''
-      const top = next.get(key) ?? 0
-      const was = tops.current?.get(key)
-      if (still) continue
-      if (was === undefined) {
-        if (enter) {
+    if (first) {
+      // 首次挂上没有旧位置可比：不在提交期读几百行 offsetTop（逼整页重排），
+      // 只给首屏内前几项放错开入场，位置留到画完之后再记。
+      if (enter && !still) {
+        let index = 0
+        for (const child of flipItems(list)) {
+          if (index > STAGGER_MAX) break
           child.animate(
             [
               { opacity: 0, transform: 'translateX(-6px)' },
@@ -171,15 +178,48 @@ export function useFlip(
             {
               duration: ENTER_MS,
               easing: EASE,
-              delay: first ? Math.min(index, STAGGER_MAX) * STAGGER_MS : 0,
+              delay: index * STAGGER_MS,
               fill: 'backwards',
             },
           )
+          index += 1
+        }
+      }
+      return afterPaint(() => {
+        if (list.isConnected) tops.current = flipTops(list)
+      })
+    }
+    const next = flipTops(list)
+    let band: ReturnType<typeof clipBand> | null = null
+    let entered = 0
+    for (const child of flipItems(list)) {
+      const key = child.dataset.flip ?? ''
+      const top = next.get(key) ?? 0
+      const was = tops.current?.get(key)
+      if (still) continue
+      if (was === undefined) {
+        if (enter && entered <= STAGGER_MAX) {
+          band ??= clipBand(list)
+          const box = child.getBoundingClientRect()
+          if (seen(band, box.top, box.height)) {
+            child.animate(
+              [
+                { opacity: 0, transform: 'translateX(-6px)' },
+                { opacity: 1, transform: 'none' },
+              ],
+              { duration: ENTER_MS, easing: EASE, fill: 'backwards' },
+            )
+            entered += 1
+          }
         }
       } else if (was !== top) {
-        slide(child, was - top)
+        band ??= clipBand(list)
+        const box = child.getBoundingClientRect()
+        const offset = was - top
+        if (seen(band, box.top, box.height) || seen(band, box.top + offset, box.height)) {
+          slide(child, offset)
+        }
       }
-      index += 1
     }
     tops.current = next
   }, [layout])

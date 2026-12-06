@@ -16,16 +16,17 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/list/GroupedList
  */
 
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { useListDensity } from '../../../app/listDensity.ts'
 import { groupId, type ListGroup } from '../../../model/listView.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import ui from '../../kit/ui.module.css'
 import { useFlip } from '../../motion/flip.ts'
-import { ListThumb } from '../../motion/thumb.tsx'
+import { ListThumb, type ListThumbHandle } from '../../motion/thumb.tsx'
 import wf from '../../versions/wfList.module.css'
 import hub from '../hub.module.css'
+import { useHubSlotActive } from '../hubSlot.tsx'
 import css from './groupedList.module.css'
 
 /** 分组标题名字前面的小圆点：带上它，颜色写在 `--group-dot` 上。 */
@@ -77,8 +78,12 @@ export function GroupedList<E, G extends string = string>(props: {
   layout?: string
 }): React.JSX.Element {
   const { groups, keyOf } = props
+  const active = useHubSlotActive()
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
   const listRef = useRef<HTMLElement>(null)
+  const thumbRef = useRef<ListThumbHandle>(null)
+  const releaseCleanup = useRef<(() => void) | null>(null)
+  useEffect(() => () => releaseCleanup.current?.(), [])
   const closed = (group: ListGroup<E, G>): boolean =>
     group.by !== 'none' && folded.has(groupId(group))
   const home =
@@ -104,6 +109,37 @@ export function GroupedList<E, G extends string = string>(props: {
     })
   }
 
+  const previewPress = (event: React.PointerEvent<HTMLElement>): void => {
+    if (event.pointerType !== 'mouse') return
+    const target = event.target instanceof Element ? event.target : null
+    if (target?.closest('input, textarea, select') !== null) return
+    // 挡住鼠标按下时 `:active` 沿祖先上传，避免触发外层样式重算；放行表单控件。
+    event.preventDefault()
+    if (event.button !== 0 || target === null) return
+    const row = target.closest('[data-selected]')
+    if (row === null || listRef.current?.contains(row) !== true) return
+    // 按下即把选中底块送上合成器，不等右侧详情预读（whenPrimed / primeHubRun）返回。
+    thumbRef.current?.preview(row)
+    releaseCleanup.current?.()
+    const onRelease = (up: PointerEvent): void => {
+      cleanup()
+      const hit = up.target instanceof Element ? up.target.closest('[data-selected]') : null
+      if (hit !== row) thumbRef.current?.settle()
+    }
+    const onCancel = (): void => {
+      cleanup()
+      thumbRef.current?.settle()
+    }
+    const cleanup = (): void => {
+      window.removeEventListener('pointerup', onRelease, true)
+      window.removeEventListener('pointercancel', onCancel, true)
+      if (releaseCleanup.current === cleanup) releaseCleanup.current = null
+    }
+    window.addEventListener('pointerup', onRelease, true)
+    window.addEventListener('pointercancel', onCancel, true)
+    releaseCleanup.current = cleanup
+  }
+
   const seen = new Set<string>()
   return (
     <nav
@@ -111,8 +147,14 @@ export function GroupedList<E, G extends string = string>(props: {
       className={cx(wf.wfList, wf.sideList, css.list, props.className)}
       data-density={density}
       aria-label={props.label}
+      onPointerDownCapture={previewPress}
     >
-      <ListThumb layout={layout} pick={`${props.selected}|${homeId}`} />
+      <ListThumb
+        ref={thumbRef}
+        active={active}
+        layout={layout}
+        pick={`${props.selected}|${homeId}`}
+      />
       {groups.length === 0 && <p className={cx(hub.sideEmpty, ui.fade)}>{props.empty}</p>}
       {groups.map((group) => {
         const id = groupId(group)

@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { TriggerData } from '../../../../shared/types.ts'
 import type { GraphListResponse } from '../../../../shared/wire/graph.ts'
 import type { TriggerEntry } from '../../../../shared/wire/trigger.ts'
+import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
 import type { SessionRow } from '../../../app/sessions.ts'
 import { patchTriggerOnDisk } from '../../../app/triggerEdit.ts'
@@ -63,9 +64,11 @@ export function HubTriggers(props: {
   onNotice(text: string, tone?: 'info' | 'error'): void
   /** 打开时先选中的卡片（画布上点了「全部记录」）。 */
   start?: { workflow: string; node: string }
+  /** 当前是否处于激活可见页签（常驻隐藏时暂停轮询，切回来立刻补问）。 */
+  active?: boolean
 }): React.JSX.Element {
-  const { t, rpc, onNotice } = props
-  const hubData = useTriggerHub(rpc, props.flush)
+  const { t, rpc, onNotice, active = true } = props
+  const hubData = useTriggerHub(rpc, props.flush, active)
   const [view, changeView] = useListView(TRIGGER_VIEW)
   const [query, setQuery] = useState('')
   const [picked, setPicked] = useState<string | null>(
@@ -74,7 +77,7 @@ export function HubTriggers(props: {
   // 从「全部记录」进来直接看时间线。
   const [tab, setTab] = useState<DetailTab>(props.start === undefined ? 'overview' : 'timeline')
   const pickRevision = useRef(0)
-  const catalog = useCatalog(rpc)
+  const catalog = useCatalog(rpc, active)
   const list = hubData.list
 
   const visible = useMemo(() => {
@@ -232,11 +235,23 @@ export function HubTriggers(props: {
 }
 
 /** 全部工作流（接续触发选上游用）；`reload` 在改了某个工作流的设置之后重读。 */
-function useCatalog(rpc: WorkflowLiteRpc): { list: GraphListResponse | null; reload(): void } {
-  const [list, setList] = useState<GraphListResponse | null>(null)
+function useCatalog(
+  rpc: WorkflowLiteRpc,
+  active: boolean,
+): { list: GraphListResponse | null; reload(): void } {
+  const [list, setList] = useState<GraphListResponse | null>(() => hubCache(rpc).workflows)
   const reload = useCallback(() => {
-    void rpc.call('graph/list', {}).then(setList, () => {})
+    void rpc.call('graph/list', {}).then(
+      (result) => {
+        const merged = putHubSnapshot(rpc, 'workflows', result)
+        setList((previous) => (previous === merged ? previous : merged))
+      },
+      () => {},
+    )
   }, [rpc])
-  useEffect(reload, [reload])
+  useEffect(() => {
+    if (!active) return
+    reload()
+  }, [reload, active])
   return { list, reload }
 }

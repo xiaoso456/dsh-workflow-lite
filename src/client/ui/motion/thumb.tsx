@@ -271,6 +271,8 @@ interface ListThumbProps {
   pick?: string
   className?: string
   carry?: string
+  /** 列表所在槽位是否处于激活可见状态（常驻隐藏时跳过几何读取、不占测试锚点）。 */
+  active?: boolean
 }
 
 export interface ListThumbHandle {
@@ -297,38 +299,64 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
     const ref = useRef<HTMLSpanElement>(null)
     const carryRef = useRef(props.carry)
     carryRef.current = props.carry
+    const active = props.active !== false
+    const activeRef = useRef(active)
+    activeRef.current = active
+    /**
+     * 列表是否已有非零尺寸：由 ResizeObserver 在排版之后、画之前被动写入（零强制重排），
+     * 避免在 useLayoutEffect 里读 `list.offsetWidth` 逼浏览器当场把整个脏树算一遍。
+     */
+    const laidOutRef = useRef<boolean | null>(null)
+    const resizeSeqRef = useRef(0)
+    const hasPick = props.pick !== undefined
+    const latestSync = useRef({ layout: props.layout, carry: props.carry, hasPick })
+    latestSync.current = { layout: props.layout, carry: props.carry, hasPick }
     const controllerRef = useRef<ListThumbController | null>(null)
     if (controllerRef.current === null) {
-      controllerRef.current = new ListThumbController(createDomThumbHost(ref))
+      controllerRef.current = new ListThumbController(
+        createDomThumbHost(ref, activeRef, laidOutRef),
+      )
     }
     const controller = controllerRef.current
-    /** 列表本身变宽变窄（窗口缩放、出了滚动条、常驻浮层重开）：项的位置/宽度可能变化，重新对齐。 */
-    const [resized, setResized] = useState(0)
+    /** 列表首次排版或宽窄变化：直接由 ResizeObserver 在画前同步底块，不再多走一轮 React 重渲染。 */
     useLayoutEffect(() => {
       const list = ref.current?.parentElement
       if (list == null || typeof ResizeObserver === 'undefined') return
-      const observer = new ResizeObserver(() => setResized((n) => n + 1))
+      const observer = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1]
+        if (entry === undefined) return
+        const visible = entry.contentRect.width > 0 || entry.contentRect.height > 0
+        laidOutRef.current = visible
+        if (!activeRef.current) return
+        resizeSeqRef.current += 1
+        controller.syncLayout({
+          layout: latestSync.current.layout,
+          resized: resizeSeqRef.current,
+          carry: latestSync.current.carry,
+          hasPick: latestSync.current.hasPick,
+        })
+      })
       observer.observe(list)
       return () => observer.disconnect()
-    }, [])
+    }, [controller])
     useLayoutEffect(() => () => controller.dispose(), [controller])
-    // layout / resized / carry 变了才同步布局。
-    const hasPick = props.pick !== undefined
+    // layout / carry / active 变了才同步布局。
     useLayoutEffect(() => {
+      if (!active) return
       controller.syncLayout({
         layout: props.layout,
-        resized,
+        resized: resizeSeqRef.current,
         carry: props.carry,
         hasPick,
       })
-    }, [controller, props.layout, resized, props.carry, hasPick])
+    }, [controller, props.layout, props.carry, hasPick, active])
     /*
      * 换选中：优先用上一次量好的格子挪过去，不逼重排；若还没量过则现量这一行并补记全表。
      */
     useLayoutEffect(() => {
-      if (props.pick === undefined) return
+      if (!active || props.pick === undefined) return
       controller.syncPick(props.carry)
-    }, [controller, props.pick, props.carry])
+    }, [controller, props.pick, props.carry, active])
     useImperativeHandle(
       handle,
       () => ({
@@ -348,7 +376,7 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
         className={cx(shared.listThumb, props.className)}
         // 自己管位置（行内 transform），不参与列表的滑动：藏起来（display: none）时 offsetTop 会变，会被当成"挪了"。
         data-no-flip=""
-        data-testid="wl-list-thumb"
+        data-testid={active ? 'wl-list-thumb' : undefined}
         /*
          * 位置一律走 transform（横竖都在里面），且宽度、高度、transform、opacity、data-hidden、data-live
          * 全由 ListThumbController 单一维护，不通过 JSX style 反复回写，避免重渲染冲掉按下时的预览位移。
@@ -359,15 +387,22 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
   },
 )
 
-function createDomThumbHost(ref: React.RefObject<HTMLSpanElement | null>): ThumbHost<HTMLElement> {
+function createDomThumbHost(
+  ref: React.RefObject<HTMLSpanElement | null>,
+  activeRef: React.RefObject<boolean>,
+  laidOutRef: React.RefObject<boolean | null>,
+): ThumbHost<HTMLElement> {
   const listOf = (): HTMLElement | null => ref.current?.parentElement ?? null
   return {
     isConnected: (node) => node.isConnected,
     contains: (node) => listOf()?.contains(node) === true,
     isLaidOut: (node) => node.offsetWidth > 0 || node.offsetHeight > 0,
     isListLaidOut: () => {
+      if (activeRef.current === false) return false
       const list = listOf()
-      return list !== null && (list.offsetWidth > 0 || list.offsetHeight > 0)
+      if (list === null || list.closest('[hidden]') !== null) return false
+      if (typeof ResizeObserver !== 'undefined') return laidOutRef.current === true
+      return list.offsetWidth > 0 || list.offsetHeight > 0
     },
     selected: () => listOf()?.querySelector<HTMLElement>(SELECTED) ?? null,
     closestRow: (item) => {

@@ -67,8 +67,10 @@ export function HubMemories(props: {
   /** 点「在用的工作流」里的一张：打开它（对话框跟着关）。 */
   onOpen(name: string): void
   onNotice(text: string, tone?: 'info' | 'error'): void
+  /** 当前是否处于激活可见页签（常驻隐藏时不重读，切回来静默刷新）。 */
+  active?: boolean
 }): React.JSX.Element {
-  const { t, store } = props
+  const { t, store, active = true } = props
   const { entries, error } = useMemories(store)
   const [picked, setPicked] = useState<string | null>(null)
   /** 点的那一行在哪一组（一条记忆在几组里都有时，选中底块落在这一组）。 */
@@ -79,8 +81,9 @@ export function HubMemories(props: {
   const pickRevision = useRef(0)
   // 一进这一页重读一遍：在用的工作流、大小可能刚变。
   useEffect(() => {
+    if (!active) return
     void store.refresh()
-  }, [store])
+  }, [store, active])
 
   if (entries === null) {
     return error === null ? <Skeleton label={t('hub.loading')} /> : <Empty t={t} text={error} />
