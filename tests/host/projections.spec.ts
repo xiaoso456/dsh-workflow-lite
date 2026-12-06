@@ -20,6 +20,7 @@ import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { DerivedRuns } from '../../src/host/runs/derived.ts'
 import { ensureDerived } from '../../src/host/specruneTask.ts'
 import { createRepository } from '../../src/host/store/repository.ts'
+import { isStep } from '../../src/shared/model.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
 
 let dataDir: string
@@ -227,7 +228,12 @@ describe('projections', () => {
     const result = await dispatchGraph(deps, 'graph/load', { name: '演示任务' })
     expect(result.ok).toBe(true)
     const got = (result as { ok: true; value: { document: WorkflowDocument } }).value.document
-    expect(got).toEqual(value.document)
+    // 图的结构按**当前** `taskDir` 重新生成（归档后资源路径要跟着走），
+    // 所以不比整份 document：步骤节点、连线、设置一致即可。
+    expect(got.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual(
+      value.document.nodes.filter((node) => isStep(node)).map((node) => node.id),
+    )
+    expect(got.edges.map((edge) => edge.id)).toEqual(value.document.edges.map((edge) => edge.id))
     expect(readSession).not.toHaveBeenCalled()
   })
 

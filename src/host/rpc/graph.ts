@@ -11,13 +11,18 @@ import { memoryRefs } from '../../shared/presets.ts'
 import type { NodeData } from '../../shared/types.ts'
 import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument, shownSteps } from '../deriveGraph.ts'
+import { deriveDocument, mergeSteps, shownSteps, withDerivedSettings } from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
 import { readProjection } from '../projections.ts'
+import {
+  derivedSettingsPath,
+  readDerivedSettings,
+  saveDerivedSettings,
+} from '../store/derivedSettings.ts'
 import { applyLayout, layoutOf, readLayout, saveLayout } from '../store/layouts.ts'
 import { hasMemory } from '../store/memories.ts'
 import { saveMemoryVersion } from '../store/memoryVersions.ts'
-import { problemsToWarnings } from '../store/repoResult.ts'
+import { mapWriteFailure, problemsToWarnings } from '../store/repoResult.ts'
 import type { LoadResult } from '../store/repoWorkflows.ts'
 import { readTriggeredSteps } from '../workflowSteps.ts'
 import {
@@ -156,7 +161,19 @@ export async function dispatchGraph(
         //（甚至只有别的任务的），写下去就是永久污染（R1-1）。
         const instanceDoc = deps.derived.documentOf(name)
         const projection = await readProjection(deps.dataDir(), task.fact.taskRef)
-        let generated = instanceDoc ?? projection?.document
+        // 用户改过的设置存在 `derived-settings/`：实例 / 投影里的 `settings` 是生成那一刻的，
+        // 可能比用户现在的值旧，读出来按现值再盖一次。
+        const settings = await readDerivedSettings(deps.dataDir(), name)
+        // 投影里的图可能是在任务归档**之前**生成的（资源路径还是活跃目录，文件已经搬走）：
+        // 用投影的 `steps` 按**当前** `taskDir` 重新生成结构，别把旧路径固化成图。
+        let generated =
+          instanceDoc ??
+          (projection === null
+            ? undefined
+            : deriveDocument({
+                task: task.fact,
+                steps: mergeSteps(projection.document, projection.steps),
+              }))
         if (generated === undefined) {
           const triggered =
             session === undefined
@@ -167,11 +184,13 @@ export async function dispatchGraph(
           generated = deriveDocument({
             task: task.fact,
             steps: shownSteps(task.steps, triggered, task.fact.phase),
+            settings,
           })
         }
         // 布局（用户摆的位置与视口）单独存盘；没有就按生成时的默认位置。
         const layout = await readLayout(deps.dataDir(), name)
-        const document = layout === null ? generated : applyLayout(generated, layout)
+        const merged = withDerivedSettings(generated, settings)
+        const document = layout === null ? merged : applyLayout(merged, layout)
         return ok({
           name,
           document,
@@ -203,13 +222,20 @@ export async function dispatchGraph(
           `提交的文档形状不合法：${parsed.problems.map((problem) => problem.message).join('；')}`,
         )
       }
-      // 派生图的内容只读（防线①），但**位置与视口是用户数据**：只把布局写进
-      // `layouts/<图名>.json`，整图仍不落盘。文件图先走原路径：只有盘上没这张时才去认派生图，
-      // 文件图的保存不为跟随功能付扫描成本。
+      // 派生图的内容只读（防线①），但**位置、视口与工作流设置是用户数据**：布局写进
+      // `layouts/<图名>.json`、设置写进 `derived-settings/<图名>.json`，整图仍不落盘。
+      // 文件图先走原路径：只有盘上没这张时才去认派生图，文件图的保存不为跟随功能付扫描成本。
       if (!(await deps.repository.load(name)).exists) {
         if ((await deps.follow.index()).byName.has(name)) {
           const saved = await saveLayout(deps.dataDir(), name, layoutOf(parsed.document))
           if (!saved.ok) return failFrom(saved.error)
+          // 没有这份设置文件时 `deriveDocument` 用派生默认值；写下去之后每次 derive 都合并它。
+          try {
+            await saveDerivedSettings(deps.dataDir(), name, parsed.document.settings)
+          } catch (error) {
+            const failure = mapWriteFailure(error, derivedSettingsPath(deps.dataDir(), name))
+            return failFrom(failure.error)
+          }
           return ok({ hash: '', warnings: [], conflictIds: [] })
         }
       }

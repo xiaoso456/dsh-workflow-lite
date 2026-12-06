@@ -12,15 +12,18 @@ import { displayTargets } from '../../src/client/app/useDisplayStats.ts'
 import { runSpans } from '../../src/client/model/runSpans.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
+import { compileWorkflow } from '../../src/host/plan.ts'
 import { readProjection, saveProjection } from '../../src/host/projections.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { dispatchPack } from '../../src/host/rpc/pack.ts'
+import { dispatchPlan } from '../../src/host/rpc/plan.ts'
 import { dispatchRun, resetRestoreThrottle } from '../../src/host/rpc/run.ts'
 import type { RpcDeps } from '../../src/host/rpc/shared.ts'
 import { DerivedRuns, derivedId } from '../../src/host/runs/derived.ts'
 import { RunService } from '../../src/host/runs/service.ts'
 import { ensureDerived, followPatch } from '../../src/host/specruneTask.ts'
+import { readDerivedSettings, saveDerivedSettings } from '../../src/host/store/derivedSettings.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
 import type { WorkflowTrigger } from '../../src/host/triggers/graphs.ts'
 import type { FireInput } from '../../src/host/triggers/launcher.ts'
@@ -30,9 +33,10 @@ import type { TriggerRun } from '../../src/host/triggers/runRecords.ts'
 import type { SessionPort } from '../../src/host/triggers/sessions.ts'
 import type { TriggerStore } from '../../src/host/triggers/store.ts'
 import { clearSessionCache } from '../../src/host/workflowSteps.ts'
+import { isStep } from '../../src/shared/model.ts'
 import { runCursor } from '../../src/shared/runCursor.ts'
 import { takenEdges } from '../../src/shared/runState.ts'
-import type { WorkflowDocument } from '../../src/shared/types.ts'
+import type { WorkflowDocument, WorkflowSettings } from '../../src/shared/types.ts'
 
 let dataDir: string
 let taskDir: string
@@ -561,6 +565,62 @@ describe('graph/load', () => {
     expect((deps.sessions as unknown as { stops: string[] }).stops).toEqual(['viewer'])
   })
 
+  it('恢复时按当前 taskDir 重新生成图：归档后资源路径不指向旧目录（问题 4）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-restore-archived-'))
+    try {
+      const base = followTask()
+      // 任务已经归档：`taskDir` 是 archive 路径。
+      const archivedDir = join(taskDir, 'archive', '2026-12', '12-01-demo')
+      await mkdir(archivedDir, { recursive: true })
+      await writeFile(join(archivedDir, 'prd.md'), '# prd\n')
+      const task: FollowTask = {
+        ...base,
+        fact: {
+          ...base.fact,
+          taskRef: '.specrune/tasks/archive/2026-12/12-01-demo',
+          taskDir: archivedDir,
+        },
+      }
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 投影是**归档前**写的：里面的资源路径还指向活跃目录，`taskDir` 也是旧的。
+      const staleDoc = deriveDocument({
+        task: {
+          ...task.fact,
+          taskRef: '.specrune/tasks/12-01-demo',
+          taskDir: join(taskDir, '12-01-demo'),
+        },
+        steps: [],
+      })
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          version: 2,
+          task: {
+            ...task.fact,
+            taskRef: '.specrune/tasks/12-01-demo',
+            taskDir: join(taskDir, '12-01-demo'),
+          },
+          cursor: { seq: 0, time: 1 },
+          steps: [{ id: '1.0', via: 'main', at: 1000 }],
+          document: staleDoc,
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({ dataDir: () => dir })
+      await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      const doc = fresh.documentOf(task.name)
+      if (doc === undefined) throw new Error('实例应该在')
+      // 资源路径按**归档后的** taskDir 算，不是投影里记的旧路径。
+      const prd = doc.nodes.find((node) => node.id === 'task-prd')
+      const item = (prd?.data as { items?: { value: string }[] } | undefined)?.items?.[0]
+      expect(item?.value).toContain('archive/2026-12/12-01-demo/prd.md')
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('run/list 的恢复有节流：连续调用只扫一次任务索引（R14）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-restore-throttle-'))
     try {
@@ -840,7 +900,12 @@ describe('graph/load', () => {
       const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
       expect(listed.ok).toBe(true)
       // 好投影照常恢复，坏的不抛错。
-      expect(fresh.documentOf(task.name)?.nodes.map((node) => node.id)).toEqual(['1.0'])
+      expect(
+        fresh
+          .documentOf(task.name)
+          ?.nodes.filter((node) => isStep(node))
+          .map((node) => node.id),
+      ).toEqual(['1.0'])
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -887,7 +952,11 @@ describe('graph/load', () => {
       expect(listed.ok).toBe(true)
       // 恢复出的实例用投影的 document（不是「打开会话」重算出来的 phase 单步）。
       const doc = fresh.documentOf(task.name)
-      expect(doc?.nodes.map((node) => node.id)).toEqual(['1.0', '1.1'])
+      // 恢复会按当前 taskDir 重新生成结构（资源节点按文件存在补上），只看步骤节点。
+      expect(doc?.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual([
+        '1.0',
+        '1.1',
+      ])
       // 投影文件也没被改写（没有 version）。
       const after = JSON.parse(await readFile(join(dir, 'projections', '12-01-demo.json'), 'utf8'))
       expect(after.version).toBeUndefined()
@@ -1334,7 +1403,12 @@ describe('graph/load', () => {
       const deps = makeDeps({ dataDir: () => dir })
       const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
       expect(listed.ok).toBe(true)
-      expect(fresh.documentOf(task.name)?.nodes.map((node) => node.id)).toEqual(['2.1'])
+      expect(
+        fresh
+          .documentOf(task.name)
+          ?.nodes.filter((node) => isStep(node))
+          .map((node) => node.id),
+      ).toEqual(['2.1'])
     } finally {
       await rm(dir, { recursive: true, force: true })
     }
@@ -1377,7 +1451,10 @@ describe('graph/load', () => {
       expect(result.ok).toBe(true)
       const value = (result as { ok: true; value: { document: WorkflowDocument } }).value
       // 用旧 document（完整图），不是「打开会话」现场生成的 phase 单步。
-      expect(value.document.nodes.map((node) => node.id)).toEqual(['1.0', '1.1'])
+      expect(value.document.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual([
+        '1.0',
+        '1.1',
+      ])
       // 也不覆盖旧投影（viewer 不写）。
       const after = JSON.parse(await readFile(join(dir, 'projections', '12-01-demo.json'), 'utf8'))
       expect(after.version).toBeUndefined()
@@ -2749,5 +2826,160 @@ describe('派生图：版本 / 改名 / 导出都 blocked（不报 not_found）'
       )
       expect(error).toMatchObject({ code: 'blocked', message: '派生图不能导出为包' })
     }
+  })
+})
+
+describe('派生图的设置与派发计划', () => {
+  /** 失败信封：返回 code 与文案。 */
+  const failure = (result: unknown): { code: string; message: string } => {
+    const failed = result as { ok: false; error: { code: string; message: string } }
+    expect(failed.ok).toBe(false)
+    return failed.error
+  }
+
+  /** 派生图保存时提交的整图：图内容照旧是现场生成的，只有设置是用户改的。 */
+  const docWith = (settings: WorkflowSettings): WorkflowDocument => ({
+    ...deriveDocument({ task: followTask().fact, steps: followTask().steps }),
+    settings,
+  })
+
+  const settingsFile = (): string => join(dataDir, 'derived-settings', '演示任务.json')
+
+  it('graph/save 写 derived-settings（不写图文件）；再次 derive 设置仍在，不被派生默认值覆盖', async () => {
+    const saved = await dispatchGraph(makeDeps(), 'graph/save', {
+      name: '演示任务',
+      document: docWith({
+        outputRoot: 'out/review',
+        mode: 'subagent',
+        reuse: 'fresh',
+        setGoal: false,
+        runState: true,
+      }),
+      baseHash: '',
+    })
+    expect(saved.ok).toBe(true)
+    // 派生图仍不落盘（与布局 / 版本那几条防线一致）。
+    expect(existsSync(join(dataDir, 'workflows', '演示任务.json'))).toBe(false)
+    expect(JSON.parse(await readFile(settingsFile(), 'utf8'))).toMatchObject({
+      outputRoot: 'out/review',
+      mode: 'subagent',
+      reuse: 'fresh',
+      setGoal: false,
+      runState: true,
+    })
+
+    // 下一次 derive（ensureDerived 重算）读设置文件、合并在派生默认值之上：用户的赢。
+    const result = await ensureDerived(makeDeps(), followTask().fact, 'session-a', {
+      owner: true,
+    })
+    expect(result?.document.settings).toMatchObject({
+      outputRoot: 'out/review',
+      mode: 'subagent',
+      reuse: 'fresh',
+      setGoal: false,
+      runState: true,
+    })
+  })
+
+  it('`outputRoot: "."`（明确要工作区根目录）存得下：重新打开图仍显示 `.`，不是默认根目录', async () => {
+    await dispatchGraph(makeDeps(), 'graph/save', {
+      name: '演示任务',
+      document: docWith({ outputRoot: '.' }),
+      baseHash: '',
+    })
+    expect(await readDerivedSettings(dataDir, '演示任务')).toEqual({ outputRoot: '.' })
+
+    const loaded = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
+    expect(loaded.ok).toBe(true)
+    const value = (loaded as { ok: true; value: { document: WorkflowDocument } }).value
+    expect(value.document.settings?.outputRoot).toBe('.')
+  })
+
+  it('设置文件缺失时派生图仍用默认设置（`. / 工作区根），不因为读不到而打不开', async () => {
+    expect(await readDerivedSettings(dataDir, '演示任务')).toBeUndefined()
+    const loaded = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
+    expect(loaded.ok).toBe(true)
+    const value = (loaded as { ok: true; value: { document: WorkflowDocument } }).value
+    expect(value.document.settings?.outputRoot).toBe('.')
+  })
+
+  it('实例里的图是改设置之前生成的：graph/load 仍按现值合并（不显示旧设置）', async () => {
+    const task = followTask()
+    derived.ensure({
+      workflow: task.name,
+      // 实例的图自带旧设置（派生默认值）。
+      document: deriveDocument({ task: task.fact, steps: task.steps }),
+      session: 'session-a',
+      cwd: taskDir,
+    })
+    await saveDerivedSettings(dataDir, '演示任务', { outputRoot: 'out/new', mode: 'team' })
+
+    const loaded = await dispatchGraph(makeDeps(), 'graph/load', { name: '演示任务' })
+    expect(loaded.ok).toBe(true)
+    const value = (loaded as { ok: true; value: { document: WorkflowDocument } }).value
+    expect(value.document.settings).toMatchObject({ outputRoot: 'out/new', mode: 'team' })
+  })
+
+  it('plan/build 对派生图出计划（不报「图 X 不存在」）：从实例的 document 编译', async () => {
+    const task = followTask()
+    // 先按 `run/latest` 的同一入口建实例（画布打开派生图后就是它的常态）。
+    const deps = makeDeps()
+    await ensureDerived(deps, task.fact, undefined, { owner: false })
+    expect(derived.documentOf(task.name)).toBeDefined()
+
+    const result = await dispatchPlan(deps, 'plan/build', { name: task.name })
+    expect(result.ok).toBe(true)
+    const value = (
+      result as {
+        ok: true
+        value: { plan: string; problems: unknown[]; payloadPaths: Record<string, string> }
+      }
+    ).value
+    expect(value.problems).toEqual([])
+    // 计划里列出了派生图的步骤与它对应的任务描述（任务描述的正文写在 tasks/*.md 里）。
+    expect(value.plan).toContain('2.1')
+    expect(value.payloadPaths['2.1']).toContain('2.1.md')
+  })
+
+  it('plan/build 对没有实例、没有投影的派生图也能出计划（按 phase 现场生成）', async () => {
+    expect(derived.documentOf('演示任务')).toBeUndefined()
+    expect(await readProjection(dataDir, '.specrune/tasks/12-01-demo')).toBeNull()
+
+    const result = await dispatchPlan(makeDeps(), 'plan/build', { name: '演示任务' })
+    expect(result.ok).toBe(true)
+    const value = (result as { ok: true; value: { plan: string; problems: unknown[] } }).value
+    expect(value.problems).toEqual([])
+    expect(value.plan).toContain('2.1')
+  })
+
+  it('图名不是派生图时 plan/build 仍回 not_found（不把不存在的图编出一份计划）', async () => {
+    const error = failure(await dispatchPlan(makeDeps(), 'plan/build', { name: '不存在的图' }))
+    expect(error.code).toBe('not_found')
+    expect(error.message).toBe('图 不存在的图 不存在')
+  })
+
+  it('文件图 plan/build 行为不变（与 compileWorkflow 的结果一致）', async () => {
+    const document: WorkflowDocument = {
+      nodes: [
+        {
+          id: 'a',
+          type: 'wfNode',
+          position: { x: 0, y: 0 },
+          data: { label: 'A', prompt: '做 A' },
+        },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    }
+    const saved = await dispatchGraph(makeDeps(), 'graph/save', {
+      name: '我的图',
+      document,
+      baseHash: null,
+    })
+    expect(saved.ok).toBe(true)
+
+    const result = await dispatchPlan(makeDeps(), 'plan/build', { name: '我的图' })
+    const direct = await compileWorkflow(repository, dataDir, '我的图')
+    expect(result).toEqual(direct.ok ? { ok: true, value: direct.result } : { ok: false })
   })
 })

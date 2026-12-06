@@ -10,7 +10,7 @@ import { readSessionAgent } from '../../shared/sessionChoice.ts'
 import type { LineFilter } from '../../shared/types.ts'
 import { RUN_STAT_MAX, type RunLinesRequest } from '../../shared/wire/run.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument, shownSteps } from '../deriveGraph.ts'
+import { deriveDocument, mergeSteps, shownSteps } from '../deriveGraph.ts'
 import type { FollowIndex } from '../followTasks.ts'
 import { listProjectionSlugs, projectionSlug, readProjection } from '../projections.ts'
 import {
@@ -440,9 +440,17 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
       // 投影文件名不含工作区身份：同名任务（如各工作区的 `00-bootstrap-guidelines`）会共用一份。
       // 用投影里记的 `repoRoot` 校验，别把别的工作区的图恢复成这个任务的实例（R5）。
       if (projection.task.repoRoot !== task.fact.repoRoot) continue
+      // **重新生成图结构**（不是直接用投影的 `document`）：任务归档后 `taskDir` 变了，
+      // 投影里记的还是归档前的路径（`.specrune/tasks/x/prd.md`），点资源卡读不到文件
+      // （用户看到的「半天加载不出来」）。`deriveDocument` 是纯函数（只查文件存在、不读会话），
+      // 资源路径按**当前 taskDir** 算；`steps`/时间仍来自投影。
+      // 步骤集合以**图**为准（图里有的都要画），时间从投影的 `steps` 按 id 补：
+      // 旧格式投影的 `steps` 可能被清空、或与图对不上，只看 `steps` 会丢掉图里的步骤。
+      const structure = mergeSteps(projection.document, projection.steps)
+      const document = deriveDocument({ task: task.fact, steps: structure })
       deps.derived.ensure({
         workflow: task.name,
-        document: projection.document,
+        document,
         // 归属用**投影记录的 owner 会话**：`follow/control` 的暂停按 `sessionOf` 停会话，
         // 设成「打开列表的会话」会让暂停停错人（R2）。旧投影没有 `session` 就**不设**——
         // 无主实例在列表里不过滤，`restored` 让暂停 / 继续直接拒绝（别去停打开列表的会话）。

@@ -25,11 +25,13 @@ import {
   type ShownStep,
   shownSteps,
   type TaskFact,
+  withDerivedSettings,
 } from './deriveGraph.ts'
 import type { FollowPort, FollowTask } from './followTasks.ts'
 import { readProjection, saveProjection } from './projections.ts'
 import type { DerivedRuns } from './runs/derived.ts'
 import type { NodePatch, StatePatch } from './runs/runProgress.ts'
+import { readDerivedSettings } from './store/derivedSettings.ts'
 import {
   readCurrentStepAt,
   readSessionCursor,
@@ -227,6 +229,10 @@ export async function ensureDerived(
   const found = index.tasks.find((entry) => sameDir(entry.fact.taskDir, task.taskDir))
   if (found === undefined) return null
   const follow: FollowTask = { ...found, fact: task }
+  // 派生图没有图文件，但**用户改过的设置**存在 `derived-settings/<图名>.json`：每次生成都合并在
+  // 派生默认值之上（用户的赢）。没配数据目录时没有落点，就只用默认值。
+  const settings =
+    deps.dataDir === undefined ? undefined : await readDerivedSettings(deps.dataDir(), follow.name)
   const query = deps.sessionQuery?.()
   // 投影 + 游标（R1-2）：会话没有新事件时直接复用上次算好的 steps/document，不重跑
   // `readTriggeredSteps`（5500 事件的解析是最贵的一步）。
@@ -253,7 +259,8 @@ export async function ensureDerived(
   }
   if (cachedSteps !== null && cachedDocument !== null) {
     const steps = cachedSteps
-    const document = cachedDocument
+    // 投影里的图是**改设置之前**算的：设置要按现值再盖一次，否则重开图还是旧值。
+    const document = withDerivedSettings(cachedDocument, settings)
     const currentDocument = deps.derived.documentOf(follow.name)
     if (
       currentDocument === undefined ||
@@ -298,7 +305,7 @@ export async function ensureDerived(
     (delegated !== null && ids.includes(delegated) ? delegated : phaseStep(ids, task.phase))
   const inferred = (ownStep === null && delegated === null) || stale
   const steps = active && ownStep === null ? markActiveStep(base, current) : base
-  const document = deriveDocument({ task, steps })
+  const document = deriveDocument({ task, steps, settings })
   const currentDocument = deps.derived.documentOf(follow.name)
   if (
     currentDocument === undefined ||

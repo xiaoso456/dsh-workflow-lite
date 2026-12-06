@@ -19,7 +19,7 @@ import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { presetAppearance } from '../shared/appearance.ts'
 import { defaultView } from '../shared/display.ts'
 import { MAX_NAME_CODEPOINTS } from '../shared/limits.ts'
-import { makeEdgeId } from '../shared/model.ts'
+import { isStep, makeEdgeId } from '../shared/model.ts'
 import { checkName } from '../shared/naming.ts'
 import { WORKSPACE_ROOT } from '../shared/outputPaths.ts'
 import {
@@ -30,6 +30,7 @@ import {
   type WorkflowDocument,
   type WorkflowEdge,
   type WorkflowNode,
+  type WorkflowSettings,
 } from '../shared/types.ts'
 import type { TriggeredStep, WorkflowStep } from './workflowSteps.ts'
 
@@ -343,15 +344,44 @@ function artifactNodes(task: TaskFact): { nodes: WorkflowNode[]; ids: Map<string
 }
 
 /**
+ * 派生图的默认设置：产出根目录 = 仓库根（`.`）。
+ *
+ * 资源路径是**仓库根相对**的（`.specrune/tasks/<task>/…`）。`run/file` 对「被步骤写的资源」会先拼
+ * 产出根目录（`itemLocation` → `resolveItemPath`），这里若写 taskRef，相对路径会被拼成
+ * `.specrune/tasks/<task>/.specrune/tasks/<task>/…`。派生图不可执行，这个字段只影响资源路径解析。
+ */
+function derivedSettingsOf(user: WorkflowSettings | undefined): WorkflowSettings {
+  const merged: WorkflowSettings = { outputRoot: WORKSPACE_ROOT, ...user }
+  // 用户传了显式的 `outputRoot: undefined`（可选键的常见写法）：不能把默认值冲掉。
+  if (merged.outputRoot === undefined) merged.outputRoot = WORKSPACE_ROOT
+  return merged
+}
+
+/**
+ * 把用户存的设置合并到一份派生图文档上（用户的赢）。
+ *
+ * 实例 / 投影里的图可能是在用户改设置**之前**生成的：它们自带旧的 `settings`，读出来要按
+ * `derived-settings/` 里的现值再盖一次，否则改了设置重开图还是旧值。
+ */
+export function withDerivedSettings(
+  document: WorkflowDocument,
+  settings: WorkflowSettings | undefined,
+): WorkflowDocument {
+  return { ...document, settings: derivedSettingsOf(settings) }
+}
+
+/**
  * 生成派生图：要画的步骤排一列（`x=80`、间隔 132），任务产物排一列（`x=520`、间隔 256），
  * 步骤链与资源读写边只在两端都存在时生成。
  *
  * @param input.task - 任务事实。
  * @param input.steps - 有证据的步骤；空 = 只放一个「任务」节点，仍可打开看。
+ * @param input.settings - 用户存的设置（`derived-settings/`）：合并到派生默认值之上，用户的赢。
  */
 export function deriveDocument(input: {
   task: TaskFact
   steps: readonly ShownStep[]
+  settings?: WorkflowSettings
 }): WorkflowDocument {
   const { task, steps } = input
   const nodes: WorkflowNode[] = []
@@ -418,10 +448,32 @@ export function deriveDocument(input: {
     nodes,
     edges,
     viewport: { x: 0, y: 0, zoom: 1 },
-    // 产出根目录 = 仓库根（`.`）：资源路径是**仓库根相对**的（`.specrune/tasks/<task>/…`）。
-    // `run/file` 对「被步骤写的资源」会先拼产出根目录（`itemLocation` → `resolveItemPath`），
-    // 这里若写 taskRef，相对路径会被拼成 `.specrune/tasks/<task>/.specrune/tasks/<task>/…`。
-    // 派生图不可执行，这个字段只影响资源路径解析。
-    settings: { outputRoot: WORKSPACE_ROOT },
+    settings: derivedSettingsOf(input.settings),
   }
+}
+
+/**
+ * 从图里提取步骤（不带 `at`）：旧格式投影的 `steps` 被清空时，图里的步骤节点仍能用来重建结构——
+ * 让资源路径按**当前** `taskDir` 重新算（任务归档后投影里记的还是旧目录）。
+ */
+export function stepsFromDocument(document: WorkflowDocument): ShownStep[] {
+  return document.nodes
+    .filter((node) => isStep(node))
+    .map((node) => {
+      const data = node.data as { label?: unknown }
+      const title = typeof data.label === 'string' ? data.label : node.id
+      return { id: node.id, title }
+    })
+}
+
+/**
+ * 步骤集合以**图**为准（图里有的都要画），时间从投影的 `steps` 按 id 补上（没有就是没有）。
+ * 旧格式投影的 `steps` 可能被清空、或与图对不上，只看 `steps` 会丢掉图里的步骤。
+ */
+export function mergeSteps(document: WorkflowDocument, steps: readonly ShownStep[]): ShownStep[] {
+  const atById = new Map(steps.map((step) => [step.id, step.at]))
+  return stepsFromDocument(document).map((step) => {
+    const at = atById.get(step.id)
+    return at === undefined ? step : { ...step, at }
+  })
 }

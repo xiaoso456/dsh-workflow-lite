@@ -26,9 +26,16 @@ import {
 
 /**
  * 根目录的规范写法：去首尾空白、`pathe.normalize`、去掉尾斜杠（`/`、`C:/`、`//srv/share` 这类根本身除外）。
- * 空串与 `.` 都表示"工作区根"，返回 `undefined`（拼接时不加前缀）。
+ * 空串表示"没配"，返回 `undefined`（拼接时不加前缀）。
+ *
+ * `.` 的语义分两种：拼接时它等价于"不加前缀"，所以**读/显示**路径当成没配（`undefined`）；
+ * 但**写盘**时要保留原样——用户明确写了工作区根目录（{@link WORKSPACE_ROOT}），
+ * 和"没配"（用 {@link DEFAULT_OUTPUT_ROOT}）不是一回事，`keepWorkspaceRoot` 就是给写路径用的。
  */
-export function normalizeRoot(raw: string | undefined): string | undefined {
+export function normalizeRoot(
+  raw: string | undefined,
+  keepWorkspaceRoot = false,
+): string | undefined {
   if (raw === undefined) return undefined
   const trimmed = raw.trim()
   if (trimmed === '') return undefined
@@ -36,7 +43,8 @@ export function normalizeRoot(raw: string | undefined): string | undefined {
   while (value.length > 1 && value.endsWith('/') && !/^[A-Za-z]:\/$/u.test(value)) {
     value = value.slice(0, -1)
   }
-  return value === '.' || value === '' ? undefined : value
+  if (value !== '.' && value !== '') return value
+  return keepWorkspaceRoot && value === '.' ? WORKSPACE_ROOT : undefined
 }
 
 /** 没配产出根目录时用它：和状态文件放在一起，每个实例一个 `out`。 */

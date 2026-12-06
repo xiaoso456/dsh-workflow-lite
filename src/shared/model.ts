@@ -15,7 +15,7 @@
 import { isStepColor, isStepIcon } from './appearance.ts'
 import { COORD_DECIMALS } from './limits.ts'
 import { isWorkflowId } from './naming.ts'
-import { normalizeRoot, WORKSPACE_ROOT } from './outputPaths.ts'
+import { normalizeRoot } from './outputPaths.ts'
 import { memoryPath, upgradeWorkflowPath } from './pathVars.ts'
 import {
   readExecutorChoice,
@@ -280,9 +280,9 @@ export function readSettings(raw: unknown): WorkflowSettings | undefined {
   if (!isPlainObject(raw)) return undefined
   const settings: WorkflowSettings = {}
   // 空串 = 没配（用默认根目录）；`.` = 明确写在工作区根，原样留着。
-  if (typeof raw.outputRoot === 'string' && raw.outputRoot.trim() !== '') {
-    settings.outputRoot = normalizeRoot(raw.outputRoot) ?? WORKSPACE_ROOT
-  }
+  // 这里决定的是**写盘**的写法，所以 `normalizeRoot` 走保留 `.` 的那一支。
+  const root = typeof raw.outputRoot === 'string' ? normalizeRoot(raw.outputRoot, true) : undefined
+  if (root !== undefined) settings.outputRoot = root
   const mode = EXECUTION_MODES.find((candidate) => candidate === raw.mode)
   if (mode !== undefined && mode !== 'auto') settings.mode = mode
   const reuse = REUSE_POLICIES.find((candidate) => candidate === raw.reuse)

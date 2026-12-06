@@ -188,6 +188,19 @@ describe('产出根目录（outputPaths）', () => {
     expect(normalizeRoot('/var/tmp/')).toBe('/var/tmp')
   })
 
+  it('normalizeRoot：写盘时保留 `.`（keepWorkspaceRoot，与「没配」区分）', () => {
+    // 明确要工作区根目录（`.`）与没配（空串）是两件事：写路径要存得下前者。
+    expect(normalizeRoot('.', true)).toBe('.')
+    expect(normalizeRoot('./', true)).toBe('.')
+    expect(normalizeRoot('  .  ', true)).toBe('.')
+    for (const root of [undefined, '', '   ']) {
+      expect(normalizeRoot(root, true)).toBeUndefined()
+    }
+    // 写路径的其他写法与不传参数时一致。
+    expect(normalizeRoot('out//sub/./', true)).toBe('out/sub')
+    expect(normalizeRoot('a/b/../c', true)).toBe('a/c')
+  })
+
   it('resolveOutputPath / resolveItemPath / isAbsoluteRoot', () => {
     expect(resolveOutputPath(undefined, './docs/plan.md')).toBe('docs/plan.md')
     expect(resolveOutputPath('', 'docs\\plan.md')).toBe('docs/plan.md')
