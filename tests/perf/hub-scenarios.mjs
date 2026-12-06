@@ -642,8 +642,20 @@ try {
     return { 首帧ms: paints }
   })
 
-  // 功能自检：整页只暴露一个激活列表的 wl-list-thumb 且严丝合缝；三个隐藏主槽均不可见；切到存储 / 设置再切回正常；关闭弹窗彻底卸载。
-  await switchTab('runs', 'wl-hub-run')
+  // 功能自检：过渡期间旧页退场 + 新页进场并存；结束后整页只暴露一个激活列表的 wl-list-thumb 且严丝合缝，无残留动画；三个隐藏主槽均不可见；切到存储 / 设置再切回正常；关闭弹窗彻底卸载。
+  await clickReal(session, '[data-testid="wl-hub-runs"]')
+  await sleep(60)
+  const midTransition = await session.evaluate(`(() => {
+    const entering = [...document.querySelectorAll('[data-hub-page][data-phase="entering"]')].map((el) => el.dataset.hubPage + ':' + el.dataset.dir);
+    const leaving = [...document.querySelectorAll('[data-hub-page][data-phase="leaving"]')].map((el) => el.dataset.hubPage + ':' + el.dataset.dir);
+    return { entering, leaving };
+  })()`)
+  if (
+    midTransition.entering[0] !== 'runs:backward' ||
+    midTransition.leaving[0] !== 'memories:backward'
+  ) {
+    throw new Error(`工作流中心换页两层过渡异常：${JSON.stringify(midTransition)}`)
+  }
   await sleep(400)
   const sanity = await session.evaluate(`(() => {
     const thumbs = document.querySelectorAll('[data-testid="wl-list-thumb"]');
@@ -651,8 +663,11 @@ try {
     const activeRun = [...document.querySelectorAll('[data-testid="wl-hub-run"][aria-current="true"]')]
       .find((el) => el.closest('[data-active="false"]') === null)
       ?.getBoundingClientRect();
-    const hiddenSlots = [...document.querySelectorAll('[data-hub-page][data-active="false"]')];
+    const hiddenSlots = [...document.querySelectorAll('[data-hub-page][data-phase="hidden"]')];
     const hiddenOk = hiddenSlots.every((el) => getComputedStyle(el).visibility === 'hidden');
+    const slotAnims = [...document.querySelectorAll('[data-hub-page]')]
+      .flatMap((el) => el.getAnimations())
+      .filter((a) => a.playState === 'running').length;
     return {
       thumbCount: thumbs.length,
       thumbOffset: thumb && activeRun
@@ -660,12 +675,14 @@ try {
         : null,
       hiddenCount: hiddenSlots.length,
       hiddenOk,
+      slotAnims,
     };
   })()`)
   if (
     sanity.thumbCount !== 1 ||
     !sanity.hiddenOk ||
     sanity.hiddenCount !== 3 ||
+    sanity.slotAnims !== 0 ||
     sanity.thumbOffset === null ||
     sanity.thumbOffset.some((v) => Math.abs(v) > 1)
   ) {

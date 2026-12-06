@@ -1,10 +1,8 @@
 /**
- * dsh-workflow-lite — 工作流中心顶栏切页调度：把顶栏分段高亮（立即可见）与下方重内容切换拆开，
- * 并在快速连切多个页签时合并中间态，避免顺路经过的页签把主线程堵死。
- *
- * 与 `model/switchTarget.ts`（左上角工作流下拉切换）同一设计原则：
- * - 单次点击：顶栏滑块当帧出发，内容槽位排到下一帧（0ms 额外等待），已常驻的页签只翻可见态；
- * - 快速连切：落在窗口内的连续点击短暂合并（90ms），跳过路过的冷页签，停手即落到最后点中的页签。
+ * dsh-workflow-lite — 工作流中心顶栏切页调度与平滑过渡状态机：
+ * 1. 把顶栏分段高亮（立即可见）与下方重内容切换拆开，连切冷页签时短暂合并，跳过路过的中间页；
+ * 2. 维护「进场 / 退场 / 驻留 / 隐藏」四态：旧页留作底层滑出淡去（不重绘、不接指针），
+ *    新页沿页签方向滑入浮现，播完后旧页切回 `content-visibility: hidden`，兼顾跟手与流畅过渡。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/hubSwitch
  */
@@ -16,11 +14,30 @@ export type KeptHubPage = 'runs' | 'workflows' | 'triggers' | 'memories'
 
 export const KEPT_HUB_PAGES: readonly KeptHubPage[] = ['runs', 'workflows', 'triggers', 'memories']
 
+/** 换页滑动方向：向右切页为 `forward`，向左切页为 `backward`。 */
+export type HubSlideDir = 'forward' | 'backward'
+
+/** 单个页面槽位的展示阶段。 */
+export type HubSlotPhase = 'active' | 'entering' | 'leaving' | 'hidden'
+
+/** 正在进行中的一次两层交接。 */
+export interface HubTransition {
+  from: HubPage
+  to: HubPage
+  dir: HubSlideDir
+  seq: number
+  /** 目标页是否为首次挂载：冷页进场立刻拉数据；已常驻热页等滑入落定后再静默刷新，不打断过渡。 */
+  cold: boolean
+}
+
 /** 两次切页点击落在这么短的窗口内视作「连切」。 */
 export const HUB_RAPID_WINDOW_MS = 220
 
-/** 连切到尚未挂载过的冷页签时合并等待时长：短于顶栏滑块 420ms 过渡，停手即挂载目标页。 */
+/** 连切时的短合并窗口：短于顶栏滑块 420ms 过渡，快速扫过多个页签时跳过路过的中间页，停手即落定。 */
 export const HUB_RAPID_DEFER_MS = 90
+
+/** 整段换页过渡时长（与 `hubDialog.module.css` 入场动画时长保持一致）。 */
+export const HUB_TRANSITION_MS = 240
 
 export function isKeptHubPage(page: HubPage): page is KeptHubPage {
   return page === 'runs' || page === 'workflows' || page === 'triggers' || page === 'memories'
@@ -28,16 +45,14 @@ export function isKeptHubPage(page: HubPage): page is KeptHubPage {
 
 /**
  * 本次切页在「下一帧让顶栏滑块先上合成器」之前要不要额外并一拍：
- * - 已常驻的页签切回只需翻可见属性，不额外等（0ms）；
- * - 首次单点冷页签不额外等（0ms）；
- * - 快速连切时路过冷页签合并 `HUB_RAPID_DEFER_MS`，避免白白挂载中间页签。
+ * - 单次点击（空闲且距离上次点击超过窗口）：0ms，和直接切一样快；
+ * - 快速连切时短暂合并（90ms），跳过顺路经过的中间页签与过渡，停手直接从起点滑向终点。
  */
 export function hubSwitchDeferMs(params: {
   now: number
   lastPickAt: number
   visited: boolean
 }): number {
-  if (params.visited) return 0
   if (params.lastPickAt > 0 && params.now - params.lastPickAt < HUB_RAPID_WINDOW_MS) {
     return HUB_RAPID_DEFER_MS
   }
@@ -53,4 +68,41 @@ export function recordVisitedPage(
   const next = new Set(visited)
   next.add(page)
   return next
+}
+
+/** 根据当前页与进行中的交接，算出某页槽位的阶段。 */
+export function slotPhaseOf(
+  page: HubPage,
+  shown: HubPage,
+  transition: HubTransition | null,
+): HubSlotPhase {
+  if (page === shown) {
+    return transition !== null && transition.to === page ? 'entering' : 'active'
+  }
+  if (transition !== null && transition.from === page) return 'leaving'
+  return 'hidden'
+}
+
+/** 次页面（存储 / 设置）在激活或退场动画期间保持挂载，退完后卸载。 */
+export function shouldMountSecondary(
+  page: 'storage' | 'settings',
+  shown: HubPage,
+  transition: HubTransition | null,
+): boolean {
+  return page === shown || transition?.from === page
+}
+
+/**
+ * 常驻主页面拿到的 `active` 信号（控制数据刷新、轮询与拖放拦截）：
+ * - 驻留（`active`）或冷页首次进场（`entering && cold`）：`true`，立刻拉取数据；
+ * - 已常驻热页进场（`entering && !cold`）：`false`，先以现成 DOM 零打断滑完，落定后再静默刷新；
+ * - 退场（`leaving`）与隐藏（`hidden`）：`false`（退场期间 `KeepSlot` 冻结子树，落回 `hidden` 时统一收尾）。
+ */
+export function pageActiveOf(
+  page: KeptHubPage,
+  shown: HubPage,
+  transition: HubTransition | null,
+): boolean {
+  if (page !== shown) return false
+  return transition === null || transition.to !== page || transition.cold
 }

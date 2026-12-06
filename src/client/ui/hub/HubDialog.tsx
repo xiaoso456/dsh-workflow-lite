@@ -21,18 +21,23 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubDialog
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { HostAccess } from '../../app/host.ts'
 import type { SessionRow } from '../../app/sessions.ts'
 import type { Runs } from '../../app/useRuns.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import {
+  HUB_TRANSITION_MS,
   type HubPage,
+  type HubTransition,
   hubSwitchDeferMs,
   isKeptHubPage,
   type KeptHubPage,
+  pageActiveOf,
   recordVisitedPage,
+  shouldMountSecondary,
+  slotPhaseOf,
 } from '../../model/hubSwitch.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { cx } from '../kit/cx.ts'
@@ -43,6 +48,7 @@ import { Segmented } from '../kit/Segmented.tsx'
 import ui from '../kit/ui.module.css'
 import { FadeMark } from '../motion/marks.tsx'
 import { tabDirection } from '../motion/paneTransition.ts'
+import { REDUCED } from '../motion/shared.ts'
 import { HubMemories } from './HubMemories.tsx'
 import { HubSettings, type SettingsJump } from './HubSettings.tsx'
 import { HubStorage } from './HubStorage.tsx'
@@ -144,21 +150,36 @@ export function HubDialog(props: {
   const [jump, setJump] = useState<SettingsJump | undefined>(
     props.focus?.kind === 'settings' ? props.focus.jump : undefined,
   )
-  /** 最近一次换页的方向（首次打开不放换页动画）。 */
-  const [dir, setDir] = useState<'forward' | 'backward' | undefined>(undefined)
+  /** 正在进行中的两层交接（旧页退场 + 新页进场）；结束后清空，旧页切回隐藏态。 */
+  const [transition, setTransition] = useState<HubTransition | null>(null)
   const shownPageRef = useRef(shownPage)
   shownPageRef.current = shownPage
   const visitedRef = useRef(visited)
   visitedRef.current = visited
   const lastPickAt = useRef(0)
+  const transitionSeq = useRef(0)
+  const settleTimer = useRef(0)
   const queued = useRef<(() => void) | null>(null)
   const cancelQueued = (): void => {
     queued.current?.()
     queued.current = null
   }
-  useEffect(() => cancelQueued, [])
+  const clearSettle = (): void => {
+    if (settleTimer.current !== 0) {
+      window.clearTimeout(settleTimer.current)
+      settleTimer.current = 0
+    }
+  }
+  useEffect(
+    () => () => {
+      cancelQueued()
+      clearSettle()
+    },
+    [],
+  )
 
-  const turn = (next: HubPage, to?: SettingsJump): void => {
+  const turnRef = useRef<(next: HubPage, to?: SettingsJump) => void>(() => {})
+  const turn = useCallback((next: HubPage, to?: SettingsJump): void => {
     const now = performance.now()
     const delayMs = hubSwitchDeferMs({
       now,
@@ -174,12 +195,175 @@ export function HubDialog(props: {
       const from = shownPageRef.current
       if (from === next && to === undefined) return
       const step = tabDirection(PAGES, from, next)
-      setDir(step === null || step === 0 ? undefined : step > 0 ? 'forward' : 'backward')
+      clearSettle()
+      if (step !== null && step !== 0 && REDUCED?.matches !== true) {
+        const seq = ++transitionSeq.current
+        const dir = step > 0 ? 'forward' : 'backward'
+        const cold = !isKeptHubPage(next) || !visitedRef.current.has(next)
+        setTransition({ from, to: next, dir, seq, cold })
+        settleTimer.current = window.setTimeout(() => {
+          settleTimer.current = 0
+          setTransition((current) => (current?.seq === seq ? null : current))
+        }, HUB_TRANSITION_MS + 20)
+      } else {
+        setTransition(null)
+      }
       setShownPage(next)
       setJump(to)
       setVisited((prev) => recordVisitedPage(prev, next))
     })
-  }
+  }, [])
+  turnRef.current = turn
+
+  // 稳定传给各主页面的回调，避免顶栏切页（activePage）或过渡收尾（setTransition(null)）触发整页重绘。
+  const propsRef = useRef(props)
+  propsRef.current = props
+  const openRunAndClose = useCallback((id: string, node?: string): void => {
+    propsRef.current.onOpenRun(id, node)
+    propsRef.current.onClose()
+  }, [])
+  const openWorkflowAndClose = useCallback((name: string): void => {
+    propsRef.current.workflows.onOpen(name)
+    propsRef.current.onClose()
+  }, [])
+  const openCardAndClose = useCallback((workflow: string, node: string): void => {
+    propsRef.current.onOpenCard(workflow, node)
+    propsRef.current.onClose()
+  }, [])
+  const openSessionAndClose = useCallback((id: string): boolean => {
+    if (!propsRef.current.onOpenSession(id)) return false
+    propsRef.current.onClose()
+    return true
+  }, [])
+  const openTriggerSettings = useCallback((): void => {
+    turnRef.current('settings', 'trigger')
+  }, [])
+
+  const runsActive = pageActiveOf('runs', shownPage, transition)
+  const workflowsActive = pageActiveOf('workflows', shownPage, transition)
+  const triggersActive = pageActiveOf('triggers', shownPage, transition)
+  const memoriesActive = pageActiveOf('memories', shownPage, transition)
+
+  const runsNode = useMemo(
+    () => (
+      <HubRuns
+        t={t}
+        rpc={props.rpc}
+        session={props.session}
+        sessionRows={props.sessionRows}
+        sessionsReady={props.sessionsReady}
+        runs={runs}
+        active={runsActive}
+        start={props.focus?.kind === 'run' ? props.focus.id : undefined}
+        onNotice={props.onNotice}
+        onOpenRun={openRunAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      props.session,
+      props.sessionRows,
+      props.sessionsReady,
+      runs,
+      runsActive,
+      props.focus,
+      props.onNotice,
+      openRunAndClose,
+    ],
+  )
+  const workflowsNode = useMemo(
+    () => (
+      <HubWorkflows
+        t={t}
+        rpc={props.rpc}
+        {...props.workflows}
+        active={workflowsActive}
+        start={props.focus?.kind === 'workflow' ? props.focus.name : undefined}
+        startExport={props.focus?.kind === 'export'}
+        onNotice={props.onNotice}
+        onOpen={openWorkflowAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      props.workflows,
+      workflowsActive,
+      props.focus,
+      props.onNotice,
+      openWorkflowAndClose,
+    ],
+  )
+  const triggersNode = useMemo(
+    () => (
+      <HubTriggers
+        t={t}
+        rpc={props.rpc}
+        active={triggersActive}
+        {...(props.focus?.kind === 'trigger'
+          ? { start: { workflow: props.focus.workflow, node: props.focus.node } }
+          : {})}
+        flush={props.workflows.flush}
+        current={props.workflows.current}
+        onReload={props.workflows.onReload}
+        onChanged={props.workflows.onChanged}
+        session={props.session}
+        cwd={props.workflows.scope.cwd}
+        sessionRows={props.sessionRows}
+        onNotice={props.onNotice}
+        onOpenWorkflow={openWorkflowAndClose}
+        onSettings={openTriggerSettings}
+        onOpenCard={openCardAndClose}
+        onOpenRun={openRunAndClose}
+        onOpenSession={openSessionAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      triggersActive,
+      props.focus,
+      props.workflows.flush,
+      props.workflows.current,
+      props.workflows.onReload,
+      props.workflows.onChanged,
+      props.workflows.scope.cwd,
+      props.session,
+      props.sessionRows,
+      props.onNotice,
+      openWorkflowAndClose,
+      openTriggerSettings,
+      openCardAndClose,
+      openRunAndClose,
+      openSessionAndClose,
+    ],
+  )
+  const memoriesNode = useMemo(
+    () => (
+      <HubMemories
+        t={t}
+        rpc={props.rpc}
+        store={props.host.memories}
+        desktop={props.host.desktop}
+        active={memoriesActive}
+        onNotice={props.onNotice}
+        onOpen={openWorkflowAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      props.host.memories,
+      props.host.desktop,
+      memoriesActive,
+      props.onNotice,
+      openWorkflowAndClose,
+    ],
+  )
+
+  const dir = transition?.dir
+  const phaseOf = (page: HubPage) => slotPhaseOf(page, shownPage, transition)
   return (
     <Modal label={t('hub.title')} onDismiss={props.onClose} className={css.dialog} testId="wl-hub">
       <header
@@ -242,109 +426,39 @@ export function HubDialog(props: {
       </header>
       <div className={css.pane}>
         {visited.has('runs') && (
-          <HubSlot page="runs" active={shownPage === 'runs'} dir={dir}>
-            <HubRuns
-              t={t}
-              rpc={props.rpc}
-              session={props.session}
-              sessionRows={props.sessionRows}
-              sessionsReady={props.sessionsReady}
-              runs={runs}
-              active={shownPage === 'runs'}
-              start={props.focus?.kind === 'run' ? props.focus.id : undefined}
-              onNotice={props.onNotice}
-              onOpenRun={(id, node) => {
-                props.onOpenRun(id, node)
-                props.onClose()
-              }}
-            />
+          <HubSlot page="runs" phase={phaseOf('runs')} dir={dir}>
+            {runsNode}
           </HubSlot>
         )}
         {visited.has('workflows') && (
-          <HubSlot page="workflows" active={shownPage === 'workflows'} dir={dir}>
-            <HubWorkflows
-              t={t}
-              rpc={props.rpc}
-              {...props.workflows}
-              active={shownPage === 'workflows'}
-              start={props.focus?.kind === 'workflow' ? props.focus.name : undefined}
-              startExport={props.focus?.kind === 'export'}
-              onNotice={props.onNotice}
-              onOpen={(name) => {
-                props.workflows.onOpen(name)
-                props.onClose()
-              }}
-            />
+          <HubSlot page="workflows" phase={phaseOf('workflows')} dir={dir}>
+            {workflowsNode}
           </HubSlot>
         )}
         {visited.has('triggers') && (
-          <HubSlot page="triggers" active={shownPage === 'triggers'} dir={dir}>
-            <HubTriggers
-              t={t}
-              rpc={props.rpc}
-              active={shownPage === 'triggers'}
-              {...(props.focus?.kind === 'trigger'
-                ? { start: { workflow: props.focus.workflow, node: props.focus.node } }
-                : {})}
-              flush={props.workflows.flush}
-              current={props.workflows.current}
-              onReload={props.workflows.onReload}
-              onChanged={props.workflows.onChanged}
-              session={props.session}
-              cwd={props.workflows.scope.cwd}
-              sessionRows={props.sessionRows}
-              onNotice={props.onNotice}
-              onOpenWorkflow={(name) => {
-                props.workflows.onOpen(name)
-                props.onClose()
-              }}
-              onSettings={() => turn('settings', 'trigger')}
-              onOpenCard={(workflow, node) => {
-                props.onOpenCard(workflow, node)
-                props.onClose()
-              }}
-              onOpenRun={(id) => {
-                props.onOpenRun(id)
-                props.onClose()
-              }}
-              onOpenSession={(id) => {
-                if (!props.onOpenSession(id)) return false
-                props.onClose()
-                return true
-              }}
-            />
+          <HubSlot page="triggers" phase={phaseOf('triggers')} dir={dir}>
+            {triggersNode}
           </HubSlot>
         )}
         {visited.has('memories') && (
-          <HubSlot page="memories" active={shownPage === 'memories'} dir={dir}>
-            <HubMemories
-              t={t}
-              rpc={props.rpc}
-              store={props.host.memories}
-              desktop={props.host.desktop}
-              active={shownPage === 'memories'}
-              onNotice={props.onNotice}
-              onOpen={(name) => {
-                props.workflows.onOpen(name)
-                props.onClose()
-              }}
-            />
+          <HubSlot page="memories" phase={phaseOf('memories')} dir={dir}>
+            {memoriesNode}
           </HubSlot>
         )}
-        {shownPage === 'storage' && (
-          <div className={css.slot} data-active="true" data-dir={dir}>
+        {shouldMountSecondary('storage', shownPage, transition) && (
+          <HubSlot page="storage" phase={phaseOf('storage')} dir={dir}>
             <HubStorage t={t} rpc={props.rpc} onChanged={runs.refresh} />
-          </div>
+          </HubSlot>
         )}
-        {shownPage === 'settings' && (
-          <div className={css.slot} data-active="true" data-dir={dir}>
+        {shouldMountSecondary('settings', shownPage, transition) && (
+          <HubSlot page="settings" phase={phaseOf('settings')} dir={dir}>
             <HubSettings
               t={t}
               rpc={props.rpc}
               {...(jump === undefined ? {} : { jump })}
               onSaved={props.workflows.onChanged}
             />
-          </div>
+          </HubSlot>
         )}
       </div>
     </Modal>

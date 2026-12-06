@@ -1,14 +1,18 @@
 /**
- * `src/client/model/hubSwitch.ts`：工作流中心切页调度（常驻判断、冷页连切合并窗口、已访问集合维护）。
+ * `src/client/model/hubSwitch.ts`：工作流中心切页调度与两层滑移过渡状态机。
  */
 import { describe, expect, it } from 'vitest'
 import {
   HUB_RAPID_DEFER_MS,
   HUB_RAPID_WINDOW_MS,
+  type HubTransition,
   hubSwitchDeferMs,
   isKeptHubPage,
   type KeptHubPage,
+  pageActiveOf,
   recordVisitedPage,
+  shouldMountSecondary,
+  slotPhaseOf,
 } from '../../src/client/model/hubSwitch.ts'
 
 describe('hubSwitch', () => {
@@ -21,7 +25,7 @@ describe('hubSwitch', () => {
     expect(isKeptHubPage('settings')).toBe(false)
   })
 
-  it('单次点击和切回已常驻页签零额外等待，连切冷页签在窗口内合并', () => {
+  it('单次点击零额外等待，快速连切短暂合并以跳过中间过渡', () => {
     expect(hubSwitchDeferMs({ now: 1000, lastPickAt: 0, visited: false })).toBe(0)
     expect(
       hubSwitchDeferMs({ now: 1000 + HUB_RAPID_WINDOW_MS, lastPickAt: 1000, visited: false }),
@@ -29,8 +33,9 @@ describe('hubSwitch', () => {
     expect(hubSwitchDeferMs({ now: 1050, lastPickAt: 1000, visited: false })).toBe(
       HUB_RAPID_DEFER_MS,
     )
-    // 已经常驻的页签只需要翻可见态，就算连点也不多等。
-    expect(hubSwitchDeferMs({ now: 1050, lastPickAt: 1000, visited: true })).toBe(0)
+    expect(hubSwitchDeferMs({ now: 1050, lastPickAt: 1000, visited: true })).toBe(
+      HUB_RAPID_DEFER_MS,
+    )
   })
 
   it('recordVisitedPage 仅在新增常驻页签时返回新集合', () => {
@@ -43,5 +48,60 @@ describe('hubSwitch', () => {
     expect(next).not.toBe(start)
     expect([...next]).toEqual(['workflows', 'triggers'])
     expect(recordVisitedPage(next, 'triggers')).toBe(next)
+  })
+
+  it('slotPhaseOf 与 shouldMountSecondary 正确驱动四态交接与次页面退场卸载', () => {
+    expect(slotPhaseOf('runs', 'runs', null)).toBe('active')
+    expect(slotPhaseOf('triggers', 'runs', null)).toBe('hidden')
+
+    const forward: HubTransition = {
+      from: 'workflows',
+      to: 'triggers',
+      dir: 'forward',
+      seq: 1,
+      cold: true,
+    }
+    expect(slotPhaseOf('triggers', 'triggers', forward)).toBe('entering')
+    expect(slotPhaseOf('workflows', 'triggers', forward)).toBe('leaving')
+    expect(slotPhaseOf('runs', 'triggers', forward)).toBe('hidden')
+
+    // 离开次页面时，退场期间仍保持挂载，退完后自动卸载。
+    const leaveSettings: HubTransition = {
+      from: 'settings',
+      to: 'triggers',
+      dir: 'backward',
+      seq: 2,
+      cold: false,
+    }
+    expect(shouldMountSecondary('settings', 'triggers', leaveSettings)).toBe(true)
+    expect(slotPhaseOf('settings', 'triggers', leaveSettings)).toBe('leaving')
+    expect(shouldMountSecondary('storage', 'triggers', leaveSettings)).toBe(false)
+    expect(shouldMountSecondary('settings', 'triggers', null)).toBe(false)
+  })
+
+  it('pageActiveOf：冷页进场立刻激活，热页进场等过渡落定后再激活刷新', () => {
+    expect(pageActiveOf('runs', 'runs', null)).toBe(true)
+    expect(pageActiveOf('triggers', 'runs', null)).toBe(false)
+
+    const coldEnter: HubTransition = {
+      from: 'workflows',
+      to: 'triggers',
+      dir: 'forward',
+      seq: 1,
+      cold: true,
+    }
+    expect(pageActiveOf('triggers', 'triggers', coldEnter)).toBe(true)
+    expect(pageActiveOf('workflows', 'triggers', coldEnter)).toBe(false)
+
+    const warmEnter: HubTransition = {
+      from: 'triggers',
+      to: 'runs',
+      dir: 'backward',
+      seq: 2,
+      cold: false,
+    }
+    expect(pageActiveOf('runs', 'runs', warmEnter)).toBe(false)
+    expect(pageActiveOf('triggers', 'runs', warmEnter)).toBe(false)
+    expect(pageActiveOf('runs', 'runs', null)).toBe(true)
   })
 })

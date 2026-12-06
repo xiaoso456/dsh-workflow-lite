@@ -83,49 +83,107 @@ div.dialog {
   contain: style;
 }
 
-/* 常驻主页面槽位：激活页正常占位，隐藏页跳过布局与绘制、屏蔽焦点与指针。 */
+/*
+ * 页面槽位：四态（active / entering / leaving / hidden），全走合成器 transform + opacity。
+ * 所有槽位始终保持 `position: absolute; inset: 0;`（外层 `.pane` 已由弹窗定高），
+ * 切页时绝不切换 `position` 导致旧页整棵重建包含块与重排；动画期间由浏览器自动提升合成层，不额外翻 `will-change`。
+ */
 .slot {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  contain: style;
-}
-
-.slot[data-active="false"] {
   position: absolute;
   inset: 0;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  contain: layout style;
+}
+
+.slot[data-phase="hidden"] {
   z-index: -1;
   content-visibility: hidden;
   visibility: hidden;
   pointer-events: none;
 }
 
-/* 换页时新页沿页签方向轻移淡入（纯合成器属性，不做整块截图与 flushSync）。 */
-.slot[data-active="true"][data-dir="forward"] {
-  animation: slotInForward 160ms var(--wl-ease-out) backwards;
+.slot[data-phase="leaving"] {
+  z-index: 1;
+  pointer-events: none;
 }
 
-.slot[data-active="true"][data-dir="backward"] {
-  animation: slotInBackward 160ms var(--wl-ease-out) backwards;
+/*
+ * 两层定向滑移交接：
+ * - 旧页更快淡出（160ms、位移 14px，forwards 保持透明至整段结束），避免双层文字糊叠；
+ * - 新页零延迟起步（240ms、位移 20px，强缓出），前半段平滑浮现、后半段轻柔落定。
+ */
+.slot[data-phase="entering"][data-dir="forward"] {
+  animation: slotInForward 240ms var(--wl-ease-out) backwards;
+}
+
+.slot[data-phase="entering"][data-dir="backward"] {
+  animation: slotInBackward 240ms var(--wl-ease-out) backwards;
+}
+
+.slot[data-phase="leaving"][data-dir="forward"] {
+  animation: slotOutForward 160ms var(--wl-ease-out) forwards;
+}
+
+.slot[data-phase="leaving"][data-dir="backward"] {
+  animation: slotOutBackward 160ms var(--wl-ease-out) forwards;
 }
 
 @keyframes slotInForward {
-  from {
+  0% {
     opacity: 0;
-    transform: translateX(8px);
+    transform: translate3d(20px, 0, 0);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
 }
 
 @keyframes slotInBackward {
-  from {
+  0% {
     opacity: 0;
-    transform: translateX(-8px);
+    transform: translate3d(-20px, 0, 0);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes slotOutForward {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-14px, 0, 0);
+  }
+}
+
+@keyframes slotOutBackward {
+  0% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(14px, 0, 0);
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .slot[data-active="true"][data-dir] {
+  .slot[data-phase="entering"],
+  .slot[data-phase="leaving"] {
     animation: none;
   }
 }
