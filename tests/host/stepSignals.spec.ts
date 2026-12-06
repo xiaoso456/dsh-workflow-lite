@@ -52,6 +52,27 @@ describe('fileStepOf', () => {
     expect(fileStepOf('/repo/.specrune/spec/guides/quality-guidelines.md', archived)).toBe('3.2')
   })
 
+  it('归档任务：会话里记的还是活跃路径 → 按目录名兜底认出 1.1 / 1.3 / 2.2', () => {
+    const archived = '/repo/.specrune/tasks/archive/2026-12/12-01-demo'
+    // 会话记录写入的是**归档前**的活跃路径。
+    expect(fileStepOf('/repo/.specrune/tasks/12-01-demo/prd.md', archived)).toBe('1.1')
+    expect(fileStepOf('/repo/.specrune/tasks/12-01-demo/implement.jsonl', archived)).toBe('1.3')
+    expect(fileStepOf('/repo/.specrune/tasks/12-01-demo/check.jsonl', archived)).toBe('1.3')
+    expect(fileStepOf('/repo/.specrune/tasks/12-01-demo/review.md', archived)).toBe('2.2')
+    // 精确路径仍然优先（归档目录里的文件）。
+    expect(fileStepOf(`${archived}/review.md`, archived)).toBe('2.2')
+  })
+
+  it('目录名兜底不误伤：别的项目 / 别的任务 / 非 .specrune/tasks 下的同名文件', () => {
+    const archived = '/repo/.specrune/tasks/archive/2026-12/12-01-demo'
+    // 别的任务的同名文件（目录名不同）。
+    expect(fileStepOf('/repo/.specrune/tasks/12-01-other/prd.md', archived)).toBeNull()
+    // 不在 .specrune/tasks/ 下（比如随便一个项目目录）。
+    expect(fileStepOf('/tmp/other/12-01-demo/prd.md', archived)).toBeNull()
+    // `.specrune` 有、但没有 `tasks` 段。
+    expect(fileStepOf('/repo/.specrune/notes/12-01-demo/prd.md', archived)).toBeNull()
+  })
+
   it('相对路径按会话 cwd 解析；解析不了 / 不相关回 null', () => {
     expect(fileStepOf('.specrune/tasks/12-01-demo/prd.md', TASK, ROOT)).toBe('1.1')
     expect(fileStepOf('.specrune/tasks/12-01-demo/prd.md', TASK)).toBeNull()

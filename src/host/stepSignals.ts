@@ -196,10 +196,26 @@ export function fileStepOf(path: string, taskDir: string, cwd?: string): string 
   const full = normalizePath(path, cwd)
   if (full === null) return null
   const task = resolve(taskDir)
-  if (full === resolve(task, 'prd.md')) return '1.1'
-  if (full === resolve(task, 'implement.jsonl') || full === resolve(task, 'check.jsonl'))
+  // 任务归档后 `taskDir` 变成 `.specrune/tasks/archive/<月>/<名>`，而会话里记录的写入路径还是
+  // **归档前**的 `.specrune/tasks/<名>/…`——精确比较对不上，1.1/1.3/2.2 这些文件信号就全丢了
+  //（图上缺步骤、资源卡变孤立）。按**任务目录名**兜底：路径以 `<名>/<文件>` 结尾、且确实在
+  // `.specrune/tasks/` 下，就算这个任务的文件。名字前的要求防住别的项目的同名文件。
+  const taskName = basename(task)
+  const underTasks = (file: string): boolean => {
+    if (taskName === '' || taskName === '.' || taskName === '..') return false
+    if (!full.endsWith(`${sep}${taskName}${sep}${file}`)) return false
+    const parts = full.split(sep)
+    return parts.includes('.specrune') && parts.includes('tasks')
+  }
+  if (full === resolve(task, 'prd.md') || underTasks('prd.md')) return '1.1'
+  if (
+    full === resolve(task, 'implement.jsonl') ||
+    full === resolve(task, 'check.jsonl') ||
+    underTasks('implement.jsonl') ||
+    underTasks('check.jsonl')
+  )
     return '1.3'
-  if (full === resolve(task, 'review.md')) return '2.2'
+  if (full === resolve(task, 'review.md') || underTasks('review.md')) return '2.2'
   const specRoot = specRootOf(task)
   if (specRoot !== null && (full === specRoot || full.startsWith(`${specRoot}${sep}`))) return '3.2'
   // 源码/配置文件的写入 = 实现活动（2.1；review 后由调用方改判 2.3）。
