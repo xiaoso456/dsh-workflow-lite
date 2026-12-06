@@ -42,6 +42,7 @@ import type { RunDecor } from '../canvas/Canvas.tsx'
 import { FlowArrowDefs } from '../faces/FlowArrows.tsx'
 import { FlowStreaks } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
+import { prewarmStreakPool } from '../faces/streakPool.ts'
 import { cx } from '../kit/cx.ts'
 import { lookOf } from '../kit/StepMark.tsx'
 import { isCanvasMoving } from '../motion/canvasMoving.ts'
@@ -236,6 +237,9 @@ const Scene = memo(function Scene(
   )
   /** 光带挂的那一层（和编辑画布的标签层一样，画布坐标）。 */
   const [streakLayer, setStreakLayer] = useState<HTMLElement | null>(null)
+  useEffect(() => {
+    if (streakLayer !== null) prewarmStreakPool(streakLayer)
+  }, [streakLayer])
   // 触发卡的短卡开着：它连到入口的线（顶带里是整组那根）和第一步一起亮。
   const peekTrigger =
     props.peek !== null && layout.triggers.some((box) => box.id === props.peek) ? props.peek : null

@@ -1,9 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  expectCanvasMove,
   holdCanvasMove,
   isCanvasMoving,
+  isPointerPanning,
+  isProgrammaticFlight,
+  onPointerPanningChange,
   resetCanvasMoving,
   setCanvasMoving,
+  setPointerPanning,
   whenStill,
 } from '../../src/client/ui/motion/canvasMoving.ts'
 
@@ -56,5 +61,32 @@ describe('canvasMoving — 视口移动与滚轮连贯保持', () => {
     expect(settled).toHaveBeenCalledTimes(1)
     vi.advanceTimersByTime(500)
     expect(settled).toHaveBeenCalledTimes(1)
+  })
+
+  it('程序飞行态与手动拖拽态相互独立：程序平移不触发 pointerPanning，停稳后两者均归零', () => {
+    const pointerChanges = vi.fn()
+    const unsub = onPointerPanningChange(pointerChanges)
+    try {
+      expectCanvasMove(500, { flight: true })
+      expect(isCanvasMoving()).toBe(true)
+      expect(isProgrammaticFlight()).toBe(true)
+      expect(isPointerPanning()).toBe(false)
+      expect(pointerChanges).not.toHaveBeenCalled()
+
+      setCanvasMoving(false)
+      expect(isCanvasMoving()).toBe(false)
+      expect(isProgrammaticFlight()).toBe(false)
+
+      setPointerPanning(true)
+      setCanvasMoving(true)
+      expect(isPointerPanning()).toBe(true)
+      expect(pointerChanges).toHaveBeenCalledTimes(1)
+
+      setCanvasMoving(false)
+      expect(isPointerPanning()).toBe(false)
+      expect(pointerChanges).toHaveBeenCalledTimes(2)
+    } finally {
+      unsub()
+    }
   })
 })

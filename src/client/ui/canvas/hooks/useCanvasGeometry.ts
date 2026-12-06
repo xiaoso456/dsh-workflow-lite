@@ -11,8 +11,10 @@
 import { getViewportForBounds, useReactFlow, useReactFlowStoreApi } from '@xyflow/react'
 import { useCallback, useMemo } from 'react'
 import type { Viewport, WorkflowDocument } from '../../../../shared/types.ts'
+import { PAN_TRANSITION } from '../../../app/reveal.ts'
 import { recallViewport } from '../../../app/viewport.ts'
 import { boundsOf, type Size, type SizeTable } from '../../../model/canvasGeometry.ts'
+import { expectCanvasMove } from '../../motion/canvasMoving.ts'
 
 /** 一块画布的卡片尺寸表，和它是给哪份文档量的。 */
 interface Table {
@@ -158,11 +160,10 @@ export function useCanvasGeometry(): CanvasGeometry {
         { top: `${top}px`, right: `${right}px`, bottom: `${bottom}px`, left: `${left}px` },
       )
       // 摆成了要等视口真的写进画布：调用方（露不露面）按它决定。
+      const duration = options.duration ?? 0
+      if (duration > 0) expectCanvasMove(1000, { flight: true })
       return flow
-        .setViewport(
-          viewport,
-          options.duration === undefined ? undefined : { duration: options.duration },
-        )
+        .setViewport(viewport, duration > 0 ? { duration, ...PAN_TRANSITION } : undefined)
         .then(() => undefined)
     },
     [store, flow, sizes],

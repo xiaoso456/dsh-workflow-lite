@@ -5,7 +5,7 @@
  */
 
 import { Handle, type NodeProps, Position } from '@xyflow/react'
-import { memo } from 'react'
+import { memo, useRef } from 'react'
 import type { ResourceRole } from '../../../../shared/resources.ts'
 import { STEP_SPOTS } from '../../../model/route.ts'
 import face from '../../faces/card.module.css'
@@ -14,14 +14,11 @@ import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { StepMark } from '../../kit/StepMark.tsx'
 import { FadeRing } from '../../motion/marks.tsx'
-import { SwapText } from '../../motion/swapText.tsx'
 import shared from '../canvas.module.css'
 import { useHandlesMeasured } from '../hooks/useHandlesMeasured.ts'
 import type { StepData, StepFlowNode } from '../types.ts'
 import { spotVar } from './BusHandles.tsx'
 import css from './stepCard.module.css'
-
-const ROLES = ['producer', 'updater', 'reader'] as const satisfies readonly ResourceRole[]
 
 /** 卡片描边是哪一层：运行中 / 失败 / 等待优先，其次是悬停资源时的读写角色。 */
 function ringOf(data: StepData): string | undefined {
@@ -81,6 +78,10 @@ function ExecutorMark(props: { tip: string | null; idle: boolean }): React.JSX.E
 export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): React.JSX.Element {
   const { data, id, selected } = props
   const measured = useHandlesMeasured(id)
+  const lastRole = useRef<{ role: ResourceRole; text: string } | null>(null)
+  if (data.role !== null) lastRole.current = { role: data.role, text: data.roleText }
+  const shownRole = data.role ?? lastRole.current?.role
+  const shownRoleText = data.role !== null ? data.roleText : (lastRole.current?.text ?? '\u00A0')
   return (
     <div
       className={cx(shared.card, face.card, selected && shared.cardSelected)}
@@ -112,22 +113,19 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
           {data.run.markText}
         </span>
       )}
-      {/* 卡片的描边（运行态 / 角色）和执行位置的外圈：换状态时旧的淡出、新的淡入，不是颜色瞬切。 */}
+      {/* 卡片的描边（运行态 / 角色）和执行位置的外圈：常驻单层，不插拔 DOM。 */}
       <FadeRing ring={ringOf(data)} className={face.ring} />
       <FadeRing ring={data.run?.mark} className={face.markRing} />
-      {data.role !== null && (
-        <span className={css.roleTag} data-role={data.role} data-testid="wl-step-role">
-          {ROLES.map((role) => (
-            <span
-              key={role}
-              className={css.roleTone}
-              data-role={role}
-              data-on={role === data.role}
-            />
-          ))}
-          <SwapText text={data.roleText} />
-        </span>
-      )}
+      {/* 悬停资源卡时的读写角色标：同 PauseMark / ExecutorMark 常驻卡片内，只翻 data-on，不插拔 DOM。 */}
+      <span
+        className={css.roleTag}
+        data-on={data.role !== null}
+        data-role={shownRole}
+        data-testid={data.role !== null ? 'wl-step-role' : undefined}
+        aria-hidden={data.role === null || undefined}
+      >
+        {shownRoleText}
+      </span>
       <Handle
         id="in"
         type="target"

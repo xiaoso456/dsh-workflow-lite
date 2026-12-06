@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { easeOutCubic, PAN_TRANSITION, revealNode } from '../../src/client/app/reveal.ts'
 import { recallViewport, rememberViewport } from '../../src/client/app/viewport.ts'
 import { resolveTargetViewport } from '../../src/client/ui/canvas/hooks/useCanvasGeometry.ts'
 import { publishZoom } from '../../src/client/ui/canvas/hooks/useWheelZoom.ts'
+import { isProgrammaticFlight, resetCanvasMoving } from '../../src/client/ui/motion/canvasMoving.ts'
 import { bigGraph } from '../perf/bigGraph.ts'
 
 describe('视口记在浏览器里', () => {
@@ -143,5 +145,58 @@ describe('resolveTargetViewport 与 publishZoom', () => {
     publishZoom(el as unknown as HTMLElement, 1.02) // 同样量化到 1，不重复写
     publishZoom(el as unknown as HTMLElement, 2.5) // 夹在 1.75
     expect(el.writes).toEqual(['0.4', '1', '1.75'])
+  })
+})
+
+describe('revealNode — 线性缓出平移与纯几何避让计算', () => {
+  beforeEach(() => resetCanvasMoving())
+  afterEach(() => resetCanvasMoving())
+
+  it('提供 nodeRect 与 container 时纯算术计算避让偏移，零 DOM 读取并使用 linear 过渡与飞行态', () => {
+    const setViewport = vi.fn().mockResolvedValue(true)
+    const flow = {
+      getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
+      setViewport,
+    }
+    // 容器 1440×900，右栏 360，gap 12 → 右界限 = 1440 - 360 - 24 = 1056
+    // 卡片 [1000, 300, 216, 100] → 右缘 1216，溢出 160，左余量 1000 - (228 + 12) = 760 → dx = 160 + 12 = 172
+    revealNode({
+      flow,
+      root: null,
+      id: 'step-a',
+      narrow: false,
+      panelW: 360,
+      leftInset: 228,
+      gap: 12,
+      nodeRect: { x: 1000, y: 300, w: 216, h: 100 },
+      container: { width: 1440, height: 900 },
+    })
+    expect(setViewport).toHaveBeenCalledTimes(1)
+    expect(setViewport).toHaveBeenCalledWith(
+      { x: -172, y: 0, zoom: 1 },
+      { duration: 280, ...PAN_TRANSITION },
+    )
+    expect(PAN_TRANSITION.interpolate).toBe('linear')
+    expect(easeOutCubic(0)).toBe(0)
+    expect(easeOutCubic(0.5)).toBeCloseTo(0.875)
+    expect(easeOutCubic(1)).toBe(1)
+    expect(isProgrammaticFlight()).toBe(true)
+  })
+
+  it('卡片完全未被右栏遮挡时不触发 setViewport', () => {
+    const setViewport = vi.fn().mockResolvedValue(true)
+    revealNode({
+      flow: { getViewport: () => ({ x: 0, y: 0, zoom: 1 }), setViewport },
+      root: null,
+      id: 'step-mid',
+      narrow: false,
+      panelW: 360,
+      leftInset: 228,
+      gap: 12,
+      nodeRect: { x: 400, y: 300, w: 216, h: 100 },
+      container: { width: 1440, height: 900 },
+    })
+    expect(setViewport).not.toHaveBeenCalled()
+    expect(isProgrammaticFlight()).toBe(false)
   })
 })

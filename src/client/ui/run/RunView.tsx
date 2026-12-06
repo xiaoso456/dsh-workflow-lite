@@ -37,7 +37,7 @@ import { useDocCatalog, useHostProblems, withHostProblems } from '../../app/agen
 import type { Desktop } from '../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../app/host.ts'
 import { useDocMcp } from '../../app/mcp.ts'
-import { afterPaint, centeredViewport } from '../../app/reveal.ts'
+import { afterPaint, centeredViewport, PAN_TRANSITION } from '../../app/reveal.ts'
 import { useShowPrefs } from '../../app/showPrefs.ts'
 import type { FileTarget } from '../../app/useRunFile.ts'
 import { useRunGraph } from '../../app/useRunGraph.ts'
@@ -56,6 +56,7 @@ import { AUTO_FIT, fitPadding, useCanvasGeometry } from '../canvas/hooks/useCanv
 import { QuickAdd } from '../canvas/QuickAdd.tsx'
 import { ZoomDock } from '../chrome/Dock.tsx'
 import frame from '../chrome/frame.module.css'
+import { InspectorSlot, useInspectorActive } from '../chrome/InspectorSlot.tsx'
 import { edgeSwap, Inspector } from '../editor/Inspector.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -65,6 +66,7 @@ import { useViewCovered } from '../kit/viewCover.ts'
 import { expectCanvasMove } from '../motion/canvasMoving.ts'
 import { CanvasSlot, useCanvasSession } from '../motion/canvasSession.tsx'
 import { ExitSeat } from '../motion/exits.tsx'
+import { REDUCED } from '../motion/shared.ts'
 import { useSwap } from '../motion/swap.tsx'
 import { HoldWhile, useCanvasSwitch } from '../motion/useCanvasSwitch.ts'
 import { EdgeHead, InputHead, StepHead } from '../panel/NodeHeads.tsx'
@@ -398,8 +400,13 @@ export function RunView(props: RunViewProps): React.JSX.Element {
       }
       // 选中、开右栏那一帧画完再滑（见 afterPaint）。
       afterPaint(() => {
-        expectCanvasMove()
-        void flow.setCenter(spot.x, spot.y, { zoom: spot.zoom, duration: 360 })
+        const duration = REDUCED?.matches === true ? 0 : 360
+        if (duration > 0) expectCanvasMove(1000, { flight: true })
+        void flow.setCenter(
+          spot.x,
+          spot.y,
+          duration > 0 ? { zoom: spot.zoom, duration, ...PAN_TRANSITION } : { zoom: spot.zoom },
+        )
       })
     },
     [locateSpot, showing, setCanvasMode, flow],
@@ -652,11 +659,9 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         }}
       />
 
-      {showPanel &&
-        panelDoc !== null &&
-        panelAnalysis !== null &&
-        (mode === 'edit' && selection !== null ? (
-          <div className={frame.inspector}>
+      {panelDoc !== null && panelAnalysis !== null && (
+        <InspectorSlot open={showPanel}>
+          {mode === 'edit' && selection !== null ? (
             <Inspector
               t={t}
               doc={panelDoc}
@@ -681,9 +686,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
               host={host}
               tabs={tabs}
             />
-          </div>
-        ) : (
-          <div className={frame.inspector}>
+          ) : (
             <RunPanel
               t={t}
               rpc={props.rpc}
@@ -720,8 +723,9 @@ export function RunView(props: RunViewProps): React.JSX.Element {
               onView={(target, title, note) => setViewer({ target, title, note })}
               onClose={closePanel}
             />
-          </div>
-        ))}
+          )}
+        </InspectorSlot>
+      )}
 
       <ZoomDock
         t={t}
@@ -858,6 +862,7 @@ function RunPanel(props: {
   onView(target: FileTarget, title: string, note?: string): void
   onClose(): void
 }): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, current, doc, state, selected, selectedFile, selectedInput, selectedEdge } = props
   // 换了看的东西（步骤、资源、输入、连线、总览）：栏框不动，内容按画布上的左右滑过去；
   // 键和编辑那边的面板同一种写法，「运行 / 编辑」来回切不滑。总览算在最左边。
@@ -954,7 +959,6 @@ function RunPanel(props: {
     head = <StepHead {...headProps} node={selected} onEdit={props.onEdit} onSeal={props.onSeal} />
     body = (
       <RunStepDetail
-        key={selected.id}
         t={t}
         current={current}
         snapshot={doc}
@@ -1006,7 +1010,7 @@ function RunPanel(props: {
     <aside
       ref={swap}
       className={cx(ui.panel, css.panel)}
-      data-testid="wl-run-panel"
+      data-testid={active ? 'wl-run-panel' : undefined}
       aria-label={t('run.panel')}
     >
       {head}

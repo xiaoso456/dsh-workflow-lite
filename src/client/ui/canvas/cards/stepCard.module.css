@@ -11,6 +11,10 @@ p.cardBodyEmpty {
   font-style: italic;
 }
 
+/*
+ * 悬停资源卡时的读写角色标：常驻卡片内，开关只翻 `data-on` 走过渡，不插拔 DOM。
+ * 颜色与它那条读写线同色：产出金、更新洋红、读取青。
+ */
 .roleTag {
   position: absolute;
   top: -10px;
@@ -20,41 +24,35 @@ p.cardBodyEmpty {
   padding: 0 8px;
   --wl-r-self: calc(999px * var(--wl-round, 1));
   border-radius: var(--wl-r-self);
+  background: var(--wl-role, transparent);
   color: var(--wl-panel);
   font-size: var(--wl-fs-micro);
   font-weight: 600;
   line-height: 20px;
   box-shadow: var(--wl-shadow-1);
-  pointer-events: none;
-  animation: roleIn 160ms var(--wl-ease) backwards;
-}
-
-/*
- * 角色标与它那条读写线同色：产出金、更新洋红、读取青。
- * 底色三层叠着，换角色时交叉淡过去，字原地换（SwapText）。
- */
-.roleTone {
-  position: absolute;
-  inset: 0;
-  border-radius: var(--wl-r-self);
-  background: var(--wl-role);
   opacity: 0;
-  transition: opacity 220ms linear;
+  transform: translateY(3px);
+  pointer-events: none;
+  transition:
+    opacity 160ms var(--wl-ease),
+    transform 160ms var(--wl-ease),
+    background-color 220ms linear;
 }
 
-.roleTone[data-on="true"] {
+.roleTag[data-on="true"] {
   opacity: 1;
+  transform: none;
 }
 
-.roleTone[data-role="producer"] {
+.roleTag[data-role="producer"] {
   --wl-role: var(--wl-io-produce);
 }
 
-.roleTone[data-role="updater"] {
+.roleTag[data-role="updater"] {
   --wl-role: var(--wl-io-update);
 }
 
-.roleTone[data-role="reader"] {
+.roleTag[data-role="reader"] {
   --wl-role: var(--wl-io-read);
 }
 
@@ -67,10 +65,6 @@ p.cardBodyEmpty {
 
 @media (prefers-reduced-motion: reduce) {
   .roleTag {
-    animation: none;
-  }
-
-  .roleTone {
     transition: none;
   }
 }

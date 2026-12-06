@@ -40,7 +40,7 @@ import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import { Presence } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
-import { EDIT_VIEW, useSwap } from '../motion/swap.tsx'
+import { EDIT_VIEW, markSwap, useSwap } from '../motion/swap.tsx'
 import { DescriptionField } from '../panel/DescriptionField.tsx'
 import { LinkRow } from '../panel/LinkRow.tsx'
 import { EdgeHead, StepHead } from '../panel/NodeHeads.tsx'
@@ -86,14 +86,21 @@ function titleOf(node: WorkflowNode | undefined, fallback: string): string {
 
 export function Inspector(props: InspectorProps): React.JSX.Element | null {
   const { doc, selection } = props
+  const selKey = `${selection.kind}:${idKey(selection.id)}`
+  const lastKey = useRef(selKey)
+  if (lastKey.current !== selKey) {
+    lastKey.current = selKey
+    markSwap()
+  }
   if (selection.kind === 'node') {
     const node = findNode(doc, selection.id)
     if (node === undefined) return null
-    // 换一个节点就换一个面板实例：草稿、"存为模板"表单这些局部状态不该串到别的节点上。
+    // 同类面板按种类复用同一个实例，内部局部草稿按 node.id 复位：
+    // 切换同类型卡片时原地换内容，避免整棵属性面板 DOM 拆了重挂触发宿主 :has() 的整页样式重算。
     if (isResource(node)) {
       return (
         <ResourcePanel
-          key={idKey(node.id)}
+          key="resource"
           t={props.t}
           doc={doc}
           node={node}
@@ -112,7 +119,7 @@ export function Inspector(props: InspectorProps): React.JSX.Element | null {
     if (isInput(node)) {
       return (
         <InputPanel
-          key={idKey(node.id)}
+          key="input"
           t={props.t}
           doc={doc}
           node={node}
@@ -127,7 +134,7 @@ export function Inspector(props: InspectorProps): React.JSX.Element | null {
     if (isTrigger(node)) {
       return (
         <TriggerPanel
-          key={idKey(node.id)}
+          key="trigger"
           t={props.t}
           node={node}
           onEdit={props.onEdit}
@@ -138,15 +145,10 @@ export function Inspector(props: InspectorProps): React.JSX.Element | null {
         />
       )
     }
-    // 步骤之间切换复用同一个面板实例，由 useSwap 在渲染期（干净排版）拍影子并原地换内容，
-    // 避免整棵属性面板 DOM 拆了重挂触发宿主 :has() 的整页样式重算；内部局部草稿按 node.id 复位。
     return <NodePanel key="step" {...props} node={node} />
   }
   const edge = doc.edges.find((candidate) => candidate.id === selection.id)
-  // 连线按两端认实例而不按 id：改判据会换 id，按 id 认的话每敲一个字面板都会重建、丢焦点。
-  return edge === undefined ? null : (
-    <EdgePanel key={`${idKey(edge.source)}->${idKey(edge.target)}`} {...props} edge={edge} />
-  )
+  return edge === undefined ? null : <EdgePanel key="edge" {...props} edge={edge} />
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -274,48 +276,41 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
           <div className={css.label}>
             <span>{t('ins.links')}</span>
           </div>
-          {incoming.length === 0 && outgoing.length === 0 ? (
-            <p className={css.help}>{t('ins.noLinks')}</p>
-          ) : (
-            <>
-              {incoming.length > 0 && (
-                <div ref={incomingRef} className={css.links}>
-                  <p className={css.linkGroup}>{t('ins.from')}</p>
-                  {incoming.map((edge) => (
-                    <LinkRow
-                      key={edge.id}
-                      t={t}
-                      edge={edge}
-                      direction="in"
-                      other={findNode(doc, edge.source)}
-                      otherId={edge.source}
-                      back={analysis.backEdges.has(edge.id)}
-                      testId="wl-link-row"
-                      onPick={() => onSelect({ kind: 'edge', id: edge.id })}
-                    />
-                  ))}
-                </div>
-              )}
-              {outgoing.length > 0 && (
-                <div ref={outgoingRef} className={css.links}>
-                  <p className={css.linkGroup}>{t('ins.to')}</p>
-                  {outgoing.map((edge) => (
-                    <LinkRow
-                      key={edge.id}
-                      t={t}
-                      edge={edge}
-                      direction="out"
-                      other={findNode(doc, edge.target)}
-                      otherId={edge.target}
-                      back={analysis.backEdges.has(edge.id)}
-                      testId="wl-link-row"
-                      onPick={() => onSelect({ kind: 'edge', id: edge.id })}
-                    />
-                  ))}
-                </div>
-              )}
-            </>
-          )}
+          <p className={css.help} hidden={incoming.length > 0 || outgoing.length > 0}>
+            {t('ins.noLinks')}
+          </p>
+          <div ref={incomingRef} className={css.links} hidden={incoming.length === 0}>
+            <p className={css.linkGroup}>{t('ins.from')}</p>
+            {incoming.map((edge) => (
+              <LinkRow
+                key={edge.id}
+                t={t}
+                edge={edge}
+                direction="in"
+                other={findNode(doc, edge.source)}
+                otherId={edge.source}
+                back={analysis.backEdges.has(edge.id)}
+                testId="wl-link-row"
+                onPick={() => onSelect({ kind: 'edge', id: edge.id })}
+              />
+            ))}
+          </div>
+          <div ref={outgoingRef} className={css.links} hidden={outgoing.length === 0}>
+            <p className={css.linkGroup}>{t('ins.to')}</p>
+            {outgoing.map((edge) => (
+              <LinkRow
+                key={edge.id}
+                t={t}
+                edge={edge}
+                direction="out"
+                other={findNode(doc, edge.target)}
+                otherId={edge.target}
+                back={analysis.backEdges.has(edge.id)}
+                testId="wl-link-row"
+                onPick={() => onSelect({ kind: 'edge', id: edge.id })}
+              />
+            ))}
+          </div>
         </section>
       </div>
 
@@ -435,16 +430,20 @@ function EdgePanel(props: InspectorProps & { edge: WorkflowEdge }): React.JSX.El
   const kind = edgeKind(nodeIndex(doc), edge)
   /** 最近一次自己交出去的条件：外面的值等于它就不回灌（回灌会吃掉正在打的尾部空格）。 */
   const emitted = useRef(when)
-  const merge = `${idKey(edge.source)}->${idKey(edge.target)}:when`
+  const edgeKey = spot.key
+  const lastEdgeKey = useRef(edgeKey)
+  const merge = `${edgeKey}:when`
 
   // 撤销、或在画布上换了一条线：从文档重新取模式与草稿。
   useEffect(() => {
-    if (when === emitted.current) return
+    const switched = lastEdgeKey.current !== edgeKey
+    lastEdgeKey.current = edgeKey
+    if (!switched && when === emitted.current) return
     emitted.current = when
     const next = whenKind(when)
-    setMode((current) => (current === 'custom' && next === 'always' ? current : next))
-    if (next === 'custom') setDraft(when ?? '')
-  }, [when])
+    setMode((current) => (!switched && current === 'custom' && next === 'always' ? current : next))
+    setDraft(next === 'custom' ? (when ?? '') : '')
+  }, [edgeKey, when])
 
   const setWhen = (value: string | undefined, typing = false): void => {
     emitted.current = value

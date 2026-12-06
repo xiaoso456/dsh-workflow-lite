@@ -155,6 +155,7 @@ function PromptSection(props: {
   return (
     <PreviewCard
       t={t}
+      resetKey={idKey(step.id)}
       label={t('ins.prompt')}
       text={prompt}
       name={stepName(step, step.id)}

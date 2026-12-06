@@ -16,7 +16,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/trigger/TriggerPanel
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { idKey } from '../../../shared/model.ts'
 import { filterKindOf, filterOf, triggerIdLabel, triggerName } from '../../../shared/trigger.ts'
 import type { TriggerData, TriggerNode } from '../../../shared/types.ts'
@@ -59,10 +59,13 @@ export function TriggerPanel(props: TriggerPanelProps): React.JSX.Element {
   const swap = useSwap<HTMLElement>(idKey(node.id), node.position.x, EDIT_VIEW)
   const data = node.data
   const name = triggerName(node)
-  /** 开着的详细设置对话框（「触发方式」「保护」的在各自那一节里）。 */
+  /** 开着的详细设置对话框（「触发方式」「保护」的在各自那一节里）；切到别的触发卡时关闭。 */
   const [dialog, setDialog] = useState<
     { kind: 'filter' } | { kind: 'notes'; focus: NotesField } | null
   >(null)
+  useEffect(() => {
+    setDialog(null)
+  }, [node.id])
   const patch = (next: Partial<TriggerData>, field?: string): void => {
     onEdit({
       type: 'patchTrigger',

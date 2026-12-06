@@ -3,6 +3,7 @@ import {
   acquireStreakSlot,
   configureStreakSlot,
   MAX_STREAKS,
+  prewarmStreakPool,
   releaseStreakSlot,
 } from '../../src/client/ui/faces/streakPool.ts'
 
@@ -87,5 +88,21 @@ describe('streakPool — 光带 DOM 槽位复用池', () => {
     expect(layer.children).toHaveLength(1)
     expect((slot2.root as unknown as FakeEl).getAttribute('data-idle')).toBeNull()
     expect((slot2.root as unknown as FakeEl).getAttribute('data-enter')).not.toBe(phase1)
+  })
+
+  it('prewarmStreakPool 一次预热空闲槽位且幂等，后续借用零 DOM 插入', () => {
+    const layer = makeEl('div')
+    prewarmStreakPool(layer as unknown as HTMLElement, 4)
+    expect(layer.children).toHaveLength(4)
+    for (const child of layer.children) {
+      expect(child.getAttribute('data-idle')).toBe('true')
+    }
+    // 重复预热同一个标签层不重复追加
+    prewarmStreakPool(layer as unknown as HTMLElement, 4)
+    expect(layer.children).toHaveLength(4)
+
+    const borrowed = acquireStreakSlot(layer as unknown as HTMLElement)
+    expect(layer.children).toHaveLength(4)
+    expect((borrowed.root as unknown as FakeEl).getAttribute('data-idle')).toBeNull()
   })
 })

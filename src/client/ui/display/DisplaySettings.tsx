@@ -374,9 +374,9 @@ export function useDisplayFloat<A extends HTMLElement>(
   })
 }
 
-/** 「调整」的座位：贴着开关块右边、上下居中；卸掉时里面的按钮留个影子缩回去。 */
+/** 「调整」的座位：贴着开关块右边、上下居中；卸掉时里面的按钮留个影子缩回去（换选中时跳过）。 */
 function AdjustSeat(props: { children: React.ReactNode }): React.JSX.Element {
-  const ref = useExit<HTMLSpanElement>('shrink', { inner: true })
+  const ref = useExit<HTMLSpanElement>('shrink', { inner: true, skipOnSwap: true })
   return (
     <span ref={ref} className={css.adjustSeat}>
       {props.children}

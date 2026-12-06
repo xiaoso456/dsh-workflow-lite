@@ -424,12 +424,16 @@ export function StepInputsField(props: {
   doc: WorkflowDocument
   step: StepNode
   onSelect(selection: Selection): void
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const { t } = props
   const inputs = stepInputs(props.doc, props.step.id)
-  if (inputs.length === 0) return null
+  const empty = inputs.length === 0
   return (
-    <section className={ins.field} data-testid="wl-step-inputs">
+    <section
+      className={ins.field}
+      hidden={empty}
+      data-testid={empty ? undefined : 'wl-step-inputs'}
+    >
       <div className={ins.label}>
         <span>{t('ins.inputs')}</span>
         <span className={ins.count}>{inputs.length}</span>

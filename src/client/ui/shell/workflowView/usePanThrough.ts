@@ -10,14 +10,14 @@
  */
 
 import { type RefObject, useEffect } from 'react'
-import { isCanvasMoving, onMovingChange } from '../../motion/canvasMoving.ts'
+import { isPointerPanning, onPointerPanningChange } from '../../motion/canvasMoving.ts'
 
 export function usePanThrough(rootRef: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const sync = (): void => {
-      rootRef.current?.toggleAttribute('data-panning', isCanvasMoving())
+      rootRef.current?.toggleAttribute('data-panning', isPointerPanning())
     }
     sync()
-    return onMovingChange(sync)
+    return onPointerPanningChange(sync)
   }, [rootRef])
 }

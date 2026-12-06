@@ -70,6 +70,17 @@ export function regionFor(view: Viewbox): Viewbox {
   return { x: view.x - dx, y: view.y - dy, w: view.w + dx * 2, h: view.h + dy * 2, zoom: view.zoom }
 }
 
+/** 当前可见视口是否完全落在已挂区域内（四边都不露空白）。 */
+export function covers(view: Viewbox, region: Viewbox | null): boolean {
+  if (region === null) return false
+  return (
+    view.x >= region.x &&
+    view.y >= region.y &&
+    view.x + view.w <= region.x + region.w &&
+    view.y + view.h <= region.y + region.h
+  )
+}
+
 /** 换区域的时机：`keep` 不换；`later` 等视口停下来再换；`now` 当场换（快看到没挂的地方了）。 */
 export type CullDecision = 'keep' | 'later' | 'now'
 

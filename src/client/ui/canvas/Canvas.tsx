@@ -56,10 +56,16 @@ import type { StepSource } from '../../model/library.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { StreaksMode } from '../faces/FlowStreaks.tsx'
 import { LabelLayer } from '../faces/LabelLayer.tsx'
+import { prewarmStreakPool } from '../faces/streakPool.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
-import { resetCanvasMoving, setCanvasMoving, whenStill } from '../motion/canvasMoving.ts'
+import {
+  resetCanvasMoving,
+  setCanvasMoving,
+  setPointerPanning,
+  whenStill,
+} from '../motion/canvasMoving.ts'
 import {
   keepFrozenCanvas,
   useCanvasReadiness,
@@ -218,6 +224,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
     () => flowRoot?.querySelector<HTMLElement>('.react-flow__edgelabel-renderer') ?? null,
     [flowRoot],
   )
+  // 画布初始化时预热一批空闲光带槽位：首次点卡直接借用，零 DOM 插入。
+  useEffect(() => {
+    if (labelLayer !== null) prewarmStreakPool(labelLayer)
+  }, [labelLayer])
   /** 卡片尺寸量出来 / 变了就加一：线的走法要按真实尺寸重算。 */
   const [sized, setSized] = useState(0)
   /** 拖动中的临时坐标（松手才写进文档）。 */
@@ -662,7 +672,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
                   onSelect(null)
                   focusCanvas()
                 }}
-                onMoveStart={() => setCanvasMoving(true)}
+                onMoveStart={(event) => {
+                  if (event !== null) setPointerPanning(true)
+                  setCanvasMoving(true)
+                }}
                 onMoveEnd={(event, viewport) => {
                   setCanvasMoving(false)
                   reportReadiness(true, viewport.zoom)

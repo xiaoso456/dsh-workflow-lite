@@ -11,6 +11,7 @@
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { isCanvasMoving, whenStill } from './canvasMoving.ts'
 import {
   afterLayout,
   afterPaint,
@@ -369,9 +370,13 @@ export function useResizeFlip(
       // 第一次量放到 ResizeObserver 头一回叫的时候（布局刚算完，量起来不花钱）：挂上列表时正在提交，
       // 当场量会逼浏览器先把这一下改脏的整页样式、布局算一遍——换选中时右栏整块换掉，就卡在这里。
       let slots: Map<HTMLElement, Slot> | null = null
+      let alive = true
+      /** 由 ResizeObserver 直接记录容器是否 0×0，避免在 rAF 脏 DOM 上读 clientHeight 逼整页同步排版。 */
+      let zeroSized = false
       const settle = (): void => {
+        if (!alive) return
         // 容器藏着（例如常驻隐藏的切换下拉）：直接清空基线跳过量取，避免把几百行隐藏项都量成 0、下次展开误触发整列 FLIP。
-        if (isHidden(list)) {
+        if (hasHiddenAncestor(list) || zeroSized) {
           slots = null
           return
         }
@@ -415,10 +420,28 @@ export function useResizeFlip(
       /*
        * 尺寸变化也放到下一帧再量：ResizeObserver 的回调就在这一帧的排版之后、画之前，和点下去那一次提交同一帧——
        * 二十行各读一次 offsetWidth/offsetHeight，400 张卡的页面上就是一百多毫秒，全压在按下去的那一帧里，
-       * 底块的滑动只能等它算完。挪到下一帧量，滑动的起点差一帧，看起来一样。
+       * 底块的滑动只能等它算完。画布正在平移时延后到停稳再量，绝不在平移途中逼同步重排。
        */
       let pending = 0
-      const settleSoon = (): void => {
+      let waitingStill = false
+      const settleSoon = (entries?: readonly ResizeObserverEntry[]): void => {
+        if (entries !== undefined) {
+          for (const entry of entries) {
+            if (entry.target === list) {
+              zeroSized = entry.contentRect.width === 0 && entry.contentRect.height === 0
+            }
+          }
+        }
+        if (isCanvasMoving()) {
+          if (!waitingStill) {
+            waitingStill = true
+            whenStill(() => {
+              waitingStill = false
+              if (alive) settleSoon()
+            })
+          }
+          return
+        }
         if (pending !== 0) return
         pending = requestAnimationFrame(() => {
           pending = 0
@@ -489,6 +512,7 @@ export function useResizeFlip(
       })
       children.observe(list, { childList: true })
       stop.current = () => {
+        alive = false
         soon?.()
         if (pending !== 0) cancelAnimationFrame(pending)
         sizes.disconnect()

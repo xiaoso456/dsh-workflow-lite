@@ -45,6 +45,7 @@ import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
+import { PAN_TRANSITION } from '../../app/reveal.ts'
 import type { T } from '../../i18n.ts'
 import { CULL_MIN_NODES } from '../../model/cull.ts'
 import { measurePath } from '../../model/pathSample.ts'
@@ -66,7 +67,13 @@ import type { FlowEdge, FlowNode } from '../canvas/types.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
-import { resetCanvasMoving, setCanvasMoving, whenStill } from '../motion/canvasMoving.ts'
+import {
+  expectCanvasMove,
+  resetCanvasMoving,
+  setCanvasMoving,
+  setPointerPanning,
+  whenStill,
+} from '../motion/canvasMoving.ts'
 import {
   keepFrozenCanvas,
   useCanvasReadiness,
@@ -300,7 +307,9 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
     if (next === null) return
     steering.current = true
     closeCard()
-    void flow.setViewport(next, { duration: REDUCED ? 0 : 320 })
+    const duration = REDUCED ? 0 : 320
+    if (duration > 0) expectCanvasMove(1000, { flight: true })
+    void flow.setViewport(next, duration > 0 ? { duration, ...PAN_TRANSITION } : undefined)
   }, [fitViewport, flow, closeCard])
   props.fitRef.current = fitAll
 
@@ -619,7 +628,9 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
         zoom,
       })
       steering.current = true
-      void flow.setViewport(viewport, { duration: REDUCED ? 0 : 320 })
+      const duration = REDUCED ? 0 : 320
+      if (duration > 0) expectCanvasMove()
+      void flow.setViewport(viewport, duration > 0 ? { duration, ...PAN_TRANSITION } : undefined)
       showCard(id, viewport)
     },
     [flow, insets, peek, showCard],
@@ -734,8 +745,9 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
             setLive(null)
             wrapRef.current?.focus({ preventScroll: true })
           }}
-          onMoveStart={(_event, view) => {
+          onMoveStart={(event, view) => {
             moveFrom.current = view
+            if (event !== null) setPointerPanning(true)
             setCanvasMoving(true)
           }}
           // 真的动了才收短卡：只按下（点步骤、点空白时画布也会报「开始」）、手抖一两像素不算——

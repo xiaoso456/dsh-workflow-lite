@@ -113,6 +113,11 @@
   gap: 8px;
 }
 
+.field[hidden],
+.links[hidden] {
+  display: none;
+}
+
 .label {
   display: flex;
   gap: 8px;
@@ -164,7 +169,7 @@
   font-weight: 600;
 }
 
-.links + .links {
+.links:not([hidden]) ~ .links:not([hidden]) {
   margin-top: 6px;
 }
 

@@ -16,6 +16,7 @@ import type { Point, Viewport, WorkflowDocument } from '../../../../shared/types
 import type { SizeTable } from '../../../model/canvasGeometry.ts'
 import {
   CULL_MIN_NODES,
+  covers,
   decide,
   type Mounted,
   mountedIn,
@@ -25,11 +26,18 @@ import {
   viewOf,
 } from '../../../model/cull.ts'
 import type { Selection } from '../../../model/editor.ts'
-import { whenStill } from '../../motion/canvasMoving.ts'
+import { isCanvasMoving, isProgrammaticFlight, whenStill } from '../../motion/canvasMoving.ts'
 import type { CanvasRoutes } from '../flow/buildRoutes.ts'
 
 /** 一块什么都碰不到的区域。 */
 const NOWHERE: Viewbox = { x: 0, y: 0, w: 0, h: 0, zoom: 1 }
+
+/**
+ * 判成 `'later'`（视野仍完全落在当前裁剪区域内、不会露空白）时，视口停稳后再稍等这么久才重新定区：
+ * 点卡触发 `revealNode` 280ms 停稳那一刻，右侧属性面板的 460ms 弹簧入场还在收尾；
+ * 延后 220ms 让两段动画都跑完再静默换区，若期间又继续点卡或平移则直接取消，不白插拔。
+ */
+const LATER_SETTLE_MS = 220
 
 export interface InitialCullView {
   viewport: Viewport
@@ -84,28 +92,62 @@ export function useCullRegion(
       )
     }
     let alive = true
-    let waiting = false
+    let waitingFlight = false
+    let waitingLater = false
+    let laterTimer: ReturnType<typeof setTimeout> | undefined
+    const clearLater = (): void => {
+      if (laterTimer !== undefined) {
+        clearTimeout(laterTimer)
+        laterTimer = undefined
+      }
+    }
     const current = (): Viewbox | null => {
       const { transform, width, height } = viewportStore.getState()
       return width === 0 || height === 0 ? null : viewOf(transform, width, height)
     }
     const apply = (view: Viewbox): void => {
+      clearLater()
       const next = regionFor(view)
       regionRef.current = next
       setRegionState({ loadKey, box: next })
     }
+    const scheduleLater = (): void => {
+      clearLater()
+      laterTimer = setTimeout(() => {
+        laterTimer = undefined
+        if (!alive || isCanvasMoving()) return
+        const settled = current()
+        if (settled !== null && decide(settled, regionRef.current) !== 'keep') apply(settled)
+      }, LATER_SETTLE_MS)
+    }
     const check = (): void => {
+      clearLater()
       const view = current()
       if (view === null) return
       const decision = decide(view, regionRef.current)
-      if (decision === 'now') apply(view)
-      else if (decision === 'later' && !waiting) {
-        waiting = true
+      if (decision === 'now') {
+        if (isProgrammaticFlight()) {
+          // 程序平移 / 跨图飞行途中不中途挂载过客区域：落地后若已露边立刻换区，仍全覆盖则等入场收尾再换。
+          if (!waitingFlight) {
+            waitingFlight = true
+            whenStill(() => {
+              waitingFlight = false
+              if (!alive) return
+              const settled = current()
+              if (settled === null || decide(settled, regionRef.current) === 'keep') return
+              if (covers(settled, regionRef.current)) scheduleLater()
+              else apply(settled)
+            })
+          }
+          return
+        }
+        apply(view)
+      } else if (decision === 'later' && !waitingLater) {
+        waitingLater = true
         whenStill(() => {
-          waiting = false
+          waitingLater = false
           if (!alive) return
-          const settled = current()
-          if (settled !== null && decide(settled, regionRef.current) !== 'keep') apply(settled)
+          scheduleLater()
         })
       }
     }
@@ -115,6 +157,7 @@ export function useCullRegion(
     const unsubscribe = viewportStore.subscribe(check)
     return () => {
       alive = false
+      clearLater()
       unsubscribe()
     }
   }, [enabled, viewportStore, loadKey])

@@ -116,8 +116,12 @@ export function ResourcePanel(props: {
     void store.update({ id: entry.id, ...patchMeta }).catch(() => undefined)
   }
 
-  // 记忆：看里面现在攒了什么。
+  // 记忆：看里面现在攒了什么。切到别的资源卡时复位局部草稿与弹窗状态。
   const [viewing, setViewing] = useState(false)
+  useEffect(() => {
+    setDescDraft(null)
+    setViewing(false)
+  }, [node.id])
   const view = ref === null || entry === undefined ? null : node.data.items[0]
 
   const stepRow = (id: string, extra: React.ReactNode, edge: WorkflowEdge): React.JSX.Element => {

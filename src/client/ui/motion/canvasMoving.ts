@@ -12,9 +12,14 @@ import { useSyncExternalStore } from 'react'
 let viewportMoving = false
 /** 连续手势（滚轮缩放）的暂留窗口：每格滚轮之间不提前放行 `whenStill`，等停稳再统一收尾。 */
 let gestureHeld = false
+/** 程序发起的长距离飞行（定位 / 看全图）：途中不中途挂载经过的过客区域，落地再一次挂齐。 */
+let programmaticFlight = false
+/** 用户按住鼠标拖动画布（`onMoveStart` 带原始事件）：只有这时才需要让禁用控件透传 mouseup。 */
+let pointerPanning = false
 let canvasMoving = false
 let stillQueue: (() => void)[] = []
 const movingListeners = new Set<() => void>()
+const pointerPanningListeners = new Set<() => void>()
 
 /** {@link expectCanvasMove} 的兜底定时器。 */
 let expectTimer: ReturnType<typeof setTimeout> | undefined
@@ -32,11 +37,37 @@ function syncMoving(): void {
   for (const task of queue) task()
 }
 
+function syncPointerPanning(next: boolean): void {
+  if (pointerPanning === next) return
+  pointerPanning = next
+  for (const listener of pointerPanningListeners) listener()
+}
+
 /** 画布在视口开始动、停下来（或卸载）时报一声。 */
 export function setCanvasMoving(moving: boolean): void {
   clearTimeout(expectTimer)
   viewportMoving = moving
+  if (!moving) {
+    programmaticFlight = false
+    syncPointerPanning(false)
+  }
   syncMoving()
+}
+
+/** 用户手动按住拖动画布起止（程序触发的平移 / 缩放不算）。 */
+export function setPointerPanning(panning: boolean): void {
+  syncPointerPanning(panning)
+}
+
+/** 当前是不是用户在手动按住拖动画布。 */
+export function isPointerPanning(): boolean {
+  return pointerPanning
+}
+
+/** 用户手动拖拽画布起止时通知 `listener`；返回退订。 */
+export function onPointerPanningChange(listener: () => void): () => void {
+  pointerPanningListeners.add(listener)
+  return () => pointerPanningListeners.delete(listener)
 }
 
 /** 画布卸载时强制收尾（包括尚在暂留窗口里的滚轮手势），避免队列里的活一直压着。 */
@@ -45,6 +76,8 @@ export function resetCanvasMoving(): void {
   clearTimeout(holdTimer)
   viewportMoving = false
   gestureHeld = false
+  programmaticFlight = false
+  syncPointerPanning(false)
   syncMoving()
 }
 
@@ -67,10 +100,18 @@ export function holdCanvasMove(ms = 280): void {
  * 程序要挪视口了：马上就算"在动"。React Flow 要等视口动画走第一帧才报 onMoveStart，点卡片那一帧很重时
  * 这段空当能有一两百毫秒，光带正好插在起步那一下。之后照常由 React Flow 报起止；动画没起步就被别的操作
  * 打断时它一声不吭，`ms` 内什么都没等到就当没动。
+ *
+ * `flight: true`（如跨图定位 / 看全图）表示途中会飞越无关区域，视口裁剪在飞行中不中途挂过客，落地再一次换区。
  */
-export function expectCanvasMove(ms = 1000): void {
+export function expectCanvasMove(ms = 1000, options?: { flight?: boolean }): void {
+  if (options?.flight === true) programmaticFlight = true
   setCanvasMoving(true)
   expectTimer = setTimeout(() => setCanvasMoving(false), ms)
+}
+
+/** 是否正处于程序发起的长距离视口飞行中（定位 / 看全图）。 */
+export function isProgrammaticFlight(): boolean {
+  return programmaticFlight
 }
 
 /** 画布视口开始动、停下来时叫 `listener`（拿 {@link isCanvasMoving} 读现在的状态）；返回退订。 */

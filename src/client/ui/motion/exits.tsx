@@ -21,6 +21,7 @@ import { ghostClone } from '../kit/ghost.ts'
 import css from './exits.module.css'
 import { slide, slideFrom, slideOffset } from './flip.ts'
 import { afterPaint, EASE, fadeAway, leaving, REDUCED } from './shared.ts'
+import { swappedAt } from './swap.tsx'
 import {
   EASE_GLIDE,
   SWITCH,
@@ -76,17 +77,19 @@ function leave(node: HTMLElement, parent: Node, exit: Exit, inner: boolean): voi
  */
 export function useExit<E extends HTMLElement>(
   exit: Exit,
-  options: { inner?: boolean } = {},
+  options: { inner?: boolean; skipOnSwap?: boolean } = {},
 ): RefObject<E> {
   const ref = useRef<E>(null)
   const inner = options.inner === true
+  const skipOnSwap = options.skipOnSwap === true
   useLayoutEffect(() => {
     const node = ref.current
     const parent = node?.parentNode ?? null
     return () => {
+      if (skipOnSwap && performance.now() - swappedAt < 80) return
       if (node !== null && parent !== null) leave(node, parent, exit, inner)
     }
-  }, [exit, inner])
+  }, [exit, inner, skipOnSwap])
   return ref as RefObject<E>
 }
 

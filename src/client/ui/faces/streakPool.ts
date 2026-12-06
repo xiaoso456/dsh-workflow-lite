@@ -13,6 +13,8 @@ import css from './flowStreaks.module.css'
 
 /** 一条线上最多几道光带（与 `FlowStreaks.tsx` 一致）。 */
 export const MAX_STREAKS = 2
+/** 画布挂载时预热进池子的空闲槽位数：覆盖单卡常见相连边数，首次点卡零 DOM 插入。 */
+export const PREWARM_STREAK_SLOTS = 6
 
 export interface StreakSlot {
   readonly root: HTMLDivElement
@@ -23,6 +25,8 @@ export interface StreakSlot {
 
 /** 每个 `LabelLayer` 容器对应的空闲槽位栈；画布卸载时随容器被 GC。 */
 const pools = new WeakMap<HTMLElement, StreakSlot[]>()
+/** 已预热过的标签层：避免重复预热。 */
+const warmed = new WeakSet<HTMLElement>()
 
 function poolOf(layer: HTMLElement): StreakSlot[] {
   let pool = pools.get(layer)
@@ -33,7 +37,7 @@ function poolOf(layer: HTMLElement): StreakSlot[] {
   return pool
 }
 
-function createSlot(layer: HTMLElement): StreakSlot {
+function buildSlot(): StreakSlot {
   const root = document.createElement('div')
   root.className = css.streaks
   const spans: HTMLSpanElement[] = []
@@ -43,8 +47,37 @@ function createSlot(layer: HTMLElement): StreakSlot {
     root.appendChild(span)
     spans.push(span)
   }
-  layer.appendChild(root)
   return { root, spans, enterPhase: 'a' }
+}
+
+function createSlot(layer: HTMLElement): StreakSlot {
+  const slot = buildSlot()
+  layer.appendChild(slot.root)
+  return slot
+}
+
+/**
+ * 画布初始化时为标签层预建一批空闲光带槽位（带 `data-idle="true"`，整批一次挂入）：
+ * 点卡、切卡时直接借用现成槽位，避开宿主 `:has()` 规则下的整页样式重算。
+ */
+export function prewarmStreakPool(layer: HTMLElement, count: number = PREWARM_STREAK_SLOTS): void {
+  if (warmed.has(layer) || !layer.isConnected) return
+  warmed.add(layer)
+  const pool = poolOf(layer)
+  const need = count - pool.length
+  if (need <= 0) return
+  const fragment =
+    typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : null
+  for (let i = 0; i < need; i += 1) {
+    const slot = buildSlot()
+    slot.root.setAttribute('data-idle', 'true')
+    slot.root.setAttribute('data-leaving', 'false')
+    slot.root.setAttribute('data-moving', 'false')
+    if (fragment !== null) fragment.appendChild(slot.root)
+    else layer.appendChild(slot.root)
+    pool.push(slot)
+  }
+  if (fragment !== null) layer.appendChild(fragment)
 }
 
 /** 从指定标签层借一个光带槽位：优先复用空闲槽（零 DOM 插入），池空时新建一枚。 */

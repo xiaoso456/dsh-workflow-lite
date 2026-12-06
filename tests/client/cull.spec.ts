@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { boundsOf, cardRect } from '../../src/client/model/canvasGeometry.ts'
 import {
+  covers,
   decide,
   MARGIN,
   MIN_MARGIN,
@@ -59,6 +60,12 @@ describe('视口与区域（cull）', () => {
     expect(decide(viewOf([250, 150, 0.5], 1000, 600), region)).toBe('later')
     // 继续缩小到逼近或超出区域边缘：当场换，不露出空白。
     expect(decide(viewOf([300, 180, 0.4], 1000, 600), region)).toBe('now')
+
+    // covers：整个可见视口在已挂区域内时为真，任一边越界或区域为空为假。
+    expect(covers(view, null)).toBe(false)
+    expect(covers(view, region)).toBe(true)
+    expect(covers(viewOf([-600, 0, 1], 1000, 600), region)).toBe(true)
+    expect(covers(viewOf([-800, 0, 1], 1000, 600), region)).toBe(false)
   })
 })
 
