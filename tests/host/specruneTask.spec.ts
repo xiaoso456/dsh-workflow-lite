@@ -168,6 +168,30 @@ describe('followPatch', () => {
     expect(nodes['1.0']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
   })
 
+  it('步骤时间按顺序预计算：位置不倒回，也不拿另一个无效步骤的时间（R1）', () => {
+    // 历史任务的 at 三处来源互相矛盾：2.2 的时间晚于后面的 3.3，2.3 无时间。
+    const steps = [
+      { id: '1.3', title: '上下文', prompt: '', at: 1000 },
+      { id: '2.2', title: '审查', prompt: '', at: 5000 },
+      { id: '2.3', title: '修复', prompt: '' },
+      { id: '3.3', title: '提交', prompt: '', at: 2000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    const nodes = patch.nodes
+    // 1.3 有效（1000）。
+    expect(nodes['1.3']).toMatchObject({ at: 1000, from: 1000 })
+    // 2.2 的 5000 晚于后面的 3.3（2000）→ 无效，零宽并停在前一步 1000（不是 5000）。
+    expect(nodes['2.2']).toMatchObject({ at: 1000, from: 1000 })
+    // 2.3 无时间 → 零宽在 1000（不是拿 2.2 的 5000）。
+    expect(nodes['2.3']).toMatchObject({ at: 1000, from: 1000 })
+    // 3.3 的 2000 有效 → 从 1000 到 2000。
+    expect(nodes['3.3']).toMatchObject({ at: 2000, from: 1000 })
+    // 位置从不倒回：每步的 at 不早于前一步。
+    const list = ['1.3', '2.2', '2.3', '3.3'].map((id) => nodes[id]?.at ?? 0)
+    expect(list).toEqual([1000, 1000, 1000, 2000])
+  })
+
   it('at 晚于后面步骤（别的任务串进来的事件）：当它没有时间，零宽（R1）', () => {
     // 1.1 的事件时间（7000）晚于它后面的 1.3（3000）：那不是本任务的事件。
     const steps = [
