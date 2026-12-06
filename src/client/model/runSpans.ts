@@ -52,9 +52,8 @@ export function runSpans(
   /** 历史快照（从投影恢复的实例）：状态是 `running` 也只是当时的样子，横轴右端不拉到现在。 */
   options: { finishedOnly?: boolean } = {},
 ): RunSpans {
-  const live = options.finishedOnly === true
-    ? false
-    : state.status === 'running' || state.status === 'waiting'
+  const live =
+    options.finishedOnly === true ? false : state.status === 'running' || state.status === 'waiting'
   const opened = new Map<string, Opened>()
   const steps = new Map<string, StepSpan[]>()
   let first = createdAt

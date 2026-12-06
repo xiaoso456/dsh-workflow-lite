@@ -608,7 +608,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
                 }}
                 onRequestAdd={requestAdd}
                 onDropSource={(from, at) => void addStep(from, at)}
-                  onSettled={() => {
+                onSettled={() => {
                   props.onSettled?.()
                   canvasSession.uncover(canvasRef.current)
                   modeSwitch.onEditSettled()
