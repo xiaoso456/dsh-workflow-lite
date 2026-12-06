@@ -133,8 +133,9 @@ const expectInvariants = (
     if (prevAt !== undefined) {
       // 1. 单调：at 不减。
       expect(at, `${label} · 第 ${index} 步 ${id} 违反「单调」`).toBeGreaterThanOrEqual(prevAt)
-      // 2. 不倒回：区间不回到前面。
-      expect(from, `${label} · 第 ${index} 步 ${id} 违反「不倒回」`).toBeGreaterThanOrEqual(prevAt)
+      // 2. 不倒回 + 首尾相接：这一步的起点**就是**上一步的终点（区间不重叠也不留空）。
+      //    只断言 `>=` 会漏掉「起点改回自己终点」的退化（`from = at` 时 `>=` 仍成立）。
+      expect(from, `${label} · 第 ${index} 步 ${id} 违反「首尾相接」`).toBe(prevAt)
     }
     prevAt = at
   }
