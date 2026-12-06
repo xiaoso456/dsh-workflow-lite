@@ -121,7 +121,7 @@ function lastDelegatedStep(triggered: readonly TriggeredStep[]): string | null {
  * 落到该阶段第一个步骤；任务完成时整张图标 `done`。
  */
 export function followPatch(
-  follow: { steps: readonly (WorkflowStep & { at?: number })[] },
+  follow: { steps: readonly (WorkflowStep & { at?: number; inferred?: true })[] },
   task: Pick<TaskFact, 'phase'>,
   step: string | null,
   inferred = false,
@@ -140,6 +140,12 @@ export function followPatch(
     return undefined
   }
   const timesOf = (index: number): Pick<NodePatch, 'at' | 'from'> => {
+    // 推断步骤（1.5 / 2.4）：从没真跑过，不该被「后面最近」摊出一段假区间——
+    // 用前一步的时刻（零宽），位置正确、甘特条不会多出一根长条。
+    if (follow.steps[index]?.inferred === true) {
+      const before = nearestAt(index - 1, -1)
+      return before === undefined ? {} : { at: before, from: before }
+    }
     const at = nearestAt(index, 1) ?? nearestAt(index, -1)
     if (at === undefined) return {}
     const from = nearestAt(index - 1, -1) ?? at

@@ -136,6 +136,21 @@ describe('followPatch', () => {
     })
   })
 
+  it('推断步骤（1.5）用前一步的时刻（零宽），不被摊出一段假区间', () => {
+    const steps = [
+      { id: '1.4', title: '激活', prompt: '', at: 1000 },
+      { id: '1.5', title: '推断', prompt: '', inferred: true as const },
+      { id: '2.1', title: '实现', prompt: '', at: 5000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    const nodes = patch.nodes
+    // 1.5 从没真跑过：时间 = 前一步（1.4 的 1000），零宽——不是 1.4→2.1 那段 4 秒的假区间。
+    expect(nodes['1.5']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
+    // 2.1 自己的 at 不受影响。
+    expect(nodes['2.1']).toMatchObject({ status: 'done', at: 5000, from: 1000 })
+  })
+
   it('中间步骤没有 at：用后面最近的事件时间兜底（不落到 now，R1-1/R1-2）', () => {
     const steps = [
       { id: '1.0', title: '创建', prompt: '', at: 1000 },
