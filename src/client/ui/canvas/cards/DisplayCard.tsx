@@ -401,6 +401,14 @@ export function DisplayCard(
         position={Position.Left}
         className={cx(css.handle, css.hResIn)}
       />
+      {/* 左侧的出点：资源在步骤右边时读线从这里出去（`in` 是 target 型，不能当边的 source）。 */}
+      <Handle
+        id="outLeft"
+        type="source"
+        position={Position.Left}
+        style={{ top: '30%' }}
+        className={cx(css.handle, css.handleOut)}
+      />
       <Handle
         id="out"
         type="source"

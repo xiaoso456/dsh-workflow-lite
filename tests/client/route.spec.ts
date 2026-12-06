@@ -53,9 +53,10 @@ describe('读写连线与连接点', () => {
       step: 'read',
       file: 'out',
     })
+    // 资源在步骤**右边**：读线从卡片左侧的出点 `outLeft`（source 型）出去，不再是右边缘 `out`。
     expect(routeFileLink('read', step, { x: 400, y: -150, w: 188, h: 56 })).toEqual({
       step: 'readTop',
-      file: 'out',
+      file: 'outLeft',
     })
   })
 

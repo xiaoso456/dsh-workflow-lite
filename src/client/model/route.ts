@@ -43,7 +43,7 @@ export type StepFileHandle = 'file' | 'fileUp' | 'read' | 'readTop'
  * 文件卡上的连接点：左进（被写）右出（被读）；底边还有一对接总线的（`inBus` 被写、`outBus` 被读，
  * 卡片摆在用到它的几个步骤上方时用，见 bus.ts）。
  */
-export type FileHandle = 'in' | 'out' | 'inBus' | 'outBus'
+export type FileHandle = 'in' | 'out' | 'outLeft' | 'inBus' | 'outBus'
 
 /**
  * 读点贴着左下角（读的文件多半来自左边的上游，从左边进来不用跨过自己的文件树），
@@ -61,6 +61,8 @@ export const STEP_SPOTS: Record<StepFileHandle, Spot> = {
 export const FILE_SPOTS: Record<FileHandle, Spot> = {
   in: { side: 'left', at: 0.5 },
   out: { side: 'right', at: 0.5 },
+  // 左侧的**出**点：资源在步骤右边时读线从这里出去（`in` 是 target 型，不能当边的 source）。
+  outLeft: { side: 'left', at: 0.3 },
   inBus: { side: 'bottom', at: 0.18 },
   outBus: { side: 'bottom', at: 0.36 },
 }
@@ -103,7 +105,10 @@ export function routeFileLink(
 ): { step: StepFileHandle; file: FileHandle } {
   const below = fileIsBelow(step, file)
   if (kind === 'write') return { step: below ? 'file' : 'fileUp', file: 'in' }
-  return { step: below ? 'read' : 'readTop', file: 'out' }
+  // 资源在步骤**右边**：读线从卡片**左侧的出点** `outLeft` 出发，直接穿两列间的空当到步骤左边。
+  // 不能用 `in`——它是 target 型句柄，React Flow 的边 source 必须是 source 型，否则整条边不渲染。
+  const fileRight = file.x > step.x + step.w
+  return { step: below ? 'read' : 'readTop', file: fileRight ? 'outLeft' : 'out' }
 }
 
 /** 读写线两头的坐标（`from` 是线的起点：写 = 步骤，读 = 文件卡）——拖线预览用。 */

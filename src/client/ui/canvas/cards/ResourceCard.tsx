@@ -103,6 +103,14 @@ export const ResourceCard = memo(function ResourceCard(
         position={Position.Left}
         className={cx(shared.handle, shared.hResIn)}
       />
+      {/* 左侧的**出**点：资源在步骤右边时读线从这里出去（`in` 是 target，不能当边的 source）。 */}
+      <Handle
+        id="outLeft"
+        type="source"
+        position={Position.Left}
+        style={{ top: '30%' }}
+        className={cx(shared.handle, shared.handleOut)}
+      />
       {data.compact ? (
         <>
           <ResourceTab
