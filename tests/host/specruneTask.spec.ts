@@ -168,6 +168,20 @@ describe('followPatch', () => {
     expect(nodes['1.0']).toMatchObject({ status: 'done', at: 1000, from: 1000 })
   })
 
+  it('第一步没有有效时间：退到后面最近的（零宽），不是空（R1-2）', () => {
+    // 1.0 的 7000 晚于后面的 1.3（3000）→ 无效。第一步没有 cursor 可退，退到 nextOwn（3000）。
+    const steps = [
+      { id: '1.0', title: '创建', prompt: '', at: 7000 },
+      { id: '1.3', title: '上下文', prompt: '', at: 3000 },
+    ]
+    const patch = followPatch({ steps }, { phase: 'finish' }, null, true)
+    if (patch?.nodes === undefined) throw new Error('应该有 patch.nodes')
+    const nodes = patch.nodes
+    // 退到 3000（零宽）。返回 `{}` 会让 `apply` 回退 `now`，实例的「建立」又显示成打开 app 的时刻。
+    expect(nodes['1.0']).toMatchObject({ at: 3000, from: 3000 })
+    expect(nodes['1.3']).toMatchObject({ at: 3000, from: 3000 })
+  })
+
   it('own 早于前一步的有效时间：被 cursor 挡住（不是 nextOwn），零宽（R1-1）', () => {
     // 3.1 的 3000 **早于**前面 2.4 的有效时间 5000，但**晚于**链尾 3.3 的 9000——
     // 只有 cursor 校验能挡住它（单靠 nextOwn 会放行成倒序）。
