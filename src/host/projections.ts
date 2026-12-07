@@ -25,11 +25,11 @@ export interface ProjectionCursor {
 }
 
 /**
- * 投影格式版本：**2** 起 `steps` 带 `at`；**3** 修了归档任务的文件类步骤信号（缺 1.1/1.3/2.2 的旧投影作废重算）（事件时间，甘特条据此给真实区间）。
+ * 投影格式版本：**2** 起 `steps` 带 `at`；**3** 修了归档任务的文件类步骤信号（缺 1.1/1.3/2.2 的旧投影作废重算）；**4** bash 重定向按 `cd` 前缀解析（`cd <任务目录>` 后 `cat > prd.md` 的 1.1 不再丢）（事件时间，甘特条据此给真实区间）。
  * 版本不符（含旧文件没有 `version` 字段）仍返回投影、标 `stale`——旧投影的 `steps` 缺 `at`，
  * 时间要重算，但 `steps` 本身是完整的（恢复实例要靠它推状态）。
  */
-export const PROJECTION_VERSION = 3
+export const PROJECTION_VERSION = 4
 
 /** 一份派生图投影：版本 + 任务事实 + 游标 + 触发步骤 + 画好的图。 */
 export interface DerivedProjection {
