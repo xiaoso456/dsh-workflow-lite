@@ -3405,6 +3405,44 @@ describe('stale 投影重算：用当前会话补回缺的步骤', () => {
     }
   })
 
+  it('graph/load：打开会话认不出、但投影记了 owner 会话 → 用 owner 重算（补回 1.1）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-stale-owner-'))
+    try {
+      const task = await scopedTask(dir)
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: [{ id: '1.0', via: 'main' }],
+          document: deriveDocument({ task: task.fact, steps: [{ id: '1.0', title: '创建任务' }] }),
+          savedAt: new Date().toISOString(),
+          // 投影记录了 owner 会话：打开图的是另一个会话（viewer），它没有这个任务的历史。
+          session: 'owner',
+        }),
+      )
+      const deps = makeDeps({
+        dataDir: () => dir,
+        sessionQuery: () => ({
+          readSession: async (id: string) => (id === 'owner' ? events('1.1', '2.1') : []),
+        }),
+      })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 'viewer' })
+      expect(result.ok).toBe(true)
+      const document = (result as { ok: true; value: { document: WorkflowDocument } }).value
+        .document
+      expect(document.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual([
+        '1.0',
+        '1.1',
+        '2.1',
+      ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('graph/load：会话认不出任务（空）→ 用投影的 steps，不报错', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-stale-load-unknown-'))
     try {

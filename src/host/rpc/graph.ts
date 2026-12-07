@@ -169,11 +169,13 @@ export async function dispatchGraph(
         let generated = instanceDoc
         if (generated === undefined && projection !== null) {
           // stale 投影的 `steps` 可能是「用打开图的会话现场生成」的（`cursor.seq: 0`），会缺步骤：
-          // 先用**当前会话**重算一次（`requireScoped` 认得出本任务才返回，认不出回空，
-          // 不把别的任务的步骤串进来）；拿到步骤就以重算的为准，拿不到才退回投影的。
+          // 先重算一次（`requireScoped` 认得出本任务才返回，认不出回空，不把别的任务的步骤串进来）。
+          // **优先用投影记录的 owner 会话**：打开图的人可能在另一个会话里，那个会话没有这个任务的
+          // 历史记录，用它会重算出空（退回旧 steps，1.1 永远补不回来）。
+          const source = projection.session ?? session
           const fresh =
-            projection.stale === true && session !== undefined
-              ? await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir, {
+            projection.stale === true && source !== undefined
+              ? await readTriggeredSteps(deps.sessionQuery?.(), source, task.fact.taskDir, {
                   skipChildren: true,
                   requireScoped: true,
                 })
