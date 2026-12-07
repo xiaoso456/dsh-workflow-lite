@@ -612,12 +612,13 @@ export function deriveDocument(input: {
     // `2.2 --fail-->` 上（同样带条件，不混用）。
     for (const [id, rule] of Object.entries(STEP_SUBSTITUTE)) {
       if (!stepIds.has(id) || !stepIds.has(rule.from)) continue
-      const need = STEP_BRANCHES[`${rule.from}->${id}`]
-      const prereq = Object.keys(STEP_BRANCHES).find(
-        (key) => key.endsWith(`->${id}`) && !key.startsWith(`${rule.from}->`),
-      )
-      const missing = prereq === undefined ? false : !stepIds.has(prereq.split('->')[0] as string)
-      if (need === undefined && missing) addEdge(rule.from, id, rule.when)
+      // 已经有入边（相邻链连上了）就不要再加：否则同一条 2.2→2.4 会出现「无条件 + fail」两条，
+      // 变成 mixed_conditional_edges 和重复 predecessor（实测回归）。
+      if (edges.some((edge) => edge.target === id)) continue
+      const prereq = Object.keys(STEP_BRANCHES).find((key) => key.endsWith(`->${id}`))
+      const prereqIn = prereq !== undefined && stepIds.has(prereq.split('->')[0] as string)
+      if (prereqIn) continue
+      addEdge(rule.from, id, rule.when)
     }
     // 补链：分支步骤跳过了相邻链后，它后面的步骤可能没有入边（实测 2.2→2.3 走了 fail、
     // 2.3→2.1 走了回环，3.3 就成孤立节点）。给没有入边的非首步骤连到前一个步骤。
@@ -629,7 +630,19 @@ export function deriveDocument(input: {
       const target = steps[index] as WorkflowStep
       if (hasIncoming.has(target.id)) continue
       const source = steps[index - 1] as WorkflowStep
-      addEdge(source.id, target.id)
+      // 分支步骤补的边也要带条件：它已经有 pass/fail 边，再挂一条无条件边就是 mixed
+      //（实测 2.3 有 pass→2.1 回环，补链又给 2.3→3.3 无条件边 → 混用告警）。
+      let when: string | undefined
+      if (BRANCH_STEPS.has(source.id)) {
+        const taken = new Set(
+          edges
+            .filter((edge) => edge.source === source.id)
+            .map((edge) => edge.data?.when)
+            .filter((value): value is string => typeof value === 'string'),
+        )
+        when = taken.has('pass') ? 'fail' : 'pass'
+      }
+      addEdge(source.id, target.id, when)
     }
   }
 

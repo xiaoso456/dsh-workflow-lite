@@ -24,7 +24,6 @@ import {
   markActiveStep,
   resolveSteps,
   type ShownStep,
-  shownSteps,
   type TaskFact,
   withDerivedSettings,
 } from './deriveGraph.ts'

@@ -865,6 +865,23 @@ describe('分支步骤断链与 2.4 替代入边', () => {
     expect(linked.has('3.4')).toBe(true)
   })
 
+  it('2.3 有 pass 回环时，补链给 3.3 的边带条件（不与条件边混用）', () => {
+    // 真实形状：2.2 审查、2.3 修复（pass 回环到 2.1）、3.3 提交；缺 3.2。
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.2', title: 'r' },
+        { id: '2.3', title: 'f' },
+        { id: '3.3', title: 'c' },
+      ],
+    })
+    const outgoing = document.edges.filter((edge) => edge.source === '2.3')
+    // 混用的定义是「有条件 + 无条件并存」：这里必须**每条都带条件**（pass 回环 + fail 继续）。
+    expect(outgoing.every((edge) => edge.data?.when !== undefined)).toBe(true)
+    expect(outgoing.some((edge) => edge.target === '3.3')).toBe(true)
+  })
+
   it('2.3 在时 2.4 从 2.3 的 fail 分支来（不用替代边）', () => {
     const document = deriveDocument({
       task: task(),

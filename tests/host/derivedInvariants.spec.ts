@@ -19,6 +19,7 @@ import {
 } from '../../src/host/deriveGraph.ts'
 import type { WorkflowStep } from '../../src/host/workflowSteps.ts'
 import { isStep } from '../../src/shared/model.ts'
+import { validateDocument } from '../../src/shared/validate.ts'
 
 const PROJECTIONS = join(homedir(), '.dsh', 'workflow-lite', 'projections')
 
@@ -74,6 +75,31 @@ describe('派生图结构不变量（真实投影）', () => {
         const onlyInSteps = steps.map((step) => step.id).filter((id) => !inDoc.includes(id))
         if (onlyInSteps.length > 0) {
           failures.push(`${file}: resolveSteps 有但图里没有：${onlyInSteps.join(', ')}`)
+        }
+        // 反向也要一致：图里有、`resolveSteps` 没返回 → 说明图是自己另算的。
+        const onlyInDoc = inDoc.filter((id) => !steps.some((step) => step.id === id))
+        if (onlyInDoc.length > 0) {
+          failures.push(`${file}: 图里有但 resolveSteps 没有：${onlyInDoc.join(', ')}`)
+        }
+        // 同一条边不能既无条件又带条件（会让 2.2 报 mixed、前驱重复）。
+        const perTarget = new Map<string, string[]>()
+        for (const edge of document.edges) {
+          if (edge.source.startsWith('task-') || edge.target.startsWith('task-')) continue
+          const list = perTarget.get(edge.target) ?? []
+          list.push(edge.source)
+          perTarget.set(edge.target, list)
+        }
+        for (const [target, sources] of perTarget) {
+          if (new Set(sources).size !== sources.length) {
+            failures.push(`${file}: 步骤 ${target} 有重复前驱 ${sources.join(',')}`)
+          }
+        }
+        if (
+          validateDocument(document, { workflowName: file, maxNodes: 500 }).warning.some(
+            (problem) => problem.code === 'mixed_conditional_edges',
+          )
+        ) {
+          failures.push(`${file}: 报 mixed_conditional_edges`)
         }
         // 步骤集合不能退化成单步（真实任务都走过多步）。
         if ((parsed.steps ?? []).length > 1 && document.nodes.filter(isStep).length <= 1) {
