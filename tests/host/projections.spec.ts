@@ -145,11 +145,24 @@ describe('projections', () => {
     )
   })
 
+  it('旧版本（version: 2）也按「要重算」处理：steps 保留 + stale', async () => {
+    const value = projection()
+    await mkdir(join(dataDir, 'projections'), { recursive: true })
+    await writeFile(
+      projectionPath(dataDir, value.task.taskRef),
+      JSON.stringify({ ...value, version: 2 }),
+      'utf8',
+    )
+    const read = await readProjection(dataDir, value.task.taskRef)
+    expect(read?.stale).toBe(true)
+    expect(read?.steps).toEqual(value.steps)
+  })
+
   it('新格式：saveProjection 写 version 2，读回 steps/document 正常（需求 1）', async () => {
     const value = projection()
     await saveProjection(dataDir, value)
     const read = await readProjection(dataDir, value.task.taskRef)
-    expect(read?.version).toBe(2)
+    expect(read?.version).toBe(PROJECTION_VERSION)
     expect(read?.steps).toEqual(value.steps)
     expect(read?.document).toEqual(value.document)
   })
