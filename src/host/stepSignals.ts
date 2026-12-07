@@ -113,6 +113,25 @@ export function commandText(data: unknown): string | null {
   return typeof command === 'string' && command !== '' ? command : null
 }
 
+/**
+ * 写入发生时的工作目录：bash 命令常带 `cd <dir> &&`（或换行、`;`）前缀，
+ * 之后的重定向相对路径要按那个目录解析，否则 `cd <任务目录>\n cat > prd.md` 会把
+ * `prd.md` 解析到会话根下、`1.1` 丢失。只认命令**开头**连续的 `cd`。
+ */
+export function effectiveCwd(command: string | null, base: string | undefined): string | undefined {
+  if (command === null || base === undefined || base === '') return base
+  let dir = base
+  for (const raw of command.split(/&&|;|\n/u)) {
+    const part = raw.trim()
+    const m = /^cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))/u.exec(part)
+    if (m === null) break
+    const target = m[1] ?? m[2] ?? m[3]
+    if (target === undefined) break
+    dir = isAbsolute(target) ? target : resolve(dir, target)
+  }
+  return dir
+}
+
 /** `arguments` 里的字符串字段；没有回 `null`。 */
 function stringArgument(data: unknown, key: string): string | null {
   const value = toolArguments(data)?.[key]
@@ -543,9 +562,11 @@ export function collectStepSignals(
     if (name === null) continue
     if (WRITE_TOOLS.has(name) || name === 'bash' || name === 'shell' || name === 'exec') {
       // 文件写入：write/edit 的 file_path 或 bash 重定向（cat > prd.md <<EOF 这类）。
+      // bash 常带 `cd <目录> &&`，重定向的相对路径要按那个目录解析。
+      const cmdCwd = effectiveCwd(commandText(event.data), log.cwd)
       for (const path of writtenPaths(event)) {
         if (taskDir === undefined) continue
-        const step = fileStepOf(path, taskDir, log.cwd)
+        const step = fileStepOf(path, taskDir, cmdCwd)
         if (step === '2.2') reviewed = true
         if (step !== null) {
           if (step === '2.1') hadWork = true
@@ -555,7 +576,7 @@ export function collectStepSignals(
             undefined,
             via === 'subagent' ? (time ?? undefined) : undefined,
           )
-        } else if (!isTaskDoc(path, log.cwd)) hadWork = true
+        } else if (!isTaskDoc(path, cmdCwd)) hadWork = true
       }
       if (WRITE_TOOLS.has(name)) continue
     }

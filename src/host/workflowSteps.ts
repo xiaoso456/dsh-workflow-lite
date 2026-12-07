@@ -13,6 +13,7 @@ import {
   collectStepSignals,
   commandSegments,
   commandText,
+  effectiveCwd,
   eventTime,
   fileStepOf,
   inferCompletionCriteria,
@@ -23,7 +24,7 @@ import {
 } from './stepSignals.ts'
 
 /** 命令段首判断（测试与外部只认这个入口；实现在 `stepSignals.ts`）。 */
-export { runsCommand }
+export { effectiveCwd, runsCommand }
 
 /** 一步：编号（`1.1`）与标题（去掉 `[required · once]` 这类方括号标记）。 */
 export interface WorkflowStep {

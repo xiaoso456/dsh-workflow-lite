@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   collectStepSignals,
   commandStepOf,
+  effectiveCwd,
   fileStepOf,
   inferCompletionCriteria,
   redirectTargets,
@@ -120,6 +121,38 @@ describe('rollbackCommandOf', () => {
     expect(rollbackCommandOf('git restore --staged src/a.ts')).toBeNull()
     expect(rollbackCommandOf('git stash list')).toBeNull()
     expect(rollbackCommandOf('git status')).toBeNull()
+  })
+})
+
+describe('effectiveCwd：bash 的 cd 前缀', () => {
+  it('绝对 / 相对 / 换行 / 分号都按 cd 目录解析；没有 cd 就用会话 cwd', () => {
+    expect(effectiveCwd('cd /repo/.specrune/tasks/x && cat > prd.md', '/repo')).toBe(
+      '/repo/.specrune/tasks/x',
+    )
+    expect(effectiveCwd('cd /repo/.specrune/tasks/x\ncat > prd.md', '/repo')).toBe(
+      '/repo/.specrune/tasks/x',
+    )
+    expect(effectiveCwd('cd .specrune/tasks/x; cat > prd.md', '/repo')).toBe(
+      '/repo/.specrune/tasks/x',
+    )
+    expect(effectiveCwd('cat > a.md', '/repo')).toBe('/repo')
+  })
+})
+
+describe('collectStepSignals：bash cd 前缀的重定向', () => {
+  it('`cd <任务目录>\n cat > prd.md` → 1.1（相对路径按 cd 目录解析，不丢）', () => {
+    const taskDir = `${ROOT}/.specrune/tasks/12-05-x`
+    const signals = collectStepSignals(
+      {
+        events: [call('bash', { command: `cd ${taskDir}\ncat > prd.md <<'EOF'\n# prd\nEOF` })],
+        boundary: -1,
+        cwd: ROOT,
+      },
+      null,
+      'main',
+      taskDir,
+    )
+    expect(signals.map((signal) => signal.id)).toContain('1.1')
   })
 })
 
