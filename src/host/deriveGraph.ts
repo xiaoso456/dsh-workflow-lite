@@ -14,7 +14,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/deriveGraph
  */
 
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, sep } from 'node:path'
 import { presetAppearance } from '../shared/appearance.ts'
 import { defaultView } from '../shared/display.ts'
@@ -189,6 +189,46 @@ export function shownSteps(
   const shown = pick(fired.keys())
   if (shown.length > 0) return shown
   return pick(firstStep(steps, phase).map((step) => step.id))
+}
+
+/**
+ * 产物证据：任务目录里已有**实质内容**的任务文档 → 对应步骤一定做过。
+ * 会话信号可能缺失（老投影没记 owner、会话记录被清、写入方式没被识别）——这是兜底。
+ * 阈值 800 字节：`specrune task create` 的 prd 骨架远小于它（实测所有真实 prd ≥ 1KB）。
+ */
+export function artifactEvidence(task: { taskDir: string }): TriggeredStep[] {
+  const size = (name: string): number => {
+    try {
+      return statSync(join(task.taskDir, name)).size
+    } catch {
+      return 0
+    }
+  }
+  const out: TriggeredStep[] = []
+  if (['prd.md', 'design.md', 'implement.md'].some((name) => size(name) > 800)) {
+    out.push({ id: '1.1', via: 'main' })
+  }
+  if (['implement.jsonl', 'check.jsonl'].some((name) => size(name) > 0)) {
+    out.push({ id: '1.3', via: 'main' })
+  }
+  if (size('review.md') > 0) out.push({ id: '2.2', via: 'main' })
+  return out
+}
+
+/** 把产物证据补进步骤列表（缺的才补，标题用任务定义）。 */
+export function withArtifactEvidence(
+  defs: readonly WorkflowStep[],
+  task: { taskDir: string },
+  steps: readonly WorkflowStep[],
+): WorkflowStep[] {
+  const have = new Set(steps.map((step) => step.id))
+  const extra = artifactEvidence(task).filter((entry) => !have.has(entry.id))
+  if (extra.length === 0) return [...steps]
+  const byId = new Map(defs.map((step) => [step.id, step]))
+  const filled = extra
+    .map((entry) => byId.get(entry.id))
+    .filter((step): step is WorkflowStep => step !== undefined)
+  return [...steps, ...filled]
 }
 
 /** 出边完全由条件决定（审查 / 修复）：不参与「相邻步骤连成链」。 */

@@ -10,7 +10,7 @@ import { readSessionAgent } from '../../shared/sessionChoice.ts'
 import type { LineFilter } from '../../shared/types.ts'
 import { RUN_STAT_MAX, type RunLinesRequest } from '../../shared/wire/run.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument, mergeSteps, shownSteps } from '../deriveGraph.ts'
+import { deriveDocument, mergeSteps, shownSteps, withArtifactEvidence } from '../deriveGraph.ts'
 import type { FollowIndex } from '../followTasks.ts'
 import { listProjectionSlugs, projectionSlug, readProjection } from '../projections.ts'
 import {
@@ -465,7 +465,11 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
         triggered.length > 0
           ? shownSteps(task.steps, triggered, task.fact.phase)
           : mergeSteps(projection.document, projection.steps)
-      const document = deriveDocument({ task: task.fact, steps: structure })
+      // 产物证据兜底：老投影没 owner / 写入没被识别时，已有实质内容的任务文档说明这一步做过。
+      const document = deriveDocument({
+        task: task.fact,
+        steps: withArtifactEvidence(task.steps, task.fact, structure),
+      })
       deps.derived.ensure({
         workflow: task.name,
         document,

@@ -3405,6 +3405,31 @@ describe('stale 投影重算：用当前会话补回缺的步骤', () => {
     }
   })
 
+  it('graph/load：会话认不出、也无 owner，但任务目录已有 prd.md 实质内容 → 产物证据补 1.1', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-artifact-evidence-'))
+    try {
+      const task = await scopedTask(dir)
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      // 产物证据：prd.md 有实质内容（>800 字节，非 create 骨架）。
+      await writeFile(join(task.fact.taskDir, 'prd.md'), `# prd\n${'内容'.repeat(400)}`)
+      await writeStale(dir, task) // 无 session 字段的老投影
+      const deps = makeDeps({
+        dataDir: () => dir,
+        sessionQuery: () => ({ readSession: async () => [] }),
+      })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 'viewer' })
+      expect(result.ok).toBe(true)
+      const document = (result as { ok: true; value: { document: WorkflowDocument } }).value
+        .document
+      expect(document.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual([
+        '1.0',
+        '1.1',
+      ])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('graph/load：打开会话认不出、但投影记了 owner 会话 → 用 owner 重算（补回 1.1）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-stale-owner-'))
     try {

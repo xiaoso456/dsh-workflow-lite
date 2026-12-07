@@ -11,7 +11,13 @@ import { memoryRefs } from '../../shared/presets.ts'
 import type { NodeData } from '../../shared/types.ts'
 import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument, mergeSteps, shownSteps, withDerivedSettings } from '../deriveGraph.ts'
+import {
+  deriveDocument,
+  mergeSteps,
+  shownSteps,
+  withArtifactEvidence,
+  withDerivedSettings,
+} from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
 import { readProjection } from '../projections.ts'
 import {
@@ -180,12 +186,15 @@ export async function dispatchGraph(
                   requireScoped: true,
                 })
               : []
+          // 产物证据兜底：会话信号缺失（老投影没 owner / 写入没被识别）时，
+          // 任务目录里已有实质内容的文档说明这一步确实做过。
+          const base =
+            fresh.length > 0
+              ? shownSteps(task.steps, fresh, task.fact.phase)
+              : mergeSteps(projection.document, projection.steps)
           generated = deriveDocument({
             task: task.fact,
-            steps:
-              fresh.length > 0
-                ? shownSteps(task.steps, fresh, task.fact.phase)
-                : mergeSteps(projection.document, projection.steps),
+            steps: withArtifactEvidence(task.steps, task.fact, base),
           })
         }
         if (generated === undefined) {
@@ -197,7 +206,11 @@ export async function dispatchGraph(
                 })
           generated = deriveDocument({
             task: task.fact,
-            steps: shownSteps(task.steps, triggered, task.fact.phase),
+            steps: withArtifactEvidence(
+              task.steps,
+              task.fact,
+              shownSteps(task.steps, triggered, task.fact.phase),
+            ),
             settings,
           })
         }
