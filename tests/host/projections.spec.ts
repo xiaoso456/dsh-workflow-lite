@@ -158,7 +158,7 @@ describe('projections', () => {
     expect(read?.steps).toEqual(value.steps)
   })
 
-  it('新格式：saveProjection 写 version 2，读回 steps/document 正常（需求 1）', async () => {
+  it('新格式：saveProjection 写当前版本（PROJECTION_VERSION），读回 steps/document 正常（需求 1）', async () => {
     const value = projection()
     await saveProjection(dataDir, value)
     const read = await readProjection(dataDir, value.task.taskRef)
