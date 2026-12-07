@@ -254,19 +254,18 @@ export async function ensureDerived(
       cursor.seq === projection.cursor.seq &&
       cursor.time === projection.cursor.time
     ) {
-      cachedSteps = projection.steps
       // 投影里的图可能是任务归档**之前**生成的（资源路径还是活跃目录）：按当前 `taskDir` 重建结构。
-      // 步骤集合统一走 `resolveSteps`（缓存分支没有重算 → 用投影 + 产物证据）。
-      cachedDocument = deriveDocument({
-        task,
-        steps: resolveSteps({
-          defs: follow.steps,
-          phase: task.phase,
-          projection,
-          fresh: [],
-          taskDir: task.taskDir,
-        }),
+      // 步骤集合统一走 `resolveSteps`（缓存分支没有重算 → 用投影 + 产物证据）；
+      // `steps` 与 `document` 必须来自同一次解析，否则「步骤」和「图」对不上。
+      const resolved = resolveSteps({
+        defs: follow.steps,
+        phase: task.phase,
+        projection,
+        fresh: [],
+        taskDir: task.taskDir,
       })
+      cachedSteps = resolved
+      cachedDocument = deriveDocument({ task, steps: resolved })
     }
   }
   if (cachedSteps !== null && cachedDocument !== null) {

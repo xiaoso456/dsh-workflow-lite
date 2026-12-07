@@ -69,6 +69,12 @@ describe('派生图结构不变量（真实投影）', () => {
         const document = deriveDocument({ task, steps })
         const problems = assertGraphShape(document, defs)
         if (problems.length > 0) failures.push(`${file}: ${problems.join('; ')}`)
+        // 步骤集合单一来源：`resolveSteps` 返回的就是图里画的（不能一个返回、一个静默剔除）。
+        const inDoc = document.nodes.filter(isStep).map((node) => node.id)
+        const onlyInSteps = steps.map((step) => step.id).filter((id) => !inDoc.includes(id))
+        if (onlyInSteps.length > 0) {
+          failures.push(`${file}: resolveSteps 有但图里没有：${onlyInSteps.join(', ')}`)
+        }
         // 步骤集合不能退化成单步（真实任务都走过多步）。
         if ((parsed.steps ?? []).length > 1 && document.nodes.filter(isStep).length <= 1) {
           failures.push(`${file}: 步骤退化成 ${document.nodes.filter(isStep).length} 步`)

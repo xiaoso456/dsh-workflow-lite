@@ -589,8 +589,8 @@ describe('deriveDocument', () => {
     expect(loop.edges.find((edge) => edge.id === '2.3->2.1#pass')?.data).toEqual({ when: 'pass' })
   })
 
-  it('分支步骤的出边全带条件：2.2 不再连到 2.4（任务 A 的坏投影不再报「混用」）', () => {
-    // 任务 A 的形状：缺 2.3，2.2 的下一个已触发步骤是 2.4，另有 2.2 → 3.2（pass）。
+  it('分支步骤的出边全带条件：缺 2.3 时 2.4 挂到 2.2 的 fail 分支（不混用、不孤立）', () => {
+    // 任务 A 的形状：缺 2.3（审查一次通过），2.4 有回滚证据，另有 2.2 → 3.2（pass）。
     const document = deriveDocument({
       task: task(),
       steps: [
@@ -601,9 +601,11 @@ describe('deriveDocument', () => {
       ],
     })
     const outgoing = document.edges.filter((edge) => edge.source === '2.2')
-    expect(outgoing.map((edge) => edge.id)).toEqual(['2.2->3.2#pass'])
+    // pass → 3.2、fail → 2.4：**两条都是条件边**（不再混用无条件边），条件分支也穷尽了。
+    expect(outgoing.map((edge) => edge.id).sort()).toEqual(['2.2->2.4#fail', '2.2->3.2#pass'])
     expect(outgoing.every((edge) => edge.data?.when !== undefined)).toBe(true)
-    expect(document.edges.map((edge) => edge.id)).not.toContain('2.2->2.4')
+    // 2.4 有入边（不孤立）。
+    expect(document.edges.some((edge) => edge.target === '2.4')).toBe(true)
   })
 
   it('资源终态：phase finish 时资源节点带 final，未完成不带', async () => {
@@ -844,5 +846,37 @@ describe('assertGraphShape：结构不变量', () => {
       viewport: { x: 0, y: 0, zoom: 1 },
     } as unknown as WorkflowDocument
     expect(assertGraphShape(document, defs).join(' ')).toContain('孤立步骤')
+  })
+})
+
+describe('分支步骤断链与 2.4 替代入边', () => {
+  it('分支步骤的条件目标都不在图里时回落到相邻链（后续步骤不断链）', () => {
+    // 2.2 的 pass 目标 3.2、fail 目标 2.3 都不在；2.2 后面还有 3.4。
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.2', title: 'r' },
+        { id: '3.4', title: 'w' },
+      ],
+    })
+    expect(document.edges.map((edge) => `${edge.source}->${edge.target}`)).toContain('2.2->3.4')
+    const linked = new Set(document.edges.flatMap((edge) => [edge.source, edge.target]))
+    expect(linked.has('3.4')).toBe(true)
+  })
+
+  it('2.3 在时 2.4 从 2.3 的 fail 分支来（不用替代边）', () => {
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.2', title: 'r' },
+        { id: '2.3', title: 'f' },
+        { id: '2.4', title: 'b' },
+      ],
+    })
+    const ids = document.edges.map((edge) => edge.id)
+    expect(ids).toContain('2.3->2.4#fail')
+    expect(ids).not.toContain('2.2->2.4#fail')
   })
 })

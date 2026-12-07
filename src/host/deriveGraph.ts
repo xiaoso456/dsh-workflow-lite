@@ -328,6 +328,8 @@ export function withArtifactEvidence(
 ): WorkflowStep[] {
   const have = new Set(steps.map((step) => step.id))
   const extra = artifactEvidence(task).filter((entry) => !have.has(entry.id))
+  // 没有要补的步骤就**原样返回**（尊重投影里已有的顺序）：重排只在「补了东西」时做，
+  // 否则历史图的顺序会被这次解析改写。
   if (extra.length === 0) return [...steps]
   const keep = new Set([...have, ...extra.map((entry) => entry.id)])
   const byId = new Map(steps.map((step) => [step.id, step]))
@@ -534,11 +536,16 @@ export function withDerivedSettings(
  * @param input.settings - 用户存的设置（`derived-settings/`）：合并到派生默认值之上，用户的赢。
  */
 /**
- * 步骤的**前置步骤**：前提不在图里就不该画（`2.4 回滚` 只在 `2.3 修复` 失败时成立）。
- * 实测事故：`2.4` 被 `git stash` 推断出来但 `2.3` 没触发，它没有入边 → 孤立节点；
- * 若为它补一条相邻链又会把 `2.2 → 2.4` 连成无条件边（和 pass 边混用）。
+ * 前置步骤不在时的**替代入边**：`2.4 回滚` 的正常入边是 `2.3 --fail-->`（修复失败才回滚）。
+ * `2.3` 没触发（审查一次通过）时，它前面的 `2.2 --fail-->` 正好空着——把 2.4 接在那里，
+ * 既是条件边（不和 pass 边混用），也不会孤立。
+ *
+ * 为什么**不**直接不画 2.4：它有真实证据（检测到 `git stash`），删掉就是「图里缺步骤」，
+ * 而这正是用户反复报的问题。宁可让它挂在 2.2 的 fail 分支上。
  */
-const STEP_PREREQ: Readonly<Record<string, string>> = { '2.4': '2.3' }
+const STEP_SUBSTITUTE: Readonly<Record<string, { from: string; when: string }>> = {
+  '2.4': { from: '2.2', when: 'fail' },
+}
 
 export function deriveDocument(input: {
   task: TaskFact
@@ -546,12 +553,7 @@ export function deriveDocument(input: {
   settings?: WorkflowSettings
 }): WorkflowDocument {
   const task = input.task
-  // 前提缺失的步骤先剔掉（否则它会孤立或被迫连错边）。
-  const present = new Set(input.steps.map((step) => step.id))
-  const steps = input.steps.filter((step) => {
-    const need = STEP_PREREQ[step.id]
-    return need === undefined || present.has(need)
-  })
+  const steps = input.steps
   const nodes: WorkflowNode[] = []
   const edges: WorkflowEdge[] = []
   const stepIds = new Set(steps.map((step) => step.id))
@@ -605,6 +607,17 @@ export function deriveDocument(input: {
     for (const [key, when] of Object.entries(STEP_BRANCHES)) {
       const [source, target] = key.split('->') as [string, string]
       if (stepIds.has(source) && stepIds.has(target)) addEdge(source, target, when)
+    }
+    // 前置步骤不在时的替代入边：`2.4` 的正常入边是 `2.3 --fail-->`；2.3 没触发时接到
+    // `2.2 --fail-->` 上（同样带条件，不混用）。
+    for (const [id, rule] of Object.entries(STEP_SUBSTITUTE)) {
+      if (!stepIds.has(id) || !stepIds.has(rule.from)) continue
+      const need = STEP_BRANCHES[`${rule.from}->${id}`]
+      const prereq = Object.keys(STEP_BRANCHES).find(
+        (key) => key.endsWith(`->${id}`) && !key.startsWith(`${rule.from}->`),
+      )
+      const missing = prereq === undefined ? false : !stepIds.has(prereq.split('->')[0] as string)
+      if (need === undefined && missing) addEdge(rule.from, id, rule.when)
     }
     // 补链：分支步骤跳过了相邻链后，它后面的步骤可能没有入边（实测 2.2→2.3 走了 fail、
     // 2.3→2.1 走了回环，3.3 就成孤立节点）。给没有入边的非首步骤连到前一个步骤。

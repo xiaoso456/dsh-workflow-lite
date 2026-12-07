@@ -3337,10 +3337,16 @@ describe('派生图的结构告警：分支边语义与资源终态', () => {
 
   it('缺 2.3（任务 A 的坏投影）：2.2 的出边全带条件，不报 mixed_conditional_edges', () => {
     const document = derived(['2.1', '2.2', '2.4', '3.2'])
-    expect(document.edges.filter((edge) => edge.source === '2.2').map((edge) => edge.id)).toEqual([
-      '2.2->3.2#pass',
-    ])
+    // pass → 3.2、fail → 2.4（2.3 没触发，2.4 挂到 fail 分支）：两条都是条件边。
+    expect(
+      document.edges
+        .filter((edge) => edge.source === '2.2')
+        .map((edge) => edge.id)
+        .sort(),
+    ).toEqual(['2.2->2.4#fail', '2.2->3.2#pass'])
     expect(codes(document)).not.toContain('mixed_conditional_edges')
+    // 条件分支**穷尽**了（pass + fail 都有），不再报 branch_not_exhaustive。
+    expect(codes(document)).not.toContain('branch_not_exhaustive')
   })
 
   it('任务完成（phase finish）：产物是终态成品，不报 resource_unread；进行中仍报', async () => {

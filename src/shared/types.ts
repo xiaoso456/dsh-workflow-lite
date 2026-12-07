@@ -718,6 +718,7 @@ export type ValidationCode =
   | 'resource_order'
   | 'resource_unread'
   | 'stray_entry'
+  | 'derived_shape'
   | 'position_filled'
   | 'legacy_structure'
   | 'invalid_template'

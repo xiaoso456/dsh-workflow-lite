@@ -11,7 +11,12 @@ import { memoryRefs } from '../../shared/presets.ts'
 import type { NodeData } from '../../shared/types.ts'
 import type { GraphLoadResponse } from '../../shared/wire/graph.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument, resolveSteps, withDerivedSettings } from '../deriveGraph.ts'
+import {
+  assertGraphShape,
+  deriveDocument,
+  resolveSteps,
+  withDerivedSettings,
+} from '../deriveGraph.ts'
 import { followEntry } from '../followTasks.ts'
 import { readProjection } from '../projections.ts'
 import {
@@ -221,12 +226,18 @@ export async function dispatchGraph(
         const layout = await readLayout(deps.dataDir(), name)
         const merged = withDerivedSettings(generated, settings)
         const document = layout === null ? merged : applyLayout(merged, layout)
+        // 图完整性自检：步骤顺序单调、非单步图无孤立节点（退化会在这里以 warn 出现）。
+        const warnings = assertGraphShape(document, task.steps).map((message) => ({
+          level: 'warning' as const,
+          code: 'derived_shape' as const,
+          message,
+        }))
         return ok({
           name,
           document,
           hash: '',
           problems: [],
-          warnings: [],
+          warnings,
           source: 'specrune',
         })
       }
