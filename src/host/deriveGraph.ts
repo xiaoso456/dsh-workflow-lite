@@ -237,6 +237,89 @@ export function unionSteps(
   return [...map.values()]
 }
 
+/** 投影里存下来的步骤种子（新格式带 `via`/`at`，老格式可能只有 id）。 */
+export interface StepSeed {
+  id: string
+  via?: unknown
+  inferred?: unknown
+  at?: unknown
+}
+
+/** 算派生图步骤集合的唯一入口：并集 → 按定义展示 → 产物证据兜底。 */
+export interface ResolveStepsInput {
+  /** 任务定义的步骤（workflow.md）。 */
+  defs: readonly WorkflowStep[]
+  phase: TaskFact['phase']
+  /** 投影缓存；`null` 表示没有投影。 */
+  projection: { steps?: readonly ShownStep[]; document?: WorkflowDocument } | null
+  /** 本次重算出来的步骤（空 = 没重算）。 */
+  fresh: readonly TriggeredStep[]
+  taskDir: string
+}
+
+/**
+ * 派生图的步骤集合**只能**从这里算（看图加载 / 实例恢复 / 跟随缓存 / 派发计划都调它）。
+ * 四条规则（缺一条就会复现 2026-12-07 那批 bug）：
+ * 1. **并集**：重算只认出几步时，不能丢掉投影已有的步骤；
+ * 2. **按定义展示**：`shownSteps` 用任务定义补 title / 顺序；
+ * 3. **产物证据兜底**：任务文档已有实质内容就算这一步做过（老投影没有 owner 会话时也能补）；
+ * 4. **顺序由定义决定**：`withArtifactEvidence` 按 `defs` 重排，追加末尾会连错相邻链。
+ */
+export function resolveSteps(input: ResolveStepsInput): ShownStep[] {
+  const { defs, phase, projection, fresh, taskDir } = input
+  let base: WorkflowStep[]
+  if (projection !== null && fresh.length === 0) {
+    // 没重算：投影的 `document` + `steps` 就是完整结构（保留定义外的历史 id，别过滤掉）。
+    base = mergeSteps(projection.document ?? EMPTY_DOCUMENT, projection.steps ?? [])
+  } else {
+    const union = projection === null ? fresh : unionSteps(projection.steps ?? [], fresh)
+    base = shownSteps(defs, union, phase)
+  }
+  // 补进来的步骤没有 `at`（不影响时间推断：拿不到时间时调用方有 `savedAt` 兜底）。
+  return withArtifactEvidence(defs, { taskDir }, base) as ShownStep[]
+}
+
+const EMPTY_DOCUMENT: WorkflowDocument = {
+  nodes: [],
+  edges: [],
+  viewport: { x: 0, y: 0, zoom: 1 },
+}
+
+/**
+ * 图完整性自检：派生图必须满足的结构性质。返回违例说明（空 = 正常）。
+ *
+ * 这两条对应 2026-12-07 两次真实事故：
+ * 1. **顺序单调**——补步骤追加末尾会让 1.1 排到 2.2 后面、连错相邻链；
+ * 2. **非单步图无孤立节点**——「重算覆盖投影」曾让实例只剩一步。
+ */
+export function assertGraphShape(
+  document: WorkflowDocument,
+  defs: readonly WorkflowStep[],
+): string[] {
+  const problems: string[] = []
+  const order = new Map(defs.map((step, index) => [step.id, index]))
+  const steps = document.nodes.filter(isStep).map((node) => node.id)
+  const ranked = steps.filter((id) => order.has(id))
+  for (let index = 1; index < ranked.length; index += 1) {
+    const prev = order.get(ranked[index - 1] as string) as number
+    const cur = order.get(ranked[index] as string) as number
+    if (cur < prev) {
+      problems.push(`步骤顺序不单调：${ranked[index - 1]} 之后是 ${ranked[index]}`)
+      break
+    }
+  }
+  if (steps.length > 1) {
+    const linked = new Set<string>()
+    for (const edge of document.edges) {
+      if (steps.includes(edge.source)) linked.add(edge.source)
+      if (steps.includes(edge.target)) linked.add(edge.target)
+    }
+    const stray = steps.filter((id) => !linked.has(id))
+    if (stray.length > 0) problems.push(`孤立步骤：${stray.join(', ')}`)
+  }
+  return problems
+}
+
 /** 把产物证据补进步骤列表（缺的才补，标题用任务定义）。 */
 export function withArtifactEvidence(
   defs: readonly WorkflowStep[],
@@ -450,12 +533,25 @@ export function withDerivedSettings(
  * @param input.steps - 有证据的步骤；空 = 只放一个「任务」节点，仍可打开看。
  * @param input.settings - 用户存的设置（`derived-settings/`）：合并到派生默认值之上，用户的赢。
  */
+/**
+ * 步骤的**前置步骤**：前提不在图里就不该画（`2.4 回滚` 只在 `2.3 修复` 失败时成立）。
+ * 实测事故：`2.4` 被 `git stash` 推断出来但 `2.3` 没触发，它没有入边 → 孤立节点；
+ * 若为它补一条相邻链又会把 `2.2 → 2.4` 连成无条件边（和 pass 边混用）。
+ */
+const STEP_PREREQ: Readonly<Record<string, string>> = { '2.4': '2.3' }
+
 export function deriveDocument(input: {
   task: TaskFact
   steps: readonly ShownStep[]
   settings?: WorkflowSettings
 }): WorkflowDocument {
-  const { task, steps } = input
+  const task = input.task
+  // 前提缺失的步骤先剔掉（否则它会孤立或被迫连错边）。
+  const present = new Set(input.steps.map((step) => step.id))
+  const steps = input.steps.filter((step) => {
+    const need = STEP_PREREQ[step.id]
+    return need === undefined || present.has(need)
+  })
   const nodes: WorkflowNode[] = []
   const edges: WorkflowEdge[] = []
   const stepIds = new Set(steps.map((step) => step.id))
@@ -492,16 +588,35 @@ export function deriveDocument(input: {
       nodes.push(stepNode(task, step, index))
     })
     // 相邻步骤连成链；分支步骤（审查 / 修复）不参与——它们的出边完全由条件决定。
+    // **但条件目标一个都不在图里时必须回落到相邻链**，否则它没有出边、后面的步骤全断链
+    // （实测：2.2 有 pass→3.2 而 3.2 没触发时，3.4 变成孤立节点）。
+    const branchLive = new Set<string>()
+    for (const key of Object.keys(STEP_BRANCHES)) {
+      const [from, to] = key.split('->') as [string, string]
+      if (stepIds.has(from) && stepIds.has(to)) branchLive.add(from)
+    }
     for (let index = 1; index < steps.length; index += 1) {
       const source = steps[index - 1] as WorkflowStep
       const target = steps[index] as WorkflowStep
-      if (BRANCH_STEPS.has(source.id)) continue
+      if (BRANCH_STEPS.has(source.id) && branchLive.has(source.id)) continue
       addEdge(source.id, target.id, STEP_BRANCHES[`${source.id}->${target.id}`])
     }
     // 条件分支：两端都在才画（相邻链跳过了分支步骤，这里补上带条件的边）。
     for (const [key, when] of Object.entries(STEP_BRANCHES)) {
       const [source, target] = key.split('->') as [string, string]
       if (stepIds.has(source) && stepIds.has(target)) addEdge(source, target, when)
+    }
+    // 补链：分支步骤跳过了相邻链后，它后面的步骤可能没有入边（实测 2.2→2.3 走了 fail、
+    // 2.3→2.1 走了回环，3.3 就成孤立节点）。给没有入边的非首步骤连到前一个步骤。
+    const hasIncoming = new Set<string>()
+    for (const edge of edges) {
+      if (stepIds.has(edge.source) && stepIds.has(edge.target)) hasIncoming.add(edge.target)
+    }
+    for (let index = 1; index < steps.length; index += 1) {
+      const target = steps[index] as WorkflowStep
+      if (hasIncoming.has(target.id)) continue
+      const source = steps[index - 1] as WorkflowStep
+      addEdge(source.id, target.id)
     }
   }
 

@@ -22,7 +22,7 @@ import type { WorkflowDocument } from '../shared/types.ts'
 import {
   deriveDocument,
   markActiveStep,
-  mergeSteps,
+  resolveSteps,
   type ShownStep,
   shownSteps,
   type TaskFact,
@@ -256,9 +256,16 @@ export async function ensureDerived(
     ) {
       cachedSteps = projection.steps
       // 投影里的图可能是任务归档**之前**生成的（资源路径还是活跃目录）：按当前 `taskDir` 重建结构。
+      // 步骤集合统一走 `resolveSteps`（缓存分支没有重算 → 用投影 + 产物证据）。
       cachedDocument = deriveDocument({
         task,
-        steps: mergeSteps(projection.document, projection.steps),
+        steps: resolveSteps({
+          defs: follow.steps,
+          phase: task.phase,
+          projection,
+          fresh: [],
+          taskDir: task.taskDir,
+        }),
       })
     }
   }
@@ -294,7 +301,14 @@ export async function ensureDerived(
   const triggered = await readTriggeredSteps(query, source, task.taskDir, {
     maxAgeMs: ENSURE_CACHE_MS,
   })
-  const base = shownSteps(follow.steps, triggered, task.phase)
+  const resolved = resolveSteps({
+    defs: follow.steps,
+    phase: task.phase,
+    projection,
+    fresh: triggered,
+    taskDir: task.taskDir,
+  })
+  const base = resolved
   const [step, active] = await Promise.all([
     readCurrentStepAt(query, source, task.taskDir, ENSURE_CACHE_MS),
     subagentActive(query, source, undefined, task.taskDir, ENSURE_CACHE_MS),

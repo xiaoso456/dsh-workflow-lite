@@ -13,7 +13,12 @@ import { runSpans } from '../../src/client/model/runSpans.ts'
 import { deriveDocument } from '../../src/host/deriveGraph.ts'
 import type { FollowIndex, FollowTask } from '../../src/host/followTasks.ts'
 import { compileWorkflow } from '../../src/host/plan.ts'
-import { PROJECTION_VERSION, readProjection, saveProjection } from '../../src/host/projections.ts'
+import {
+  PROJECTION_VERSION,
+  readProjection,
+  SIGNALS_REV,
+  saveProjection,
+} from '../../src/host/projections.ts'
 import { dispatchFollow } from '../../src/host/rpc/follow.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
 import { dispatchPack } from '../../src/host/rpc/pack.ts'
@@ -444,6 +449,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [{ id: '1.0', via: 'main', signal: true }],
@@ -475,6 +481,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -607,6 +614,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: scoped.fact,
           cursor: { seq: 0, time: 1 },
           // 投影的 steps 带 via / inferred —— 重建时**不能丢**（图上要还能看出「子代理」「推断」）。
@@ -656,6 +664,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: scoped.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -719,6 +728,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: {
             ...task.fact,
             taskRef: '.specrune/tasks/12-01-demo',
@@ -753,6 +763,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -790,6 +801,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -845,6 +857,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           // 投影来自**别的工作区**（repoRoot 不同）。
           task: { ...task.fact, repoRoot: '/another/workspace' },
           cursor: { seq: 0, time: 1 },
@@ -884,6 +897,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -939,6 +953,7 @@ describe('graph/load', () => {
           join(dir, 'projections', file),
           JSON.stringify({
             version: PROJECTION_VERSION,
+            signals: SIGNALS_REV,
             task: fact,
             cursor: { seq: 0, time: 1 },
             steps: [],
@@ -987,6 +1002,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -1011,6 +1027,7 @@ describe('graph/load', () => {
         join(dir, 'projections', 'ghost.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -1283,6 +1300,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: { ...task.fact, status: 'in_progress', phase: 'execute' },
           cursor: { seq: 0, time: 1 },
           steps: [{ id: '1.1', via: 'main', at: 1_000 }],
@@ -1504,6 +1522,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: task.fact,
           cursor: { seq: 0, time: 1 },
           steps: [],
@@ -1567,6 +1586,7 @@ describe('graph/load', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: {
             ...task.fact,
             taskRef: '.specrune/tasks/12-01-demo',
@@ -3155,6 +3175,7 @@ describe('派生图的设置与派发计划', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           // 投影记的 `task` 是**归档前**的（旧 taskRef / 旧 taskDir）——重建必须用**当前**的 `task.fact`。
           task: {
             ...scoped.fact,
@@ -3209,6 +3230,7 @@ describe('派生图的设置与派发计划', () => {
         join(dir, 'projections', '12-01-demo.json'),
         JSON.stringify({
           version: PROJECTION_VERSION,
+          signals: SIGNALS_REV,
           task: scoped.fact,
           cursor: { seq: 5, time: cursorTime },
           steps: [{ id: '1.0', title: '创建', at: cursorTime }],

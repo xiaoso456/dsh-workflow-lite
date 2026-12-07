@@ -31,6 +31,16 @@ export interface ProjectionCursor {
  */
 export const PROJECTION_VERSION = 4
 
+/**
+ * **步骤识别逻辑**的版本（与格式版本独立）：改了「哪一步做过」的判定（文件信号、命令信号、
+ * 重定向解析、子代理派发…）就 +1。投影记下这个号，读回时不一致即作废重算——
+ * 否则旧缓存永远被信任，改了识别逻辑等于没改（2026-12-07 的教训）。
+ *
+ * 历史：
+ * - 1 起：归档任务的文件类信号按目录名兜底 + bash 重定向按 `cd` 前缀解析。
+ */
+export const SIGNALS_REV = 1
+
 /** 一份派生图投影：版本 + 任务事实 + 游标 + 触发步骤 + 画好的图。 */
 export interface DerivedProjection {
   /** 格式版本：写盘时由 `saveProjection` 补 {@link PROJECTION_VERSION}；读回的旧投影可能是旧值。 */
@@ -44,6 +54,8 @@ export interface DerivedProjection {
    * 顶替——跨会话打开归档任务会把别的任务的步骤串进来（R1-1）。
    */
   session?: string
+  /** 写这份投影时的步骤识别逻辑版本（{@link SIGNALS_REV}）；不一致 → 作废重算。 */
+  signals?: number
   /** 写入时刻（ISO 8601）。 */
   savedAt: string
   /**
@@ -108,7 +120,7 @@ async function readProjectionAt(dataDir: string, slug: string): Promise<DerivedP
     // 版本不符（含旧文件没有 `version`）：**document 与 `steps` 仍可用**（图与步骤集合是完整的，
     // 恢复实例靠 `steps` 推状态），只是 `steps` 缺 `at`、给不了甘特条真实区间——标 `stale` 让
     // 调用方重算时间（R1-1：不能整份作废，否则跨会话打开归档任务会退回 phase 单步）。
-    if (parsed.version !== PROJECTION_VERSION) {
+    if (parsed.version !== PROJECTION_VERSION || parsed.signals !== SIGNALS_REV) {
       return { ...(parsed as DerivedProjection), stale: true }
     }
     return parsed as DerivedProjection
@@ -142,6 +154,6 @@ export async function saveProjection(
   await mkdir(dirname(target), { recursive: true })
   await writeFileAtomic(
     target,
-    JSON.stringify({ ...projection, version: PROJECTION_VERSION }, null, 2),
+    JSON.stringify({ ...projection, version: PROJECTION_VERSION, signals: SIGNALS_REV }, null, 2),
   )
 }

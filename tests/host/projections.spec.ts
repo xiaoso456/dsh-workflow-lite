@@ -14,6 +14,7 @@ import {
   projectionPath,
   projectionSlug,
   readProjection,
+  SIGNALS_REV,
   saveProjection,
 } from '../../src/host/projections.ts'
 import { dispatchGraph } from '../../src/host/rpc/graph.ts'
@@ -117,7 +118,7 @@ describe('projections', () => {
     await mkdir(join(dataDir, 'projections'), { recursive: true })
     await writeFile(
       join(dataDir, 'projections', '12-03-demo.json'),
-      JSON.stringify({ ...value, version: PROJECTION_VERSION }),
+      JSON.stringify({ ...value, version: PROJECTION_VERSION, signals: SIGNALS_REV }),
       'utf8',
     )
     const read = await readProjection(dataDir, '.specrune/tasks/archive/2026-12/12-03-demo')
@@ -145,12 +146,31 @@ describe('projections', () => {
     )
   })
 
+  it('信号版本不符（signals 缺失或过旧）也按「要重算」处理：改了识别逻辑旧缓存自动失效', async () => {
+    const value = projection()
+    for (const signals of [undefined, SIGNALS_REV - 1]) {
+      await mkdir(join(dataDir, 'projections'), { recursive: true })
+      await writeFile(
+        projectionPath(dataDir, value.task.taskRef),
+        JSON.stringify({
+          ...value,
+          version: PROJECTION_VERSION,
+          ...(signals === undefined ? {} : { signals }),
+        }),
+        'utf8',
+      )
+      const read = await readProjection(dataDir, value.task.taskRef)
+      expect(read?.stale, String(signals)).toBe(true)
+      expect(read?.steps).toEqual(value.steps)
+    }
+  })
+
   it('旧版本（version: 2）也按「要重算」处理：steps 保留 + stale', async () => {
     const value = projection()
     await mkdir(join(dataDir, 'projections'), { recursive: true })
     await writeFile(
       projectionPath(dataDir, value.task.taskRef),
-      JSON.stringify({ ...value, version: 2 }),
+      JSON.stringify({ ...value, version: 2, signals: SIGNALS_REV }),
       'utf8',
     )
     const read = await readProjection(dataDir, value.task.taskRef)

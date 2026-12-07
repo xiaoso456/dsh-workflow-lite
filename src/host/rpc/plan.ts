@@ -9,7 +9,7 @@
 
 import type { WorkflowDocument } from '../../shared/types.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { deriveDocument, mergeSteps, shownSteps, withDerivedSettings } from '../deriveGraph.ts'
+import { deriveDocument, resolveSteps, withDerivedSettings } from '../deriveGraph.ts'
 import { type CompileOptions, compileDocument, compileWorkflow } from '../plan.ts'
 import { readProjection } from '../projections.ts'
 import { readDerivedSettings } from '../store/derivedSettings.ts'
@@ -36,22 +36,19 @@ async function derivedDocument(deps: RpcDeps, name: string): Promise<WorkflowDoc
   const instance = deps.derived.documentOf(name)
   if (instance !== undefined) return withDerivedSettings(instance, settings)
   const projection = await readProjection(deps.dataDir(), task.fact.taskRef)
+  // 步骤集合统一走 `resolveSteps`（派发计划不读会话 → `fresh` 为空，用投影 + 产物证据）。
   // 投影里的图可能是任务归档**之前**生成的（资源路径还是活跃目录）：按当前 `taskDir` 重建结构。
-  const rebuilt =
-    projection === null
-      ? undefined
-      : deriveDocument({
-          task: task.fact,
-          steps: mergeSteps(projection.document, projection.steps),
-          settings,
-        })
-  const document =
-    rebuilt ??
-    deriveDocument({
-      task: task.fact,
-      steps: shownSteps(task.steps, [], task.fact.phase),
-      settings,
-    })
+  const document = deriveDocument({
+    task: task.fact,
+    steps: resolveSteps({
+      defs: task.steps,
+      phase: task.fact.phase,
+      projection,
+      fresh: [],
+      taskDir: task.fact.taskDir,
+    }),
+    settings,
+  })
   return withDerivedSettings(document, settings)
 }
 

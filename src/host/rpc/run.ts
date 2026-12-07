@@ -10,13 +10,7 @@ import { readSessionAgent } from '../../shared/sessionChoice.ts'
 import type { LineFilter } from '../../shared/types.ts'
 import { RUN_STAT_MAX, type RunLinesRequest } from '../../shared/wire/run.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import {
-  deriveDocument,
-  mergeSteps,
-  shownSteps,
-  unionSteps,
-  withArtifactEvidence,
-} from '../deriveGraph.ts'
+import { deriveDocument, resolveSteps } from '../deriveGraph.ts'
 import type { FollowIndex } from '../followTasks.ts'
 import { listProjectionSlugs, projectionSlug, readProjection } from '../projections.ts'
 import {
@@ -359,7 +353,15 @@ export async function dispatchRun(
       if (task !== undefined) {
         // 与跟随任务走同一个入口（P1-2）：viewer 现场建实例，不写 owner 会话（P1-3）。
         const ensured = await ensureDerived(deps, task.fact, session, { owner: false })
-        const steps = ensured?.steps ?? shownSteps(task.steps, [], task.fact.phase)
+        const steps =
+          ensured?.steps ??
+          resolveSteps({
+            defs: task.steps,
+            phase: task.fact.phase,
+            projection: null,
+            fresh: [],
+            taskDir: task.fact.taskDir,
+          })
         const document = ensured?.document ?? deriveDocument({ task: task.fact, steps })
         const instance = deps.derived.ensure({
           workflow: task.name,
@@ -467,17 +469,15 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
               requireScoped: true,
             })
           : []
-      // 并集：重算只认出几步时不能把投影里已有的步骤丢掉（否则实例只剩一步）。
-      const combined = triggered.length > 0 ? unionSteps(projection.steps, triggered) : []
-      const structure =
-        combined.length > 0
-          ? shownSteps(task.steps, combined, task.fact.phase)
-          : mergeSteps(projection.document, projection.steps)
-      // 产物证据兜底：老投影没 owner / 写入没被识别时，已有实质内容的任务文档说明这一步做过。
-      const document = deriveDocument({
-        task: task.fact,
-        steps: withArtifactEvidence(task.steps, task.fact, structure),
+      // 步骤集合统一走 `resolveSteps`（并集 + 按定义展示 + 产物证据兜底 + 按定义排序）。
+      const resolved = resolveSteps({
+        defs: task.steps,
+        phase: task.fact.phase,
+        projection,
+        fresh: triggered,
+        taskDir: task.fact.taskDir,
       })
+      const document = deriveDocument({ task: task.fact, steps: resolved })
       deps.derived.ensure({
         workflow: task.name,
         document,
@@ -498,7 +498,7 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
       // 拿不到时间时 `followPatch` 的 `timesOf` 会退到 `now`、实例变成 `startedAt === finishedAt`
       // （甘特条零宽、耗时 0 秒）——所以下面用投影的 `savedAt` 兜底。
       // 不写投影：重算结果与补的时间只进内存实例（owner-only 写入约束不变）。
-      let steps = triggered.length > 0 ? structure : projection.steps
+      let steps = resolved
       // 拿不到事件时间（会话里认不出这个任务，比如别的会话跑的）：用**投影自己记的写入时刻**兜底，
       // 别回退 `now`——否则实例的「建立/更新」显示成「打开 app 的时刻」，像刚跑过一样。
       if (steps.every((step) => step.at === undefined)) {

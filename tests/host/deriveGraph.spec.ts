@@ -8,9 +8,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  assertGraphShape,
   cleanWorkflowName,
   deriveDocument,
   markActiveStep,
+  resolveSteps,
   SPECRUNE_STEP_PRESETS,
   shownSteps,
   type TaskFact,
@@ -709,6 +711,8 @@ describe('workflowNameFor', () => {
 describe('推断步骤标记（1.5 / 2.4）', () => {
   const workflow: WorkflowStep[] = [
     { id: '1.5', title: 'Completion criteria' },
+    // `2.4 回滚` 的前置是 `2.3 修复`：没有它就不画（见 `STEP_PREREQ`）。
+    { id: '2.3', title: 'Fix findings' },
     { id: '2.4', title: 'Rollback' },
     { id: '3.1', title: 'Debug retrospective' },
   ]
@@ -720,6 +724,7 @@ describe('推断步骤标记（1.5 / 2.4）', () => {
         workflow,
         [
           { id: '1.5', via: 'main', inferred: true },
+          { id: '2.3', via: 'main' },
           { id: '2.4', via: 'main', inferred: true },
         ],
         'execute',
@@ -736,5 +741,108 @@ describe('推断步骤标记（1.5 / 2.4）', () => {
     expect(shown.map((step) => step.id)).toEqual(['1.5'])
     expect(shown.map((step) => step.id)).not.toContain('2.4')
     expect(shown.map((step) => step.id)).not.toContain('3.1')
+  })
+})
+
+describe('resolveSteps：唯一的步骤集合入口', () => {
+  const defs: WorkflowStep[] = [
+    { id: '1.0', title: 'Create task' },
+    { id: '1.1', title: 'Requirement exploration' },
+    { id: '2.1', title: 'Implement' },
+    { id: '2.2', title: 'Review' },
+    { id: '3.4', title: 'Wrap-up' },
+  ]
+
+  it('重算只认出 1 步时与投影取并集（不能丢投影已有的步骤）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-resolve-union-'))
+    try {
+      const steps = resolveSteps({
+        defs,
+        phase: 'execute',
+        projection: { steps: [{ id: '1.0' }, { id: '2.1' }] as never, document: undefined },
+        fresh: [{ id: '3.4', via: 'main' }],
+        taskDir: dir,
+      })
+      expect(steps.map((step) => step.id)).toEqual(['1.0', '2.1', '3.4'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('产物证据补齐后按定义顺序（1.1 在 1.0 与 2.1 之间）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-resolve-order-'))
+    try {
+      await writeFile(join(dir, 'prd.md'), `# prd\n${'内容'.repeat(400)}`)
+      const steps = resolveSteps({
+        defs,
+        phase: 'execute',
+        projection: { steps: [{ id: '1.0' }, { id: '2.1' }] as never, document: undefined },
+        fresh: [],
+        taskDir: dir,
+      })
+      expect(steps.map((step) => step.id)).toEqual(['1.0', '1.1', '2.1'])
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('没有投影也没有重算：退回 phase 的首步，不抛错', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-resolve-empty-'))
+    try {
+      const steps = resolveSteps({
+        defs,
+        phase: 'execute',
+        projection: null,
+        fresh: [],
+        taskDir: dir,
+      })
+      expect(steps.length).toBeGreaterThan(0)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('assertGraphShape：结构不变量', () => {
+  const defs: WorkflowStep[] = [
+    { id: '1.0', title: 'Create task' },
+    { id: '1.1', title: 'Requirement exploration' },
+    { id: '2.1', title: 'Implement' },
+  ]
+
+  it('正常图没有违例', () => {
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '1.0', title: 'Create task' },
+        { id: '1.1', title: 'Requirement exploration' },
+        { id: '2.1', title: 'Implement' },
+      ],
+    })
+    expect(assertGraphShape(document, defs)).toEqual([])
+  })
+
+  it('步骤乱序（1.1 排在 2.1 之后）→ 报违例', () => {
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '1.0', title: 'Create task' },
+        { id: '2.1', title: 'Implement' },
+        { id: '1.1', title: 'Requirement exploration' },
+      ],
+    })
+    expect(assertGraphShape(document, defs).join(' ')).toContain('顺序不单调')
+  })
+
+  it('孤立步骤 → 报违例', () => {
+    const document = {
+      nodes: [
+        { id: '1.0', type: NODE_TYPE, position: { x: 0, y: 0 }, data: {} },
+        { id: '2.1', type: NODE_TYPE, position: { x: 0, y: 100 }, data: {} },
+      ],
+      edges: [],
+      viewport: { x: 0, y: 0, zoom: 1 },
+    } as unknown as WorkflowDocument
+    expect(assertGraphShape(document, defs).join(' ')).toContain('孤立步骤')
   })
 })
