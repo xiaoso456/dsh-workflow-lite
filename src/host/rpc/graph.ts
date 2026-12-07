@@ -15,6 +15,7 @@ import {
   deriveDocument,
   mergeSteps,
   shownSteps,
+  unionSteps,
   withArtifactEvidence,
   withDerivedSettings,
 } from '../deriveGraph.ts'
@@ -188,9 +189,11 @@ export async function dispatchGraph(
               : []
           // 产物证据兜底：会话信号缺失（老投影没 owner / 写入没被识别）时，
           // 任务目录里已有实质内容的文档说明这一步确实做过。
+          // 并集：投影已有的步骤不能因「重算只认出几步」而丢。
+          const combined = fresh.length > 0 ? unionSteps(projection.steps, fresh) : []
           const base =
-            fresh.length > 0
-              ? shownSteps(task.steps, fresh, task.fact.phase)
+            combined.length > 0
+              ? shownSteps(task.steps, combined, task.fact.phase)
               : mergeSteps(projection.document, projection.steps)
           generated = deriveDocument({
             task: task.fact,

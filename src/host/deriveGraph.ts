@@ -215,6 +215,28 @@ export function artifactEvidence(task: { taskDir: string }): TriggeredStep[] {
   return out
 }
 
+/**
+ * 合并「投影里已有的步骤」与「本次重算出来的步骤」：**并集**，重算的字段优先。
+ * 不能二选一——重算常只认出最近几步（如只认出 3.4），直接用会把投影里已有的 1.0/2.1 全丢掉，
+ * 实例里就只剩一步（实测事故）。
+ */
+export function unionSteps(
+  base: readonly { id: string; via?: unknown; inferred?: unknown; at?: unknown }[],
+  fresh: readonly TriggeredStep[],
+): TriggeredStep[] {
+  const map = new Map<string, TriggeredStep>()
+  for (const step of base) {
+    map.set(step.id, {
+      id: step.id,
+      via: step.via === 'subagent' ? 'subagent' : 'main',
+      ...(step.inferred === true ? { inferred: true as const } : {}),
+      ...(typeof step.at === 'number' ? { at: step.at } : {}),
+    })
+  }
+  for (const step of fresh) map.set(step.id, { ...map.get(step.id), ...step })
+  return [...map.values()]
+}
+
 /** 把产物证据补进步骤列表（缺的才补，标题用任务定义）。 */
 export function withArtifactEvidence(
   defs: readonly WorkflowStep[],

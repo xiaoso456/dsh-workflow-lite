@@ -3488,6 +3488,47 @@ describe('stale 投影重算：用当前会话补回缺的步骤', () => {
     }
   })
 
+  it('run/list 恢复：重算只认出 1 步时，与投影的步骤取并集（不能只剩一步）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-union-steps-'))
+    try {
+      resetRestoreThrottle()
+      clearSessionCache()
+      const task = await scopedTask(dir)
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      const six = ['1.0', '1.1', '2.1']
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          steps: six.map((id) => ({ id, via: 'main' })),
+          document: deriveDocument({
+            task: task.fact,
+            steps: six.map((id) => ({ id, title: id })),
+          }),
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const fresh = new DerivedRuns()
+      const deps = makeDeps({
+        dataDir: () => dir,
+        // 会话里只认得出最终一步（2.1）。
+        sessionQuery: () => ({ readSession: async () => events('2.1') }),
+      })
+      const listed = await dispatchRun({ ...deps, derived: fresh }, 'run/list', { session: 's' })
+      expect(listed.ok).toBe(true)
+      expect(
+        fresh
+          .documentOf(task.name)
+          ?.nodes.filter((node) => isStep(node))
+          .map((node) => node.id),
+      ).toEqual(six)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('run/list 恢复：打开会话认不出、但投影记了 owner → 用 owner 重算（补回 1.1）', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-stale-restore-owner-'))
     try {
