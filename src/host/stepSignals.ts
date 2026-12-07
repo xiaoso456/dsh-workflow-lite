@@ -126,7 +126,8 @@ export function effectiveCwd(command: string | null, base: string | undefined): 
     const m = /^cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))/u.exec(part)
     if (m === null) break
     const target = m[1] ?? m[2] ?? m[3]
-    if (target === undefined) break
+    // `cd -` 回上一个目录，静态求不出来：保守起见保持当前 dir（不更新）。
+    if (target === undefined || target === '-') continue
     dir = isAbsolute(target) ? target : resolve(dir, target)
   }
   return dir

@@ -136,6 +136,8 @@ describe('effectiveCwd：bash 的 cd 前缀', () => {
       '/repo/.specrune/tasks/x',
     )
     expect(effectiveCwd('cat > a.md', '/repo')).toBe('/repo')
+    // `cd -` 回上一个目录，静态求不出来：保持当前目录，不拼成 `<base>/-`。
+    expect(effectiveCwd('cd - && cat > f', '/repo')).toBe('/repo')
   })
 })
 

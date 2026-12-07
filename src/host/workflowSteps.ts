@@ -499,7 +499,10 @@ function mainStepsFrom(log: SessionLog, since: number | null, taskDir?: string):
     // review.md 写入（主会话写 Verdict / 子代理写报告）也是审查证据：之后 implement → 2.3。
     if (
       taskDir !== undefined &&
-      writtenPaths(event).some((path) => fileStepOf(path, taskDir, log.cwd) === '2.2')
+      writtenPaths(event).some(
+        (path) =>
+          fileStepOf(path, taskDir, effectiveCwd(commandText(event.data), log.cwd)) === '2.2',
+      )
     ) {
       reviewed = true
     }
