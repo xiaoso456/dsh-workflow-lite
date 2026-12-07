@@ -1,11 +1,8 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import {
-  InspectorSlot,
-  useInspectorActive,
-  useInspectorResident,
-} from '../../src/client/ui/chrome/InspectorSlot.tsx'
+import { InspectorSlot } from '../../src/client/ui/chrome/InspectorSlot.tsx'
+import { useInspectorActive, useInspectorResident } from '../../src/client/ui/kit/inspectorSlot.ts'
 
 function Probe() {
   const active = useInspectorActive()

@@ -8,8 +8,8 @@
  */
 
 import { type RefObject, useLayoutEffect, useRef } from 'react'
-import { useInspectorActive, useInspectorResident } from '../chrome/InspectorSlot.tsx'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { useInspectorActive, useInspectorResident } from '../kit/inspectorSlot.ts'
 import { whenStill } from './canvasMoving.ts'
 import { afterPaint, EASE, EASE_OUT, REDUCED } from './shared.ts'
 

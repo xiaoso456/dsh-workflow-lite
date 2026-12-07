@@ -5,40 +5,24 @@
  * 面板首次打开后保留在常驻槽位里：
  * - 收起时只走合成器位移 + 透明度退场，退完标 `data-hidden="true"`（`content-visibility: hidden`），不摘 DOM；
  * - 再次点选卡片时直接显示并滑入，零 DOM 插入；
- * - 内部通过 {@link useInspectorActive} 与 {@link useInspectorResident} 协同：收起期间去掉 `wl-inspector` 标识、
+ * - 开关状态由 `ui/kit/inspectorSlot.ts` 的上下文传出去，面板与动效层据此配合：收起期间去掉 `wl-inspector` 标识、
  *   释放焦点；切换步骤时原地换内容并用 CSS 过渡，不再克隆并插拔整棵影子面板。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/chrome/InspectorSlot
  */
 
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { cx } from '../kit/cx.ts'
+import { InspectorSlotContext, type InspectorSlotState } from '../kit/inspectorSlot.ts'
 import { REDUCED } from '../motion/shared.ts'
 import css from './frame.module.css'
 
 /** 收起过渡时长（与 `frame.module.css` 的 `.inspectorClosed` 200ms 一致，留 20ms 余量再标 `data-hidden`）。 */
 const CLOSE_HIDE_MS = 220
 
-export interface InspectorSlotState {
-  /** 是否在常驻槽位里运行（为真时由槽位管开关动画，不再走影子插拔）。 */
-  resident: boolean
-  /** 面板此刻是否处于打开可见状态。 */
-  open: boolean
-}
-
-const DEFAULT_STATE: InspectorSlotState = { resident: false, open: true }
-
-const InspectorSlotContext = createContext<InspectorSlotState>(DEFAULT_STATE)
-
-/** 当前属性面板是否处于打开状态（常驻槽位收起时为 `false`，用于控制 `data-testid="wl-inspector"` 等）。 */
-export function useInspectorActive(): boolean {
-  return useContext(InspectorSlotContext).open
-}
-
-/** 当前属性面板是否由常驻槽位托管。 */
-export function useInspectorResident(): boolean {
-  return useContext(InspectorSlotContext).resident
-}
+/** 常驻槽位仅有的两种开关态，保持稳定引用以免收起定时设 `hidden` 或父组件重渲染时唤醒子树消费者。 */
+const RESIDENT_OPEN: InspectorSlotState = { resident: true, open: true }
+const RESIDENT_CLOSED: InspectorSlotState = { resident: true, open: false }
 
 export interface InspectorSlotProps {
   open: boolean
@@ -79,7 +63,7 @@ export function InspectorSlot({ open, children }: InspectorSlotProps): React.JSX
       data-hidden={isHidden ? 'true' : undefined}
       aria-hidden={!open || undefined}
     >
-      <InspectorSlotContext.Provider value={{ resident: true, open }}>
+      <InspectorSlotContext.Provider value={open ? RESIDENT_OPEN : RESIDENT_CLOSED}>
         {children}
       </InspectorSlotContext.Provider>
     </div>
