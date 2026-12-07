@@ -882,6 +882,26 @@ describe('分支步骤断链与 2.4 替代入边', () => {
     expect(outgoing.some((edge) => edge.target === '3.3')).toBe(true)
   })
 
+  it('2.3 和 3.2 都不在时，2.4 只有一条入边（替代边不重复加，不产生 mixed）', () => {
+    // F2 的回归形状：相邻链先连了 2.2→2.4（无条件），替代边不能再加 2.2→2.4#fail。
+    const document = deriveDocument({
+      task: task(),
+      steps: [
+        { id: '2.1', title: 'i' },
+        { id: '2.2', title: 'r' },
+        { id: '2.4', title: 'b' },
+        { id: '3.3', title: 'c' },
+      ],
+    })
+    const into24 = document.edges.filter((edge) => edge.target === '2.4')
+    expect(into24.length).toBe(1)
+    expect(into24[0]?.id).toBe('2.2->2.4')
+    // 同一条边不能两种条件：2.2 的出边要么全带条件、要么全不带。
+    const outgoing = document.edges.filter((edge) => edge.source === '2.2')
+    const withWhen = outgoing.filter((edge) => edge.data?.when !== undefined).length
+    expect(withWhen === 0 || withWhen === outgoing.length).toBe(true)
+  })
+
   it('2.3 在时 2.4 从 2.3 的 fail 分支来（不用替代边）', () => {
     const document = deriveDocument({
       task: task(),
