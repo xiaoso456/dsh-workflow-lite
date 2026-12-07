@@ -450,9 +450,12 @@ async function restoreDerived(deps: RpcDeps, session: string | undefined): Promi
       // 先用**当前会话**重算一次（`requireScoped` 认得出本任务才返回，认不出回空，不把别的
       // 任务的步骤串进来）；拿到步骤就以重算的为准（`shownSteps` 连事件时间一起带上），
       // 拿不到才退回投影的 `steps`（旧格式投影的 `steps` 可能被清空、或与图对不上）。
+      // 会话来源：**优先投影记录的 owner 会话**。打开列表的人可能在另一个会话里，
+      // 那个会话没有这个任务的历史，用它重算会得空、退回旧 steps（1.1 永远补不回）。
+      const source = projection.session ?? session
       const triggered =
-        projection.stale === true
-          ? await readTriggeredSteps(deps.sessionQuery?.(), session, task.fact.taskDir, {
+        projection.stale === true && source !== undefined
+          ? await readTriggeredSteps(deps.sessionQuery?.(), source, task.fact.taskDir, {
               // 只看主会话（不为几十个子代理会话再读一遍）；且**只信本任务的记录**。
               skipChildren: true,
               requireScoped: true,
