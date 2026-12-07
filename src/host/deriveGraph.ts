@@ -246,11 +246,14 @@ export function withArtifactEvidence(
   const have = new Set(steps.map((step) => step.id))
   const extra = artifactEvidence(task).filter((entry) => !have.has(entry.id))
   if (extra.length === 0) return [...steps]
-  const byId = new Map(defs.map((step) => [step.id, step]))
-  const filled = extra
-    .map((entry) => byId.get(entry.id))
-    .filter((step): step is WorkflowStep => step !== undefined)
-  return [...steps, ...filled]
+  const keep = new Set([...have, ...extra.map((entry) => entry.id)])
+  const byId = new Map(steps.map((step) => [step.id, step]))
+  // **按任务定义的步骤顺序重排**：追加到末尾会把 1.1 排到最后、还和 2.2 连成相邻链（实测事故）。
+  const ordered = defs.filter((step) => keep.has(step.id)).map((step) => byId.get(step.id) ?? step)
+  // 定义里没有的（测试哨兵、旧图遗留 id）保持原相对顺序，追加在末尾。
+  const defined = new Set(defs.map((step) => step.id))
+  const rest = steps.filter((step) => !defined.has(step.id))
+  return [...ordered, ...rest]
 }
 
 /** 出边完全由条件决定（审查 / 修复）：不参与「相邻步骤连成链」。 */

@@ -3405,6 +3405,57 @@ describe('stale 投影重算：用当前会话补回缺的步骤', () => {
     }
   })
 
+  it('产物证据补的步骤要按任务定义的顺序插入（1.1 在 1.0 与 2.1 之间，不是排到最后）', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'wl-artifact-order-'))
+    try {
+      const task = await scopedTask(dir)
+      index = { tasks: [task], byName: new Map([[task.name, task]]) }
+      await writeFile(join(task.fact.taskDir, 'prd.md'), `# prd\n${'内容'.repeat(400)}`)
+      await mkdir(join(dir, 'projections'), { recursive: true })
+      await writeFile(
+        join(dir, 'projections', '12-01-demo.json'),
+        JSON.stringify({
+          task: task.fact,
+          cursor: { seq: 0, time: 1 },
+          // 投影只有 1.0 和 2.1（缺 1.1）。
+          steps: [
+            { id: '1.0', via: 'main' },
+            { id: '2.1', via: 'main' },
+          ],
+          document: deriveDocument({
+            task: task.fact,
+            steps: [
+              { id: '1.0', title: '创建任务' },
+              { id: '2.1', title: '实施' },
+            ],
+          }),
+          savedAt: new Date().toISOString(),
+        }),
+      )
+      const deps = makeDeps({
+        dataDir: () => dir,
+        sessionQuery: () => ({ readSession: async () => [] }),
+      })
+      const result = await dispatchGraph(deps, 'graph/load', { name: task.name, session: 'viewer' })
+      expect(result.ok).toBe(true)
+      const document = (result as { ok: true; value: { document: WorkflowDocument } }).value
+        .document
+      // 顺序必须是 1.0 → 1.1 → 2.1（按任务定义），否则 1.1 会被排到最后并连错相邻链。
+      expect(document.nodes.filter((node) => isStep(node)).map((node) => node.id)).toEqual([
+        '1.0',
+        '1.1',
+        '2.1',
+      ])
+      // 相邻链：1.0→1.1、1.1→2.1 存在，且没有 1.0→2.1 的跳过边。
+      const ids = new Set(document.edges.map((edge) => `${edge.source}->${edge.target}`))
+      expect(ids.has('1.0->1.1')).toBe(true)
+      expect(ids.has('1.1->2.1')).toBe(true)
+      expect(ids.has('1.0->2.1')).toBe(false)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+
   it('graph/load：会话认不出、也无 owner，但任务目录已有 prd.md 实质内容 → 产物证据补 1.1', async () => {
     const dir = await mkdtemp(join(tmpdir(), 'wl-artifact-evidence-'))
     try {
