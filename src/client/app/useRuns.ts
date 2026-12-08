@@ -250,6 +250,19 @@ function readDraft(id: string): { edits: StateEdit[]; note: string } {
   }
 }
 
+/**
+ * 草稿该写到哪个实例的 key：id 刚变的那一次返回 `null`（那份草稿属于**上一个**实例），
+ * 并把归属改成新 id。下一次（草稿真的属于新实例了）才返回 id。
+ *
+ * 不这么判的话：切换实例时 `draft` 还是旧实例的，`writeDraft(新 id, 旧草稿)` 会把旧改动
+ * 写进新实例的 key，新实例随即读出来——表现就是「改一个实例，其他实例也跟着改了」。
+ */
+export function draftTarget(owner: { current: string }, id: string): string | null {
+  if (owner.current === id) return id
+  owner.current = id
+  return null
+}
+
 function writeDraft(id: string, edits: StateEdit[], note: string): void {
   try {
     if (edits.length === 0 && note === '') window.localStorage.removeItem(draftKey(id))
@@ -326,8 +339,14 @@ export function useRun(
     [putDraft, putStacks],
   )
 
+  // 草稿写入要跟着**实例 id**：切换实例时 `draft` 还是上一个实例的，直接写会把它的改动
+  // 写进新实例的 key，新实例随即读出这份「别人的草稿」——看起来就是「改一个实例，其他也变了」。
+  // 用 ref 记住上一次写入属于哪个实例：id 刚变的那一次跳过写入（那份草稿归上一个实例）。
+  const draftOwner = useRef(id)
   useEffect(() => {
-    writeDraft(id, draft, note)
+    const target = draftTarget(draftOwner, id)
+    if (target === null) return
+    writeDraft(target, draft, note)
   }, [id, draft, note])
 
   const flash = useCallback((tone: RunToast['tone'], text: string): void => {
