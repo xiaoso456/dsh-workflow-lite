@@ -263,6 +263,22 @@ export function draftTarget(owner: { current: string }, id: string): string | nu
   return null
 }
 
+/**
+ * 按实例归属写草稿：切换实例的那一次**不写**（`draft` 还是上一个实例的）。
+ * effect 里只调这个函数——直接 `writeDraft(id, draft, note)` 会把旧实例的改动写进新 key。
+ */
+export function writeDraftFor(
+  owner: { current: string },
+  id: string,
+  draft: StateEdit[],
+  note: string,
+  write: (id: string, edits: StateEdit[], note: string) => void,
+): void {
+  const target = draftTarget(owner, id)
+  if (target === null) return
+  write(target, draft, note)
+}
+
 function writeDraft(id: string, edits: StateEdit[], note: string): void {
   try {
     if (edits.length === 0 && note === '') window.localStorage.removeItem(draftKey(id))
@@ -344,9 +360,7 @@ export function useRun(
   // 用 ref 记住上一次写入属于哪个实例：id 刚变的那一次跳过写入（那份草稿归上一个实例）。
   const draftOwner = useRef(id)
   useEffect(() => {
-    const target = draftTarget(draftOwner, id)
-    if (target === null) return
-    writeDraft(target, draft, note)
+    writeDraftFor(draftOwner, id, draft, note, writeDraft)
   }, [id, draft, note])
 
   const flash = useCallback((tone: RunToast['tone'], text: string): void => {
