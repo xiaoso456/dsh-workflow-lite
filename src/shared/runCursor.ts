@@ -196,11 +196,19 @@ export function runCursor(
       undefined,
     )
     if (latest !== undefined) {
-      // 同一次调用写下的几步（流水里同一时刻）一起算。
+      // 同一次调用写下的几步（流水里同一时刻）一起算——但**只算链尾**：一次调用常写下一串
+      // 连续的步骤（恢复实例时甚至会一次性把全部步骤标 done，时刻全相同），全都算「最后执行」
+      // 会让每张卡都挂上这个标（实测事故）。
       const at = state.log[touched(latest)]?.at
-      last = finished
-        .filter((id) => id === latest || (at !== undefined && state.log[touched(id)]?.at === at))
-        .sort(order)
+      const sameTime = new Set(
+        finished.filter(
+          (id) => id === latest || (at !== undefined && state.log[touched(id)]?.at === at),
+        ),
+      )
+      const tails = [...sameTime].filter(
+        (id) => !(analysis.successors.get(id) ?? []).some((next) => sameTime.has(next)),
+      )
+      last = (tails.length > 0 ? tails : [...sameTime]).sort(order)
     }
   }
 

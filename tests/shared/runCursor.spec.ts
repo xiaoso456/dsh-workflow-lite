@@ -111,6 +111,33 @@ const nexts = (state: RunState, document = LOOP) =>
 const lasts = (state: RunState, document = LOOP) =>
   runCursor(document, state).last.map((step) => [step.node, step.round, step.status])
 
+describe('runCursor：同一次调用写下的多步', () => {
+  it('恢复实例时一次性把全部步骤标 done（时刻相同）→ last 只算链尾，不是每一步', () => {
+    // 派生图恢复：`followPatch` 一次调用把所有步骤写 done，流水里 at 全相同。
+    const line = doc(['a', 'b', 'c', 'd'], [edge('a', 'b'), edge('b', 'c'), edge('c', 'd')])
+    const state = play(line, [
+      [
+        ['a', 'done'],
+        ['b', 'done'],
+        ['c', 'done'],
+        ['d', 'done'],
+      ],
+    ])
+    // 修复前会把 4 步全算「最后执行」（每张卡都挂标）；现在只算链尾 d。
+    expect(lasts(state, line)).toEqual([['d', 1, 'done']])
+  })
+
+  it('同一次调用写下连续两步（scan→review）→ 只算下游 review', () => {
+    const state = play(LOOP, [
+      [
+        ['scan', 'done'],
+        ['review', 'done'],
+      ],
+    ])
+    expect(lasts(state)).toEqual([['review', 1, 'done']])
+  })
+})
+
 describe('runCursor', () => {
   it('未开始与单步完成流转', () => {
     const fresh = play(LOOP, [])
