@@ -83,5 +83,8 @@ describe('useRun 的草稿 effect 必须走 writeDraftFor', () => {
     // 只看**代码行**（行首缩进的调用），注释里的反例说明不算。
     expect(source).not.toMatch(/^\s+writeDraft\(id, draft, note\)/mu)
     expect(source).toMatch(/writeDraftFor\(draftOwner,\s*id,\s*draft,\s*note,\s*writeDraft\)/u)
+    // 归属必须是**跨渲染稳定**的 ref：`{ current: id }` 每渲染新建，切换时 current 已是新 id，
+    // `draftTarget` 就返回 id 而不是 null，旧草稿又会被写进新实例（F6，tsc 也发现不了）。
+    expect(source).toMatch(/const draftOwner = useRef\(id\)/u)
   })
 })
