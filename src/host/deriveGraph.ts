@@ -34,7 +34,7 @@ import {
 } from '../shared/types.ts'
 import type { TriggeredStep, WorkflowStep } from './workflowSteps.ts'
 
-/** `specrune-task` 服务交过来的任务事实（字段见 `.specrune/spec/plugins/workflow-lite-bridge.md`）。 */
+/** `specrune-task` 服务交过来的任务事实（字段与约束见 `SPECRUNE-BRIDGE.md`）。 */
 export interface TaskFact {
   /** 仓库内相对路径，原样（不做归一）。 */
   taskRef: string
