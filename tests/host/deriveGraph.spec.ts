@@ -713,7 +713,7 @@ describe('workflowNameFor', () => {
 describe('推断步骤标记（1.5 / 2.4）', () => {
   const workflow: WorkflowStep[] = [
     { id: '1.5', title: 'Completion criteria' },
-    // `2.4 回滚` 的前置是 `2.3 修复`：没有它就不画（见 `STEP_PREREQ`）。
+    // `2.4 回滚` 的正常入边是 `2.3 修复` 的 fail 分支；这里放上 2.3 才走那条边（见 `STEP_BRANCHES`）。
     { id: '2.3', title: 'Fix findings' },
     { id: '2.4', title: 'Rollback' },
     { id: '3.1', title: 'Debug retrospective' },

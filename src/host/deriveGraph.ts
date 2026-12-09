@@ -237,14 +237,6 @@ export function unionSteps(
   return [...map.values()]
 }
 
-/** 投影里存下来的步骤种子（新格式带 `via`/`at`，老格式可能只有 id）。 */
-export interface StepSeed {
-  id: string
-  via?: unknown
-  inferred?: unknown
-  at?: unknown
-}
-
 /** 算派生图步骤集合的唯一入口：并集 → 按定义展示 → 产物证据兜底。 */
 export interface ResolveStepsInput {
   /** 任务定义的步骤（workflow.md）。 */

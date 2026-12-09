@@ -226,9 +226,10 @@ export async function dispatchGraph(
         const layout = await readLayout(deps.dataDir(), name)
         const merged = withDerivedSettings(generated, settings)
         const document = layout === null ? merged : applyLayout(merged, layout)
-        // 图完整性自检：步骤顺序单调、非单步图无孤立节点（退化会在这里以 warn 出现）。
+        // 图完整性自检：步骤顺序单调、非单步图无孤立节点。
+        // 级别用 `hint`（与 `stray_entry` 一致）：派生图是自动生成的，用户改不了；这些是给模型/排查用的提示。
         const warnings = assertGraphShape(document, task.steps).map((message) => ({
-          level: 'warning' as const,
+          level: 'hint' as const,
           code: 'derived_shape' as const,
           message,
         }))
