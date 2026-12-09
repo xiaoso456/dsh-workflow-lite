@@ -9,6 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/workflows/WorkflowRow
  */
 
+import { memo, useCallback } from 'react'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
 import type { T } from '../../../i18n.ts'
 import { WorkflowKindMark } from '../../chrome/KindMark.tsx'
@@ -32,11 +33,14 @@ export interface WorkflowRowProps {
   open: boolean
   /** 按时间排着时排序用的那个时间（修改时间）：紧凑时行尾写它，不画标签色块。 */
   when?: string
-  onPick(): void
+  /** 这一行所在的分组键（传给 `onPick` 避免外层逐行新建闭包）。 */
+  group: string
+  onPick(name: string, group: string): void
 }
 
-export function WorkflowRow(props: WorkflowRowProps): React.JSX.Element {
-  const { t, entry } = props
+export const WorkflowRow = memo(function WorkflowRow(props: WorkflowRowProps): React.JSX.Element {
+  const { t, entry, group, onPick } = props
+  const handlePick = useCallback(() => onPick(entry.name, group), [onPick, entry.name, group])
   const invalid = entry.invalid === true
   const follow = entry.source === 'specrune'
   const facts = [
@@ -85,7 +89,7 @@ export function WorkflowRow(props: WorkflowRowProps): React.JSX.Element {
         )
       }
       tip={[entry.name, tags.length > 0 ? tags.join('、') : facts].join(' · ')}
-      onPick={props.onPick}
+      onPick={handlePick}
     />
   )
-}
+})

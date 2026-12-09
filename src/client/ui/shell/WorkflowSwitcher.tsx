@@ -568,6 +568,7 @@ const SwitcherMenu = memo(
           >
             <ListThumb
               ref={props.thumbRef}
+              active={open}
               layout={thumbLayout}
               pick={`${shownWorkflow ?? ''}|${shownRun ?? ''}`}
               carry="switcher"

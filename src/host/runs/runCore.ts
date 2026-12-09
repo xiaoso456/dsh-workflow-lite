@@ -30,7 +30,7 @@ import {
 import type { InputAnswer, ValidationProblem, WorkflowDocument } from '../../shared/types.ts'
 import { type CompileBundle, compileDocument } from '../plan.ts'
 import { readFileText, writeFileAtomic } from '../store/atomic.ts'
-import { assetsDir, memoriesDir } from '../store/paths.ts'
+import { assetsDir, fileStamp, memoriesDir } from '../store/paths.ts'
 import type { Outcome } from '../store/repoResult.ts'
 import { itemLocation } from './files.ts'
 import { type HistoryItem, historyPlan, RunHistory } from './history.ts'
@@ -118,6 +118,17 @@ export class RunCore {
   readonly deps: RunServiceDeps
   /** 每个实例的写入排队（模型的 `state`、用户的保存、插件记流水不会互相覆盖）。 */
   private readonly queues = new Map<string, Promise<unknown>>()
+  /** 实例摘要按（快照 + 状态文件）文件身份记着：没改过的实例不再重读、解析与校验。 */
+  private readonly summaryCache = new Map<
+    string,
+    {
+      key: string
+      state: Pick<
+        InstanceSummary,
+        'status' | 'done' | 'total' | 'updatedAt' | 'stateProblem' | 'stateIssues'
+      >
+    }
+  >()
 
   constructor(deps: RunServiceDeps) {
     this.deps = deps
@@ -286,13 +297,25 @@ export class RunCore {
     return { state: check.state, issues: check.issues, mtime, text }
   }
 
+  pruneSummaries(present: ReadonlySet<string>): void {
+    for (const id of this.summaryCache.keys()) {
+      if (!present.has(id)) this.summaryCache.delete(id)
+    }
+  }
+
+  private async pathStamp(path: string): Promise<string> {
+    try {
+      return fileStamp(await stat(path))
+    } catch {
+      return 'missing'
+    }
+  }
+
   async summarize(
     record: InstanceRecord,
     index: InstanceIndex,
     session: string | undefined,
   ): Promise<InstanceSummary> {
-    // 对照快照校验，和打开实例时的结论一致（不给图就查不了 verdict 该不该写）。
-    const read = await this.readState(record, await this.snapshot(record))
     const base: InstanceSummary = {
       id: record.id,
       workflow: record.workflow,
@@ -309,22 +332,36 @@ export class RunCore {
       current: session !== undefined && index.current[session] === record.id,
     }
     if (record.statePath === undefined) return base
-    if (read.text === null) return { ...base, stateProblem: 'missing' }
-    if (read.state === null) {
-      return {
-        ...base,
-        stateProblem: 'invalid',
-        stateIssues: read.issues.slice(0, SUMMARY_ISSUES_MAX),
-      }
+    const [stateStamp, snapStamp] = await Promise.all([
+      this.pathStamp(record.statePath),
+      this.pathStamp(snapshotFile(this.deps.dataDir(), record.id)),
+    ])
+    const cacheKey = `${record.workflow}\u0000${record.planId}\u0000${record.statePath}\u0000${stateStamp}\u0000${snapStamp}`
+    const cached = this.summaryCache.get(record.id)
+    if (cached !== undefined && cached.key === cacheKey) {
+      return { ...base, ...cached.state }
     }
-    const progress = progressOf(read.state)
-    return {
-      ...base,
-      status: read.state.status,
-      done: progress.done,
-      total: progress.total,
-      updatedAt: read.state.updatedAt,
-    }
+    // 对照快照校验，和打开实例时的结论一致（不给图就查不了 verdict 该不该写）。
+    const read = await this.readState(record, await this.snapshot(record))
+    const state: Pick<
+      InstanceSummary,
+      'status' | 'done' | 'total' | 'updatedAt' | 'stateProblem' | 'stateIssues'
+    > =
+      read.text === null
+        ? { stateProblem: 'missing' }
+        : read.state === null
+          ? { stateProblem: 'invalid', stateIssues: read.issues.slice(0, SUMMARY_ISSUES_MAX) }
+          : (() => {
+              const progress = progressOf(read.state)
+              return {
+                status: read.state.status,
+                done: progress.done,
+                total: progress.total,
+                updatedAt: read.state.updatedAt,
+              }
+            })()
+    this.summaryCache.set(record.id, { key: cacheKey, state })
+    return { ...base, ...state }
   }
 
   /** 模型在会话 `session` 里接着做这个实例：这期间发进来的触发记到它上面（{@link OriginSource.join}）。 */

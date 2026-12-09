@@ -506,7 +506,9 @@ span.memToggle {
   transition: opacity 160ms linear;
 }
 
-.linkDim {
+.linkDim,
+.wrap[data-spotlight="true"] .link:not(.linkLit),
+.wrap[data-spotlight="true"] .fileLink:not(.linkLit) {
   opacity: 0.22;
 }
 

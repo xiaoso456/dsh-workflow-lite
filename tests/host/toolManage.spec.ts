@@ -261,6 +261,49 @@ describe('新建会话的设置、外观、本机信息', () => {
       expect.stringContaining('nope'),
     ])
   })
+
+  it('check 回全部问题：图本身的（和 read 的一样）加上这台机器上用不上的设置、MCP 服务，按级别排', async () => {
+    const checker = handler({
+      sessions: { catalog },
+      executors: () => ({ available: true, preset: true, model: true }),
+      mcp: () => ({ available: true, complete: true, servers: [] }),
+    })
+    await checker({ action: 'create', workflow: 'c' })
+    await checker({ action: 'configure', workflow: 'c', mode: 'subagent', preset: 'gone' })
+    await checker({ action: 'write_node', workflow: 'c', node: 'a', content: '一', preset: 'lost' })
+    await checker({ action: 'write_node', workflow: 'c', node: 'b', content: '' })
+    await checker({
+      action: 'write_resource',
+      workflow: 'c',
+      node: 'tools',
+      resource: { items: [{ kind: 'mcp', value: 'pubmed' }] },
+    })
+    const issues = record(await checker({ action: 'check', workflow: 'c' })).issues as {
+      level: string
+      code: string
+      message: string
+      node?: string
+    }[]
+    const levels = { save: 0, compile: 1, warning: 2, hint: 3 } as Record<string, number>
+    const order = issues.map((issue) => levels[issue.level] ?? 9)
+    expect(order).toEqual([...order].sort((a, b) => a - b))
+    expect(issues.some((issue) => issue.level === 'compile' && issue.node === 'b')).toBe(true)
+
+    const index = record(await checker({ action: 'read', workflow: 'c' }))
+    for (const warning of index.warnings as { message: string }[]) {
+      expect(issues.map((issue) => issue.message)).toContain(warning.message)
+    }
+    const machine = issues.filter(
+      (issue) => issue.code === 'choice_unavailable' || issue.code === 'mcp_unavailable',
+    )
+    expect(machine).toEqual([
+      expect.objectContaining({ message: expect.stringMatching(/^工作流设置：.*gone/u) }),
+      expect.objectContaining({ node: 'a', message: expect.stringMatching(/^步骤「a」.*lost/u) }),
+      expect.objectContaining({ node: 'tools', message: expect.stringContaining('pubmed') }),
+    ])
+
+    expect(errorCode(await checker({ action: 'check', workflow: 'nope' }))).toBe('not_found')
+  })
 })
 
 describe('版本与标签', () => {

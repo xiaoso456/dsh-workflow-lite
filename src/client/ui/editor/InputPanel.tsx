@@ -26,6 +26,7 @@ import { type Edit, findNode, type Selection } from '../../model/editor.ts'
 import { INPUT_KIND_OPTIONS } from '../../model/library.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { useInspectorActive } from '../kit/inspectorSlot.ts'
 import { stepName } from '../kit/resourceUi.ts'
 import { Segmented } from '../kit/Segmented.tsx'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
@@ -58,6 +59,7 @@ function oneLine(value: string): string {
 }
 
 export function InputPanel(props: InputPanelProps): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, node, doc, onEdit } = props
   const swap = useSwap<HTMLElement>(idKey(node.id), node.position.x, EDIT_VIEW)
   const data = node.data
@@ -110,7 +112,7 @@ export function InputPanel(props: InputPanelProps): React.JSX.Element {
     <aside
       ref={swap}
       className={cx(ui.panel, ins.panel)}
-      data-testid="wl-inspector"
+      data-testid={active ? 'wl-inspector' : undefined}
       aria-label={t('input.title')}
     >
       <InputHead t={t} node={node} extra={props.tabs} onClose={() => props.onSelect(null)} />
@@ -422,12 +424,16 @@ export function StepInputsField(props: {
   doc: WorkflowDocument
   step: StepNode
   onSelect(selection: Selection): void
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const { t } = props
   const inputs = stepInputs(props.doc, props.step.id)
-  if (inputs.length === 0) return null
+  const empty = inputs.length === 0
   return (
-    <section className={ins.field} data-testid="wl-step-inputs">
+    <section
+      className={ins.field}
+      hidden={empty}
+      data-testid={empty ? undefined : 'wl-step-inputs'}
+    >
       <div className={ins.label}>
         <span>{t('ins.inputs')}</span>
         <span className={ins.count}>{inputs.length}</span>

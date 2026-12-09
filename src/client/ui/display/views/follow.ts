@@ -4,20 +4,134 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/display/views/follow
  */
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useCanvasSession } from '../../motion/canvasSession.tsx'
+import { type MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { isCanvasMoving, whenStill } from '../../motion/canvasMoving.ts'
+import { type CanvasSession, useCanvasSession } from '../../motion/canvasSession.tsx'
 import css from '../display.module.css'
 
 /** 纯文本在卡片里最多排多少行：卡片是预览，一屏只看得到几十行；整份在「打开」里看。表格同理。 */
 export const WRAP_LINES = 1000
 
+interface OverflowEntry {
+  element: HTMLDivElement
+  pin: MutableRefObject<boolean>
+  session: CanvasSession
+  update: (next: { x: boolean; y: boolean }) => void
+}
+
+/**
+ * 所有展示卡共用一个 ResizeObserver 批处理器：
+ * 1. 先在一轮里集中读完所有变脏卡片的 `scrollWidth / clientWidth / scrollHeight / clientHeight`，
+ *    再统一写 `scrollTop` 与状态，杜绝多张卡同时挂上时的读写交替重排；
+ * 2. 画布正在切换（`session.isSwitching()`）或正在平移缩放（`isCanvasMoving()`）时延后到停稳再量，
+ *    避免拖动画布时新挂上的展示卡在拖拽帧里触发同步排版。
+ */
+const overflowBatcher = (() => {
+  const entries = new Map<HTMLDivElement, OverflowEntry>()
+  const owners = new WeakMap<Element, HTMLDivElement>()
+  const dirty = new Set<HTMLDivElement>()
+  let waitingStill = false
+  const waitingSessions = new Set<CanvasSession>()
+  let observer: ResizeObserver | null = null
+
+  const flush = (): void => {
+    if (dirty.size === 0) return
+    if (isCanvasMoving()) {
+      if (!waitingStill) {
+        waitingStill = true
+        whenStill(() => {
+          waitingStill = false
+          flush()
+        })
+      }
+      return
+    }
+    const ready: OverflowEntry[] = []
+    for (const element of dirty) {
+      const entry = entries.get(element)
+      if (entry === undefined || !element.isConnected) {
+        dirty.delete(element)
+        continue
+      }
+      if (entry.session.isSwitching()) {
+        if (!waitingSessions.has(entry.session)) {
+          waitingSessions.add(entry.session)
+          const stop = entry.session.subscribeSwitching(() => {
+            if (entry.session.isSwitching()) return
+            stop()
+            waitingSessions.delete(entry.session)
+            flush()
+          })
+        }
+        continue
+      }
+      dirty.delete(element)
+      ready.push(entry)
+    }
+    if (ready.length === 0) return
+    // 第一轮只读：一次布局把所有展示卡的溢出量读齐。
+    const reads = ready.map((entry) => {
+      const el = entry.element
+      return {
+        entry,
+        x: el.scrollWidth > el.clientWidth + 1,
+        y: el.scrollHeight > el.clientHeight + 1,
+        scrollHeight: entry.pin.current ? el.scrollHeight : null,
+      }
+    })
+    // 第二轮只写：不再触发中途二次重排。
+    for (const item of reads) {
+      if (item.scrollHeight !== null) item.entry.element.scrollTop = item.scrollHeight
+      item.entry.update({ x: item.x, y: item.y })
+    }
+  }
+
+  const ensureObserver = (): ResizeObserver | null => {
+    if (typeof ResizeObserver === 'undefined') return null
+    if (observer === null) {
+      observer = new ResizeObserver((list) => {
+        for (const item of list) {
+          const owner = owners.get(item.target)
+          if (owner !== undefined) dirty.add(owner)
+        }
+        flush()
+      })
+    }
+    return observer
+  }
+
+  return {
+    observe(entry: OverflowEntry): () => void {
+      const ro = ensureObserver()
+      if (ro === null) return () => {}
+      const { element } = entry
+      const child = element.firstElementChild
+      entries.set(element, entry)
+      owners.set(element, element)
+      ro.observe(element)
+      if (child !== null) {
+        owners.set(child, element)
+        ro.observe(child)
+      }
+      return () => {
+        entries.delete(element)
+        dirty.delete(element)
+        owners.delete(element)
+        ro.unobserve(element)
+        if (child !== null) {
+          owners.delete(child)
+          ro.unobserve(child)
+        }
+      }
+    },
+  }
+})()
+
 /**
  * 裁内容的那层（和展示区一样大）：量内容是不是真的超出了、超出的是哪一边（内容、字号、卡片大小变了都重量）。
  * `pin` 为真时停在最底下（日志跟着末尾）：没进交互时裁的就是这层，量完顺手拉到底。
  *
- * 只在 ResizeObserver 的回调里量，挂上时不先量一次：观察一开始它就会在这一帧排版之后、画出来之前回调一次，
- * 照样赶得上第一帧。挂上时当场读尺寸会逼浏览器提前把样式、排版算完；画布上一次挂上一批展示卡（换图、切回编辑）时，
- * 每张卡读一次、改一次，整页样式就要连着重算好几遍。
+ * 只在共享 ResizeObserver 回调里批量量，挂上时不先量一次，平移或切图期间延到停稳后一起量。
  */
 export function useOverflow(
   pin: boolean,
@@ -30,37 +144,12 @@ export function useOverflow(
   useLayoutEffect(() => {
     const element = clip.current
     if (element === null) return
-    const measure = (): void => {
-      const x = element.scrollWidth > element.clientWidth + 1
-      const y = element.scrollHeight > element.clientHeight + 1
-      setOver((last) => (last.x === x && last.y === y ? last : { x, y }))
-      if (pinned.current) element.scrollTop = element.scrollHeight
-    }
-    // 画布正在换：一批卡同时挂上，这会儿每张读一次尺寸会把整页样式连着重算好几遍。
-    // 换完再量一次就行——幕布还盖着，谁也看不见「有没有超出」这一下晚没晚。
-    let wait: (() => void) | null = null
-    const measureSoon = (): void => {
-      if (!session.isSwitching()) {
-        measure()
-        return
-      }
-      if (wait !== null) return
-      wait = session.subscribeSwitching(() => {
-        if (session.isSwitching()) return
-        wait?.()
-        wait = null
-        measure()
-      })
-    }
-    // 量自己（卡片大小、进出交互）和里面那层（字号、图片加载完撑高）。
-    const observer = new ResizeObserver(measureSoon)
-    observer.observe(element)
-    if (element.firstElementChild !== null) observer.observe(element.firstElementChild)
-    return () => {
-      observer.disconnect()
-      wait?.()
-      wait = null
-    }
+    return overflowBatcher.observe({
+      element,
+      pin: pinned,
+      session,
+      update: (next) => setOver((last) => (last.x === next.x && last.y === next.y ? last : next)),
+    })
   }, [session])
   return [clip, over]
 }

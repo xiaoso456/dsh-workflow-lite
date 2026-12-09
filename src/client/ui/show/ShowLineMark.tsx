@@ -18,6 +18,40 @@ import { NO_HOVER, type ShowHover } from './showHover.ts'
 import css from './showLineMark.module.css'
 
 /**
+ * 所有折叠牌子共用一个 ResizeObserver：同一帧挂载几十上百张牌子时，在排版后、画前一次性批量读宽再批量写 `--fold-w`，
+ * 避免每张牌子在各自的 `useLayoutEffect` 里交替读 `offsetWidth` / 写行内变量造成几十次整页同步重排。
+ */
+const foldWidths = (() => {
+  const roots = new Map<Element, HTMLElement>()
+  let observer: ResizeObserver | null = null
+  const deliver = (entries: ResizeObserverEntry[]): void => {
+    const writes: [HTMLElement, number][] = []
+    for (const entry of entries) {
+      const root = roots.get(entry.target)
+      if (root === undefined) continue
+      const width =
+        entry.borderBoxSize?.[0]?.inlineSize ?? (entry.target as HTMLElement).offsetWidth
+      writes.push([root, width])
+    }
+    for (const [root, width] of writes) {
+      root.style.setProperty('--fold-w', `${Math.round(width)}px`)
+    }
+  }
+  return {
+    watch(fold: Element, root: HTMLElement): void {
+      observer ??= new ResizeObserver(deliver)
+      const had = roots.has(fold)
+      roots.set(fold, root)
+      if (!had) observer.observe(fold)
+    },
+    unwatch(fold: Element): void {
+      if (!roots.delete(fold)) return
+      observer?.unobserve(fold)
+    },
+  }
+})()
+
+/**
  * 从左到右：条件的小脸、牌子、交接气泡，后一块压住前一块一点边。通过、未通过的字（`fold`）平时折在脸后面，
  * 悬停这条线或短卡开着（`open`）时从脸里横着展开，整排往左让一半（仍以线上这一点为中心，布局按展开后的宽留了位置），
  * 交接气泡跟着挪到字的后面——只动缩放、平移和透明度，
@@ -54,13 +88,21 @@ export const ShowLineMark = memo(function ShowLineMark(props: {
   const rootRef = useRef<HTMLButtonElement>(null)
   const foldRef = useRef<HTMLSpanElement>(null)
   const pill = props.back || props.text !== '' || props.round !== undefined
-  // 折着的牌子缩着放（scale 不影响 offsetWidth），量出展开后的宽，交接气泡按它挪。
+  // 折着的牌子缩着放（scale 不影响布局宽度），交给共用 ResizeObserver 批量量宽，不逼同步重排。
   useLayoutEffect(() => {
     const root = rootRef.current
     const fold = foldRef.current
     if (root === null) return
-    if (fold === null) root.style.removeProperty('--fold-w')
-    else root.style.setProperty('--fold-w', `${fold.offsetWidth}px`)
+    if (fold === null) {
+      root.style.removeProperty('--fold-w')
+      return
+    }
+    if (typeof ResizeObserver === 'undefined') {
+      root.style.setProperty('--fold-w', `${fold.offsetWidth}px`)
+      return
+    }
+    foldWidths.watch(fold, root)
+    return () => foldWidths.unwatch(fold)
   }, [props.text, props.fold])
   const chip = pill && (
     <LineChip

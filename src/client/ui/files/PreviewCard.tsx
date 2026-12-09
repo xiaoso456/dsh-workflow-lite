@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/files/PreviewCard
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { Desktop } from '../../app/desktop.ts'
 import type { T } from '../../i18n.ts'
 import { cx } from '../kit/cx.ts'
@@ -45,13 +45,19 @@ export function PreviewCard(props: {
   /** 标题行里笔、眼睛左边再放的按钮（记忆提示词的「恢复默认」）。 */
   actions?: React.ReactNode
   edit?: PreviewEdit
+  /** 切到另一项时重设弹窗开关（面板原地复用时避免把前一项的查看/编辑框带过来）。 */
+  resetKey?: string
   /** 一出来就打开弹窗、进「编辑」（刚加的空白步骤写提示词）。 */
   autoEdit?: boolean
 }): React.JSX.Element {
-  const { t, edit } = props
+  const { t, edit, resetKey, autoEdit } = props
   const [open, setOpen] = useState<'view' | 'edit' | null>(
-    props.autoEdit === true && edit !== undefined ? 'edit' : null,
+    autoEdit === true && edit !== undefined ? 'edit' : null,
   )
+  useEffect(() => {
+    if (resetKey === undefined) return
+    setOpen(autoEdit === true && edit !== undefined ? 'edit' : null)
+  }, [resetKey, autoEdit, edit !== undefined])
   const text = edit === undefined ? props.text.trim() : props.text
   const empty = text.trim() === ''
   const close = (): void => {

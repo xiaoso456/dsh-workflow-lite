@@ -5,10 +5,10 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/marks
  */
 
+import { useRef } from 'react'
 import { cx } from '../kit/cx.ts'
 import shared from '../kit/ui.module.css'
 import css from './marks.module.css'
-import { useLast } from './swapText.tsx'
 
 /**
  * 随选中态变色的字：本身透明（只占宽度、给读屏和测试读），上面叠两层同样的字——灰的和强调色的，
@@ -138,38 +138,24 @@ export function DotState(props: {
   )
 }
 
-/** 描边层换色时旧的留多久（同 marks.module.css 的 ringOut）。 */
-const RING_MS = 220
-
 /**
- * 随状态换色的描边（卡片的运行态边框、角色边框、执行位置的外圈）：一个状态一层，
- * 换状态时旧的一层淡出、新的一层淡入（只动 opacity），不是 `border-color` 瞬切。
- * 层本身的样子由调用方的 `className` + `[data-ring="状态名"]` 给；`ring` 为空 = 没有描边（旧的淡出）。
- * 父元素要 `position: relative`；平时不占 DOM（没有状态就没有层）。
+ * 随状态换色的描边（卡片的运行态边框、角色边框、执行位置的外圈）：
+ * 始终保活同一个元素，显隐与换色只翻 `data-on` / `data-ring` 走 CSS 过渡（不插拔 DOM，
+ * 避免悬停资源卡或运行态变化触发宿主 `:has()` 整页样式重算）。
+ * 隐藏时保留上一次的 `data-ring`，让淡出保持原色不闪灰。
  */
 export function FadeRing(props: {
   ring: string | undefined
   className: string
 }): React.JSX.Element {
-  const { was, n } = useLast(props.ring ?? null, RING_MS)
+  const last = useRef<string | undefined>(props.ring)
+  if (props.ring !== undefined) last.current = props.ring
   return (
-    <>
-      {was !== null && (
-        <span
-          key={`out-${n}`}
-          className={cx(props.className, css.ringOut)}
-          data-ring={was}
-          aria-hidden="true"
-        />
-      )}
-      {props.ring !== undefined && (
-        <span
-          key={`in-${props.ring}`}
-          className={cx(props.className, css.ringIn)}
-          data-ring={props.ring}
-          aria-hidden="true"
-        />
-      )}
-    </>
+    <span
+      className={cx(props.className, css.ringSteady)}
+      data-on={props.ring !== undefined}
+      data-ring={props.ring ?? last.current}
+      aria-hidden="true"
+    />
   )
 }

@@ -8,17 +8,18 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubMemories
  */
 
-import { type RefObject, useEffect, useRef, useState } from 'react'
+import { memo, type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import { type MemoryEntry, memoryTitle } from '../../../shared/memoryLib.ts'
 import { idKey } from '../../../shared/model.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { useListView } from '../../app/listView.ts'
 import { type MemoryStore, useMemories } from '../../app/memories.ts'
+import { useHubPick } from '../../app/useHubPick.ts'
 import { primeMemoryVersions } from '../../app/useMemoryVersions.ts'
-import { whenPrimed } from '../../app/whenPrimed.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
+import { resolveHubPick } from '../../model/hubPick.ts'
 import { arrangeList, groupId, type ListGroup } from '../../model/listView.ts'
 import {
   MEMORY_GROUPS,
@@ -67,20 +68,64 @@ export function HubMemories(props: {
   /** 点「在用的工作流」里的一张：打开它（对话框跟着关）。 */
   onOpen(name: string): void
   onNotice(text: string, tone?: 'info' | 'error'): void
+  /** 当前是否处于激活可见页签（常驻隐藏时不重读，切回来静默刷新）。 */
+  active?: boolean
 }): React.JSX.Element {
-  const { t, store } = props
+  const { t, store, active = true } = props
   const { entries, error } = useMemories(store)
-  const [picked, setPicked] = useState<string | null>(null)
-  /** 点的那一行在哪一组（一条记忆在几组里都有时，选中底块落在这一组）。 */
-  const [pickedGroup, setPickedGroup] = useState<string | undefined>(undefined)
+  const selection = useHubPick<string>(null)
   const [query, setQuery] = useState('')
   const [view, changeView] = useListView(MEMORY_VIEW)
   const detailRef = useRef<HTMLDivElement>(null)
-  const pickRevision = useRef(0)
   // 一进这一页重读一遍：在用的工作流、大小可能刚变。
   useEffect(() => {
+    if (!active) return
     void store.refresh()
-  }, [store])
+  }, [store, active])
+
+  const arranged = useMemo(() => {
+    const words = searchWords(query)
+    const matched = (entries ?? []).filter((entry) =>
+      matchesWords(words, [
+        memoryTitle(entry),
+        entry.id,
+        entry.description,
+        memoryTypeText(t, entry.type),
+        ...entry.usedBy,
+      ]),
+    )
+    return arrangeList(matched, view, MEMORY_LIST)
+  }, [entries, query, t, view])
+  /** 左栏从上到下的顺序（一条在几组里出现只算第一次）：默认选中第一条、删掉后选它下一条。 */
+  const ordered = useMemo(
+    () => [...new Set(arranged.groups.flatMap((group) => group.entries))],
+    [arranged],
+  )
+  const { highlighted: sideSelected, committed: selected } = resolveHubPick({
+    items: ordered,
+    keyOf: (entry) => idKey(entry.id),
+    highlighted: selection.highlighted === null ? null : idKey(selection.highlighted),
+    committed: selection.committed === null ? null : idKey(selection.committed),
+  })
+  const pickCtx = useRef({ rpc: props.rpc, ordered, selected })
+  pickCtx.current = { rpc: props.rpc, ordered, selected }
+  const pickMemory = selection.pick
+  const onPickMemory = useCallback(
+    (id: string, group: string): void => {
+      pickMemory(id, {
+        group,
+        prime: () => {
+          const ctx = pickCtx.current
+          const target = ctx.ordered.find((entry) => entry.id === id)
+          return target === undefined || target === ctx.selected
+            ? null
+            : primeMemoryVersions(ctx.rpc, id, versionSignal(target))
+        },
+        onCommit: markSwap,
+      })
+    },
+    [pickMemory],
+  )
 
   if (entries === null) {
     return error === null ? <Skeleton label={t('hub.loading')} /> : <Empty t={t} text={error} />
@@ -88,24 +133,9 @@ export function HubMemories(props: {
   if (entries.length === 0)
     return <Empty t={t} text={t('hub.memEmpty')} hint={t('hub.memEmptyHint')} />
 
-  const words = searchWords(query)
-  const matched = entries.filter((entry) =>
-    matchesWords(words, [
-      memoryTitle(entry),
-      entry.id,
-      entry.description,
-      memoryTypeText(t, entry.type),
-      ...entry.usedBy,
-    ]),
-  )
-  const arranged = arrangeList(matched, view, MEMORY_LIST)
-  /** 左栏从上到下的顺序（一条在几组里出现只算第一次）：默认选中第一条、删掉后选它下一条。 */
-  const ordered = [...new Set(arranged.groups.flatMap((group) => group.entries))]
-  const selected =
-    ordered.find((entry) => picked !== null && idKey(entry.id) === idKey(picked)) ?? ordered[0]
   // 换排法时右栏还看着原来那一项（没点过时它是第一项）。
   const onView = (change: Partial<MemoryListView>): void => {
-    keepShown(picked, selected?.id, setPicked)
+    keepShown(selection.committed, selected?.id, selection.setImmediate)
     changeView(change)
   }
   return (
@@ -139,23 +169,9 @@ export function HubMemories(props: {
           t={t}
           groups={arranged.groups}
           sort={view.sort}
-          selected={selected?.id ?? ''}
-          selectedGroup={pickedGroup}
-          onPick={(id, group) => {
-            // 先把那条的版本读好再换：右栏的版本不先空一下（最多等一小会儿）。
-            const revision = ++pickRevision.current
-            const target = ordered.find((entry) => entry.id === id)
-            const reading =
-              target === undefined || target === selected
-                ? null
-                : primeMemoryVersions(props.rpc, id, versionSignal(target))
-            whenPrimed(reading, () => {
-              if (revision !== pickRevision.current) return
-              markSwap()
-              setPicked(id)
-              setPickedGroup(group)
-            })
-          }}
+          selected={sideSelected?.id ?? ''}
+          selectedGroup={selection.highlightedGroup}
+          onPick={onPickMemory}
         />
       </div>
       {selected === undefined ? (
@@ -184,7 +200,7 @@ export function HubMemories(props: {
               const next = ordered[index + 1] ?? ordered[index - 1]
               try {
                 await store.remove(selected.id)
-                setPicked(next?.id ?? null)
+                selection.setImmediate(next?.id ?? null)
                 props.onNotice(t('hub.memDeleted').replace('{name}', memoryTitle(selected)))
               } catch (caught) {
                 props.onNotice(errorMessage(caught), 'error')
@@ -254,7 +270,48 @@ function MemoryMeta(props: { t: T; entry: MemoryEntry }): React.JSX.Element {
   )
 }
 
-function MemoryList(props: {
+const MemoryRow = memo(function MemoryRow(props: {
+  t: T
+  entry: MemoryEntry
+  flip: string
+  selected: boolean
+  also: boolean
+  group: string
+  end: string
+  onPick(id: string, group: string): void
+}): React.JSX.Element {
+  const { t, entry, group, onPick } = props
+  const handlePick = useCallback(() => onPick(entry.id, group), [onPick, entry.id, group])
+  const title = memoryTitle(entry)
+  const used = entry.usedBy.length
+  return (
+    <HubRow
+      flip={props.flip}
+      selected={props.selected}
+      current={props.selected || props.also}
+      testId="wl-hub-mem"
+      value={entry.id}
+      off={used === 0}
+      mark={
+        <span
+          className={cx(ui.kind, rowMark)}
+          data-color={entry.invalid === true ? 'coral' : 'teal'}
+        >
+          <Icon name={entry.invalid === true ? 'alert' : 'memory'} size={15} />
+        </span>
+      }
+      name={title}
+      meta={<MemoryMeta t={t} entry={entry} />}
+      end={props.end}
+      // 起了名字的记忆悬停看编号（卡片上引用的是编号）。
+      tip={title === entry.id ? title : [title, entry.id].join('\n')}
+      tipAlways={title !== entry.id}
+      onPick={handlePick}
+    />
+  )
+})
+
+const MemoryList = memo(function MemoryList(props: {
   t: T
   groups: readonly ListGroup<MemoryEntry, MemoryGroupKey>[]
   /** 怎么排的：按修改时间排时紧凑的行尾写修改时间，别的写几个工作流在用。 */
@@ -276,26 +333,15 @@ function MemoryList(props: {
       empty={t('hub.memNoMatch')}
       testId="wl-hub-mem-group"
       row={(entry, at) => {
-        const title = memoryTitle(entry)
         const used = entry.usedBy.length
         return (
-          <HubRow
+          <MemoryRow
+            t={t}
+            entry={entry}
             flip={at.flip}
             selected={at.selected}
-            current={at.selected || at.also}
-            testId="wl-hub-mem"
-            value={entry.id}
-            off={used === 0}
-            mark={
-              <span
-                className={cx(ui.kind, rowMark)}
-                data-color={entry.invalid === true ? 'coral' : 'teal'}
-              >
-                <Icon name={entry.invalid === true ? 'alert' : 'memory'} size={15} />
-              </span>
-            }
-            name={title}
-            meta={<MemoryMeta t={t} entry={entry} />}
+            also={at.also}
+            group={groupId(at.group)}
             end={
               entry.invalid === true
                 ? t('hub.memInvalidShort')
@@ -305,16 +351,13 @@ function MemoryList(props: {
                     ? t('mem.unused')
                     : t('hub.memUsedShort').replace('{n}', String(used))
             }
-            // 起了名字的记忆悬停看编号（卡片上引用的是编号）。
-            tip={title === entry.id ? title : [title, entry.id].join('\n')}
-            tipAlways={title !== entry.id}
-            onPick={() => props.onPick(entry.id, groupId(at.group))}
+            onPick={props.onPick}
           />
         )
       }}
     />
   )
-}
+})
 
 type MemoryGroupKey = Exclude<MemoryGroupBy, 'none'>
 

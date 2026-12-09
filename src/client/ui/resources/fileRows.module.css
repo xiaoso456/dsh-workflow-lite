@@ -42,6 +42,10 @@
   gap: 4px;
 }
 
+.fileGroup[hidden] {
+  display: none;
+}
+
 .fileRow {
   position: relative;
   display: flex;

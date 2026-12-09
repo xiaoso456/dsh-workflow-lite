@@ -4,6 +4,12 @@
  * 选中底块、悬停底色在 versions/wfList.module.css 的 wfRow / wfItem。
  */
 
+/* 屏外的行按行高占位、跳过样式与绘制；焦点行保留伸出行框的描边（同顶栏工作流下拉）。 */
+.row:not(:focus-within) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: var(--row-h, 40px);
+}
+
 .item {
   min-height: var(--row-h, 40px);
   padding-block: 3px;

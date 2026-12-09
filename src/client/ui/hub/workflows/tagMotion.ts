@@ -99,8 +99,19 @@ export function useTagMotion(
       }
       return spots
     }
-    const next = measure()
     const prior = previous.current
+    if (prior === null && typeof ResizeObserver !== 'undefined') {
+      // 首次挂上没有旧位置可比：交由 ResizeObserver 在排版完成后记初始坐标，不于提交期逼重排。
+      const sizes = new ResizeObserver(() => {
+        previous.current = measure()
+      })
+      sizes.observe(row)
+      for (const tag of row.children) {
+        if (tag instanceof HTMLElement && tag.dataset.fit !== undefined) sizes.observe(tag)
+      }
+      return () => sizes.disconnect()
+    }
+    const next = measure()
     if (prior !== null && REDUCED?.matches !== true) {
       layer.replaceChildren()
       const fixed: Box[] = []

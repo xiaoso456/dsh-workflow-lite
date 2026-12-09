@@ -73,11 +73,19 @@ export interface CacheEntry {
   flow: FlowNode
 }
 
+export interface NodeCache {
+  map: Map<string, CacheEntry>
+  /** 上一次交出去的整份数组：一张卡都没变时原样交回，React Flow 不用把所有节点再过一遍。 */
+  list?: FlowNode[]
+}
+
 /** 比指纹时不看的键：每张资源卡共用的回调。 */
 const NODE_SKIP: ReadonlySet<string> = new Set(['onFocusFile', 'onView'])
 
 export interface NodesInput {
   doc: WorkflowDocument
+  /** 大图裁剪后只为这些 idKey 构造节点；`null` / 缺省 = 全图。 */
+  mounted?: ReadonlySet<string> | null
   selection: Selection
   tones: Map<string, { tone: Tone; note: string }>
   dragging: Record<string, Point>
@@ -104,13 +112,14 @@ export interface NodesInput {
   agents: HostAgentsResponse | null
   files: Map<string, ResourceInfo>
   /** 节点对象缓存（传 ref 本身：读写的是调用那一刻的 `.current`）。 */
-  cache: React.MutableRefObject<Map<string, CacheEntry>>
+  cache: React.MutableRefObject<NodeCache>
   /** 量出来的卡片尺寸（见 `useCardSizes`）：带回给 React Flow，重建节点对象时就不用重新量。 */
   sizes: SizeTable
 }
 
 export function buildNodes({
   doc,
+  mounted,
   selection,
   tones,
   dragging,
@@ -135,17 +144,21 @@ export function buildNodes({
   cache,
   sizes,
 }: NodesInput): FlowNode[] {
+  const previous = cache.current.map
   const next = new Map<string, CacheEntry>()
   // 执行方式不派执行者时，步骤上的执行设置留着但不生效：圆标换灰。
   const executorIdle = !executorsApply(doc.settings?.mode)
   const selectedId = selection?.kind === 'node' ? idKey(selection.id) : null
-  const list = doc.nodes.map((node): FlowNode => {
-    const reported = tones.get(idKey(node.id))
-    const selected = idKey(node.id) === selectedId
+  const list: FlowNode[] = []
+  for (const node of doc.nodes) {
+    const key = idKey(node.id)
+    if (mounted != null && !mounted.has(key)) continue
+    const reported = tones.get(key)
+    const selected = key === selectedId
     const moving = dragging[node.id]
     let signature: unknown
     let build: () => FlowNode
-    const used = routes.used.get(idKey(node.id)) ?? NO_HANDLES
+    const used = routes.used.get(key) ?? NO_HANDLES
     if (isInput(node)) {
       const tone: Tone = reported?.tone ?? 'ok'
       const note = reported?.note ?? ''
@@ -366,7 +379,7 @@ export function buildNodes({
         },
       })
     }
-    const cached = cache.current.get(node.id)
+    const cached = previous.get(node.id)
     if (
       moving === undefined &&
       cached !== undefined &&
@@ -374,15 +387,19 @@ export function buildNodes({
       samePlain(cached.signature, signature, NODE_SKIP)
     ) {
       next.set(node.id, cached)
-      return cached.flow
+      list.push(cached.flow)
+      continue
     }
     const size = sizes.get(node.id)
     const built = build()
     if (size !== undefined) built.measured = size
     // 拖动中的对象每帧都不同，不进缓存；松手后按文档里的新坐标重建一次再缓存。
     if (moving === undefined) next.set(node.id, { node, signature, flow: built })
-    return built
-  })
-  cache.current = next
+    list.push(built)
+  }
+  cache.current.map = next
+  const last = cache.current.list
+  if (last?.length === list.length && list.every((node, i) => node === last[i])) return last
+  cache.current.list = list
   return list
 }

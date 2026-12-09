@@ -21,12 +21,24 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubDialog
  */
 
-import { useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { StepColor } from '../../../shared/appearance.ts'
 import type { HostAccess } from '../../app/host.ts'
 import type { SessionRow } from '../../app/sessions.ts'
 import type { Runs } from '../../app/useRuns.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
+import {
+  HUB_TRANSITION_MS,
+  type HubPage,
+  type HubTransition,
+  hubSwitchDeferMs,
+  isKeptHubPage,
+  type KeptHubPage,
+  pageActiveOf,
+  recordVisitedPage,
+  shouldMountSecondary,
+  slotPhaseOf,
+} from '../../model/hubSwitch.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
@@ -35,17 +47,17 @@ import overlay from '../kit/overlay.module.css'
 import { Segmented } from '../kit/Segmented.tsx'
 import ui from '../kit/ui.module.css'
 import { FadeMark } from '../motion/marks.tsx'
-import motion from '../motion/paneTransition.module.css'
-import { tabDirection, usePaneTransition } from '../motion/paneTransition.ts'
+import { tabDirection } from '../motion/paneTransition.ts'
+import { REDUCED } from '../motion/shared.ts'
 import { HubMemories } from './HubMemories.tsx'
 import { HubSettings, type SettingsJump } from './HubSettings.tsx'
 import { HubStorage } from './HubStorage.tsx'
 import css from './hubDialog.module.css'
+import { HubSlot } from './hubSlot.tsx'
 import { HubRuns } from './runs/HubRuns.tsx'
 import { HubTriggers } from './triggers/HubTriggers.tsx'
 import { HubWorkflows } from './workflows/HubWorkflows.tsx'
 
-type HubPage = 'runs' | 'workflows' | 'triggers' | 'memories' | 'storage' | 'settings'
 const PAGES: readonly HubPage[] = [
   'runs',
   'workflows',
@@ -125,24 +137,244 @@ export function HubDialog(props: {
   onClose(): void
 }): React.JSX.Element {
   const { t, runs } = props
-  const [page, setPage] = useState<HubPage>(FOCUS_PAGE[props.focus?.kind ?? 'none'])
+  const initialPage = FOCUS_PAGE[props.focus?.kind ?? 'none']
+  /** 顶栏分段与右侧图标按钮的即时选中页：点下去当帧就更新，滑块立刻上合成器。 */
+  const [activePage, setActivePage] = useState<HubPage>(initialPage)
+  /** 下方内容区正在展示的页：落后顶栏一帧（连切冷页签时短暂合并），绝不堵住按下响应。 */
+  const [shownPage, setShownPage] = useState<HubPage>(initialPage)
+  /** 已经访问过的主页签：首次挂载后留在隐藏槽位里，再切回来零重建、保留筛选与滚动位置。 */
+  const [visited, setVisited] = useState<ReadonlySet<KeptHubPage>>(() =>
+    isKeptHubPage(initialPage) ? new Set<KeptHubPage>([initialPage]) : new Set<KeptHubPage>(),
+  )
   /** 「设置」页打开后滚到哪一组：从链接进来时给，自己点顶栏的齿轮不给。 */
   const [jump, setJump] = useState<SettingsJump | undefined>(
     props.focus?.kind === 'settings' ? props.focus.jump : undefined,
   )
-  const pane = usePaneTransition()
-  const turn = (next: HubPage, to?: SettingsJump): void => {
-    pane.change(
-      () => {
-        setPage(next)
-        setJump(to)
-      },
-      tabDirection(PAGES, page, next),
-    )
+  /** 正在进行中的两层交接（旧页退场 + 新页进场）；结束后清空，旧页切回隐藏态。 */
+  const [transition, setTransition] = useState<HubTransition | null>(null)
+  const shownPageRef = useRef(shownPage)
+  shownPageRef.current = shownPage
+  const visitedRef = useRef(visited)
+  visitedRef.current = visited
+  const lastPickAt = useRef(0)
+  const transitionSeq = useRef(0)
+  const settleTimer = useRef(0)
+  const queued = useRef<(() => void) | null>(null)
+  const cancelQueued = (): void => {
+    queued.current?.()
+    queued.current = null
   }
+  const clearSettle = (): void => {
+    if (settleTimer.current !== 0) {
+      window.clearTimeout(settleTimer.current)
+      settleTimer.current = 0
+    }
+  }
+  useEffect(
+    () => () => {
+      cancelQueued()
+      clearSettle()
+    },
+    [],
+  )
+
+  const turnRef = useRef<(next: HubPage, to?: SettingsJump) => void>(() => {})
+  const turn = useCallback((next: HubPage, to?: SettingsJump): void => {
+    const now = performance.now()
+    const delayMs = hubSwitchDeferMs({
+      now,
+      lastPickAt: lastPickAt.current,
+      visited: isKeptHubPage(next) && visitedRef.current.has(next),
+    })
+    lastPickAt.current = now
+    cancelQueued()
+    setActivePage(next)
+    if (next === shownPageRef.current && to === undefined) return
+    queued.current = scheduleTabCommit(delayMs, () => {
+      queued.current = null
+      const from = shownPageRef.current
+      if (from === next && to === undefined) return
+      const step = tabDirection(PAGES, from, next)
+      clearSettle()
+      if (step !== null && step !== 0 && REDUCED?.matches !== true) {
+        const seq = ++transitionSeq.current
+        const dir = step > 0 ? 'forward' : 'backward'
+        const cold = !isKeptHubPage(next) || !visitedRef.current.has(next)
+        setTransition({ from, to: next, dir, seq, cold })
+        settleTimer.current = window.setTimeout(() => {
+          settleTimer.current = 0
+          setTransition((current) => (current?.seq === seq ? null : current))
+        }, HUB_TRANSITION_MS + 20)
+      } else {
+        setTransition(null)
+      }
+      setShownPage(next)
+      setJump(to)
+      setVisited((prev) => recordVisitedPage(prev, next))
+    })
+  }, [])
+  turnRef.current = turn
+
+  // 稳定传给各主页面的回调，避免顶栏切页（activePage）或过渡收尾（setTransition(null)）触发整页重绘。
+  const propsRef = useRef(props)
+  propsRef.current = props
+  const openRunAndClose = useCallback((id: string, node?: string): void => {
+    propsRef.current.onOpenRun(id, node)
+    propsRef.current.onClose()
+  }, [])
+  const openWorkflowAndClose = useCallback((name: string): void => {
+    propsRef.current.workflows.onOpen(name)
+    propsRef.current.onClose()
+  }, [])
+  const openCardAndClose = useCallback((workflow: string, node: string): void => {
+    propsRef.current.onOpenCard(workflow, node)
+    propsRef.current.onClose()
+  }, [])
+  const openSessionAndClose = useCallback((id: string): boolean => {
+    if (!propsRef.current.onOpenSession(id)) return false
+    propsRef.current.onClose()
+    return true
+  }, [])
+  const openTriggerSettings = useCallback((): void => {
+    turnRef.current('settings', 'trigger')
+  }, [])
+
+  const runsActive = pageActiveOf('runs', shownPage, transition)
+  const workflowsActive = pageActiveOf('workflows', shownPage, transition)
+  const triggersActive = pageActiveOf('triggers', shownPage, transition)
+  const memoriesActive = pageActiveOf('memories', shownPage, transition)
+
+  const runsNode = useMemo(
+    () => (
+      <HubRuns
+        t={t}
+        rpc={props.rpc}
+        session={props.session}
+        sessionRows={props.sessionRows}
+        sessionsReady={props.sessionsReady}
+        runs={runs}
+        active={runsActive}
+        start={props.focus?.kind === 'run' ? props.focus.id : undefined}
+        onNotice={props.onNotice}
+        onOpenRun={openRunAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      props.session,
+      props.sessionRows,
+      props.sessionsReady,
+      runs,
+      runsActive,
+      props.focus,
+      props.onNotice,
+      openRunAndClose,
+    ],
+  )
+  const workflowsNode = useMemo(
+    () => (
+      <HubWorkflows
+        t={t}
+        rpc={props.rpc}
+        session={props.session}
+        {...props.workflows}
+        active={workflowsActive}
+        start={props.focus?.kind === 'workflow' ? props.focus.name : undefined}
+        startExport={props.focus?.kind === 'export'}
+        onNotice={props.onNotice}
+        onOpen={openWorkflowAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      props.session,
+      props.workflows,
+      workflowsActive,
+      props.focus,
+      props.onNotice,
+      openWorkflowAndClose,
+    ],
+  )
+  const triggersNode = useMemo(
+    () => (
+      <HubTriggers
+        t={t}
+        rpc={props.rpc}
+        active={triggersActive}
+        {...(props.focus?.kind === 'trigger'
+          ? { start: { workflow: props.focus.workflow, node: props.focus.node } }
+          : {})}
+        flush={props.workflows.flush}
+        current={props.workflows.current}
+        onReload={props.workflows.onReload}
+        onChanged={props.workflows.onChanged}
+        session={props.session}
+        cwd={props.workflows.scope.cwd}
+        sessionRows={props.sessionRows}
+        onNotice={props.onNotice}
+        onOpenWorkflow={openWorkflowAndClose}
+        onSettings={openTriggerSettings}
+        onOpenCard={openCardAndClose}
+        onOpenRun={openRunAndClose}
+        onOpenSession={openSessionAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      triggersActive,
+      props.focus,
+      props.workflows.flush,
+      props.workflows.current,
+      props.workflows.onReload,
+      props.workflows.onChanged,
+      props.workflows.scope.cwd,
+      props.session,
+      props.sessionRows,
+      props.onNotice,
+      openWorkflowAndClose,
+      openTriggerSettings,
+      openCardAndClose,
+      openRunAndClose,
+      openSessionAndClose,
+    ],
+  )
+  const memoriesNode = useMemo(
+    () => (
+      <HubMemories
+        t={t}
+        rpc={props.rpc}
+        store={props.host.memories}
+        desktop={props.host.desktop}
+        active={memoriesActive}
+        onNotice={props.onNotice}
+        onOpen={openWorkflowAndClose}
+      />
+    ),
+    [
+      t,
+      props.rpc,
+      props.host.memories,
+      props.host.desktop,
+      memoriesActive,
+      props.onNotice,
+      openWorkflowAndClose,
+    ],
+  )
+
+  const dir = transition?.dir
+  const phaseOf = (page: HubPage) => slotPhaseOf(page, shownPage, transition)
   return (
     <Modal label={t('hub.title')} onDismiss={props.onClose} className={css.dialog} testId="wl-hub">
-      <header className={css.head}>
+      <header
+        className={css.head}
+        /* 挡住顶栏按钮鼠标按下时 `:active` 沿祖先上传到宿主页面，避免触发整页样式重算。 */
+        onPointerDownCapture={(event) => {
+          if (event.pointerType === 'mouse') event.preventDefault()
+        }}
+      >
         <span className={overlay.sheetIcon}>
           <Icon name="hub" size={16} />
         </span>
@@ -154,7 +386,7 @@ export function HubDialog(props: {
           {/* 在「存储」「设置」页时分段里没有选中的，滑块原地淡掉。 */}
           <Segmented<HubPage>
             label={t('hub.title')}
-            value={page}
+            value={activePage}
             onChange={turn}
             testId="wl-hub"
             fit
@@ -173,13 +405,13 @@ export function HubDialog(props: {
               key={item.page}
               type="button"
               className={cx(ui.btn, ui.icon, ui.small, css.sidePage)}
-              aria-pressed={page === item.page}
+              aria-pressed={activePage === item.page}
               aria-label={t(item.label)}
               data-wl-tip={t(item.label)}
               data-testid={`wl-hub-${item.page}`}
               onClick={() => turn(item.page)}
             >
-              <FadeMark on={page === item.page}>
+              <FadeMark on={activePage === item.page}>
                 <Icon name={item.icon} size={15} />
               </FadeMark>
             </button>
@@ -194,93 +426,67 @@ export function HubDialog(props: {
           </button>
         </div>
       </header>
-      <div ref={pane.scope} className={cx(css.pane, motion.scope)}>
-        {page === 'runs' ? (
-          <HubRuns
-            t={t}
-            rpc={props.rpc}
-            session={props.session}
-            sessionRows={props.sessionRows}
-            sessionsReady={props.sessionsReady}
-            runs={runs}
-            start={props.focus?.kind === 'run' ? props.focus.id : undefined}
-            onNotice={props.onNotice}
-            onOpenRun={(id, node) => {
-              props.onOpenRun(id, node)
-              props.onClose()
-            }}
-          />
-        ) : page === 'workflows' ? (
-          <HubWorkflows
-            t={t}
-            rpc={props.rpc}
-            session={props.session}
-            {...props.workflows}
-            start={props.focus?.kind === 'workflow' ? props.focus.name : undefined}
-            startExport={props.focus?.kind === 'export'}
-            onNotice={props.onNotice}
-            onOpen={(name) => {
-              props.workflows.onOpen(name)
-              props.onClose()
-            }}
-          />
-        ) : page === 'triggers' ? (
-          <HubTriggers
-            t={t}
-            rpc={props.rpc}
-            {...(props.focus?.kind === 'trigger'
-              ? { start: { workflow: props.focus.workflow, node: props.focus.node } }
-              : {})}
-            flush={props.workflows.flush}
-            current={props.workflows.current}
-            onReload={props.workflows.onReload}
-            onChanged={props.workflows.onChanged}
-            session={props.session}
-            cwd={props.workflows.scope.cwd}
-            sessionRows={props.sessionRows}
-            onNotice={props.onNotice}
-            onOpenWorkflow={(name) => {
-              props.workflows.onOpen(name)
-              props.onClose()
-            }}
-            onSettings={() => turn('settings', 'trigger')}
-            onOpenCard={(workflow, node) => {
-              props.onOpenCard(workflow, node)
-              props.onClose()
-            }}
-            onOpenRun={(id) => {
-              props.onOpenRun(id)
-              props.onClose()
-            }}
-            onOpenSession={(id) => {
-              if (!props.onOpenSession(id)) return false
-              props.onClose()
-              return true
-            }}
-          />
-        ) : page === 'memories' ? (
-          <HubMemories
-            t={t}
-            rpc={props.rpc}
-            store={props.host.memories}
-            desktop={props.host.desktop}
-            onNotice={props.onNotice}
-            onOpen={(name) => {
-              props.workflows.onOpen(name)
-              props.onClose()
-            }}
-          />
-        ) : page === 'storage' ? (
-          <HubStorage t={t} rpc={props.rpc} onChanged={runs.refresh} />
-        ) : (
-          <HubSettings
-            t={t}
-            rpc={props.rpc}
-            {...(jump === undefined ? {} : { jump })}
-            onSaved={props.workflows.onChanged}
-          />
+      <div className={css.pane}>
+        {visited.has('runs') && (
+          <HubSlot page="runs" phase={phaseOf('runs')} dir={dir}>
+            {runsNode}
+          </HubSlot>
+        )}
+        {visited.has('workflows') && (
+          <HubSlot page="workflows" phase={phaseOf('workflows')} dir={dir}>
+            {workflowsNode}
+          </HubSlot>
+        )}
+        {visited.has('triggers') && (
+          <HubSlot page="triggers" phase={phaseOf('triggers')} dir={dir}>
+            {triggersNode}
+          </HubSlot>
+        )}
+        {visited.has('memories') && (
+          <HubSlot page="memories" phase={phaseOf('memories')} dir={dir}>
+            {memoriesNode}
+          </HubSlot>
+        )}
+        {shouldMountSecondary('storage', shownPage, transition) && (
+          <HubSlot page="storage" phase={phaseOf('storage')} dir={dir}>
+            <HubStorage t={t} rpc={props.rpc} onChanged={runs.refresh} />
+          </HubSlot>
+        )}
+        {shouldMountSecondary('settings', shownPage, transition) && (
+          <HubSlot page="settings" phase={phaseOf('settings')} dir={dir}>
+            <HubSettings
+              t={t}
+              rpc={props.rpc}
+              {...(jump === undefined ? {} : { jump })}
+              onSaved={props.workflows.onChanged}
+            />
+          </HubSlot>
         )}
       </div>
     </Modal>
   )
+}
+
+/** 先让顶栏滑块画出一帧（连切冷页签时再并一小段），随后切换下方内容区。 */
+function scheduleTabCommit(delayMs: number, run: () => void): () => void {
+  let frame = 0
+  let timer = 0
+  const commit = (): void => {
+    frame = requestAnimationFrame(() => {
+      frame = 0
+      run()
+    })
+  }
+  if (delayMs > 0) {
+    timer = window.setTimeout(() => {
+      timer = 0
+      commit()
+    }, delayMs)
+  } else {
+    commit()
+  }
+  return () => {
+    if (timer !== 0) window.clearTimeout(timer)
+    if (frame !== 0) cancelAnimationFrame(frame)
+  }
 }

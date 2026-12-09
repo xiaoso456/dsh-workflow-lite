@@ -31,6 +31,7 @@ import { DisplaySettings } from '../display/DisplaySettings.tsx'
 import { FolderDialog } from '../files/FolderDialog.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { useInspectorActive } from '../kit/inspectorSlot.ts'
 import { stepName } from '../kit/resourceUi.ts'
 import { lookOf, StepMark } from '../kit/StepMark.tsx'
 import ui from '../kit/ui.module.css'
@@ -67,6 +68,7 @@ export function ResourcePanel(props: {
   /** 换一条记忆、把资源卡换成记忆：弹「选已有的 / 新建」。 */
   onPickMemory?: PickMemory
 }): React.JSX.Element {
+  const active = useInspectorActive()
   const { t, doc, node } = props
   const swap = useSwap<HTMLElement>(idKey(node.id), node.position.x, EDIT_VIEW)
   // 断开一个步骤：那一行淡出，其余的滑上来；最后一行断了，整组淡出、换成「还没有」。
@@ -114,8 +116,12 @@ export function ResourcePanel(props: {
     void store.update({ id: entry.id, ...patchMeta }).catch(() => undefined)
   }
 
-  // 记忆：看里面现在攒了什么。
+  // 记忆：看里面现在攒了什么。切到别的资源卡时复位局部草稿与弹窗状态。
   const [viewing, setViewing] = useState(false)
+  useEffect(() => {
+    setDescDraft(null)
+    setViewing(false)
+  }, [node.id])
   const view = ref === null || entry === undefined ? null : node.data.items[0]
 
   const stepRow = (id: string, extra: React.ReactNode, edge: WorkflowEdge): React.JSX.Element => {
@@ -156,7 +162,7 @@ export function ResourcePanel(props: {
     <aside
       ref={swap}
       className={cx(ui.panel, ins.panel)}
-      data-testid="wl-inspector"
+      data-testid={active ? 'wl-inspector' : undefined}
       aria-label={t('res.title')}
       onPointerEnter={() => props.onFocusFile(node.id)}
       onPointerLeave={() => props.onFocusFile(null)}

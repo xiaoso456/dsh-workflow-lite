@@ -20,6 +20,7 @@ import type {
   WorkflowEntry,
 } from '../../shared/types.ts'
 import { readFileText } from './atomic.ts'
+import { mapLimited, READ_AHEAD } from './concurrency.ts'
 import {
   type DirScan,
   fileStamp,
@@ -39,9 +40,6 @@ import { duplicateWorkflowIds } from './workflowIndex.ts'
 /** 列举部分用到的核心能力。 */
 type ListCore = Pick<RepoCore, 'dataDir' | 'validate'>
 
-/** 同时读几个文件（几百张图时一个接一个读太慢，一下全开又可能撞上打开文件数的上限）。 */
-const READ_AHEAD = 16
-
 /** 一份图文件读出来的结论：只取决于文件内容和图名。 */
 type FileFacts =
   | { parsed: false; reason: string }
@@ -54,25 +52,6 @@ type FileFacts =
       runState: boolean
       errors: ValidationProblem[]
     }
-
-/** 按 `items` 的次序给出结果，同时最多 `limit` 个在跑。 */
-async function mapLimited<T, R>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<R>,
-): Promise<R[]> {
-  const results = new Array<R>(items.length)
-  let next = 0
-  const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const index = next
-      next += 1
-      results[index] = await run(items[index] as T)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return results
-}
 
 export class WorkflowLister {
   private readonly core: ListCore

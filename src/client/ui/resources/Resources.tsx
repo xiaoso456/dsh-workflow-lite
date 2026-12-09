@@ -11,7 +11,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/resources/Resources
  */
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { idKey, isResource } from '../../../shared/model.ts'
 import { normalizeRoot, rootOf } from '../../../shared/outputPaths.ts'
 import {
@@ -91,6 +91,10 @@ export function StepResourcesField(props: {
   const shared = sharedResources(doc)
   const [creating, setCreating] = useState(false)
   const [linking, setLinking] = useState(false)
+  useEffect(() => {
+    setCreating(false)
+    setLinking(false)
+  }, [step.id])
   // 连上 / 断开一个资源：那一行浮出 / 淡出，其余的滑到新位置；整组没了（或第一次有）也一样。
   const fieldRef = useResizeFlip({ exit: true, enter: true })
   const writesRef = useResizeFlip({ exit: true, enter: true })
@@ -157,54 +161,50 @@ export function StepResourcesField(props: {
       <div className={ins.label}>
         <span>{t('res.title')}</span>
       </div>
-      {nothing && <p className={ins.help}>{t('res.none')}</p>}
-      {linkedNow.writes.length > 0 && (
-        <div ref={writesRef} className={rows.fileGroup}>
-          <p className={ins.subLabel}>{t('res.writes')}</p>
-          {linkedNow.writes.map(({ resource, update, edge }) =>
-            row(
-              resource,
-              edge.id,
-              <span className={rows.access} data-access={update ? 'update' : 'produce'}>
-                {update ? t('file.update') : t('file.produce')}
-              </span>,
-              resourceSummary(t, resource),
-              edge,
-            ),
-          )}
-        </div>
-      )}
-      {linkedNow.reads.length > 0 && (
-        <div ref={readsRef} className={rows.fileGroup}>
-          <p className={ins.subLabel}>{t('res.reads')}</p>
-          {linkedNow.reads.map(({ resource, edge }) => {
-            const from = writersOf(graph.get(resource.id))
-            return row(
-              resource,
-              edge.id,
-              <span className={rows.access} data-access="read">
-                {t('file.read')}
-              </span>,
-              from === '' ? resourceSummary(t, resource) : `${t('res.from')} ${from}`,
-              edge,
-            )
-          })}
-        </div>
-      )}
-      {shared.length > 0 && (
-        <div ref={sharedRef} className={rows.fileGroup}>
-          <p className={ins.subLabel}>{t('res.shared')}</p>
-          {shared.map((resource) =>
-            row(
-              resource,
-              resource.id,
-              <span className={rows.access}>{t('res.sharedTag')}</span>,
-              resourceSummary(t, resource),
-              null,
-            ),
-          )}
-        </div>
-      )}
+      <p className={ins.help} hidden={!nothing}>
+        {t('res.none')}
+      </p>
+      <div ref={writesRef} className={rows.fileGroup} hidden={linkedNow.writes.length === 0}>
+        <p className={ins.subLabel}>{t('res.writes')}</p>
+        {linkedNow.writes.map(({ resource, update, edge }) =>
+          row(
+            resource,
+            edge.id,
+            <span className={rows.access} data-access={update ? 'update' : 'produce'}>
+              {update ? t('file.update') : t('file.produce')}
+            </span>,
+            resourceSummary(t, resource),
+            edge,
+          ),
+        )}
+      </div>
+      <div ref={readsRef} className={rows.fileGroup} hidden={linkedNow.reads.length === 0}>
+        <p className={ins.subLabel}>{t('res.reads')}</p>
+        {linkedNow.reads.map(({ resource, edge }) => {
+          const from = writersOf(graph.get(resource.id))
+          return row(
+            resource,
+            edge.id,
+            <span className={rows.access} data-access="read">
+              {t('file.read')}
+            </span>,
+            from === '' ? resourceSummary(t, resource) : `${t('res.from')} ${from}`,
+            edge,
+          )
+        })}
+      </div>
+      <div ref={sharedRef} className={rows.fileGroup} hidden={shared.length === 0}>
+        <p className={ins.subLabel}>{t('res.shared')}</p>
+        {shared.map((resource) =>
+          row(
+            resource,
+            resource.id,
+            <span className={rows.access}>{t('res.sharedTag')}</span>,
+            resourceSummary(t, resource),
+            null,
+          ),
+        )}
+      </div>
       <div className={res.fileActions}>
         <button
           type="button"

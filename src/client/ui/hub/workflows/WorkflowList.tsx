@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/workflows/WorkflowList
  */
 
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
 import type { T } from '../../../i18n.ts'
 import { groupId, type ListGroup } from '../../../model/listView.ts'
@@ -24,7 +24,7 @@ import { TagRename } from './TagRename.tsx'
 import { WorkflowRow } from './WorkflowRow.tsx'
 import { type WorkflowGroupKey, workflowGroupFace } from './workflowView.tsx'
 
-export function WorkflowList(props: {
+export const WorkflowList = memo(function WorkflowList(props: {
   t: T
   groups: readonly ListGroup<WorkflowEntry, WorkflowGroupKey>[]
   /** 怎么排的：按修改时间排时紧凑的行尾写修改时间。 */
@@ -105,7 +105,8 @@ export function WorkflowList(props: {
             also={at.also}
             open={entry.name === props.current}
             when={props.sort === 'recent' ? pastTime(t, entry.updatedAt, now) : undefined}
-            onPick={() => props.onPick(entry.name, groupId(at.group))}
+            group={groupId(at.group)}
+            onPick={props.onPick}
           />
         )}
       />
@@ -120,7 +121,7 @@ export function WorkflowList(props: {
         })}
     </>
   )
-}
+})
 
 /** 组标题上标签的改名、删除。 */
 interface TagActions {

@@ -13,8 +13,9 @@
 
 import { type RefObject, useEffect, useLayoutEffect, useRef } from 'react'
 import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { whenStill } from '../motion/canvasMoving.ts'
 import { useCanvasSwitching } from '../motion/canvasSession.tsx'
-import { EASE, REDUCED } from '../motion/shared.ts'
+import { afterLayout, afterPaint, EASE, REDUCED } from '../motion/shared.ts'
 
 /** 挤动的项滑多久；收起的项缩多久；长出来的项长多久、晚多久起步（先让旁边的让开一点）。 */
 const SLIDE_MS = 320
@@ -99,84 +100,108 @@ export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
     ) {
       return
     }
-    const now = spread(node) ? parts(node) : new Map<string, HTMLElement>()
-    if (was.items.size === 0 && now.size === 0) return
-    // 先把要读的都读完（新位置、正在滑的项此刻的位移），再一起放动画。
-    const moves: { el: HTMLElement; from: number }[] = []
-    const grows: HTMLElement[] = []
-    for (const [id, el] of now) {
-      const old = was.items.get(id)
-      if (old === undefined) {
-        grows.push(el)
-        continue
+    // 放到本帧排版后、画前再读样式与位置：换模式 / 换图同一次提交里挂着几百个新节点，
+    // 在 useLayoutEffect 里立刻调 getComputedStyle / offsetLeft 会逼整页同步样式重算。
+    return afterLayout(dock, () => {
+      if (!node.isConnected || !dock.isConnected || switchingRef.current) return
+      const now = spread(node) ? parts(node) : new Map<string, HTMLElement>()
+      if (was.items.size === 0 && now.size === 0) return
+      // 先把要读的都读完（新位置、正在滑的项此刻的位移、缩放条宽度），再一起放动画。
+      const dockWidth = dock.offsetWidth
+      const moves: { el: HTMLElement; from: number }[] = []
+      const grows: HTMLElement[] = []
+      for (const [id, el] of now) {
+        const old = was.items.get(id)
+        if (old === undefined) {
+          grows.push(el)
+          continue
+        }
+        const current = sliding.has(el) ? Number.parseFloat(getComputedStyle(el).translate) || 0 : 0
+        const from = old.left + current - offsetIn(el, dock).left
+        if (Math.abs(from) >= 0.5) moves.push({ el, from })
       }
-      const current = sliding.has(el) ? Number.parseFloat(getComputedStyle(el).translate) || 0 : 0
-      const from = old.left + current - offsetIn(el, dock).left
-      if (Math.abs(from) >= 0.5) moves.push({ el, from })
-    }
-    for (const { el, from } of moves) {
-      sliding.get(el)?.cancel()
-      const run = el.animate([{ translate: `${from}px 0` }, { translate: '0 0' }], {
-        duration: SLIDE_MS,
-        easing: EASE,
-      })
-      sliding.set(el, run)
-      const forget = (): void => {
-        if (sliding.get(el) === run) sliding.delete(el)
-      }
-      run.finished.then(forget, forget)
-    }
-    for (const el of grows) {
-      el.animate(
-        [
-          { opacity: 0, scale: `${SMALL}`, transformOrigin: 'left center' },
-          { opacity: 1, scale: '1', transformOrigin: 'left center' },
-        ],
-        {
-          duration: IN_MS,
-          delay: was.items.size === 0 ? 0 : IN_LAG_MS,
+      for (const { el, from } of moves) {
+        sliding.get(el)?.cancel()
+        const run = el.animate([{ translate: `${from}px 0` }, { translate: '0 0' }], {
+          duration: SLIDE_MS,
           easing: EASE,
-          fill: 'backwards',
-        },
-      )
-    }
-    // 缩放条本身宽度变过时旧坐标已过期，跳过退出影子以免错位。
-    if (dock.offsetWidth !== was.dockWidth) return
-    for (const [id, old] of was.items) {
-      if (now.has(id)) continue
-      const { ghost } = old
-      Object.assign(ghost.node.style, {
-        position: 'absolute',
-        left: `${old.left}px`,
-        top: `${old.top}px`,
-        margin: '0',
-        transformOrigin: 'left center',
-      })
-      ghost.place(dock)
-      const out = ghost.node.animate(
-        [
-          { opacity: 1, scale: '1' },
-          { opacity: 0, scale: `${SMALL}` },
-        ],
-        { duration: OUT_MS, easing: EASE, fill: 'forwards' },
-      )
-      const drop = (): void => ghost.node.remove()
-      out.finished.then(drop, drop)
-    }
+        })
+        sliding.set(el, run)
+        const forget = (): void => {
+          if (sliding.get(el) === run) sliding.delete(el)
+        }
+        run.finished.then(forget, forget)
+      }
+      for (const el of grows) {
+        el.animate(
+          [
+            { opacity: 0, scale: `${SMALL}`, transformOrigin: 'left center' },
+            { opacity: 1, scale: '1', transformOrigin: 'left center' },
+          ],
+          {
+            duration: IN_MS,
+            delay: was.items.size === 0 ? 0 : IN_LAG_MS,
+            easing: EASE,
+            fill: 'backwards',
+          },
+        )
+      }
+      // 缩放条本身宽度变过时旧坐标已过期，跳过退出影子以免错位。
+      if (dockWidth !== was.dockWidth) return
+      for (const [id, old] of was.items) {
+        if (now.has(id)) continue
+        const { ghost } = old
+        Object.assign(ghost.node.style, {
+          position: 'absolute',
+          left: `${old.left}px`,
+          top: `${old.top}px`,
+          margin: '0',
+          transformOrigin: 'left center',
+        })
+        ghost.place(dock)
+        const out = ghost.node.animate(
+          [
+            { opacity: 1, scale: '1' },
+            { opacity: 0, scale: `${SMALL}` },
+          ],
+          { duration: OUT_MS, easing: EASE, fill: 'forwards' },
+        )
+        const drop = (): void => ghost.node.remove()
+        out.finished.then(drop, drop)
+      }
+    })
   }, [key])
-  // 这一排落定了记一份，下次换版式直接用它当起点（换图期间先不记：那会儿量一次很贵，等画布好了再记）。
+  // 这一排画完且画布彻底停稳后再记一份，下次换版式直接用它当起点：
+  // 切换刚结束时旧画布可能正在同帧卸载，延后到停稳 + 下一帧绘制后再量，避免逼出整页 `:has()` 样式重算。
   useEffect(() => {
     if (switching) return
-    const node = slot.current
-    const dock = node?.parentElement
-    if (node === null || !dock) return
-    const items = new Map<string, Seen>()
-    if (REDUCED?.matches !== true && spread(node)) {
-      for (const [id, el] of parts(node)) {
-        items.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
-      }
+    let alive = true
+    let cancelPaint: (() => void) | null = null
+    let timer = 0
+    whenStill(() => {
+      if (!alive || switchingRef.current) return
+      cancelPaint = afterPaint(() => {
+        if (!alive || switchingRef.current) return
+        timer = window.setTimeout(() => {
+          if (!alive || switchingRef.current) return
+          const node = slot.current
+          const dock = node?.parentElement
+          if (node === null || !dock || !node.isConnected) return
+          const items = new Map<string, Seen>()
+          if (REDUCED?.matches !== true && spread(node)) {
+            for (const [id, el] of parts(node)) {
+              items.set(id, { ...offsetIn(el, dock), ghost: ghostClone(el) })
+            }
+          }
+          settled.current = { dockWidth: dock.offsetWidth, items }
+        }, 60)
+      })
+    })
+    return () => {
+      alive = false
+      cancelPaint?.()
+      window.clearTimeout(timer)
     }
-    settled.current = { dockWidth: dock.offsetWidth, items }
   }, [key, switching])
   return slot
 }

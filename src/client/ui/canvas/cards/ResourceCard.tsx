@@ -14,6 +14,7 @@ import { tintStyle } from '../../faces/tint.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { KIND_ICON } from '../../kit/resourceUi.ts'
+import { isCanvasMoving } from '../../motion/canvasMoving.ts'
 import shared from '../canvas.module.css'
 import { useHandlesMeasured } from '../hooks/useHandlesMeasured.ts'
 import type { ResourceFlowNode } from '../types.ts'
@@ -93,7 +94,9 @@ export const ResourceCard = memo(function ResourceCard(
       data-tone={data.tone}
       data-testid="wl-resource"
       data-wl-tip={data.note === '' ? undefined : data.note}
-      onPointerEnter={() => data.onFocusFile(id)}
+      onPointerEnter={() => {
+        if (!isCanvasMoving()) data.onFocusFile(id)
+      }}
       onPointerLeave={() => data.onFocusFile(null)}
     >
       {/* 和步骤卡一样左进右出：左边接写入（写线从步骤的写点落下来、横着进来），右边拖出去是读取。 */}

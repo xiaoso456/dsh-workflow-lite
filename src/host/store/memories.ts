@@ -40,12 +40,15 @@ import {
   resolveSelfImage,
 } from '../runs/files.ts'
 import { readFileText, removeTree, unlinkFile, writeFileAtomic } from './atomic.ts'
+import { mapLimited, READ_AHEAD } from './concurrency.ts'
 import {
+  fileStamp,
   JSON_SUFFIX,
   memoriesDir,
   memoryFolder,
   memoryMetaFile,
   memoryVersionsDir,
+  workflowFile,
 } from './paths.ts'
 import { ioError, type Outcome } from './repoResult.ts'
 import type { Repository } from './repository.ts'
@@ -132,18 +135,47 @@ async function takenIds(dataDir: string): Promise<Set<string>> {
   return taken
 }
 
+/** 按仓储实例记着每张图引用的记忆 id（按图文件身份失效，文件没动就不重读整张图）。 */
+const usageCache = new WeakMap<object, Map<string, { stamp: string; refs: readonly string[] }>>()
+
 /** 各工作流当前存的那份引用了哪些记忆：记忆 id 的 `idKey` → 工作流名（按名字排）。 */
 export async function memoryUsage(
   repository: Pick<Repository, 'list' | 'load'>,
+  dataDir?: string,
 ): Promise<Map<string, string[]>> {
   const usage = new Map<string, string[]>()
   const listed = await repository.list()
-  for (const workflow of listed.workflows) {
+  let cache = usageCache.get(repository)
+  if (cache === undefined) {
+    cache = new Map()
+    usageCache.set(repository, cache)
+  }
+  const refsList = await mapLimited(listed.workflows, READ_AHEAD, async (workflow) => {
+    let stamp: string | null = null
+    if (dataDir !== undefined) {
+      try {
+        stamp = fileStamp(await stat(workflowFile(dataDir, workflow.name)))
+      } catch {
+        stamp = null
+      }
+    }
+    if (stamp !== null) {
+      const hit = cache.get(workflow.name)
+      if (hit !== undefined && hit.stamp === stamp) return { name: workflow.name, refs: hit.refs }
+    }
     const loaded = await repository.load(workflow.name)
-    if (loaded.document === null) continue
-    for (const id of memoryRefs(loaded.document)) {
+    const refs = loaded.document === null ? [] : memoryRefs(loaded.document)
+    if (stamp !== null) cache.set(workflow.name, { stamp, refs })
+    return { name: workflow.name, refs }
+  })
+  const present = new Set(listed.workflows.map((workflow) => workflow.name))
+  for (const name of cache.keys()) if (!present.has(name)) cache.delete(name)
+  for (const { name, refs } of refsList) {
+    for (const id of refs) {
       const key = idKey(id)
-      usage.set(key, [...(usage.get(key) ?? []), workflow.name])
+      const list = usage.get(key)
+      if (list === undefined) usage.set(key, [name])
+      else list.push(name)
     }
   }
   for (const names of usage.values()) names.sort((a, b) => a.localeCompare(b))
@@ -156,14 +188,17 @@ async function folderStats(
 ): Promise<{ files: number; bytes: number; updatedAt: number | null }> {
   const tree = await walkTree(dir)
   if (tree === null || !tree.dir) return { files: 0, bytes: 0, updatedAt: null }
-  let updatedAt: number | null = null
-  for (const file of tree.files) {
+  const mtimes = await mapLimited(tree.files, READ_AHEAD, async (file) => {
     try {
-      const info = await stat(file.full)
-      if (updatedAt === null || info.mtimeMs > updatedAt) updatedAt = info.mtimeMs
+      return (await stat(file.full)).mtimeMs
     } catch {
       // 走完树之后被删了：不算。
+      return null
     }
+  })
+  let updatedAt: number | null = null
+  for (const mtime of mtimes) {
+    if (mtime !== null && (updatedAt === null || mtime > updatedAt)) updatedAt = mtime
   }
   return { files: tree.files.length, bytes: tree.bytes, updatedAt }
 }
@@ -184,7 +219,10 @@ async function entryOf(
 ): Promise<MemoryEntry | null> {
   const meta = await readMemoryMeta(dataDir, id)
   if (meta === null) return null
-  const stats = await folderStats(memoryFolder(dataDir, id))
+  const [stats, versions] = await Promise.all([
+    folderStats(memoryFolder(dataDir, id)),
+    versionCount(dataDir, id),
+  ])
   const base: MemoryMeta =
     meta === 'invalid' ? { id, type: 'step', name: '', description: '', createdAt: 0 } : meta
   return {
@@ -193,25 +231,26 @@ async function entryOf(
     files: stats.files,
     bytes: stats.bytes,
     updatedAt: stats.updatedAt ?? base.createdAt,
-    versions: await versionCount(dataDir, id),
+    versions,
     ...(meta === 'invalid' ? { invalid: true as const } : {}),
   }
 }
 
 /** 一条记忆的列表行；不存在回 `not_found`。 */
 export async function memoryEntry(deps: MemoryDeps, id: string): Promise<Outcome<MemoryEntry>> {
-  const entry = await entryOf(deps.dataDir, id, await memoryUsage(deps.repository))
+  const entry = await entryOf(deps.dataDir, id, await memoryUsage(deps.repository, deps.dataDir))
   return entry === null ? fail('not_found', `记忆 ${id} 不存在`) : { ok: true, result: entry }
 }
 
 /** 库里的全部记忆，按名称排。 */
 export async function listMemories(deps: MemoryDeps): Promise<MemoryEntry[]> {
-  const usage = await memoryUsage(deps.repository)
-  const entries: MemoryEntry[] = []
-  for (const id of await memoryIds(deps.dataDir)) {
-    const entry = await entryOf(deps.dataDir, id, usage)
-    if (entry !== null) entries.push(entry)
-  }
+  const [usage, ids] = await Promise.all([
+    memoryUsage(deps.repository, deps.dataDir),
+    memoryIds(deps.dataDir),
+  ])
+  const entries = (
+    await mapLimited(ids, READ_AHEAD, (id) => entryOf(deps.dataDir, id, usage))
+  ).filter((entry): entry is MemoryEntry => entry !== null)
   const title = (entry: MemoryEntry): string => (entry.name.trim() === '' ? entry.id : entry.name)
   return entries.sort((a, b) => title(a).localeCompare(title(b)) || a.id.localeCompare(b.id))
 }

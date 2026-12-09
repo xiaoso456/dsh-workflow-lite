@@ -11,6 +11,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/list/HubRow
  */
 
+import { useRef } from 'react'
 import { useListDensity } from '../../../app/listDensity.ts'
 import { tipWhenCut } from '../../kit/cutTip.ts'
 import { cx } from '../../kit/cx.ts'
@@ -49,9 +50,12 @@ export function HubRow(props: {
   onPick(): void
 }): React.JSX.Element {
   const compact = useListDensity() === 'compact'
+  // 鼠标按下即触发点选（对齐顶栏 WorkflowSwitcher），并挡掉紧随其后的同目标 click 避免重复触发；
+  // 触屏与键盘（detail === 0）仍走 onClick，不误触滚动。
+  const pressedMouse = useRef(false)
   return (
     <div
-      className={wf.wfRow}
+      className={cx(wf.wfRow, css.row)}
       data-end="none"
       data-flip={props.flip}
       data-selected={props.selected}
@@ -65,6 +69,11 @@ export function HubRow(props: {
         data-testid={props.testId}
         data-value={props.value}
         data-off={props.off === true ? 'true' : undefined}
+        onPointerDown={(event) => {
+          if (event.pointerType !== 'mouse' || event.button !== 0) return
+          pressedMouse.current = true
+          props.onPick()
+        }}
         onPointerOverCapture={(event) => {
           const host = event.currentTarget
           if (compact || props.tipAlways === true) {
@@ -79,7 +88,14 @@ export function HubRow(props: {
             'start',
           )
         }}
-        onClick={props.onPick}
+        onClick={(event) => {
+          if (event.detail > 0 && pressedMouse.current) {
+            pressedMouse.current = false
+            return
+          }
+          pressedMouse.current = false
+          props.onPick()
+        }}
       >
         {props.mark}
         <span className={css.text}>

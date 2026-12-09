@@ -6,6 +6,7 @@
 
 import type { ReactFlowInstance, Viewport } from '@xyflow/react'
 import { useEffect, useRef } from 'react'
+import { holdCanvasMove } from '../../motion/canvasMoving.ts'
 import type { FlowEdge, FlowNode } from '../types.ts'
 
 /** 用户开了「减少动态效果」：滚轮缩放直接到位。 */
@@ -14,11 +15,17 @@ export const MIN_ZOOM = 0.2
 export const MAX_ZOOM = 1.5
 
 /**
- * 把当前缩放写到画布外层的 `--wl-zoom`：线的点击判定区按它放大，缩小看全图时线在屏幕上依然够粗、点得中。
- * 只在视口停下时写（拖、缩放的每一帧都写会让整张画布重算样式）。
+ * 把当前缩放写到连线层的 `--wl-zoom`：线的点击判定区按它放大，缩小看全图时线在屏幕上依然够粗、点得中。
+ * - 只写到连线层（不写到整个画布外层，避免把继承变量扩散到几千个卡片元素里触发整棵画布样式重算）；
+ * - 量化到 0.05 档并夹在 `[0.4, 1.75]`（两端之外 `clamp()` 的结果已经是常量，不必重写样式）；
+ * - 值没变就不写。
  */
-export function publishZoom(wrap: HTMLElement | null, zoom: number): void {
-  wrap?.style.setProperty('--wl-zoom', String(Math.round(zoom * 100) / 100))
+export function publishZoom(target: Element | null, zoom: number): void {
+  if (!(target instanceof HTMLElement || target instanceof SVGElement)) return
+  const clamped = Math.min(1.75, Math.max(0.4, zoom))
+  const next = String(Math.round(clamped * 20) / 20)
+  if (target.style.getPropertyValue('--wl-zoom') === next) return
+  target.style.setProperty('--wl-zoom', next)
 }
 
 /** 按下到松开之间鼠标挪动不超过这么多像素，仍算一次点击（默认 0：手一抖点击就被画布当成拖动吞掉）。 */
@@ -59,6 +66,8 @@ export function useWheelZoom({ wrapRef, flow, settle }: WheelZoomInput): void {
       const py = event.clientY - box.top
       const k = zoom / from.zoom
       pending = { x: px - (px - from.x) * k, y: py - (py - from.y) * k, zoom }
+      // 连续滚轮期间暂留 moving 状态，避免两格滚轮之间的空当里反复触发裁剪与样式重算。
+      holdCanvasMove(280)
       void flow.setViewport(settleRef.current?.(pending) ?? pending, {
         duration: REDUCED ? 0 : 150,
       })

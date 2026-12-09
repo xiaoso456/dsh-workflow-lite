@@ -75,18 +75,25 @@ describe('attachScrollFade', () => {
     } as unknown as HTMLElement
 
     const detach = attachScrollFade(element)
+    // 挂载当下（React 提交期）不读 scrollTop / scrollHeight，等 ResizeObserver 在排版后、画前写入。
+    expect(styles.size).toBe(0)
+    expect(observed).toEqual([element, child])
+
+    // 首次 ResizeObserver 回调：写入容器自身的渐隐变量，子元素样式不被污染。
+    ;(roCallback as ResizeObserverCallback | undefined)?.(
+      [{ target: element } as unknown as ResizeObserverEntry],
+      {} as ResizeObserver,
+    )
     expect(styles.get('--wl-fade-top')).toBe('10px')
     expect(styles.get('--wl-fade-bottom')).toBe('24px')
-    expect(observed).toEqual([element, child])
+    expect(childStyles.size).toBe(0)
 
     // 模拟子元素触发 ResizeObserver：变量应更新在容器 element 上，子元素样式不被写入。
     ;(element as unknown as { scrollTop: number }).scrollTop = 90
     ;(roCallback as ResizeObserverCallback | undefined)?.(
-      [{ target: child } as ResizeObserverEntry],
+      [{ target: child } as unknown as ResizeObserverEntry],
       {} as ResizeObserver,
     )
-    for (const cb of rafQueue.values()) cb(0)
-    rafQueue.clear()
 
     expect(styles.get('--wl-fade-top')).toBe('24px')
     expect(styles.get('--wl-fade-bottom')).toBe('10px')

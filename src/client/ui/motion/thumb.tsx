@@ -8,7 +8,7 @@
 import { forwardRef, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { cx } from '../kit/cx.ts'
 import shared from '../kit/ui.module.css'
-import { afterPaint, EASE_OUT, REDUCED } from './shared.ts'
+import { afterLayout, afterPaint, EASE_OUT, REDUCED } from './shared.ts'
 import { swappedAt } from './swap.tsx'
 import css from './thumb.module.css'
 
@@ -271,6 +271,8 @@ interface ListThumbProps {
   pick?: string
   className?: string
   carry?: string
+  /** 列表所在槽位是否处于激活可见状态（常驻隐藏时跳过几何读取、不占测试锚点）。 */
+  active?: boolean
 }
 
 export interface ListThumbHandle {
@@ -297,38 +299,64 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
     const ref = useRef<HTMLSpanElement>(null)
     const carryRef = useRef(props.carry)
     carryRef.current = props.carry
+    const active = props.active !== false
+    const activeRef = useRef(active)
+    activeRef.current = active
+    /**
+     * 列表是否已有非零尺寸：由 ResizeObserver 在排版之后、画之前被动写入（零强制重排），
+     * 避免在 useLayoutEffect 里读 `list.offsetWidth` 逼浏览器当场把整个脏树算一遍。
+     */
+    const laidOutRef = useRef<boolean | null>(null)
+    const resizeSeqRef = useRef(0)
+    const hasPick = props.pick !== undefined
+    const latestSync = useRef({ layout: props.layout, carry: props.carry, hasPick })
+    latestSync.current = { layout: props.layout, carry: props.carry, hasPick }
     const controllerRef = useRef<ListThumbController | null>(null)
     if (controllerRef.current === null) {
-      controllerRef.current = new ListThumbController(createDomThumbHost(ref))
+      controllerRef.current = new ListThumbController(
+        createDomThumbHost(ref, activeRef, laidOutRef),
+      )
     }
     const controller = controllerRef.current
-    /** 列表本身变宽变窄（窗口缩放、出了滚动条、常驻浮层重开）：项的位置/宽度可能变化，重新对齐。 */
-    const [resized, setResized] = useState(0)
+    /** 列表首次排版或宽窄变化：直接由 ResizeObserver 在画前同步底块，不再多走一轮 React 重渲染。 */
     useLayoutEffect(() => {
       const list = ref.current?.parentElement
       if (list == null || typeof ResizeObserver === 'undefined') return
-      const observer = new ResizeObserver(() => setResized((n) => n + 1))
+      const observer = new ResizeObserver((entries) => {
+        const entry = entries[entries.length - 1]
+        if (entry === undefined) return
+        const visible = entry.contentRect.width > 0 || entry.contentRect.height > 0
+        laidOutRef.current = visible
+        if (!activeRef.current) return
+        resizeSeqRef.current += 1
+        controller.syncLayout({
+          layout: latestSync.current.layout,
+          resized: resizeSeqRef.current,
+          carry: latestSync.current.carry,
+          hasPick: latestSync.current.hasPick,
+        })
+      })
       observer.observe(list)
       return () => observer.disconnect()
-    }, [])
+    }, [controller])
     useLayoutEffect(() => () => controller.dispose(), [controller])
-    // layout / resized / carry 变了才同步布局。
-    const hasPick = props.pick !== undefined
+    // layout / carry / active 变了才同步布局。
     useLayoutEffect(() => {
+      if (!active) return
       controller.syncLayout({
         layout: props.layout,
-        resized,
+        resized: resizeSeqRef.current,
         carry: props.carry,
         hasPick,
       })
-    }, [controller, props.layout, resized, props.carry, hasPick])
+    }, [controller, props.layout, props.carry, hasPick, active])
     /*
      * 换选中：优先用上一次量好的格子挪过去，不逼重排；若还没量过则现量这一行并补记全表。
      */
     useLayoutEffect(() => {
-      if (props.pick === undefined) return
+      if (!active || props.pick === undefined) return
       controller.syncPick(props.carry)
-    }, [controller, props.pick, props.carry])
+    }, [controller, props.pick, props.carry, active])
     useImperativeHandle(
       handle,
       () => ({
@@ -348,7 +376,7 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
         className={cx(shared.listThumb, props.className)}
         // 自己管位置（行内 transform），不参与列表的滑动：藏起来（display: none）时 offsetTop 会变，会被当成"挪了"。
         data-no-flip=""
-        data-testid="wl-list-thumb"
+        data-testid={active ? 'wl-list-thumb' : undefined}
         /*
          * 位置一律走 transform（横竖都在里面），且宽度、高度、transform、opacity、data-hidden、data-live
          * 全由 ListThumbController 单一维护，不通过 JSX style 反复回写，避免重渲染冲掉按下时的预览位移。
@@ -359,15 +387,22 @@ export const ListThumb = forwardRef<ListThumbHandle, ListThumbProps>(
   },
 )
 
-function createDomThumbHost(ref: React.RefObject<HTMLSpanElement | null>): ThumbHost<HTMLElement> {
+function createDomThumbHost(
+  ref: React.RefObject<HTMLSpanElement | null>,
+  activeRef: React.RefObject<boolean>,
+  laidOutRef: React.RefObject<boolean | null>,
+): ThumbHost<HTMLElement> {
   const listOf = (): HTMLElement | null => ref.current?.parentElement ?? null
   return {
     isConnected: (node) => node.isConnected,
     contains: (node) => listOf()?.contains(node) === true,
     isLaidOut: (node) => node.offsetWidth > 0 || node.offsetHeight > 0,
     isListLaidOut: () => {
+      if (activeRef.current === false) return false
       const list = listOf()
-      return list !== null && (list.offsetWidth > 0 || list.offsetHeight > 0)
+      if (list === null || list.closest('[hidden]') !== null) return false
+      if (typeof ResizeObserver !== 'undefined') return laidOutRef.current === true
+      return list.offsetWidth > 0 || list.offsetHeight > 0
     },
     selected: () => listOf()?.querySelector<HTMLElement>(SELECTED) ?? null,
     closestRow: (item) => {
@@ -569,7 +604,7 @@ export function PickThumb(props: {
       carried.set(carry, { box, layout: seen.current, time: performance.now() })
     }
   }, [carry])
-  // layout / part / resized 变了才量。
+  // layout / part / resized 变了才量；放到本帧排版后、画前（afterLayout），不把提交期脏树逼成同步整页重排。
   useLayoutEffect(() => {
     const thumb = ref.current
     const group = thumb?.parentElement
@@ -586,92 +621,98 @@ export function PickThumb(props: {
     }
     const changed = seen.current !== null && seen.current !== layout
     seen.current = layout
-    const item = group.querySelector<HTMLElement>(match)
-    const target =
-      item === null ? null : part === undefined ? item : item.querySelector<HTMLElement>(part)
-    if (target === null) {
-      thumb.dataset.on = 'false'
-      return
-    }
-    const next = boxIn(group, target)
-    const shown = thumb.dataset.on === 'true'
-    let from = at.current
-    const was = running.current
-    // 只是被叫来重新量（比如刚挂上时 ResizeObserver 的第一次回调）、位置没变：别打断正在滑的这一下。
-    if (
-      !changed &&
-      was !== null &&
-      from !== null &&
-      Math.abs(from.x - next.x) < 0.5 &&
-      Math.abs(from.y - next.y) < 0.5 &&
-      Math.abs(from.w - next.w) < 0.5 &&
-      Math.abs(from.h - next.h) < 0.5
-    ) {
-      return
-    }
-    if (was !== null && was.playState === 'running' && from !== null) {
-      // 半路上：读动画此刻的值（不是起点）。
-      const m = new DOMMatrixReadOnly(getComputedStyle(thumb).transform)
-      from = { x: from.x + m.e, y: from.y + m.f, w: from.w * m.a, h: from.h * m.d }
-    }
-    was?.cancel()
-    running.current = null
-    Object.assign(thumb.style, {
-      left: `${next.x}px`,
-      top: `${next.y}px`,
-      width: `${next.w}px`,
-      height: `${next.h}px`,
-    })
-    at.current = next
-    thumb.dataset.on = 'true'
     let liveFrame = 0
-    if (thumb.dataset.live !== 'true') {
-      // 第一次摆好之前不带过渡：打开时不从无到有淡一下。
-      liveFrame = requestAnimationFrame(() => {
-        thumb.dataset.live = 'true'
+    const cancelMeasure = afterLayout(group, () => {
+      if (!thumb.isConnected || !group.isConnected) return
+      const item = group.querySelector<HTMLElement>(match)
+      const target =
+        item === null ? null : part === undefined ? item : item.querySelector<HTMLElement>(part)
+      if (target === null) {
+        thumb.dataset.on = 'false'
+        return
+      }
+      const next = boxIn(group, target)
+      const shown = thumb.dataset.on === 'true'
+      let from = at.current
+      const was = running.current
+      // 只是被叫来重新量（比如刚挂上时 ResizeObserver 的第一次回调）、位置没变：别打断正在滑的这一下。
+      if (
+        !changed &&
+        was !== null &&
+        from !== null &&
+        Math.abs(from.x - next.x) < 0.5 &&
+        Math.abs(from.y - next.y) < 0.5 &&
+        Math.abs(from.w - next.w) < 0.5 &&
+        Math.abs(from.h - next.h) < 0.5
+      ) {
+        return
+      }
+      if (was !== null && was.playState === 'running' && from !== null) {
+        // 半路上：读动画此刻的值（不是起点）。
+        const m = new DOMMatrixReadOnly(getComputedStyle(thumb).transform)
+        from = { x: from.x + m.e, y: from.y + m.f, w: from.w * m.a, h: from.h * m.d }
+      }
+      was?.cancel()
+      running.current = null
+      Object.assign(thumb.style, {
+        left: `${next.x}px`,
+        top: `${next.y}px`,
+        width: `${next.w}px`,
+        height: `${next.h}px`,
       })
-    }
-    // 右栏整块换了内容（换了一个步骤）：选中项跟着内容一起换过来，不单独滑。
-    if (
-      !changed ||
-      REDUCED?.matches === true ||
-      performance.now() - swappedAt < 80 ||
-      next.w <= 0 ||
-      next.h <= 0
-    ) {
-      return () => cancelAnimationFrame(liveFrame)
-    }
-    if (!shown || from === null) {
-      // 从没选中到选中：在新位置略放大、淡入（淡入是 CSS 的 opacity 过渡）。
+      at.current = next
+      thumb.dataset.on = 'true'
+      if (thumb.dataset.live !== 'true') {
+        // 第一次摆好之前不带过渡：打开时不从无到有淡一下。
+        liveFrame = requestAnimationFrame(() => {
+          thumb.dataset.live = 'true'
+        })
+      }
+      // 右栏整块换了内容（换了一个步骤）：选中项跟着内容一起换过来，不单独滑。
+      if (
+        !changed ||
+        REDUCED?.matches === true ||
+        performance.now() - swappedAt < 80 ||
+        next.w <= 0 ||
+        next.h <= 0
+      ) {
+        return
+      }
+      if (!shown || from === null) {
+        // 从没选中到选中：在新位置略放大、淡入（淡入是 CSS 的 opacity 过渡）。
+        running.current = thumb.animate(
+          [
+            { transform: `translate(${next.w * 0.04}px, ${next.h * 0.04}px) scale(0.92)` },
+            { transform: 'none' },
+          ],
+          { duration: PICK_MS, easing: EASE_OUT },
+        )
+        if (item !== null) popIn(item)
+        return
+      }
+      const dx = from.x - next.x
+      const dy = from.y - next.y
+      const sx = from.w / next.w
+      const sy = from.h / next.h
+      if (
+        Math.abs(dx) < 0.5 &&
+        Math.abs(dy) < 0.5 &&
+        Math.abs(sx - 1) < 0.01 &&
+        Math.abs(sy - 1) < 0.01
+      ) {
+        return
+      }
+      // 滑块换格：弹簧（--wl-spring，读自视图根的令牌，老内核上是贝塞尔），到位略过冲再收住。
       running.current = thumb.animate(
-        [
-          { transform: `translate(${next.w * 0.04}px, ${next.h * 0.04}px) scale(0.92)` },
-          { transform: 'none' },
-        ],
-        { duration: PICK_MS, easing: EASE_OUT },
+        [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: 'none' }],
+        { duration: SLIDE_MS, easing: springOf(thumb) },
       )
       if (item !== null) popIn(item)
-      return () => cancelAnimationFrame(liveFrame)
+    })
+    return () => {
+      cancelMeasure()
+      cancelAnimationFrame(liveFrame)
     }
-    const dx = from.x - next.x
-    const dy = from.y - next.y
-    const sx = from.w / next.w
-    const sy = from.h / next.h
-    if (
-      Math.abs(dx) < 0.5 &&
-      Math.abs(dy) < 0.5 &&
-      Math.abs(sx - 1) < 0.01 &&
-      Math.abs(sy - 1) < 0.01
-    ) {
-      return () => cancelAnimationFrame(liveFrame)
-    }
-    // 滑块换格：弹簧（--wl-spring，读自视图根的令牌，老内核上是贝塞尔），到位略过冲再收住。
-    running.current = thumb.animate(
-      [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: 'none' }],
-      { duration: SLIDE_MS, easing: springOf(thumb) },
-    )
-    if (item !== null) popIn(item)
-    return () => cancelAnimationFrame(liveFrame)
   }, [layout, part, match, resized, carry])
   const { tone } = props
   return (

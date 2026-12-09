@@ -324,6 +324,66 @@
           }
         ]
       }
+    },
+    "0.13.0": {
+      "zh": {
+        "headline": "每一步都能选定自己的预设和模型",
+        "items": [
+          {
+            "icon": "bot",
+            "tone": "blue",
+            "title": "步骤级配置",
+            "text": "支持配置预设、模型和思考强度"
+          },
+          {
+            "icon": "pause",
+            "tone": "teal",
+            "title": "微停",
+            "text": "做完先停下，确认后再往下走"
+          },
+          {
+            "icon": "wrench",
+            "tone": "green",
+            "title": "MCP 服务",
+            "text": "从 DSH 配好的里挑，状态可见"
+          },
+          {
+            "icon": "check",
+            "tone": "gold",
+            "title": "交给模型修",
+            "text": "检查出的问题一键发给模型"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Pick a preset and model for each step",
+        "items": [
+          {
+            "icon": "bot",
+            "tone": "blue",
+            "title": "Per-step settings",
+            "text": "Set preset, model and effort"
+          },
+          {
+            "icon": "pause",
+            "tone": "teal",
+            "title": "Pause",
+            "text": "Wait for your OK after a step"
+          },
+          {
+            "icon": "wrench",
+            "tone": "green",
+            "title": "MCP servers",
+            "text": "Pick from servers set up in DSH"
+          },
+          {
+            "icon": "check",
+            "tone": "gold",
+            "title": "Ask model to fix",
+            "text": "Send check issues in one click"
+          }
+        ]
+      }
     }
   }
 }

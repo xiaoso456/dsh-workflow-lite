@@ -51,8 +51,8 @@ export function attachScrollFade(element: HTMLElement): () => void {
     typeof ResizeObserver === 'undefined'
       ? null
       : new ResizeObserver(() => {
-          // 无论触发的是容器还是子内容，渐隐变量始终写回滚动容器本身。
-          schedule()
+          // ResizeObserver 在排版之后、画之前回调，直接写渐隐变量赶得上第一帧，且不逼同步重排。
+          if (element.isConnected) paint(element)
         })
 
   const observeChild = (): void => {
@@ -64,11 +64,13 @@ export function attachScrollFade(element: HTMLElement): () => void {
     if (child !== null) sizes.observe(child)
   }
 
-  paint(element)
   element.addEventListener('scroll', schedule, { passive: true })
   if (sizes !== null) {
     sizes.observe(element)
     if (child !== null) sizes.observe(child)
+  } else {
+    // 无 ResizeObserver 时退到下一帧量，避免在 React 提交期的回调 ref 里读 scrollTop 逼整页重排。
+    schedule()
   }
 
   // 只看直接子节点增减（例如加载态切到列表内容时重绑 ResizeObserver），不在整棵子树上监听。

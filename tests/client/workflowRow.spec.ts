@@ -23,6 +23,7 @@ const render = (entry: WorkflowEntry, when?: string): string =>
       selected: false,
       also: false,
       open: false,
+      group: 'all',
       when,
       onPick: () => {},
     }),

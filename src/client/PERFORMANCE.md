@@ -67,6 +67,15 @@
 | 存完一张图，下次点开切换下拉时整列重排 | 存完就地把这一行记成刚存过 | `model/catalog.ts` |
 | 抓起卡片那一下打开右侧面板，头几帧卡住 | 拖动的卡片松手时才选中 | `ui/canvas/Canvas.tsx` |
 | 切编辑 / 展示时卸旧画布的长帧落在进场途中 | 旧画布藏着挂到进场放完再卸，藏着时跳过渲染 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/frame.module.css` |
+| 提交期同步强排拖慢选卡、换图、切展示 | `scrollFade` / `ShowLineMark` / `useOverflow` 改由 `ResizeObserver` 批处理（平移与切图期延后）；`legendSwap` / `PickThumb` / `useSwap` 延后量取并避开浮动面板的 `pinOver` | `ui/kit/scrollFade.ts`、`ui/show/ShowLineMark.tsx`、`ui/display/views/follow.ts`、`ui/chrome/legendSwap.ts`、`ui/motion/thumb.tsx`、`ui/motion/swap.tsx` |
+| 选卡、切卡、取消选中触发全图边改类、光带与右栏插拔 | 聚光灯压暗下沉到画布根 `data-spotlight` CSS；步骤间切卡复用 `NodePanel`；`InspectorSlot` 常驻右栏槽位（收起走合成器退场后 `content-visibility: hidden`、不摘 DOM，切卡改用 `.panel[data-swap] > .body` 原地过渡不克隆影子）；`FlowStreaks` 改由标签层 DOM 槽位池复用、不摘 DOM；未激活的边不订阅移动/遮盖上下文 | `ui/canvas/canvas.module.css`、`ui/canvas/flow/buildEdges.ts`、`ui/chrome/InspectorSlot.tsx`、`ui/shell/workflowView/InspectorPanes.tsx`、`ui/motion/swap.tsx`、`ui/editor/Inspector.tsx`、`ui/faces/streakPool.ts`、`ui/faces/FlowStreaks.tsx` |
+| 点节点聚焦并平移画布（`revealNode` / `locate`）掉帧与中途卡顿 | 程序平移与定位显式走 `PAN_TRANSITION`（`interpolate: 'linear'` + 三次缓出），消除 `d3.interpolateZoom` 默认先缩小再放大弧线引发的每帧重光栅化、缩放抖动与误触发裁剪；`revealNode` 改按画布几何与 `viewportStore` 尺寸纯算术算偏移（零 DOM 量取）；程序飞行态与手动拖拽态解耦（`usePanThrough` 不在程序平移时翻 `.root[data-panning]`），飞行中不中途挂过客区域，视野仍被已挂区全覆盖时把 `'later'` 重新定区推迟 220ms 至右栏入场落定后；`prewarmStreakPool` 在画布初始化时预热 6 枚空闲光带槽位；`FadeRing` 与步骤卡 `roleTag` 常驻单层不插拔 DOM、资源卡平移中忽略悬停；`useResizeFlip` 直接按 `ResizeObserverEntry` 判隐藏且平移期延后量取；`Inspector` 按节点种类复用面板、保活分组容器，`RunView` 右栏接入 `InspectorSlot` 并复用 `RunStepDetail` | `app/reveal.ts`、`model/cull.ts`、`ui/motion/canvasMoving.ts`、`ui/canvas/hooks/useCulling.ts`、`ui/shell/workflowView/usePanThrough.ts`、`ui/faces/streakPool.ts`、`ui/motion/marks.tsx`、`ui/canvas/cards/StepCard.tsx`、`ui/canvas/cards/ResourceCard.tsx`、`ui/motion/flip.ts`、`ui/editor/Inspector.tsx`、`ui/run/RunView.tsx` |
+| 切换列表隐藏/展开或换图时逐行重排 | `useFlip` / `useResizeFlip` 在隐藏祖先下跳过量取并清空基线（提交期微任务只查 DOM 属性不读 `clientHeight`）；可见项读写彻底分离并用算术筛可视区，消除逐行 `getBoundingClientRect` 交替强排 | `ui/motion/flip.ts` |
+| 编辑 ↔ 展示模式切换时同步 `focus()` 与图例重排 | `useCanvasModeSwitch` 将 `transferFocus` 延后到 `afterPaint`；`legendSwap` 在画布停稳且完成绘制后再采基线快照 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/legendSwap.ts` |
+| 连续滚轮缩放中途反复重挂与重渲染 | `ZoomPercent` 独立成叶组件；`holdCanvasMove` 跨滚轮间隙保持移动态合并裁剪；`publishZoom` 量化限幅且仅落在连线层；缩放留白随 `zoom` 收敛并推迟缩小中途重挂 | `ui/chrome/Dock.tsx`、`ui/motion/canvasMoving.ts`、`ui/canvas/hooks/useWheelZoom.ts`、`model/cull.ts` |
+| 换图双轮挂载与局部量尺寸全图重算走线 | 换图同步预估目标视口并立即切裁剪区域；先裁剪再构造节点/边视图数组；`buildRoutes` 将 `RouteBase` 增量复用扩展到尺寸变化；`nudge` 按轴预排序与按簇预筛障碍框 | `ui/canvas/hooks/useCanvasGeometry.ts`、`ui/canvas/hooks/useCulling.ts`、`ui/canvas/flow/buildNodes.ts`、`ui/canvas/flow/buildRoutes.ts`、`model/nudge.ts` |
+| 展示模式 DOM 庞大且平移误触悬停 | `ShowLinkPool` 池化悬停虚线遮罩（大图零初始挂载）；`cullShowLayout` 放大时视口裁剪（全图走 O(1) 快速通道）；拖动中抑制 `ShowScene` 悬停重渲染 | `ui/show/ShowLinkPool.tsx`、`model/showCull.ts`、`ui/show/ShowScene.tsx`、`ui/show/ShowCanvas.tsx` |
+| 工作流中心切页与左栏切项卡顿（触发器多时更明显） | 顶栏选中与内容切换拆开、连切短暂合并跳过中间页；四个主页签常驻槽位（始终绝对定位、`content-visibility: hidden` + `visibility: hidden`，不翻 `inert`）且隐藏期停轮询与重绘；换页采用合成器两层定向滑移（旧页退场期冻结子树、热页进场落定后再静默刷新）；左栏点选由 `model/hubPick.ts` + `app/useHubPick.ts` 统一拆成「左栏高亮（鼠标按下即移动底块并首帧更新文字态）」与「右栏详情（让出一帧再启动限时 160ms 预读并合并连点，保留右栏全部过渡动画）」；四页左栏与行组件 memo 化并移除触发详情页签无谓 `key` 重建；列表行屏外 `content-visibility: auto`；`ListThumb` / `PaneTabs` / `useFlip` / `useTagMotion` 去掉提交期同步重排；主机侧 `trigger/all` 批量查库、`run/list` 与 `memory/list` 按文件身份缓存并行读 | `model/hubSwitch.ts`、`model/hubPick.ts`、`app/hubCache.ts`、`app/useHubPick.ts`、`ui/hub/HubDialog.tsx`、`ui/hub/hubSlot.tsx`、`ui/hub/hubDialog.module.css`、`ui/hub/list/GroupedList.tsx`、`ui/hub/list/HubRow.tsx`、`ui/motion/thumb.tsx`、`host/triggers/service.ts`、`host/runs/runCore.ts`、`host/store/memories.ts` |
 
 ## 只挂视口附近的
 
@@ -77,11 +86,11 @@
 React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口重挑，平移中边缘的卡片不停地插拔——在 `:has` 规则下，每一次都是整页重算。
 这里换成**比视口大一圈、而且有滞后的区域**：
 
-- **区域** = 视口每边再多出 `MARGIN`（0.75）倍视口宽 / 高。区域里的卡片和线全挂着。
+- **区域** = 视口每边再多出 `marginFor(zoom)` 倍视口宽 / 高（缩放 ≥ 1 为 `MARGIN` = 0.75，缩小时平滑收敛到 `MIN_MARGIN` = 0.45，避免缩小视野极大时挂过多屏外卡片）。区域里的卡片和线全挂着。
 - **换区域的时机**（`decide`）：
-  - `keep`：视口还在区域里，离区域边还有 `RESERVE`（0.25 倍视口）以上的余量 —— 什么都不做。**平移中绝大部分时间都是这一种，零插拔。**
-  - `now`：余量不够了（快看到没挂的地方）—— 当场换。快速平移时偶尔发生，插拔的只是新进、离开的那一条。
-  - `later`：缩放变了 `ZOOM_DRIFT`（1.4 倍）以上，或视口中心偏离区域中心超过 0.375 倍视口 —— 等视口停下来（`whenStill`）再换，插拔落在停下的那一刻。
+  - `keep`：视口还在区域里，离区域边还有足够余量 —— 什么都不做。**平移中绝大部分时间都是这一种，零插拔。**
+  - `now`：余量不够了（快看到没挂的地方）—— 当场换。正在滚轮缩小时余量门槛收紧为 `ZOOM_OUT_RESERVE`（0.08），尽量把重挂推迟到停稳那一刻。
+  - `later`：缩放变了 `ZOOM_DRIFT`（1.4 倍）以上，或视口中心偏离区域中心超过 `margin / 2` 倍视口 —— 等视口停下来（`whenStill`，配合滚轮的 `holdCanvasMove`）再换，插拔集中在停稳那一刻。
 - 视口每动一下，`useCullRegion` 只做几次加减比较，不重渲染画布；要换区域时才更新一次状态。
 
 ### 区域里挂哪些（`mountedIn`）
@@ -96,7 +105,8 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 
 - 交给 React Flow 的是**过滤后的数组**，其余一切（撤销、删除动效 `useCanvasExits`、检查结果、走线）都按**整份**文档算。删除动效比的是整份 id，挂没挂不算删掉。
 - 重挑只看 `routeDoc`（结构、位置、尺寸变了才换的那份文档）、区域、钉住的 id、尺寸表版本；**拖动中每帧变的坐标不进依赖**。
-- 新加「不管在不在视口都要在」的东西（比如某种浮层要贴着一张卡），加进 `useCulledFlow` 的钉住列表。
+- 新加「不管在不在视口都要在」的东西（比如某种浮层要贴着一张卡），加进 `useMounted` 的钉住列表。
+- 先裁剪（`useMounted`）再按挂着的 id 集合构造 `FlowNode[]` / `FlowEdge[]`（`buildNodes` / `buildEdges`），避免为屏外几百张卡和线白建视图对象。
 - 任何「按 React Flow 里的节点算」的逻辑（`getNodes`、`getInternalNode`、`fitView`）在大图上只看得到挂着的那部分，要改成按文档 + 尺寸表算（见下一节）。
 
 ## 画布几何
@@ -172,13 +182,20 @@ React Flow 自带的 `onlyRenderVisibleElements` 每次视口变化都按视口�
 
 | 文件 | 管什么 |
 |---|---|
-| `tests/client/cull.spec.ts` | 视口换算、区域、三种时机；区域里挂哪些、钉住、长线、走廊、量过的尺寸；大图逐视口核对「挂着的线两头都挂着」；卡片矩形与整图外框；尺寸表同一画布共用与换文档清空 |
+| `tests/client/cull.spec.ts` | 视口换算、区域（含缩放收敛留白与缩小余量）、三种时机；区域里挂哪些、钉住、长线、走廊、量过的尺寸；大图逐视口核对「挂着的线两头都挂着」；卡片矩形与整图外框；尺寸表同一画布共用与换文档清空 |
+| `tests/client/showCull.spec.ts` | 展示画布裁剪：全图 O(1) 快速通道、放大裁剪与钉住元素保留 |
+| `tests/client/streakPool.spec.ts` | 光带 DOM 槽位池复用（不重复 `appendChild`、`data-testid` 与入场相位管理） |
+| `tests/client/canvasMoving.spec.ts` | 视口移动与 `holdCanvasMove` 跨滚轮合并停稳回调 |
+| `tests/client/buildRoutes.spec.ts` | 卡片量出新尺寸后 `buildRoutes` 增量走线与全量重算一致 |
+| `tests/client/viewport.spec.ts` | 视口持久化、`resolveTargetViewport` 首帧视口预估、`publishZoom` 量化与去重 |
+| `tests/client/inspectorSlot.spec.ts` | 常驻右栏槽位上下文（默认打开/非常驻，槽位托管时透传 `open` 与 `resident` 状态） |
 | `tests/client/docShape.spec.ts` | 判成一样的，图分析、步骤事实、全图走线真的一样；动了相关输入的判成不同 |
 | `tests/client/samePlain.spec.ts` | 逐项比较与 JSON 口径一致；结构共享 |
 | `tests/client/readCache.spec.ts` | 目标 + 信号命中、条数 / 大小上限、最近用过的优先留 |
 | `tests/client/runDraft.spec.ts` | 叠草稿只复制改到的步骤、不改原状态 |
 | `tests/client/route.spec.ts` | 控制点外框筛卡后，流程线、读线压没压到卡片和逐张逐点查的结果一样（随机 400 组） |
 | `tests/client/refresher.spec.ts` | 刷新排队：只再排一次、参数合并、按先后落下、`await` 拿到之后发出的那次、关掉后丢弃 |
+| `tests/client/hubSwitch.spec.ts` | 工作流中心切页调度：常驻页判断、冷页连切合并窗口、已访问集合沿用 |
 | `tests/host/store/repository.spec.ts` | 列表：文件没变不再校验；保存、外部改写、修好坏文件、删掉都马上跟上；保存级问题不随节点上限、记忆库变 |
 
 ### 真浏览器功能验收：`tests/cdp-big.mjs`

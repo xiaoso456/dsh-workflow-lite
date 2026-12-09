@@ -96,6 +96,13 @@ export interface QueuedCount {
   count: number
 }
 
+/** 一张卡片最近一次失败的时刻（批量读用）。 */
+export interface FailureStamp {
+  workflow: string
+  node: string
+  at: number
+}
+
 type Row = Record<string, SQLOutputValue>
 
 const text = (value: SQLOutputValue | undefined): string | undefined =>
@@ -215,6 +222,21 @@ export class FireLog {
     return row === undefined ? undefined : (toRecord(row) ?? undefined)
   }
 
+  /** 全部卡片各自最近一次触发（`trigger/all` 一次查完，避免每张卡单独 prepare 一次）。 */
+  lastAll(): FireRecord[] {
+    return toRecords(
+      this.db
+        .prepare(
+          `SELECT ${COLUMNS}, preview FROM (
+             SELECT ${RECORD},
+                    ROW_NUMBER() OVER (PARTITION BY workflow, node ${NEWEST}) AS rn
+             FROM trigger_fires
+           ) WHERE rn = 1`,
+        )
+        .all(),
+    )
+  }
+
   /** 一张卡片最近一次失败的时刻（画布、工作流中心拿它和本机看到哪儿了比，亮不亮红点）。 */
   lastFailure(workflow: string, node: string): number | undefined {
     const row = this.db
@@ -223,6 +245,28 @@ export class FireLog {
       )
       .get(workflow, node) as { at?: unknown } | undefined
     return typeof row?.at === 'number' ? row.at : undefined
+  }
+
+  /** 全部卡片各自最近一次失败的时刻（`trigger/all` 一次查完）。 */
+  lastFailureAll(): FailureStamp[] {
+    const rows = this.db
+      .prepare(
+        `SELECT workflow, node, MAX(at) AS at FROM trigger_fires
+         WHERE outcome = 'failed'
+         GROUP BY workflow, node`,
+      )
+      .all() as Row[]
+    const out: FailureStamp[] = []
+    for (const row of rows) {
+      if (
+        typeof row.workflow === 'string' &&
+        typeof row.node === 'string' &&
+        typeof row.at === 'number'
+      ) {
+        out.push({ workflow: row.workflow, node: row.node, at: row.at })
+      }
+    }
+    return out
   }
 
   /** 最近 `limit` 次，新的在前；不给卡片就是这个工作流所有卡片的。 */

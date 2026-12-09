@@ -7,12 +7,14 @@
 import type { useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useRef } from 'react'
 import type { Viewport } from '../../../../shared/types.ts'
-import { afterPaint, centeredViewport, revealNode } from '../../../app/reveal.ts'
+import { afterPaint, centeredViewport, PAN_TRANSITION, revealNode } from '../../../app/reveal.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
+import { cardRect } from '../../../model/canvasGeometry.ts'
 import { findNode } from '../../../model/editor.ts'
 import { NODE_H, NODE_W, tidy } from '../../../model/layout.ts'
 import { AUTO_FIT, fitPadding, useCanvasGeometry } from '../../canvas/hooks/useCanvasGeometry.ts'
 import { expectCanvasMove } from '../../motion/canvasMoving.ts'
+import { REDUCED } from '../../motion/shared.ts'
 import { GAP } from './geometry.ts'
 
 export interface ViewportInput {
@@ -49,7 +51,7 @@ export function useViewport({
   landOn(nodeId: string): Viewport | null
   relayout(): void
 } {
-  const { fitDoc, sizeOf } = useCanvasGeometry()
+  const { fitDoc, sizeOf, sizes, store } = useCanvasGeometry()
   const focusCanvas = useCallback((): void => {
     rootRef.current?.querySelector<HTMLElement>('[data-testid="wl-canvas"]')?.focus()
   }, [])
@@ -105,8 +107,13 @@ export function useViewport({
       if (spot === null) return
       // 选中、开右栏那一帧画完再滑（见 afterPaint）。
       afterPaint(() => {
-        expectCanvasMove()
-        void flow.setCenter(spot.x, spot.y, { zoom: spot.zoom, duration: 360 })
+        const duration = REDUCED?.matches === true ? 0 : 360
+        if (duration > 0) expectCanvasMove(1000, { flight: true })
+        void flow.setCenter(
+          spot.x,
+          spot.y,
+          duration > 0 ? { zoom: spot.zoom, duration, ...PAN_TRANSITION } : { zoom: spot.zoom },
+        )
       })
     },
     [target, flow],
@@ -137,7 +144,10 @@ export function useViewport({
       revealed.current = null
       return
     }
-    return afterPaint(() =>
+    return afterPaint(() => {
+      const doc = docRef.current
+      const node = doc === null ? undefined : findNode(doc, selectedNode)
+      const vp = store.viewportStore.getState()
       revealNode({
         flow,
         root: rootRef.current,
@@ -146,9 +156,11 @@ export function useViewport({
         panelW: inspectorW,
         leftInset: insetsRef.current.left,
         gap: GAP,
-      }),
-    )
-  }, [selectedNode, narrow, flow, inspectorW])
+        nodeRect: node === undefined ? null : cardRect(node, sizes),
+        container: vp.width > 0 && vp.height > 0 ? { width: vp.width, height: vp.height } : null,
+      })
+    })
+  }, [selectedNode, narrow, flow, inspectorW, sizes, store])
 
   const relayout = useCallback((): void => {
     const doc = state.doc

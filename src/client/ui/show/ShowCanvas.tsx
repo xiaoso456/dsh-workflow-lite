@@ -45,7 +45,9 @@ import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import { useDisplayLook } from '../../app/displayLook.ts'
 import type { HostAccess } from '../../app/host.ts'
+import { PAN_TRANSITION } from '../../app/reveal.ts'
 import type { T } from '../../i18n.ts'
+import { CULL_MIN_NODES } from '../../model/cull.ts'
 import { measurePath } from '../../model/pathSample.ts'
 import { chipWidth } from '../../model/showLanes.ts'
 import type { Box, ShowLayout, ShowLine, ShowPick, ShowView } from '../../model/showLayout.ts'
@@ -53,6 +55,7 @@ import { cachedShowLayout } from '../../model/showLayoutCache.ts'
 import { type ShowLegendKey, showLegendKeys } from '../../model/showLegend.ts'
 import type { RunDecor } from '../canvas/Canvas.tsx'
 import { fitPadding } from '../canvas/hooks/useCanvasGeometry.ts'
+import { useCullRegion } from '../canvas/hooks/useCulling.ts'
 import {
   CLICK_SLOP,
   MAX_ZOOM,
@@ -64,7 +67,13 @@ import type { FlowEdge, FlowNode } from '../canvas/types.ts'
 import { DisplayContext, type DisplayEnv } from '../display/displayEnv.ts'
 import { cx } from '../kit/cx.ts'
 import ui from '../kit/ui.module.css'
-import { setCanvasMoving } from '../motion/canvasMoving.ts'
+import {
+  expectCanvasMove,
+  resetCanvasMoving,
+  setCanvasMoving,
+  setPointerPanning,
+  whenStill,
+} from '../motion/canvasMoving.ts'
 import {
   keepFrozenCanvas,
   useCanvasReadiness,
@@ -207,13 +216,14 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
   const canvasSession = useCanvasSession()
   const reportReadiness = useCanvasReadiness()
   useCanvasZoomBridge(props.exiting !== true)
+  useEffect(() => () => resetCanvasMoving(), [])
   const wrapRef = useRef<HTMLDivElement>(null)
   useWheelZoom({ wrapRef, flow, settle: crisp })
   const dockWidth = useMemo(
     () => dockWidthOf(doc, props.memories, props.answers),
     [doc, props.memories, props.answers],
   )
-  const view = useViewSize(wrapRef, insets, props.initialSize)
+  const { view, sizeRef: containerSizeRef } = useViewSize(wrapRef, insets, props.initialSize)
   // 看板没选外观时跟着设置：镂空的虚线框画在卡外，悬停虚线要接到框上。
   const look = useDisplayLook()
   const layout = useMemo(
@@ -267,11 +277,18 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
   const steering = useRef(false)
   /** 这一次拖、缩放开始时的视口：挪得很少（手抖）不算动。 */
   const moveFrom = useRef<Viewport | null>(null)
+  /** 正在拖拽画布（已超过 CLICK_SLOP）：关掉场景指针响应并清空悬停态，松手时还原。 */
+  const panningRef = useRef(false)
+  const clearHoverRef = useRef<(() => void) | null>(null)
   const closeCard = useCallback((): void => setCard(null), [])
 
-  /** 把展示布局摆进画布里的视口。 */
+  /** 把展示布局摆进画布里的视口：优先读 ResizeObserver 记下的容器尺寸，避免在 useLayoutEffect 里读 clientWidth 逼同步重排。 */
   const fitViewport = useCallback(
     (shown: ShowLayout): Viewport | null => {
+      const cached = containerSizeRef.current
+      if (cached !== null && cached.width > 0 && cached.height > 0) {
+        return computeFitViewport(shown, cached, insets)
+      }
       const wrap = wrapRef.current
       if (wrap === null) return null
       return computeFitViewport(
@@ -280,7 +297,7 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
         insets,
       )
     },
-    [insets],
+    [containerSizeRef, insets],
   )
 
   const fitAll = useCallback((): void => {
@@ -290,7 +307,9 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
     if (next === null) return
     steering.current = true
     closeCard()
-    void flow.setViewport(next, { duration: REDUCED ? 0 : 320 })
+    const duration = REDUCED ? 0 : 320
+    if (duration > 0) expectCanvasMove(1000, { flight: true })
+    void flow.setViewport(next, duration > 0 ? { duration, ...PAN_TRANSITION } : undefined)
   }, [fitViewport, flow, closeCard])
   props.fitRef.current = fitAll
 
@@ -300,6 +319,12 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
     const vp = computeFitViewport(layout, props.initialSize, insets)
     return vp === null ? null : { key: props.loadKey, viewport: vp }
   })
+  const showCullEnabled = layout !== null && layout.steps.length >= CULL_MIN_NODES
+  const initialCullView =
+    mountFit !== null && mountFit.key === props.loadKey && props.initialSize != null
+      ? { viewport: mountFit.viewport, size: props.initialSize }
+      : null
+  const cullRegion = useCullRegion(showCullEnabled, initialCullView, props.loadKey)
   const mountAppliedRef = useRef(false)
   const [glide, setGlide] = useState<GlideState | null>(() => {
     if (mountFit === null || layout === null || props.from === null || REDUCED) return null
@@ -603,7 +628,9 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
         zoom,
       })
       steering.current = true
-      void flow.setViewport(viewport, { duration: REDUCED ? 0 : 320 })
+      const duration = REDUCED ? 0 : 320
+      if (duration > 0) expectCanvasMove()
+      void flow.setViewport(viewport, duration > 0 ? { duration, ...PAN_TRANSITION } : undefined)
       showCard(id, viewport)
     },
     [flow, insets, peek, showCard],
@@ -718,8 +745,9 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
             setLive(null)
             wrapRef.current?.focus({ preventScroll: true })
           }}
-          onMoveStart={(_event, view) => {
+          onMoveStart={(event, view) => {
             moveFrom.current = view
+            if (event !== null) setPointerPanning(true)
             setCanvasMoving(true)
           }}
           // 真的动了才收短卡：只按下（点步骤、点空白时画布也会报「开始」）、手抖一两像素不算——
@@ -730,12 +758,22 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
               from !== null &&
               from.zoom === view.zoom &&
               Math.hypot(view.x - from.x, view.y - from.y) <= CLICK_SLOP
-            if (!steering.current && !still) closeCard()
+            if (!steering.current && !still) {
+              closeCard()
+              if (!panningRef.current) {
+                panningRef.current = true
+                clearHoverRef.current?.()
+              }
+            }
           }}
           onMoveEnd={(event, view) => {
+            panningRef.current = false
             reportReadiness(true, view.zoom)
             setCanvasMoving(false)
-            publishZoom(wrapRef.current, view.zoom)
+            whenStill(() => {
+              const linesLayer = wrapRef.current?.querySelector(`.${css.lines}`) ?? wrapRef.current
+              publishZoom(linesLayer, flow.getViewport().zoom)
+            })
             steering.current = false
             // 拖、触控板停下来时落在了半像素上（高分屏常见）：挪到最近的整像素（短卡在拖的时候已经收了）。
             // 只管用户手上的（`event` 有值）：程序放的过渡（滚轮缩放、飞到某一步）自己带整像素的目标；
@@ -767,6 +805,8 @@ const ShowCanvasInner = memo(function ShowCanvasInner(props: ShowCanvasProps): R
                 glidePhase={glide?.phase ?? null}
                 glideDelay={glide?.delay ?? 0}
                 fx={lineFx}
+                cullRegion={cullRegion}
+                clearHoverRef={clearHoverRef}
                 onStep={onPick}
                 onDock={onPick}
                 onTrigger={onPick}
@@ -893,7 +933,10 @@ function useViewSize(
   wrapRef: React.RefObject<HTMLDivElement | null>,
   insets: { left: number; right: number },
   initialSize?: { width: number; height: number } | null,
-): ShowView | null {
+): {
+  view: ShowView | null
+  sizeRef: React.MutableRefObject<{ width: number; height: number } | null>
+} {
   const rawRef = useRef<{ width: number; height: number } | null>(initialSize ?? null)
   const [view, setView] = useState<ShowView | null>(() => viewFromSize(initialSize, insets))
   const { left, right } = insets
@@ -912,13 +955,16 @@ function useViewSize(
       if (rawRef.current === null) apply({ width: wrap.clientWidth, height: wrap.clientHeight })
       return
     }
-    const observer = new ResizeObserver(() => {
-      apply({ width: wrap.clientWidth, height: wrap.clientHeight })
+    const observer = new ResizeObserver((entries) => {
+      const rect = entries[entries.length - 1]?.contentRect
+      if (rect !== undefined)
+        apply({ width: Math.round(rect.width), height: Math.round(rect.height) })
+      else apply({ width: wrap.clientWidth, height: wrap.clientHeight })
     })
     observer.observe(wrap)
     return () => observer.disconnect()
   }, [wrapRef, left, right])
-  return view
+  return { view, sizeRef: rawRef }
 }
 
 /**

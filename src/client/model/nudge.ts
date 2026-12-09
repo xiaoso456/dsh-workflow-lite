@@ -81,8 +81,12 @@ export function nudge(
       axis,
       tracks.map((track) => (axis === 'h' ? (track.thick ?? 0) : 0)),
     )
-    for (const cluster of clusters(segments, groupOf)) {
-      spread(cluster, groupOf, familyOf, points, boxes, axis, moved)
+    const found = clusters(segments, groupOf)
+    if (found.length === 0) continue
+    // 按沿轴起点排一次卡片，每个簇先筛出跨度内可能碰到的那几张，避免每段都扫全图几百张卡。
+    const sortedBoxes = [...boxes].sort((a, b) => (axis === 'h' ? a.x - b.x : a.y - b.y))
+    for (const cluster of found) {
+      spread(cluster, groupOf, familyOf, points, sortedBoxes, axis, moved)
     }
   }
   const result = new Map<string, [number, number][]>()
@@ -200,11 +204,24 @@ function spread(
   const bundled = (name: string): boolean =>
     names.some((other) => other !== name && family(other) === family(name))
 
-  // 这一簇能摆开的空当：每一段上下（左右）最近的卡片之间，取交集；挂着牌子的段还要让牌子碰不到卡片。
+  // 这一簇能摆开的空当：先按整簇跨度从已排序卡片里筛出候选，再求每段空当的交集；挂着牌子的段还要让牌子碰不到卡片。
+  let minLo = Infinity
+  let maxHi = -Infinity
+  for (const segment of cluster) {
+    if (segment.lo < minLo) minLo = segment.lo
+    if (segment.hi > maxHi) maxHi = segment.hi
+  }
+  const nearBoxes: Rect[] = []
+  for (const box of boxes) {
+    const start = axis === 'h' ? box.x : box.y
+    if (start >= maxHi - 1) break
+    const size = axis === 'h' ? box.w : box.h
+    if (start + size > minLo + 1) nearBoxes.push(box)
+  }
   let low = -Infinity
   let high = Infinity
   for (const segment of cluster) {
-    const [from, to] = channel(segment, boxes, axis)
+    const [from, to] = channel(segment, nearBoxes, axis)
     low = Math.max(low, from + Math.max(MARGIN, segment.thick))
     high = Math.min(high, to - Math.max(MARGIN, segment.thick))
   }

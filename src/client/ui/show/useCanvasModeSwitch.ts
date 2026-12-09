@@ -246,14 +246,15 @@ export function useCanvasModeSwitch(options: UseCanvasModeSwitchOptions): Canvas
     showEnteredRef.current = false
   }
 
-  // 焦点跟着阶段走：该在哪块由阶段推出来，变了就在这次提交里挪（这时那块已经不藏了，挪得进去）。
+  // 焦点跟着阶段走：放到画完之后挪，避免刚挂完几千个展示节点就在同一提交期调 focus() 触发整页同步重排。
   const focused = focusedCanvas(phase)
   const focusedRef = useRef(focused)
   useLayoutEffect(() => {
     if (focusedRef.current === focused) return
     focusedRef.current = focused
-    if (focused === 'show') transferFocus(editSlotRef.current, showSlotRef.current)
-    else transferFocus(showSlotRef.current, editSlotRef.current)
+    const fromSlot = focused === 'show' ? editSlotRef.current : showSlotRef.current
+    const toSlot = focused === 'show' ? showSlotRef.current : editSlotRef.current
+    return afterPaint(() => transferFocus(fromSlot, toSlot))
   }, [focused])
 
   // 进入编辑交接时先把编辑层藏住；若反转回仍在挂载的旧画布则当场对称起飞。

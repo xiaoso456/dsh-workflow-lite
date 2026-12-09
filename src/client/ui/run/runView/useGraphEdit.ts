@@ -15,6 +15,7 @@ import { useArrival } from '../../../app/useArrival.ts'
 import type { RunGraph } from '../../../app/useRunGraph.ts'
 import type { Run } from '../../../app/useRuns.ts'
 import type { T } from '../../../i18n.ts'
+import { cardRect } from '../../../model/canvasGeometry.ts'
 import { type Edit, findNode, type Selection } from '../../../model/editor.ts'
 import { tidy } from '../../../model/layout.ts'
 import type { StepSource } from '../../../model/library.ts'
@@ -63,7 +64,7 @@ export function useGraphEdit({
   setFocusPrompt,
   setQuick,
 }: GraphEditInput) {
-  const { sizeOf } = useCanvasGeometry()
+  const { sizeOf, sizes, store } = useCanvasGeometry()
   const locked = useMemo(
     () => lockedSteps(current.view?.state ?? current.lastGood),
     [current.view?.state, current.lastGood],
@@ -109,7 +110,9 @@ export function useGraphEdit({
     })
   }, [])
   /** 复制之后右栏盖住了新节点，就把画布挪一点（右栏随加东西自动打开）。 */
-  const armArrival = useArrival(selection?.kind === 'node' ? selection.id : null, (nodeId) =>
+  const armArrival = useArrival(selection?.kind === 'node' ? selection.id : null, (nodeId) => {
+    const node = doc === null ? undefined : findNode(doc, nodeId)
+    const vp = store.viewportStore.getState()
     revealNode({
       flow,
       root: canvasRef.current?.closest('[data-testid="wl-root"]') ?? null,
@@ -118,8 +121,10 @@ export function useGraphEdit({
       panelW: inspectorW,
       leftInset: 0,
       gap: GAP,
-    }),
-  )
+      nodeRect: node === undefined ? null : cardRect(node, sizes),
+      container: vp.width > 0 && vp.height > 0 ? { width: vp.width, height: vp.height } : null,
+    })
+  })
   const duplicate = useCallback(
     (nodeId: string): void => {
       const original = doc === null ? undefined : findNode(doc, nodeId)

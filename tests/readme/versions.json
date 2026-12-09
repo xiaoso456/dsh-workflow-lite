@@ -3,28 +3,15 @@
   "stops": [
     {
       "version": "0.1.0",
-      "to": "0.6.0",
-      "label": "v0.1~0.6",
+      "to": "0.8.0",
+      "label": "v0.1~0.8",
       "zh": {
         "title": "画布编排",
-        "lines": ["分支、循环、版本", "导入导出、导出 Skill"]
+        "lines": ["分支、循环、版本", "导出 Skill、记忆"]
       },
       "en": {
         "title": "Canvas flows",
-        "lines": ["Branches and loops", "Export as a Skill"]
-      }
-    },
-    {
-      "version": "0.7.0",
-      "to": "0.8.0",
-      "label": "v0.7~0.8",
-      "zh": {
-        "title": "工作流记忆",
-        "lines": ["沉淀执行经验", "加速复杂流程"]
-      },
-      "en": {
-        "title": "Memory",
-        "lines": ["Keeps what worked", "Faster complex flows"]
+        "lines": ["Branches and loops", "Skills and memory"]
       }
     },
     {
@@ -73,6 +60,17 @@
       "en": {
         "title": "View mode",
         "lines": ["Flow in one clean line", "Progress and outputs"]
+      }
+    },
+    {
+      "version": "0.13.0",
+      "zh": {
+        "title": "步骤级配置",
+        "lines": ["执行者预设、模型", "微停、MCP 服务"]
+      },
+      "en": {
+        "title": "Step settings",
+        "lines": ["Pick preset & model", "Pause, MCP servers"]
       }
     }
   ]
