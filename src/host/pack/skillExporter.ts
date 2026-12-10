@@ -44,12 +44,10 @@ import type { ValidationProblem, WorkflowDocument } from '../../shared/types.ts'
 import { pathKind } from '../store/paths.ts'
 import { fail, type Outcome } from '../store/repoResult.ts'
 import { isAbsolutePath, type PackDeps, rewriteForPack, scanState } from './exporter.ts'
-import { installSkill } from './importer.ts'
+import { installSkill } from './landing.ts'
 import { stageSkill } from './skillBrowse.ts'
 import { newStage, writeOut } from './staging.ts'
-import { readTree } from './tree.ts'
-
-const slash = (path: string): string => path.replace(/\\/gu, '/')
+import { readTree, slash } from './tree.ts'
 
 /** 编好的 skill：除 SKILL.md 头部以外的全部。 */
 interface BuiltSkill {

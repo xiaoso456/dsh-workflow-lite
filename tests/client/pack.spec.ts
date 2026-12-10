@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  actionOf,
   applyRequest,
   categoryItems,
   categoryOf,
@@ -13,6 +12,7 @@ import {
   leftAbsolute,
   memoryActionOf,
   packedBytes,
+  skillAction,
   skillChoices,
   skillDestination,
   toBase64,
@@ -169,7 +169,7 @@ describe('导出', () => {
 })
 
 describe('导入', () => {
-  it('skillChoices / actionOf（不可覆盖回落） / skillDestination', () => {
+  it('skillChoices / skillAction（不可覆盖回落） / skillDestination', () => {
     expect(skillChoices(skill('new'))).toEqual(['install', 'skip'])
     expect(skillChoices(skill('same'))).toEqual(['skip'])
     expect(skillChoices(skill('different'))).toEqual(['skip', 'overwrite', 'rename'])
@@ -177,14 +177,14 @@ describe('导入', () => {
 
     const choice = defaultImportChoice(preview)
     expect(choice).toMatchObject({ mode: 'new', name: 'w-2', assets: 'local' })
-    expect(preview.skills.map((e) => actionOf(choice, e))).toEqual([
+    expect(preview.skills.map((e) => skillAction(choice.skills, e))).toEqual([
       'install',
       'skip',
       'skip',
       'skip',
     ])
     const odd = { ...choice, skills: { 'k-different': 'overwrite' as const } }
-    expect(actionOf(odd, skill('different', false))).toBe('skip')
+    expect(skillAction(odd.skills, skill('different', false))).toBe('skip')
 
     expect(skillDestination(preview, skill('new'), 'install')).toBe('/h/.agents/skills/k-new')
     expect(skillDestination(preview, skill('different'), 'rename')).toBe(
@@ -235,6 +235,7 @@ describe('导入', () => {
       skills: { 'k-different': 'overwrite' as const },
       memories: { 'w-review': 'copy' as const },
       enable: ['tick'],
+      remember: false,
     }
     expect(importSummary(preview, custom)).toEqual({
       versions: 2,

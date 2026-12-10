@@ -29,6 +29,7 @@ import {
   type Outcome,
   ok,
 } from './repoResult.ts'
+import { type ImportVersion, planVersions, type VersionPlan } from './versionPlan.ts'
 import {
   contentKey,
   parseVersion,
@@ -38,21 +39,13 @@ import {
 } from './versions.ts'
 import { workflowIdFromText } from './workflowIndex.ts'
 
-/** 导入的一个版本。 */
-export interface ImportVersion {
-  n: number
-  createdAt: number
-  note: string
-  document: WorkflowDocument
-}
-
 export interface ImportRequest {
   mode: 'new' | 'merge'
   name: string
   /** 按编号从小到大。 */
   versions: ImportVersion[]
-  /** 导入后工作流的内容。 */
-  current: WorkflowDocument
+  /** 导入后工作流的内容；`null` = 留着现在的内容（只并入版本，`merge` 才行）。 */
+  current: WorkflowDocument | null
   /** 检查都过了、写版本与工作流之前做的事；拿到的是归一后的图名。 */
   prepare?: (name: string) => Promise<Outcome<void>>
 }
@@ -63,6 +56,8 @@ export interface ImportResult {
   versions: number[]
   /** 和已有版本内容一样、没再存的（包里的编号）。 */
   duplicates: number[]
+  /** 包里每个版本落到了本机哪一版（重复的落到内容一样的那一版）。 */
+  placed: { from: number; to: number }[]
 }
 
 /** 版本的线形状：`current` = 和磁盘上现在的内容一样（`key` 是现在那份的内容键）。 */
@@ -73,6 +68,7 @@ function versionEntry(version: StoredVersion, key: string | null): VersionEntry 
     createdAt: version.createdAt,
     note: version.note,
     ...(version.autoBefore === undefined ? {} : { autoBefore: version.autoBefore }),
+    ...(version.upstream === undefined ? {} : { upstream: version.upstream }),
     nodeCount: version.document?.nodes.length ?? 0,
     ...(switchedOn === 0 ? {} : { switchedOn }),
     current: sameContent(version, key),
@@ -255,6 +251,19 @@ export class VersionStore {
     })
   }
 
+  /**
+   * 试排一次并入：这些版本并进 `workflow` 会落到哪些编号（照 {@link importWorkflow} 的规矩，不写任何东西）。
+   */
+  async planMerge(
+    workflow: string,
+    versions: readonly ImportVersion[],
+  ): Promise<Outcome<VersionPlan>> {
+    const resolved = this.core.resolveName(workflow)
+    if (!resolved.ok) return resolved
+    const existing = await readVersions(this.core.dataDir, resolved.result)
+    return ok(planVersions(existing, versions, 'merge'))
+  }
+
   async importWorkflow(request: ImportRequest): Promise<Outcome<ImportResult>> {
     return this.core.withLock(async () => {
       const resolved = this.core.resolveName(request.name)
@@ -263,9 +272,12 @@ export class VersionStore {
       const ready = await this.core.ensureLayout()
       if (!ready.ok) return ready
 
+      if (request.current === null && request.mode !== 'merge') {
+        return fail('invalid_args', '新建时要给导入后的内容')
+      }
       for (const [label, document] of [
         ...request.versions.map((version) => [`v${version.n}`, version.document] as const),
-        ['当前内容', request.current] as const,
+        ...(request.current === null ? [] : [['当前内容', request.current] as const]),
       ]) {
         const problems = [
           ...readDocument(writeDocument(document)).problems,
@@ -292,29 +304,11 @@ export class VersionStore {
         existing.push(...(await readVersions(this.core.dataDir, name)))
       }
 
-      // 排好每个版本落到哪个编号。
-      const keys = new Set(
-        existing.flatMap((version) =>
-          version.document === null ? [] : [contentKey(version.document)],
-        ),
+      const { planned, duplicates, placed, tagged } = planVersions(
+        existing,
+        request.versions,
+        request.mode,
       )
-      let next = existing.reduce((max, version) => Math.max(max, version.n), 0)
-      const planned: { n: number; version: ImportVersion }[] = []
-      const duplicates: number[] = []
-      for (const version of request.versions) {
-        const key = contentKey(version.document)
-        if (request.mode === 'merge') {
-          if (keys.has(key)) {
-            duplicates.push(version.n)
-            continue
-          }
-          next += 1
-          planned.push({ n: next, version })
-        } else {
-          planned.push({ n: version.n, version })
-        }
-        keys.add(key)
-      }
       if (existing.length + planned.length > MAX_VERSIONS) {
         return fail(
           'invalid_args',
@@ -340,14 +334,23 @@ export class VersionStore {
               n,
               createdAt: version.createdAt,
               note: version.note,
+              ...(version.upstream === undefined ? {} : { upstream: version.upstream }),
               document: version.document,
             }),
+          )
+        }
+        for (const version of tagged) {
+          await writeFileAtomic(
+            versionFile(this.core.dataDir, name, version.n),
+            versionText(version),
           )
         }
       } catch (error) {
         return mapWriteFailure(error, dir)
       }
 
+      const result = { name, versions: planned.map((entry) => entry.n), duplicates, placed }
+      if (request.current === null) return ok(result)
       const file = workflowFile(this.core.dataDir, name)
       const existingText = request.mode === 'merge' ? await readFileText(file) : null
       const workflowId = existingText === null ? undefined : workflowIdFromText(existingText)
@@ -359,7 +362,7 @@ export class VersionStore {
         return mapWriteFailure(error, file)
       }
       this.core.rememberBaseline(name, await hashOf(text), current)
-      return ok({ name, versions: planned.map((entry) => entry.n), duplicates })
+      return ok(result)
     })
   }
 

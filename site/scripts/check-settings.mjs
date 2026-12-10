@@ -22,6 +22,7 @@ const LABEL_KEY = {
   triggerHost: 'cfg.triggerHost',
   triggerShell: 'cfg.triggerShell',
   triggerOutputLines: 'cfg.triggerOutputLines',
+  downloadMirror: 'cfg.downloadMirror',
 }
 
 const PAGE = '../src/content/docs/settings/plugin.md'

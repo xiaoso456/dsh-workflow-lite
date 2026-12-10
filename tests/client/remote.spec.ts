@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import { canReceive, incomingFrom, linkHint } from '../../src/client/model/incoming.ts'
+import { mirrorPick, mirrorValue } from '../../src/client/model/mirror.ts'
+import { originMark } from '../../src/client/model/origins.ts'
+import { entryStatus, sourceTitle, sourceUpdates } from '../../src/client/model/sources.ts'
+import { updateRows } from '../../src/client/model/updateRows.ts'
+import type { OriginView, UpdatePreview } from '../../src/shared/wire/remote.ts'
+
+const transfer = (data: Record<string, string>, files: File[] = []) => ({
+  files,
+  getData: (type: string) => data[type] ?? '',
+})
+
+describe('拖进来、粘贴进来的东西（incomingFrom）', () => {
+  it('有文件先取文件，否则取 uri-list 第一条，再看纯文字像不像链接', () => {
+    const file = new File(['x'], 'a.wflite.zip')
+    expect(incomingFrom(transfer({ 'text/plain': 'https://a.test/x' }, [file]))).toEqual({ file })
+    expect(
+      incomingFrom(
+        transfer({ 'text/uri-list': '# 注释\nhttps://a.test/wflite.json\nhttps://b.test' }),
+      ),
+    ).toEqual({ link: 'https://a.test/wflite.json' })
+    expect(incomingFrom(transfer({ 'text/plain': ' https://github.com/o/r ' }))).toEqual({
+      link: 'https://github.com/o/r',
+    })
+    expect(incomingFrom(transfer({ 'text/plain': '随便一句话' }))).toBeNull()
+  })
+
+  it('拖动时只看类型', () => {
+    expect(canReceive(['Files'])).toBe(true)
+    expect(canReceive(['text/uri-list', 'text/plain'])).toBe(true)
+    expect(canReceive(['text/plain'])).toBe(false)
+  })
+
+  it('输入框里认出的种类', () => {
+    expect(linkHint('')).toBeNull()
+    expect(linkHint('abc')).toBe('invalid')
+    expect(linkHint('https://github.com/o/r')).toBe('repo')
+  })
+})
+
+describe('清单条目与来源', () => {
+  it('没导入、已导入、有更新', () => {
+    expect(entryStatus({ version: 2 })).toBe('new')
+    expect(entryStatus({ version: 2, local: { workflow: 'a', received: 2 } })).toBe('imported')
+    expect(entryStatus({ version: 3, local: { workflow: 'a', received: 2 } })).toBe('update')
+    expect(entryStatus({ version: 1, local: { workflow: 'a', received: null } })).toBe('update')
+    expect(
+      sourceUpdates({
+        entries: [{ version: 3, local: { workflow: 'a', received: 2 } }, { version: 1 }] as never,
+      }),
+    ).toBe(1)
+  })
+
+  it('来源名缺省用主机名', () => {
+    expect(sourceTitle({ name: '', url: 'https://a.test/x/wflite.json' }, '未命名')).toBe('a.test')
+    expect(sourceTitle({ name: '官方', url: 'https://a.test' }, '未命名')).toBe('官方')
+  })
+
+  it('工作流行上的标记：有更新、读不到，其余不标', () => {
+    const origin = (state: OriginView['state'], latest: number | null = 3): OriginView => ({
+      workflow: 'a',
+      url: 'https://a.test',
+      received: 2,
+      latest,
+      current: null,
+      state,
+    })
+    expect(originMark(undefined)).toBeNull()
+    expect(originMark(origin('update'))).toEqual({ kind: 'update', version: 3 })
+    expect(originMark(origin('broken'))).toEqual({ kind: 'broken' })
+    expect(originMark(origin('gone'))).toEqual({ kind: 'gone' })
+    expect(originMark(origin('latest'))).toBeNull()
+  })
+})
+
+describe('下载镜像下拉', () => {
+  it('值和选项互相换算', () => {
+    expect(mirrorPick('')).toBe('off')
+    expect(mirrorPick('jsdelivr')).toBe('jsdelivr')
+    expect(mirrorPick('https://gh-proxy.com/')).toBe('https://gh-proxy.com/')
+    expect(mirrorPick('https://my.proxy/')).toBe('custom')
+    expect(mirrorValue('off', 'https://my.proxy/')).toBe('')
+    expect(mirrorValue('custom', 'https://my.proxy/')).toBe('https://my.proxy/')
+    expect(mirrorValue('custom', 'jsdelivr')).toBe('https://')
+  })
+})
+
+describe('更新对话框的版本行（updateRows）', () => {
+  const preview = (extra: Partial<UpdatePreview> = {}): UpdatePreview => ({
+    token: 't',
+    workflow: 'a',
+    trace: { url: 'u', final: 'u', bytes: 1 },
+    versions: [
+      { n: 3, createdAt: 3, note: '三', upstream: 3, nodeCount: 1, fresh: true, current: false },
+      { n: 2, createdAt: 2, note: '二', upstream: 2, nodeCount: 1, fresh: false, current: true },
+    ],
+    nothing: false,
+    unsaved: false,
+    current: 2,
+    currentUpstream: 2,
+    target: { n: 3, upstream: 3 },
+    autoSave: null,
+    defaultSwitch: true,
+    clashes: [],
+    skillsRoot: '',
+    skills: [],
+    memories: { kept: 0, created: 0 },
+    ...extra,
+  })
+
+  it('切的时候「当前」落到目标那一版，不切留在原来的', () => {
+    expect(updateRows(preview(), true).find((row) => row.current)?.n).toBe(3)
+    expect(updateRows(preview(), false).find((row) => row.current)?.n).toBe(2)
+  })
+
+  it('有没存的改动：排在新加的版本下面，切的话会先存成 autoSave', () => {
+    const p = preview({ unsaved: true, autoSave: 4, defaultSwitch: false })
+    const stay = updateRows(p, false)
+    expect(stay.map((row) => row.key)).toEqual(['v3', 'unsaved', 'v2'])
+    expect(stay[1]).toMatchObject({ unsaved: true, n: null, current: true })
+    const go = updateRows(p, true)
+    expect(go[1]).toMatchObject({ unsaved: true, n: 4, current: false })
+    expect(go.find((row) => row.current)?.n).toBe(3)
+  })
+})

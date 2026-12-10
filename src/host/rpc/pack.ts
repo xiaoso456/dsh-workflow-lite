@@ -8,11 +8,15 @@ import type { PackExportRequest, PackMemoryAction, PackSkillAction } from '../..
 import type { ChoiceKeep } from '../../shared/sessionChoice.ts'
 import type { SkillBrowseRequest, SkillBuildRequest, SkillMeta } from '../../shared/skillPack.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
-import { exportPack, type PackDeps, scanPack } from '../pack/exporter.ts'
-import { applyPack, inspectPack } from '../pack/importer.ts'
+import { exportPack, scanPack } from '../pack/exporter.ts'
+import { applyPack } from '../pack/importer.ts'
+import { inspectPack } from '../pack/inspect.ts'
+import { publishPack } from '../pack/publisher.ts'
 import { skillDir, skillFile, skillImage } from '../pack/skillBrowse.ts'
 import { exportSkill, previewSkill } from '../pack/skillExporter.ts'
 import { appendChunk, discard, readChunk } from '../pack/staging.ts'
+import { recordOrigin } from '../remote/origins.ts'
+import { packDeps, readScope, remoteDeps } from './featureDeps.ts'
 import {
   asRecord,
   failFrom,
@@ -147,29 +151,24 @@ function readExportPicks(
   }
 }
 
+/** 导出、发布共用：哪张、哪几版、打包哪些、怎么带，以及发布地址。 */
+function readExport(input: Record<string, unknown>): PackExportRequest {
+  const pack = input.pack ?? []
+  if (!Array.isArray(pack) || !pack.every((key) => typeof key === 'string')) {
+    throw new Error('pack must be a list of keys')
+  }
+  const source = optionalString(input, 'source')
+  return {
+    name: requireString(input, 'name'),
+    versions: requireNumbers(input, 'versions'),
+    pack: pack as string[],
+    ...readExportPicks(input),
+    ...(source === undefined ? {} : { source }),
+    ...readScope(input),
+  }
+}
+
 /** 看 skill 时站在哪个会话、哪个工作区。 */
-function readScope(input: Record<string, unknown>): { cwd?: string; session?: string } {
-  const cwd = optionalString(input, 'cwd')
-  const session = optionalString(input, 'session')
-  return {
-    ...(cwd === undefined ? {} : { cwd }),
-    ...(session === undefined ? {} : { session }),
-  }
-}
-
-function packDeps(deps: RpcDeps): PackDeps {
-  return {
-    dataDir: deps.dataDir(),
-    repository: deps.repository,
-    ...(deps.skills === undefined ? {} : { skills: deps.skills }),
-    skillsRoot: deps.pack.skillsRoot,
-    plugin: deps.pack.plugin,
-    ...(deps.pack.validate === undefined ? {} : { validate: deps.pack.validate }),
-    ...(deps.pack.mcp === undefined ? {} : { mcp: deps.pack.mcp }),
-    catalog: () => deps.sessions.catalog(),
-  }
-}
-
 export async function dispatchPack(
   deps: RpcDeps,
   endpoint: Extract<WorkflowLiteEndpoint, `pack/${string}`>,
@@ -188,17 +187,20 @@ export async function dispatchPack(
     }
 
     case 'pack/export': {
+      const outcome = await exportPack(packDeps(deps), readExport(asRecord(payload)))
+      if (!outcome.ok) return failFrom(outcome.error)
+      return ok(outcome.result)
+    }
+
+    case 'pack/publish': {
       const input = asRecord(payload)
-      const pack = input.pack ?? []
-      if (!Array.isArray(pack) || !pack.every((key) => typeof key === 'string')) {
-        throw new Error('pack must be a list of keys')
-      }
-      const outcome = await exportPack(packDeps(deps), {
-        name: requireString(input, 'name'),
-        versions: requireNumbers(input, 'versions'),
-        pack: pack as string[],
-        ...readExportPicks(input),
-        ...readScope(input),
+      const baseUrl = optionalString(input, 'baseUrl')
+      const sourceName = optionalString(input, 'sourceName')
+      const outcome = await publishPack(packDeps(deps), {
+        ...readExport(input),
+        folder: requireString(input, 'folder'),
+        ...(baseUrl === undefined ? {} : { baseUrl }),
+        ...(sourceName === undefined ? {} : { sourceName }),
       })
       if (!outcome.ok) return failFrom(outcome.error)
       return ok(outcome.result)
@@ -276,10 +278,16 @@ export async function dispatchPack(
         skills,
         memories,
         ...(enable === undefined ? {} : { enable }),
+        ...(input.remember === true ? { remember: true } : {}),
         ...readScope(input),
       })
       if (!outcome.ok) return failFrom(outcome.error)
-      return ok(outcome.result)
+      const { origin, latest, ...result } = outcome.result
+      // 勾了「记住来源」：记在这张工作流的身份上（记不上不算导入失败）。
+      if (origin !== undefined) {
+        await recordOrigin(remoteDeps(deps), result.name, origin, latest).catch(() => undefined)
+      }
+      return ok(result)
     }
 
     case 'pack/discard': {

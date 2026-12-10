@@ -1,13 +1,14 @@
 /**
  * dsh-workflow-lite — 配置面。
  *
- * 十个键，默认值全部写在 schema 里（**不硬编码在代码里**）。字段类型是
+ * 十一个键，默认值全部写在 schema 里（**不硬编码在代码里**）。字段类型是
  * `Volatile`：设置表单投影的正是这些字段，写入落进当前 profile 的 Cordis patch，
  * 运行中的插件读的是**活引用**——一次配置写入就地更新它，不重挂插件。
  *
  * 部署相关的取值一律走这里：`dataDir`（数据根）、`maxNodes`、`maxResultBytes`
  * （单次返回字节上限）、`saveDebounceMs`、`routePrefix`、`installSkill`、`triggerPort` / `triggerHost`（HTTP 触发的端口与监听地址）、
- * `triggerShell`（定时检查、监听默认用的 shell）、`triggerOutputLines`（定时检查、监听最近的输出每张卡片留几行）。
+ * `triggerShell`（定时检查、监听默认用的 shell）、`triggerOutputLines`（定时检查、监听最近的输出每张卡片留几行）、
+ * `downloadMirror`（从链接导入、检查更新时 GitHub 的地址经哪个镜像下载）。
  *
  * @module @xiaoso/dsh-workflow-lite/host/config
  */
@@ -53,6 +54,11 @@ export interface WorkflowLiteSettings {
   triggerShell: Volatile<string>
   /** 定时检查、监听最近的输出每张卡片最多留几行，更早的丢掉（存在插件的数据库里）。 */
   triggerOutputLines: Volatile<number>
+  /**
+   * 从链接导入、检查更新时 GitHub 的地址经哪个镜像下载：空串 = 不用；`jsdelivr`；或一个加在原地址前面的地址前缀。
+   * 只改从哪下载，记住的来源照原地址记。
+   */
+  downloadMirror: Volatile<string>
 }
 
 /**
@@ -79,9 +85,10 @@ export const Config = z.object({
     .max(OUTPUT_LINES.max)
     .default(OUTPUT_LINES.fallback)
     .volatile(),
+  downloadMirror: z.string().default('').volatile(),
 })
 
-/** 十个键的名字（测试与文档用，避免两处各写一遍）。 */
+/** 十一个键的名字（测试与文档用，避免两处各写一遍）。 */
 export const CONFIG_KEYS = [
   'dataDir',
   'saveDebounceMs',
@@ -93,4 +100,5 @@ export const CONFIG_KEYS = [
   'triggerHost',
   'triggerShell',
   'triggerOutputLines',
+  'downloadMirror',
 ] as const

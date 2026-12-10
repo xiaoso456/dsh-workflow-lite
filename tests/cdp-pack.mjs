@@ -424,8 +424,10 @@ async function run(session) {
     `导出：外部资源清单（文件${skill === undefined ? '' : ` + skill ${skill}`}，分类展开收起、开关独立）`,
   )
 
-  // 3) 导出：下载下来，回到版本页带一句结果。
+  // 3) 导出：下一步「导出方式」缺省是下载，下载下来，回到版本页带一句结果。
   await session.evaluate(clickTestId('wl-pack-do-export'))
+  await waitFor(session, exists('wl-pack-download'), { timeoutMs: 30_000 })
+  await session.evaluate(clickTestId('wl-pack-download'))
   await waitFor(session, exists('wl-pack-notice'), { timeoutMs: 30_000 })
   const zip = await waitDownload()
   check((await stat(zip)).size > 0, '下载的包不该是空的')

@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -6,7 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { SkillViewer } from '../../src/host/hostFs.ts'
 import { exportPack, type PackDeps, scanPack } from '../../src/host/pack/exporter.ts'
-import { applyPack, inspectPack, openPack, renameSkillDoc } from '../../src/host/pack/importer.ts'
+import { applyPack } from '../../src/host/pack/importer.ts'
+import { inspectPack } from '../../src/host/pack/inspect.ts'
+import { renameSkillDoc } from '../../src/host/pack/landing.ts'
+import { openPack } from '../../src/host/pack/open.ts'
 import { appendChunk, readChunk } from '../../src/host/pack/staging.ts'
 import { compileWorkflow } from '../../src/host/plan.ts'
 import { createMemory, readMemoryMeta, updateMemory } from '../../src/host/store/memories.ts'
@@ -21,9 +24,8 @@ import {
 import type { Outcome } from '../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
 import { isTrigger, readDocument } from '../../src/shared/model.ts'
-import { PACK_CHUNK_BYTES, PACK_FORMAT, PACK_KIND, PACK_PATHS } from '../../src/shared/pack.ts'
+import { PACK_CHUNK_BYTES, PACK_FORMAT, PACK_KIND, } from '../../src/shared/pack.ts'
 import { addGlobalMemory, addStepMemory, memoryRefs } from '../../src/shared/presets.ts'
-import type { ChoiceKeep } from '../../src/shared/sessionChoice.ts'
 import {
   NODE_TYPE,
   RESOURCE_TYPE,

@@ -1,0 +1,18 @@
+/* 包里的 skill 怎么落到本机：「我确认」一行。 */
+
+.trust {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-warn-soft);
+  color: var(--wl-text);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.check {
+  margin-top: 2px;
+}

@@ -1,0 +1,66 @@
+/* 拖着东西在页面上：盖一层「松开就导入」。 */
+
+/* 盖层挂在整页上（不占网格的格子，不然会把右栏挤到下一行）。 */
+.host {
+  position: relative;
+}
+
+/* 常驻、盖住整页，平时透明、不挡点击；只换透明度。 */
+.veil {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  justify-content: center;
+  inset: 10px;
+  border: 2px dashed var(--wl-accent);
+  border-radius: calc(12px * var(--wl-round, 1));
+  background: color-mix(in oklab, var(--wl-panel) 88%, transparent);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--wl-ease);
+}
+
+.veil[data-show="true"] {
+  opacity: 1;
+}
+
+.icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent);
+  transform: translateY(4px);
+  transition: transform 200ms var(--wl-ease);
+}
+
+.veil[data-show="true"] .icon {
+  transform: none;
+}
+
+.title {
+  color: var(--wl-text);
+  font-size: var(--wl-fs-body);
+  font-weight: 600;
+}
+
+.desc {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+:global([data-look="swiss"]) .veil {
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veil,
+  .icon {
+    transition: none;
+  }
+}

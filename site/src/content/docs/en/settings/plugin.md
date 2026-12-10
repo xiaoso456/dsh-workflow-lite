@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Plugin settings apply to all workflows. Open **Workflow hub** → **Settings**: the top part is **Appearance** (color themes and the look of display cards), and the rest is split into four groups, **Storage**, **Canvas**, **Model** and **Triggers**.
+Plugin settings apply to all workflows. Open **Workflow hub** → **Settings**: the top part is **Appearance** (color themes and the look of display cards), and the rest is split into five groups, **Storage**, **Canvas**, **Model**, **Triggers** and **Import and updates**.
 
 ![The Settings page: appearance and plugin settings](../../../../assets/shots/en/hub-settings.webp)
 
@@ -30,6 +30,7 @@ For settings marked **After restart**, restart DSH after saving.
 | Triggers | HTTP trigger port | 3791 | Port for HTTP trigger addresses; only taken while an HTTP trigger is enabled. Changing it changes the addresses, so update the callers. |
 | Triggers | Default shell | Automatic on Windows, System default elsewhere | Used by [scheduled checks](/dsh-workflow-lite/en/trigger/check/) and [watches](/dsh-workflow-lite/en/trigger/listen/) that follow the default. Windows picks the first available shell in this order, Git Bash, PowerShell 7, Windows PowerShell, then cmd. An installed shell can also be selected manually. |
 | Triggers | Recent output kept | 300 lines | How many lines of output each trigger that runs a command keeps (20 to 5000); older lines are dropped, and lines over 2000 characters are cut. |
+| Import and updates | Download mirror | Off | Downloads packages and source indexes from GitHub through a mirror: gh-proxy.com, gh-proxy.org, jsDelivr, or a custom prefix; when the mirror fails, the original address is tried once more. |
 
 **Listening** at the bottom of the **Triggers** group shows whether HTTP triggers are being received right now and on which address; when the port cannot be opened (for example it is taken), the reason is shown there. After you change the listen address or port and save, it updates within a few seconds.
 

@@ -1,0 +1,140 @@
+/**
+ * dsh-workflow-lite — 源清单里的工作流（`SourceEntries.tsx`）：一个框，一条一行，右边一个按钮占满行高。
+ *
+ * 动效只动 transform / opacity。
+ */
+
+.list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wl-line);
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-panel);
+}
+
+.empty {
+  margin: 0;
+  padding: 28px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-body);
+  text-align: center;
+}
+
+.entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 12px;
+  align-items: center;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--wl-line);
+  animation: entryIn 320ms var(--wl-ease) backwards;
+}
+
+.entry:last-child {
+  border-bottom: 0;
+}
+
+@keyframes entryIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+.name,
+.desc,
+.meta {
+  grid-column: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.name {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: calc(var(--wl-fs-body) + 0.5px);
+  font-weight: 500;
+}
+
+.nameText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desc {
+  color: var(--wl-text-2);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  line-height: 1.6;
+}
+
+.meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+.version {
+  font-family: var(--wl-mono);
+}
+
+.pill {
+  flex: none;
+  height: 18px;
+  padding: 0 7px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-micro);
+  font-weight: 400;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.pill[data-tone="accent"] {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+}
+
+.pill[data-tone="ok"] {
+  background: var(--wl-ok-soft);
+  color: var(--wl-ok);
+}
+
+.bad {
+  color: var(--wl-warn);
+}
+
+.action {
+  display: flex;
+  grid-row: 1 / span 3;
+  grid-column: 2;
+  gap: 6px;
+}
+
+.button {
+  justify-content: center;
+  min-width: 84px;
+}
+
+/* 「查看更新」：主色描边。 */
+.outline {
+  border-color: var(--wl-accent);
+  color: var(--wl-accent-text);
+}
+
+:global([data-look="swiss"]) .list {
+  border-width: 1px 0;
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .entry {
+    animation: none;
+  }
+}

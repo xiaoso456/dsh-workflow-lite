@@ -9,6 +9,7 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { isMirrorSetting } from '../../shared/remoteLink.ts'
 import { isListenHost } from '../../shared/triggerHttp.ts'
 import {
   OUTPUT_LINES,
@@ -34,6 +35,8 @@ export interface ConfigDraft {
   /** 程序的完整路径；空串 = 系统默认。 */
   triggerShell: string
   triggerOutputLines: string
+  /** 空 = 不用；`jsdelivr`；或地址前缀（自定义时是输入框里的原样）。 */
+  downloadMirror: string
 }
 
 export type ConfigErrors = Partial<Record<PluginConfigKey, string>>
@@ -107,6 +110,7 @@ export function toDraft(values: PluginConfigValues): ConfigDraft {
     triggerHost: values.triggerHost,
     triggerShell: values.triggerShell,
     triggerOutputLines: String(values.triggerOutputLines),
+    downloadMirror: values.downloadMirror,
   }
 }
 
@@ -131,6 +135,9 @@ export function fromDraft(
   else values.dataDir = dataDir
   if (isListenHost(draft.triggerHost)) values.triggerHost = draft.triggerHost
   else errors.triggerHost = t('cfg.host.invalid')
+  const mirror = draft.downloadMirror.trim()
+  if (isMirrorSetting(mirror)) values.downloadMirror = mirror
+  else errors.downloadMirror = t('cfg.mirrorInvalid')
   for (const key of [
     'maxNodes',
     'saveDebounceMs',
@@ -295,4 +302,5 @@ export const LABEL = {
   triggerHost: 'cfg.triggerHost',
   triggerShell: 'cfg.triggerShell',
   triggerOutputLines: 'cfg.triggerOutputLines',
+  downloadMirror: 'cfg.downloadMirror',
 } as const satisfies Record<PluginConfigKey, LocaleKey>

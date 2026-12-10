@@ -1,0 +1,47 @@
+/**
+ * dsh-workflow-lite — 按导入预览里的选择把暂存的包导进来（「工作流」页的导入、「发现」页共用）。
+ *
+ * 并入编辑页正开着的那张之前先把编辑页的改动写下去；写不下去就不导，报「先处理顶栏的保存问题」。
+ * 回导进来的名字、一句结果，和要不要让编辑页按磁盘重新加载。
+ *
+ * @module @xiaoso/dsh-workflow-lite/client/app/importApply
+ */
+
+import type { PackImportPreview } from '../../shared/pack.ts'
+import type { T } from '../i18n.ts'
+import { applyRequest, type ImportChoice } from '../model/pack.ts'
+import type { WorkflowLiteRpc } from '../rpc.ts'
+
+export interface ImportApplyDeps {
+  t: T
+  rpc: WorkflowLiteRpc
+  scope: { cwd?: string; session?: string }
+  /** 编辑页正开着的那张。 */
+  current: string | null
+  flush(): Promise<boolean>
+}
+
+export interface ImportApplied {
+  name: string
+  text: string
+  /** 编辑页正开着它：要按磁盘重新加载。 */
+  reload: boolean
+}
+
+export async function applyImport(
+  deps: ImportApplyDeps,
+  preview: PackImportPreview,
+  choice: ImportChoice,
+): Promise<ImportApplied> {
+  const { t } = deps
+  const target = choice.mode === 'merge' ? preview.name : choice.name.trim()
+  if (target === deps.current && !(await deps.flush())) throw new Error(t('ver.flushFailed'))
+  const result = await deps.rpc.call('pack/apply', applyRequest(preview, choice, deps.scope))
+  let text = t('pack.imported')
+    .replace('{name}', result.name)
+    .replace('{n}', String(result.versions.length))
+  if (result.duplicates.length > 0) {
+    text += t('pack.importedDup').replace('{n}', String(result.duplicates.length))
+  }
+  return { name: result.name, text, reload: result.name === deps.current }
+}

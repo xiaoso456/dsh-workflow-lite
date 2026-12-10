@@ -1,0 +1,376 @@
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+
+import type { SkillViewer } from '../../src/host/hostFs.ts'
+import type { PackDeps } from '../../src/host/pack/exporter.ts'
+import { applyPack } from '../../src/host/pack/importer.ts'
+import { inspectPack } from '../../src/host/pack/inspect.ts'
+import { publishPack } from '../../src/host/pack/publisher.ts'
+import { classify } from '../../src/host/remote/classify.ts'
+import { download, type FetchLike } from '../../src/host/remote/download.ts'
+import { type RemoteDeps, stageEntry } from '../../src/host/remote/fetchers.ts'
+import {
+  checkOrigins,
+  listOrigins,
+  recordOrigin,
+  relinkOrigin,
+  unlinkOrigin,
+} from '../../src/host/remote/origins.ts'
+import {
+  addSource,
+  listSources,
+  readLink,
+  refreshSources,
+  removeSource,
+} from '../../src/host/remote/sources.ts'
+import { BUILTIN_SOURCE } from '../../src/host/remote/store.ts'
+import { applyUpdate, previewUpdate } from '../../src/host/remote/update.ts'
+import type { Outcome } from '../../src/host/store/repoResult.ts'
+import { createRepository, type Repository } from '../../src/host/store/repository.ts'
+import { NODE_TYPE, type WorkflowDocument } from '../../src/shared/types.ts'
+
+let root = ''
+
+beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), 'wf-remote-'))
+})
+
+afterEach(async () => {
+  await rm(root, { recursive: true, force: true })
+})
+
+function expectOk<T>(outcome: Outcome<T>): T {
+  if (!outcome.ok) throw new Error(`${outcome.error.code}: ${outcome.error.message}`)
+  return outcome.result
+}
+
+const noSkills: SkillViewer = async () => ({
+  skills: { list: async () => [], get: async () => undefined },
+})
+
+interface Side {
+  dataDir: string
+  repository: Repository
+  deps: PackDeps
+}
+
+async function side(label: string): Promise<Side> {
+  const dataDir = join(root, label, 'data')
+  await mkdir(dataDir, { recursive: true })
+  const repository = createRepository({ dataDir })
+  return {
+    dataDir,
+    repository,
+    deps: {
+      dataDir,
+      repository,
+      skills: noSkills,
+      skillsRoot: join(root, label, 'skills'),
+      plugin: '9.9.9',
+      now: () => Date.UTC(2026, 11, 9),
+    },
+  }
+}
+
+function graph(prompt: string): WorkflowDocument {
+  return {
+    nodes: [{ id: 'write', type: NODE_TYPE, position: { x: 0, y: 0 }, data: { prompt } }],
+    edges: [],
+    viewport: { x: 0, y: 0, zoom: 1 },
+  }
+}
+
+async function saveVersion(repository: Repository, name: string, prompt: string): Promise<void> {
+  expectOk(await repository.save(name, graph(prompt), { baseHash: null }))
+  expectOk(await repository.saveVersion(name, prompt))
+}
+
+/** 假的网站：`https://example.test/flows/` 下面就是发布的那个文件夹；记下每次请求的地址。 */
+function site(folder: string, seen: string[] = []): FetchLike {
+  const base = 'https://example.test/flows/'
+  return async (url) => {
+    seen.push(url)
+    if (!url.startsWith(base)) return new Response('nope', { status: 404 })
+    const name = decodeURIComponent(url.slice(base.length))
+    try {
+      const bytes = await readFile(join(folder, name))
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'content-type': name.endsWith('.json') ? 'application/json' : 'application/zip',
+        },
+      })
+    } catch {
+      return new Response('missing', { status: 404 })
+    }
+  }
+}
+
+const INDEX = 'https://example.test/flows/wflite.json'
+
+describe('下载（download）', () => {
+  const body = (text: string, init: ResponseInit = {}): Response =>
+    new Response(new TextEncoder().encode(text), init)
+
+  it('镜像取不到时改从原地址取，trace 里记着原因', async () => {
+    const seen: string[] = []
+    const fetch: FetchLike = async (url) => {
+      seen.push(url)
+      return url.startsWith('https://gh-proxy.com/') ? body('x', { status: 502 }) : body('{}')
+    }
+    const url = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
+    const got = expectOk(
+      await download(url, {
+        fetch,
+        mirror: 'https://gh-proxy.com/',
+        maxBytes: 100,
+        timeoutMs: 1000,
+      }),
+    )
+    expect(seen).toEqual([`https://gh-proxy.com/${url}`, url])
+    expect(got.changed && got.trace.fellBack).toContain('502')
+  })
+
+  it('经镜像取到时 trace 写镜像名，基准还是原地址', async () => {
+    const fetch: FetchLike = async () => body('{}')
+    const url = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
+    const got = expectOk(
+      await download(url, { fetch, mirror: 'jsdelivr', maxBytes: 100, timeoutMs: 1000 }),
+    )
+    expect(got.changed && got.trace.via).toBe('jsDelivr')
+    expect(got.changed && got.base).toBe(url)
+  })
+
+  it('超过上限、404、304', async () => {
+    const big: FetchLike = async () => body('x'.repeat(50))
+    const options = { mirror: '', maxBytes: 10, timeoutMs: 1000 }
+    const tooBig = await download('https://a.test/x', { ...options, fetch: big })
+    expect(!tooBig.ok && tooBig.error.message).toContain('太大')
+    const missing = await download('https://a.test/x', {
+      ...options,
+      fetch: async () => body('', { status: 404 }),
+    })
+    expect(!missing.ok && missing.error.message).toContain('404')
+    const same = expectOk(
+      await download('https://a.test/x', {
+        ...options,
+        etag: '"1"',
+        fetch: async () => new Response(null, { status: 304 }),
+      }),
+    )
+    expect(same.changed).toBe(false)
+    expect((await download('file:///etc/passwd', { ...options, fetch: big })).ok).toBe(false)
+  })
+})
+
+describe('分类（classify）', () => {
+  const bytes = (text: string): Uint8Array => new TextEncoder().encode(text)
+
+  it('zip 是包，源清单是清单，网页和别的 JSON 说明原因', () => {
+    expect(classify(new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0]), '').kind).toBe('package')
+    const index = classify(
+      bytes(JSON.stringify({ format: 1, kind: 'dsh-workflow-lite.source', workflows: [] })),
+      'application/json',
+    )
+    expect(index.kind).toBe('index')
+    const page = classify(bytes('<!doctype html><html></html>'), 'text/html')
+    expect(page.kind === 'other' && page.message).toContain('网页')
+    expect(classify(bytes('{"a":1}'), 'application/json').kind).toBe('other')
+  })
+})
+
+describe('发布、发现、记住来源、检查与更新', () => {
+  /** 作者那边：一张两版的工作流，发布到文件夹（带网址）。 */
+  async function author(): Promise<{ from: Side; folder: string }> {
+    const from = await side('from')
+    expectOk(await from.repository.create('review'))
+    await saveVersion(from.repository, 'review', '第一版')
+    await saveVersion(from.repository, 'review', '第二版')
+    const folder = join(root, 'pub')
+    await mkdir(folder, { recursive: true })
+    return { from, folder }
+  }
+
+  async function publish(from: Side, folder: string, versions: number[]) {
+    return expectOk(
+      await publishPack(from.deps, {
+        name: 'review',
+        versions,
+        pack: [],
+        folder,
+        baseUrl: 'https://example.test/flows',
+      }),
+    )
+  }
+
+  function remote(to: Side, folder: string, seen: string[] = []): RemoteDeps {
+    return { pack: to.deps, fetch: site(folder, seen), mirror: () => '', now: () => 1000 }
+  }
+
+  it('发布到文件夹写包和清单，再发一次只更新这一条', async () => {
+    const { from, folder } = await author()
+    const first = await publish(from, folder, [1, 2])
+    expect(first).toMatchObject({ created: true, entries: 1, version: 2 })
+    const index = JSON.parse(await readFile(join(folder, 'wflite.json'), 'utf8'))
+    expect(index.workflows[0]).toMatchObject({ id: first.entry, version: 2 })
+    expect(index.workflows[0].sha256).toMatch(/^[a-f0-9]{64}$/u)
+    const second = await publish(from, folder, [1, 2])
+    expect(second).toMatchObject({ created: false, entries: 1 })
+  })
+
+  it('读链接、加来源、导入并记住来源，来源更新后检查、预览、切到新版', async () => {
+    const { from, folder } = await author()
+    const { entry } = await publish(from, folder, [1, 2])
+    const to = await side('to')
+    const deps = remote(to, folder)
+
+    // 读链接：是清单，列出这一条。
+    const read = expectOk(await readLink(deps, INDEX))
+    expect(read.kind).toBe('index')
+    if (read.kind !== 'index') return
+    expect(read.source.entries.map((item) => item.id)).toEqual([entry])
+    expect(read.source.added).toBe(false)
+
+    // 加成来源：内置来源排最前，可以移除（之后不再列出）。
+    expectOk(await addSource(deps, INDEX))
+    let sources = await listSources(deps)
+    expect(sources.map((source) => source.url)).toEqual([BUILTIN_SOURCE, INDEX])
+    await removeSource(deps, BUILTIN_SOURCE)
+    sources = await listSources(deps)
+    expect(sources.map((source) => source.url)).toEqual([INDEX])
+
+    // 从清单取这一条、导入时记住来源。
+    const staged = expectOk(await stageEntry(deps, INDEX, entry))
+    const preview = expectOk(await inspectPack(to.deps, { token: staged.token }))
+    expect(preview.origin).toMatchObject({ url: INDEX, entry, from: 'index' })
+    const applied = expectOk(
+      await applyPack(to.deps, {
+        token: staged.token,
+        mode: 'new',
+        name: 'review',
+        remember: true,
+      }),
+    )
+    expect(applied.origin).toMatchObject({ url: INDEX, entry })
+    if (applied.origin === undefined) return
+    await recordOrigin(deps, applied.name, applied.origin, applied.latest)
+    let origins = await listOrigins(deps)
+    expect(origins).toMatchObject([
+      { workflow: 'review', received: 2, latest: 2, current: { upstream: 2 } },
+    ])
+    const versions = expectOk(await to.repository.listVersions('review'))
+    expect(versions.map((version) => version.upstream).sort()).toEqual([1, 2])
+
+    // 清单里的这一条对本机是「已导入」。
+    sources = await refreshSources(deps)
+    expect(sources[0]?.entries[0]?.local).toEqual({ workflow: 'review', received: 2 })
+
+    // 作者发了第三版：检查出有更新。
+    await saveVersion(from.repository, 'review', '第三版')
+    await publish(from, folder, [1, 2, 3])
+    origins = expectOk(await checkOrigins(deps))
+    expect(origins[0]).toMatchObject({ state: 'update', latest: 3 })
+
+    // 预览：只加第三版，现在用的是来源的版本，缺省切过去。
+    const update = expectOk(await previewUpdate(deps, { workflow: 'review' }))
+    expect(update.versions.filter((row) => row.fresh)).toMatchObject([{ n: 3, upstream: 3 }])
+    expect(update).toMatchObject({
+      unsaved: false,
+      target: { n: 3, upstream: 3 },
+      defaultSwitch: true,
+      nothing: false,
+    })
+    const done = expectOk(
+      await applyUpdate(deps, { token: update.token, workflow: 'review', switch: true }),
+    )
+    expect(done).toMatchObject({ added: [3], switched: 3, saved: null })
+    origins = await listOrigins(deps)
+    expect(origins[0]).toMatchObject({ received: 3, latest: 3, state: 'latest' })
+    const current = expectOk(await to.repository.listVersions('review')).find((v) => v.current)
+    expect(current?.n).toBe(3)
+  })
+
+  it('本机改过（没存）时缺省留在现在这版；选了切就先自动存', async () => {
+    const { from, folder } = await author()
+    const { entry } = await publish(from, folder, [1, 2])
+    const to = await side('to')
+    const deps = remote(to, folder)
+    const staged = expectOk(await stageEntry(deps, INDEX, entry))
+    const applied = expectOk(
+      await applyPack(to.deps, {
+        token: staged.token,
+        mode: 'new',
+        name: 'review',
+        remember: true,
+      }),
+    )
+    if (applied.origin === undefined) throw new Error('没有记住来源')
+    await recordOrigin(deps, applied.name, applied.origin, applied.latest)
+
+    expectOk(await to.repository.save('review', graph('本机改的'), { baseHash: null }))
+    await saveVersion(from.repository, 'review', '第三版')
+    await publish(from, folder, [1, 2, 3])
+
+    const update = expectOk(await previewUpdate(deps, { workflow: 'review' }))
+    expect(update).toMatchObject({ unsaved: true, defaultSwitch: false, autoSave: 4 })
+    const stayed = expectOk(
+      await applyUpdate(deps, { token: update.token, workflow: 'review', switch: false }),
+    )
+    expect(stayed).toMatchObject({ added: [3], switched: null, saved: null })
+    // 没存的改动原样还在。
+    const doc = (await to.repository.load('review')).document
+    expect(JSON.stringify(doc)).toContain('本机改的')
+  })
+
+  it('换地址、解除关联；来源读不到时标成 broken', async () => {
+    const { from, folder } = await author()
+    const { entry } = await publish(from, folder, [1, 2])
+    const to = await side('to')
+    const deps = remote(to, folder)
+    const staged = expectOk(await stageEntry(deps, INDEX, entry))
+    const applied = expectOk(
+      await applyPack(to.deps, {
+        token: staged.token,
+        mode: 'new',
+        name: 'review',
+        remember: true,
+      }),
+    )
+    if (applied.origin === undefined) throw new Error('没有记住来源')
+    await recordOrigin(deps, applied.name, applied.origin, applied.latest)
+
+    const broken = { ...deps, fetch: (async () => new Response('', { status: 404 })) as FetchLike }
+    const checked = expectOk(await checkOrigins(broken))
+    expect(checked[0]).toMatchObject({ state: 'broken' })
+    expect(checked[0]?.error).toContain('404')
+
+    const moved = expectOk(await relinkOrigin(deps, 'review', INDEX))
+    expect(moved.url).toBe(INDEX)
+    expectOk(await unlinkOrigin(deps, 'review'))
+    expect(await listOrigins(deps)).toEqual([])
+  })
+
+  it('只查一张时回的也是整张记录，没查的那张照原样', async () => {
+    const { from, folder } = await author()
+    const { entry } = await publish(from, folder, [1, 2])
+    const to = await side('to')
+    const deps = remote(to, folder)
+    for (const name of ['review', 'review-copy']) {
+      const staged = expectOk(await stageEntry(deps, INDEX, entry))
+      const applied = expectOk(
+        await applyPack(to.deps, { token: staged.token, mode: 'new', name, remember: true }),
+      )
+      if (applied.origin === undefined) throw new Error('没有记住来源')
+      await recordOrigin(deps, applied.name, applied.origin, applied.latest)
+    }
+    const before = (await listOrigins(deps)).find((view) => view.workflow === 'review-copy')
+    await saveVersion(from.repository, 'review', '第三版')
+    await publish(from, folder, [1, 2, 3])
+    const checked = expectOk(await checkOrigins(deps, 'review'))
+    expect(checked.map((view) => view.workflow)).toEqual(['review', 'review-copy'])
+    expect(checked[0]).toMatchObject({ state: 'update', latest: 3 })
+    expect(checked[1]).toEqual(before)
+  })
+})

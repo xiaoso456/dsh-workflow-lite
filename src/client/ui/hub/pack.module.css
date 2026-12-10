@@ -24,8 +24,9 @@
   gap: 8px;
 }
 
+/* 标题栏是吸顶的、上下各收进 6px（见 packRow.module.css 的 .sectionHead），说明要让开这一截，不然被它的底色盖住。 */
 .sectionHint {
-  margin: -2px 2px 0;
+  margin: 6px 2px 0;
   color: var(--wl-text-3);
   font-size: var(--wl-fs-micro);
   line-height: 1.55;

@@ -4,14 +4,16 @@
  * 一行是 {@link HubRow}：名字；第二行有标签就只写标签（最多两个和「+N」），没有标签才写步数、版本数
  * （步数、版本数、修改时间都在右栏标题下面，左栏不挤）；紧凑时行尾跟着排序：按修改时间排写修改时间，
  * 按名称排是标签的色块（没有标签写步数）。
- * 画布上正开着的那张名字后面写「当前」。
+ * 画布上正开着的那张名字后面写「当前」；记住来源的，来源有更新写「有更新 vN」（带个点），读不到写「来源读不到」。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/workflows/WorkflowRow
  */
 
 import { memo, useCallback } from 'react'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
+import type { OriginView } from '../../../../shared/wire/remote.ts'
 import type { T } from '../../../i18n.ts'
+import { originMark } from '../../../model/origins.ts'
 import { WorkflowKindMark } from '../../chrome/KindMark.tsx'
 import hub from '../hub.module.css'
 import { HubRow, rowMark } from '../list/HubRow.tsx'
@@ -31,6 +33,8 @@ export interface WorkflowRowProps {
   also: boolean
   /** 编辑页正开着这张。 */
   open: boolean
+  /** 记住的来源（没有是 `undefined`）。 */
+  origin?: OriginView | undefined
   /** 按时间排着时排序用的那个时间（修改时间）：紧凑时行尾写它，不画标签色块。 */
   when?: string
   /** 这一行所在的分组键（传给 `onPick` 避免外层逐行新建闭包）。 */
@@ -47,6 +51,15 @@ export const WorkflowRow = memo(function WorkflowRow(props: WorkflowRowProps): R
     ...((entry.versions ?? 0) > 0 ? [t('ver.count').replace('{n}', String(entry.versions))] : []),
   ].join(' · ')
   const tags = entry.tags ?? []
+  const mark = originMark(props.origin)
+  const markText =
+    mark === null
+      ? ''
+      : mark.kind === 'update'
+        ? t('org.state.update').replace('{n}', String(mark.version))
+        : mark.kind === 'broken'
+          ? t('org.state.broken')
+          : t('org.rowGone')
   return (
     <HubRow
       flip={props.flipKey}
@@ -58,11 +71,25 @@ export const WorkflowRow = memo(function WorkflowRow(props: WorkflowRowProps): R
       name={entry.name}
       // 画布上正开着的那张：名字后面「当前」（和「运行实例」页本会话当前的实例同一个签）。
       badge={
-        props.open && (
-          <span className={hub.tag} data-wl-tip={t('hub.wfEditing')}>
-            {t('hub.current')}
-          </span>
-        )
+        <>
+          {props.open && (
+            <span className={hub.tag} data-wl-tip={t('hub.wfEditing')}>
+              {t('hub.current')}
+            </span>
+          )}
+          {mark !== null && (
+            <span
+              className={css.origin}
+              data-kind={mark.kind}
+              data-testid={`wl-hub-wf-origin-${entry.name}`}
+            >
+              {mark.kind === 'update' && <span className={css.originDot} />}
+              <span className={css.originText} data-wl-tip={markText} data-wl-tip-overflow>
+                {markText}
+              </span>
+            </span>
+          )}
+        </>
       }
       meta={
         tags.length > 0 ? (

@@ -204,6 +204,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
     triggerHost: config.triggerHost.get(),
     triggerShell: config.triggerShell.get(),
     triggerOutputLines: config.triggerOutputLines.get(),
+    downloadMirror: config.downloadMirror.get(),
   })
   // 导入导出（工具与画布共用）：skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。
   const skillViewer = createSkillViewer(ctx, () => skills)

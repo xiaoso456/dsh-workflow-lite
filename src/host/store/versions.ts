@@ -7,7 +7,7 @@
  * { "format": 1, "n": 3, "createdAt": 1759650000000, "note": "跑通了审查环", "document": { … } }
  * ```
  *
- * 切换到别的版本之前自动存的那份多一个 `autoBefore`（切到的版本号）。
+ * 切换到别的版本之前自动存的那份多一个 `autoBefore`（切到的版本号）；从来源收到的多一个 `upstream`（来源那边的编号）。
  * 本模块只管读、写、比内容；锁、和磁盘上现在那份比对、切换时写回工作流，都在仓储里。
  *
  * @module @xiaoso/dsh-workflow-lite/host/store/versions
@@ -29,6 +29,8 @@ export interface StoredVersion {
   createdAt: number
   note: string
   autoBefore?: number
+  /** 从来源收到的：来源那边的编号。 */
+  upstream?: number
   document: WorkflowDocument | null
 }
 
@@ -40,6 +42,7 @@ export function versionText(version: StoredVersion & { document: WorkflowDocumen
     createdAt: version.createdAt,
     note: version.note,
     ...(version.autoBefore === undefined ? {} : { autoBefore: version.autoBefore }),
+    ...(version.upstream === undefined ? {} : { upstream: version.upstream }),
     document: JSON.parse(writeDocument(withoutWorkflowId(version.document))) as unknown,
   }
   return `${JSON.stringify(payload, null, 2)}\n`
@@ -60,11 +63,15 @@ export function parseVersion(text: string, n: number): StoredVersion {
   const parsed =
     record.document === undefined ? null : readDocument(JSON.stringify(record.document)).document
   const autoBefore = record.autoBefore
+  const upstream = record.upstream
   return {
     n,
     createdAt: typeof record.createdAt === 'number' ? record.createdAt : 0,
     note: typeof record.note === 'string' ? record.note : '',
     ...(typeof autoBefore === 'number' && Number.isInteger(autoBefore) ? { autoBefore } : {}),
+    ...(typeof upstream === 'number' && Number.isInteger(upstream) && upstream > 0
+      ? { upstream }
+      : {}),
     document: parsed,
   }
 }

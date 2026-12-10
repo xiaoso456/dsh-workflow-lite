@@ -41,6 +41,7 @@ import {
   type PackScanRequest,
   type PackScanResponse,
   type PackSkill,
+  type PackSource,
 } from '../../shared/pack.ts'
 import {
   isMemoryPath,
@@ -387,6 +388,26 @@ export async function exportPack(
   deps: PackDeps,
   request: PackExportRequest,
 ): Promise<Outcome<PackExportResponse>> {
+  const built = await buildPack(deps, request)
+  if (!built.ok) return built
+  const { zip, fileName } = built.result
+  const stage = await newStage(deps.dataDir)
+  await writeOut(stage.dir, zip)
+  return { ok: true, result: { token: stage.token, bytes: zip.length, fileName } }
+}
+
+/** 打好的包。 */
+export interface BuiltPack {
+  zip: Uint8Array
+  fileName: string
+  manifest: PackManifest
+}
+
+/** 按用户勾的项打成 zip（不落盘）。 */
+export async function buildPack(
+  deps: PackDeps,
+  request: PackExportRequest,
+): Promise<Outcome<BuiltPack>> {
   const scanned = await scanState(deps, request)
   if (!scanned.ok) return scanned
   const {
@@ -569,14 +590,26 @@ export async function exportPack(
     external,
     tags,
     tagColors: await deps.repository.tagColors(tags),
+    ...publishAddress(request.source, deps.repository.workflowByName(request.name)?.id),
   }
   put(PACK_PATHS.manifest, encoder.encode(`${JSON.stringify(manifest, null, 2)}\n`))
 
   const zip = zipSync(entries, { level: 6 })
-  const stage = await newStage(deps.dataDir)
-  await writeOut(stage.dir, zip)
-  return {
-    ok: true,
-    result: { token: stage.token, bytes: zip.length, fileName: `${top}${PACK_SUFFIX}` },
+  return { ok: true, result: { zip, fileName: `${top}${PACK_SUFFIX}`, manifest } }
+}
+
+/** 导出时填的发布地址（只认 http(s)）；条目 id 是这张工作流的身份。 */
+function publishAddress(
+  source: string | undefined,
+  workflowId: string | undefined,
+): { source?: PackSource } {
+  const url = source?.trim() ?? ''
+  if (url === '') return {}
+  try {
+    const parsed = new URL(url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return {}
+  } catch {
+    return {}
   }
+  return { source: { url, ...(workflowId === undefined ? {} : { entry: workflowId }) } }
 }

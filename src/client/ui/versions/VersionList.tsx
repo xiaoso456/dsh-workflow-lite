@@ -9,7 +9,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/versions/VersionList
  */
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { MemoryVersionEntry } from '../../../shared/memoryLib.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import type { MemoryStore } from '../../app/memories.ts'
@@ -43,9 +43,18 @@ export function VersionList(props: {
   /** 这张引用了几条（库里有的）记忆；0 或不给就不挂勾选。 */
   memories?: number
   onMemoriesSaved?: () => void
+  /** 别处改了这张的版本（比如从来源更新）：加一就在原地重读，不重新挂上。 */
+  reload?: number
 }): React.JSX.Element {
   const { t } = props
   const versions = useVersions(props)
+  const loaded = useRef(props.reload)
+  const refreshVersions = versions.refresh
+  useEffect(() => {
+    if (props.reload === loaded.current) return
+    loaded.current = props.reload
+    void refreshVersions()
+  }, [props.reload, refreshVersions])
   const [withMemories, setWithMemories] = useState(true)
   const count = props.memories ?? 0
   return (

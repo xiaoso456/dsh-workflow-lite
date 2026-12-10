@@ -7,7 +7,7 @@
  *
  * 本文件留通道名、端点名表与把各组串起来的调用映射；各端点的请求 / 返回形状按组放在 `wire/`：
  * `graph`（`graph/*`）、`plan`、`memory`、`host`、`run`、`trigger`、`config`，与 `host/rpc/` 的分组一一对应；
- * `pack/*` 的形状在 `pack.ts` 与 `skillPack.ts`；各组共用的 `WireWarning` 在 `wire/common.ts`。
+ * `pack/*` 的形状在 `pack.ts` 与 `skillPack.ts`，`remote/*` 的在 `wire/remote.ts`；各组共用的 `WireWarning` 在 `wire/common.ts`。
  *
  * @module @xiaoso/dsh-workflow-lite/shared/wire
  */
@@ -18,6 +18,8 @@ import type {
   PackExportRequest,
   PackExportResponse,
   PackImportPreview,
+  PackPublishRequest,
+  PackPublishResponse,
   PackReadRequest,
   PackReadResponse,
   PackScanRequest,
@@ -111,6 +113,25 @@ import type {
   MemoryVersionsResponse,
 } from './wire/memory.ts'
 import type { PlanBuildRequest, PlanBuildResponse } from './wire/plan.ts'
+import type {
+  OriginView,
+  RemoteCheckRequest,
+  RemoteEntryRequest,
+  RemoteOriginsResponse,
+  RemoteReadRequest,
+  RemoteReadResponse,
+  RemoteRelinkRequest,
+  RemoteSourceRefreshRequest,
+  RemoteSourceRequest,
+  RemoteSourcesResponse,
+  RemoteStaged,
+  RemoteUpdateApplyRequest,
+  RemoteUpdateApplyResponse,
+  RemoteUpdateRequest,
+  RemoteWorkflowRequest,
+  SourceView,
+  UpdatePreview,
+} from './wire/remote.ts'
 import type {
   RunBindRequest,
   RunDeleteRequest,
@@ -284,6 +305,19 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'pack/skillDir',
   'pack/skillFile',
   'pack/skillImage',
+  'pack/publish',
+  'remote/read',
+  'remote/entry',
+  'remote/sources',
+  'remote/sourceAdd',
+  'remote/sourceRemove',
+  'remote/sourceRefresh',
+  'remote/origins',
+  'remote/check',
+  'remote/relink',
+  'remote/unlink',
+  'remote/update',
+  'remote/updateApply',
 ] as const
 
 export type WorkflowLiteEndpoint = (typeof WORKFLOW_LITE_ENDPOINTS)[number]
@@ -418,4 +452,17 @@ export interface WorkflowLiteRpcMap {
   'pack/skillDir': { args: SkillBrowseRequest; result: RunDirResponse }
   'pack/skillFile': { args: SkillBrowseRequest; result: SkillFileResponse }
   'pack/skillImage': { args: SkillImageRequest; result: RunImageResponse }
+  'pack/publish': { args: PackPublishRequest; result: PackPublishResponse }
+  'remote/read': { args: RemoteReadRequest; result: RemoteReadResponse }
+  'remote/entry': { args: RemoteEntryRequest; result: RemoteStaged }
+  'remote/sources': { args: Record<string, never>; result: RemoteSourcesResponse }
+  'remote/sourceAdd': { args: RemoteSourceRequest; result: SourceView }
+  'remote/sourceRemove': { args: RemoteSourceRequest; result: { removed: true } }
+  'remote/sourceRefresh': { args: RemoteSourceRefreshRequest; result: RemoteSourcesResponse }
+  'remote/origins': { args: Record<string, never>; result: RemoteOriginsResponse }
+  'remote/check': { args: RemoteCheckRequest; result: RemoteOriginsResponse }
+  'remote/relink': { args: RemoteRelinkRequest; result: OriginView }
+  'remote/unlink': { args: RemoteWorkflowRequest; result: { removed: true } }
+  'remote/update': { args: RemoteUpdateRequest; result: UpdatePreview }
+  'remote/updateApply': { args: RemoteUpdateApplyRequest; result: RemoteUpdateApplyResponse }
 }

@@ -1,0 +1,448 @@
+/**
+ * dsh-workflow-lite — 收东西的入口（`ImportEntry.tsx`）：带边框的长条、快捷键提示、能读的东西、读的步骤。
+ *
+ * 动效只动 transform / opacity。
+ */
+
+/* 导入、添加来源这一栏：比别的右栏留得宽一点；标题下 14，长条（连提示）下 18。 */
+.page {
+  gap: 14px;
+  padding: 20px 24px;
+}
+
+.head {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+}
+
+.headMark {
+  width: 36px;
+  height: 36px;
+  border-radius: calc(9px * var(--wl-round, 1));
+}
+
+.headText {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.headTitle {
+  margin: 0;
+  font-size: var(--wl-fs-title);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.headSub {
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+}
+
+.entry {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+/* 一个带边框的长条：图标、输入框、认出的类型，竖线隔开「选择文件」和主按钮。 */
+.bar {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  height: 42px;
+  padding: 0 5px 0 10px;
+  border: 1px solid var(--wl-line-strong);
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-panel);
+}
+
+.bar:focus-within {
+  border-color: var(--wl-accent);
+  box-shadow: 0 0 0 3px var(--wl-accent-soft);
+}
+
+.bar[data-invalid="true"] {
+  border-color: var(--wl-warn);
+}
+
+.icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--wl-text-3);
+}
+
+.icon > svg {
+  animation: iconIn 220ms var(--wl-ease);
+}
+
+.icon[data-kind="package"],
+.icon[data-kind="index"],
+.icon[data-kind="repo"] {
+  color: var(--wl-accent);
+}
+
+.icon[data-kind="invalid"] {
+  color: var(--wl-warn);
+}
+
+@keyframes iconIn {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+}
+
+.input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 6px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--wl-text);
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-body);
+}
+
+.input::placeholder {
+  color: var(--wl-text-3);
+  font-family: var(--dsw-font-family, sans-serif);
+}
+
+/* 认出的类型：输入框后面一行灰色小字。 */
+.kind {
+  flex: none;
+  margin-right: 4px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  white-space: nowrap;
+  animation: kindIn 160ms var(--wl-ease);
+}
+
+.kind[data-invalid="true"] {
+  color: var(--wl-warn);
+}
+
+@keyframes kindIn {
+  from {
+    opacity: 0;
+    transform: translateX(4px);
+  }
+}
+
+.divider {
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--wl-line);
+}
+
+/* 「选择文件」：没有边框的轻按钮。 */
+.ghost {
+  display: inline-flex;
+  flex: none;
+  gap: 6px;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(7px * var(--wl-round, 1));
+  background: transparent;
+  color: var(--wl-text-2);
+  font: inherit;
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ghost:hover:not(:disabled) {
+  background: var(--wl-fill);
+  color: var(--wl-text);
+}
+
+.ghost:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.go {
+  flex: none;
+  height: 30px;
+  margin-left: 2px;
+  padding: 0 12px;
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+}
+
+/* 选了文件：框里换成一枚带文件名、大小和 × 的小签。 */
+.chip {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.fileTag {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 4px 0 9px;
+  border-radius: calc(7px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+  animation: iconIn 220ms var(--wl-ease);
+}
+
+.chipName {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--wl-fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipSize {
+  flex: none;
+  color: var(--wl-text-3);
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+}
+
+.clear {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(5px * var(--wl-round, 1));
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.clear:hover {
+  background: var(--wl-fill);
+}
+
+.hidden {
+  display: none;
+}
+
+/* 长条下面的快捷键提示。 */
+.hintLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+.key {
+  padding: 0 4px;
+  border: 1px solid var(--wl-line-strong);
+  border-bottom-width: 2px;
+  border-radius: calc(4px * var(--wl-round, 1));
+  background: var(--wl-panel);
+  color: var(--wl-text-2);
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+  line-height: 1.5;
+}
+
+/* ── 能读的东西 ───────────────────────────────────────────── */
+
+.kinds {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border: 1.5px dashed var(--wl-line-strong);
+  border-radius: calc(10px * var(--wl-round, 1));
+  transition: transform 160ms var(--wl-ease);
+}
+
+.kinds[data-over="true"] {
+  border-color: var(--wl-accent);
+  background: var(--wl-accent-soft);
+  transform: scale(1.01);
+}
+
+.kindsTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+}
+
+/* 两列；栏太窄时一列。 */
+.kindGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(220px, calc(50% - 4px)), 1fr));
+  gap: 8px;
+}
+
+.kindCard {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-fill);
+}
+
+.kindIcon {
+  width: 26px;
+  height: 26px;
+  border-radius: calc(7px * var(--wl-round, 1));
+}
+
+.kindText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kindName {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: var(--wl-text);
+  font-size: var(--wl-fs-body);
+  font-weight: 500;
+}
+
+.kindDesc {
+  color: var(--wl-text-2);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  line-height: 1.6;
+}
+
+/* 还不支持的那种：淡一点，名字后面一枚「以后支持」。 */
+.kindCard[data-soon="true"] {
+  opacity: 0.6;
+}
+
+.soon {
+  padding: 0 6px;
+  border-radius: calc(4px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-weight: 400;
+}
+
+/* ── 读的步骤 ─────────────────────────────────────────────── */
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 14px 16px;
+  border-radius: calc(10px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  list-style: none;
+}
+
+.step {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  animation: stepIn 180ms var(--wl-ease);
+}
+
+.step[data-done="true"] {
+  color: var(--wl-text);
+}
+
+@keyframes stepIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+.stepMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  color: var(--wl-ok);
+}
+
+.step[data-warn="true"] .stepMark {
+  color: var(--wl-warn);
+}
+
+.stepLabel {
+  flex: none;
+}
+
+.stepDetail {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:global([data-look="swiss"]) .bar {
+  border-width: 0 0 1px;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+:global([data-look="swiss"]) .kindCard {
+  border-radius: 0;
+}
+
+:global([data-look="swiss"]) .kinds,
+:global([data-look="swiss"]) .steps {
+  border-width: 1px 0;
+  border-style: solid;
+  border-color: var(--wl-line);
+  border-radius: 0;
+  background: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kinds {
+    transition: none;
+  }
+
+  .kind,
+  .step,
+  .icon > svg,
+  .fileTag {
+    animation: none;
+  }
+}

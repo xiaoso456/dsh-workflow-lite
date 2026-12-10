@@ -19,7 +19,8 @@ import {
   type PackSkillAction,
 } from '../../shared/pack.ts'
 import { exportPack, type PackDeps, scanPack } from '../pack/exporter.ts'
-import { applyPack, inspectPack } from '../pack/importer.ts'
+import { applyPack } from '../pack/importer.ts'
+import { inspectPack } from '../pack/inspect.ts'
 import { exportSkill, previewSkill } from '../pack/skillExporter.ts'
 import { discard, IN_ZIP, newStage, OUT_ZIP, stageDir } from '../pack/staging.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'

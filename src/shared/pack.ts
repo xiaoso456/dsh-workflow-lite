@@ -119,6 +119,35 @@ export interface PackManifest {
   tags: string[]
   /** 这些标签里挑过颜色的（本机没挑过的才用）。早先的包没有（当成空的）。 */
   tagColors: Record<string, TagColor>
+  /**
+   * 发布地址（导出时填了才有）：包被转发到别处后，导入的人照样知道去哪检查更新。
+   * `url` 是源清单或包的地址，`entry` 是清单里这条的 id（作者那边工作流的身份）。
+   */
+  source?: PackSource
+}
+
+/** 包里写的发布地址。 */
+export interface PackSource {
+  url: string
+  entry?: string
+}
+
+/** 读清单里的发布地址：只认 http(s) 地址，坏了当没有。 */
+function readSource(raw: unknown): PackSource | undefined {
+  if (!isRecord(raw) || typeof raw.url !== 'string') return undefined
+  try {
+    const url = new URL(raw.url)
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return undefined
+  } catch {
+    return undefined
+  }
+  const entry = raw.entry
+  return {
+    url: raw.url,
+    ...(typeof entry === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/u.test(entry)
+      ? { entry }
+      : {}),
+  }
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -252,8 +281,13 @@ export function readManifest(raw: unknown): ManifestRead {
       external,
       tags: normalizeTags(raw.tags),
       tagColors: normalizeTagColors(raw.tagColors),
+      ...sourceField(readSource(raw.source)),
     },
   }
+}
+
+function sourceField(source: PackSource | undefined): { source?: PackSource } {
+  return source === undefined ? {} : { source }
 }
 
 /**
@@ -408,6 +442,32 @@ export interface PackExportRequest extends PackScanRequest {
   secrets?: string[]
   /** 带上脚本数据（`data/`）的卡片。 */
   triggerData?: string[]
+  /** 发布地址（源清单或包的地址），写进包里；空的不写。 */
+  source?: string
+}
+
+/** `pack/publish`：打包后写进一个文件夹，并生成或更新那里的源清单 `wflite.json`。 */
+export interface PackPublishRequest extends PackExportRequest {
+  /** 本机文件夹（绝对路径）。 */
+  folder: string
+  /** 这个文件夹在网上的地址（有的话写进包里当发布地址）。 */
+  baseUrl?: string
+  /** 来源名称（清单里还没有名称时用；缺省是文件夹名）。 */
+  sourceName?: string
+}
+
+export interface PackPublishResponse {
+  folder: string
+  /** 写下的包文件名。 */
+  file: string
+  /** 清单里这条的 id。 */
+  entry: string
+  /** 来源最新的版本号。 */
+  version: number
+  /** 清单是这次新建的。 */
+  created: boolean
+  /** 清单里一共几条。 */
+  entries: number
 }
 
 export interface PackExportResponse {
@@ -494,6 +554,13 @@ export interface PackImportPreview {
   external: (PackExternal & { found: boolean | null })[]
   /** 导入后用的那一版里的触发卡片（没有是 `null`）：按导出时的开关预选，导入的人逐张调整。 */
   triggers: PackTriggerPreview | null
+  /** 能记住的来源（从链接读的，或包里写了发布地址）；没有不给。 */
+  origin?: PackOrigin
+}
+
+/** 导入时能记住的来源：`from` 是怎么来的（链接、源清单、包里写的发布地址）。 */
+export interface PackOrigin extends PackSource {
+  from: 'link' | 'index' | 'manifest'
 }
 
 export interface PackTriggerPreview {
@@ -582,6 +649,8 @@ export interface PackApplyRequest {
    * 不给 = 照导出时的开关（打不开的关掉）。
    */
   enable?: string[]
+  /** 记住来源（预览里有 `origin` 时才有用）：之后能检查更新。 */
+  remember?: boolean
   cwd?: string
   session?: string
 }
@@ -592,6 +661,8 @@ export interface PackApplyResponse {
   versions: number[]
   /** 和已有版本内容一样、没再存的包里版本。 */
   duplicates: number[]
+  /** 包里每个版本落到了本机哪一版（重复的落到内容一样的那一版）。 */
+  placed: { from: number; to: number }[]
   /** 写进资料目录的文件数。 */
   assets: number
   skills: { name: string; as: string; action: PackSkillAction }[]

@@ -1,0 +1,347 @@
+/**
+ * dsh-workflow-lite — 从来源更新的对话框（`UpdateDialog.tsx`）：加入后的版本、当前用哪一版、版本之外。
+ *
+ * 动效只动 transform / opacity。
+ */
+
+.dialog {
+  --wl-sheet-inset: 20px;
+
+  width: min(580px, 100%);
+}
+
+.head {
+  align-items: flex-start;
+  padding-top: 18px;
+  padding-bottom: 4px;
+}
+
+.headTitle {
+  font-size: calc(var(--wl-fs-title) + 0.5px);
+}
+
+.headSub {
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  white-space: normal;
+}
+
+.body {
+  gap: 14px;
+  padding: 10px var(--wl-sheet-inset) 16px;
+}
+
+.loading {
+  min-height: 200px;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.title {
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+  font-weight: 600;
+}
+
+/* ── 加入后的版本 ───────────────────────────────────────── */
+
+.versions {
+  display: flex;
+  flex-direction: column;
+  max-height: 240px;
+  overflow-y: auto;
+  border: 1px solid var(--wl-line);
+  border-radius: calc(9px * var(--wl-round, 1));
+  scrollbar-width: thin;
+}
+
+.row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) auto 44px 92px;
+  gap: 10px;
+  align-items: center;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--wl-line);
+  font-size: var(--wl-fs-body);
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+/* 新加的：淡主色底，左边一道主色。 */
+.row[data-fresh="true"] {
+  background: color-mix(in srgb, var(--wl-accent) 7%, transparent);
+}
+
+.row[data-fresh="true"]::before {
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--wl-accent);
+  content: "";
+}
+
+.row[data-unsaved="true"] {
+  background: var(--wl-warn-soft);
+}
+
+.n {
+  color: var(--wl-text-2);
+  font-family: var(--wl-mono);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  font-weight: 600;
+}
+
+.note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.time {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.mark {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.pill {
+  flex: none;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  font-weight: 400;
+  line-height: 20px;
+  white-space: nowrap;
+}
+
+.pill[data-tone="accent"] {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+}
+
+.pill[data-tone="teal"] {
+  background: color-mix(in srgb, var(--wl-c-teal) 14%, transparent);
+  color: var(--wl-c-teal);
+}
+
+.pill[data-tone="green"] {
+  background: var(--wl-ok-soft);
+  color: var(--wl-ok);
+}
+
+.pill[data-tone="gold"] {
+  background: color-mix(in srgb, var(--wl-c-amber) 16%, transparent);
+  color: var(--wl-c-amber);
+}
+
+.currentTag {
+  animation: currentIn 260ms var(--wl-ease);
+}
+
+@keyframes currentIn {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+}
+
+.autoSave {
+  overflow: hidden;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ── 当前用哪一版：单选卡 ───────────────────────────────── */
+
+.radios {
+  display: grid;
+  gap: 8px;
+}
+
+.radio {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--wl-line);
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 160ms var(--wl-ease);
+}
+
+.radio:hover {
+  border-color: var(--wl-line-strong);
+}
+
+.radio[data-on="true"] {
+  border-color: var(--wl-accent);
+  background: color-mix(in srgb, var(--wl-accent) 7%, transparent);
+}
+
+.radioDot {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  border: 1.5px solid var(--wl-line-strong);
+  border-radius: 50%;
+}
+
+.radioDot::after {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--wl-accent);
+  content: "";
+  transform: scale(0);
+  transition: transform 220ms var(--wl-ease);
+}
+
+.radio[data-on="true"] .radioDot {
+  border-color: var(--wl-accent);
+}
+
+.radio[data-on="true"] .radioDot::after {
+  transform: scale(1);
+}
+
+.radioText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.radioTitle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: calc(var(--wl-fs-body) + 0.5px);
+  font-weight: 500;
+}
+
+.radioDesc {
+  color: var(--wl-text-2);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  line-height: 1.6;
+}
+
+/* ── 版本之外：一行一项 ─────────────────────────────────── */
+
+.sum {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--wl-line);
+  border-radius: calc(9px * var(--wl-round, 1));
+}
+
+.sumRow {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  gap: 10px;
+  align-items: start;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--wl-line);
+  font-size: var(--wl-fs-body);
+}
+
+.sumRow:last-child {
+  border-bottom: 0;
+}
+
+.sumKey {
+  padding-top: 1px;
+  color: var(--wl-text-3);
+}
+
+.sumValue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  align-items: center;
+  min-width: 0;
+  color: var(--wl-text-2);
+  line-height: 1.6;
+}
+
+.sumText {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.files,
+.mono {
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-meta);
+}
+
+.files {
+  margin-left: 6px;
+  color: var(--wl-text-3);
+  overflow-wrap: anywhere;
+}
+
+.mono {
+  color: var(--wl-text);
+}
+
+/* ── 底栏 ──────────────────────────────────────────────── */
+
+.foot {
+  padding-top: 12px;
+  padding-bottom: 12px;
+}
+
+.footNote {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+:global([data-look="swiss"]) .versions,
+:global([data-look="swiss"]) .sum {
+  border-width: 1px 0;
+  border-radius: 0;
+}
+
+:global([data-look="swiss"]) .radio {
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .currentTag {
+    animation: none;
+  }
+
+  .radioDot::after {
+    transition: none;
+  }
+}

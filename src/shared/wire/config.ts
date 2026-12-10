@@ -17,6 +17,7 @@ export const PLUGIN_CONFIG_KEYS = [
   'triggerHost',
   'triggerShell',
   'triggerOutputLines',
+  'downloadMirror',
 ] as const
 export type PluginConfigKey = (typeof PLUGIN_CONFIG_KEYS)[number]
 
@@ -33,6 +34,8 @@ export interface PluginConfigValues {
   triggerShell: string
   /** 轮询、监听最近的输出每张卡片最多留几行。 */
   triggerOutputLines: number
+  /** 下载镜像：空串 = 不用；`jsdelivr`；或一个地址前缀（见 `shared/remoteLink.ts`）。 */
+  downloadMirror: string
 }
 
 /** 最近的输出每张卡片留几行：能填的范围和缺省。 */

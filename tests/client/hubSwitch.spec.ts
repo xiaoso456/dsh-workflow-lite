@@ -21,6 +21,7 @@ describe('hubSwitch', () => {
     expect(isKeptHubPage('workflows')).toBe(true)
     expect(isKeptHubPage('triggers')).toBe(true)
     expect(isKeptHubPage('memories')).toBe(true)
+    expect(isKeptHubPage('discover')).toBe(true)
     expect(isKeptHubPage('storage')).toBe(false)
     expect(isKeptHubPage('settings')).toBe(false)
   })

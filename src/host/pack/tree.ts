@@ -130,3 +130,8 @@ export function fingerprint(files: readonly { path: string; sha256: string }[]):
     .sort()
     .join('\n')
 }
+
+/** 路径统一成 `/` 分隔（回给前端、写进提示的路径都用它）。 */
+export function slash(path: string): string {
+  return path.replace(/\\/gu, '/')
+}

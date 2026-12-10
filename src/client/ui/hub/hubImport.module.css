@@ -99,20 +99,7 @@
   display: none;
 }
 
-.trust {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: calc(8px * var(--wl-round, 1));
-  background: var(--wl-warn-soft);
-  color: var(--wl-text);
-  font-size: var(--wl-fs-meta);
-  line-height: 1.55;
-  cursor: pointer;
-}
-
-.trustCheck {
+.rememberCheck {
   margin-top: 2px;
 }
 
@@ -120,4 +107,125 @@
   .drop {
     transition: none;
   }
+}
+
+/* ── 记住来源（预览顶上）──────────────────────────────────── */
+
+.remember {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-text);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.rememberText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rememberText code {
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-micro);
+}
+
+/* ── 读到源清单 / 链接的出处 ──────────────────────────────── */
+
+.shapes {
+  display: block;
+  margin-top: 4px;
+  color: var(--wl-text-2);
+}
+
+.trace {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.traceUrl {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--wl-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.index {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.indexHead {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.indexIcon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent);
+}
+
+.indexText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.indexText > p {
+  display: flex;
+  gap: 0;
+  min-width: 0;
+  margin: 0;
+  white-space: nowrap;
+}
+
+/* 经哪个镜像：接在地址后面，地址太长时它不让，前面的「 · 」空格留着（行是弹性盒，开头的空格会被吃掉）。 */
+.indexVia {
+  flex: none;
+  white-space: pre;
+}
+
+.indexName {
+  overflow: hidden;
+  color: var(--wl-text);
+  font-size: var(--wl-fs-body);
+  font-weight: 600;
+  text-overflow: ellipsis;
+}
+
+.indexText > .indexDesc {
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  white-space: normal;
+}
+
+.added {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 0;
+  color: var(--wl-ok);
+  font-size: var(--wl-fs-meta);
 }

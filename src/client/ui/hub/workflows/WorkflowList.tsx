@@ -10,6 +10,7 @@
 
 import { memo, useState } from 'react'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
+import type { OriginView } from '../../../../shared/wire/remote.ts'
 import type { T } from '../../../i18n.ts'
 import { groupId, type ListGroup } from '../../../model/listView.ts'
 import { type RowKeys, rowKey } from '../../../model/rowKeys.ts'
@@ -40,6 +41,8 @@ export const WorkflowList = memo(function WorkflowList(props: {
   current: string | null
   catalog: readonly TagUse[]
   colors: TagColors
+  /** 记住来源的工作流（按名字小写）：行上标有更新、来源读不到。 */
+  origins: ReadonlyMap<string, OriginView>
   onPick(name: string, group: string): void
   /** 回 `false` = 没改成（已经提示过）。 */
   renameTag(from: string, to: string): Promise<boolean>
@@ -104,6 +107,7 @@ export const WorkflowList = memo(function WorkflowList(props: {
             selected={at.selected}
             also={at.also}
             open={entry.name === props.current}
+            origin={props.origins.get(entry.name.toLowerCase())}
             when={props.sort === 'recent' ? pastTime(t, entry.updatedAt, now) : undefined}
             group={groupId(at.group)}
             onPick={props.onPick}

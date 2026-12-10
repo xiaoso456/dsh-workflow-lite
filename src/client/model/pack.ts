@@ -195,6 +195,8 @@ export interface ImportChoice {
   memories: Record<string, PackMemoryAction>
   /** 用户想打开的卡片；HTTP 地址是否可用随导入方式变化。 */
   enable: readonly string[]
+  /** 记住来源（预览里有能记住的来源时才有用），缺省记住。 */
+  remember: boolean
 }
 
 export function defaultImportChoice(preview: PackImportPreview): ImportChoice {
@@ -209,6 +211,7 @@ export function defaultImportChoice(preview: PackImportPreview): ImportChoice {
     enable: (preview.triggers?.cards ?? [])
       .filter((card) => card.enabled && card.gaps.every((gap) => gap.kind === 'hook'))
       .map((card) => card.node),
+    remember: true,
   }
 }
 
@@ -261,9 +264,29 @@ export function memoryActionOf(
   return choice.memories[memory.id] ?? defaultMemoryAction(memory)
 }
 
-export function actionOf(choice: ImportChoice, skill: PackSkillPreview): PackSkillAction {
-  const picked = choice.skills[skill.name] ?? defaultSkillAction(skill)
+/** 挑的处理方式；没挑的、或挑的不合这个 skill 的（比如覆盖不了），退回缺省。 */
+export function skillAction(
+  picks: Readonly<Record<string, PackSkillAction>>,
+  skill: PackSkillPreview,
+): PackSkillAction {
+  const picked = picks[skill.name] ?? defaultSkillAction(skill)
   return skillChoices(skill).includes(picked) ? picked : defaultSkillAction(skill)
+}
+
+/** 每个 skill 最后怎么办（交给主机的那一份）。 */
+export function skillPicks(
+  skills: readonly PackSkillPreview[],
+  picks: Readonly<Record<string, PackSkillAction>>,
+): Record<string, PackSkillAction> {
+  return Object.fromEntries(skills.map((skill) => [skill.name, skillAction(picks, skill)]))
+}
+
+/** 有没有要往 skill 目录里写的（要写就得先勾确认）。 */
+export function writesSkills(
+  skills: readonly PackSkillPreview[],
+  picks: Readonly<Record<string, PackSkillAction>>,
+): boolean {
+  return skills.some((skill) => skillAction(picks, skill) !== 'skip')
 }
 
 /** 确认卡上的汇总。 */
@@ -280,7 +303,7 @@ export function importSummary(preview: PackImportPreview, choice: ImportChoice):
   let skills = 0
   let overwrite = 0
   for (const skill of preview.skills) {
-    const action = actionOf(choice, skill)
+    const action = skillAction(choice.skills, skill)
     if (action === 'skip') continue
     skills += 1
     if (action === 'overwrite') overwrite += 1
@@ -305,9 +328,7 @@ export function applyRequest(
     mode: choice.mode,
     name: choice.mode === 'merge' ? preview.name : choice.name.trim(),
     assets: choice.assets,
-    skills: Object.fromEntries(
-      preview.skills.map((skill) => [skill.name, actionOf(choice, skill)]),
-    ),
+    skills: skillPicks(preview.skills, choice.skills),
     memories: Object.fromEntries(
       preview.memories
         .filter((memory) => memory.exists)
@@ -324,6 +345,7 @@ export function applyRequest(
             .filter((row) => row.checked)
             .map(({ card }) => card.node),
         }),
+    ...(preview.origin !== undefined && choice.remember ? { remember: true } : {}),
     ...scope,
   }
 }

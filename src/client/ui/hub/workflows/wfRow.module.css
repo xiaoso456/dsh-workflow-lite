@@ -23,3 +23,44 @@
   font-size: var(--wl-fs-meta);
   font-weight: 600;
 }
+
+/*
+ * 名字后面的来源标记：有更新（主色，带个点）、来源读不到 / 撤下了（警示色）。
+ * 窄栏里名字优先：标记先缩（缩得比名字快得多），字省略、悬停看全文，最窄留出点和一点字。
+ */
+.origin {
+  display: inline-flex;
+  flex: 0 1000 auto;
+  min-width: 22px;
+  overflow: hidden;
+  gap: 4px;
+  align-items: center;
+  height: var(--tag-h, 18px);
+  padding: 0 6px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+  font-size: var(--wl-fs-micro);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.originText {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.origin[data-kind="broken"],
+.origin[data-kind="gone"] {
+  background: var(--wl-warn-soft);
+  color: var(--wl-warn);
+}
+
+.originDot {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+}

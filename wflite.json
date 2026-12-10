@@ -1,0 +1,7 @@
+{
+  "format": 1,
+  "kind": "dsh-workflow-lite.source",
+  "name": "workflow-lite 官方",
+  "description": "workflow-lite 自带的来源：官方整理的示例工作流。",
+  "workflows": []
+}

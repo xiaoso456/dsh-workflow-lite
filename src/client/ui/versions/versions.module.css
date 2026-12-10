@@ -298,6 +298,14 @@ button.main {
   font-weight: 600;
 }
 
+/* 来源那边的第几版：中性色，比「当前」淡。 */
+.upstream {
+  padding: 0 6px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+  color: var(--wl-text-2);
+}
+
 /* ── 行上的按钮 ───────────────────────────────────────────── */
 
 .actions {

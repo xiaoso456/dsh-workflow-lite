@@ -59,6 +59,7 @@ import {
   WorkflowStore,
 } from './repoWorkflows.ts'
 import { TagStore } from './tags.ts'
+import type { ImportVersion, VersionPlan } from './versionPlan.ts'
 import type { WorkflowIdentity } from './workflowIndex.ts'
 
 export interface RepositoryOptions {
@@ -118,13 +119,15 @@ export interface Repository {
   noteVersion(workflow: string, n: number, note: string): Promise<Outcome<VersionEntry>>
   deleteVersion(workflow: string, n: number): Promise<Outcome<{ removed: true }>>
   /**
-   * 导入一个工作流包里的版本（见 `host/pack/importer.ts`）：
+   * 导入一个工作流包里的版本（见 `host/pack/landing.ts`）：
    * - `new`：建一张新工作流，版本保留包里的编号；名字被占了报 `conflict`；
    * - `merge`：并入已有的那张，和已有版本内容一样的不再存（`duplicates`），其余接着最大编号往上数；
    *   **不自动存**本机现在的内容（前端事先提醒过）。
    * 两种都把 `current` 写成工作流现在的内容。检查都过了才调 `prepare`（解压资料、装 skill），它失败就整个停下。
    */
   importWorkflow(request: ImportRequest): Promise<Outcome<ImportResult>>
+  /** 试排一次并入（不写）：这些版本并进来会落到哪些编号，规矩同 `importWorkflow` 的 `merge`。 */
+  planMerge(workflow: string, versions: readonly ImportVersion[]): Promise<Outcome<VersionPlan>>
   /** 读一个节点模板的 `data` 本体（拿去用：半成品一律挡掉）。 */
   readTemplate(name: string): Promise<Outcome<NodeData>>
   /**
@@ -230,6 +233,7 @@ export function createRepository(options: RepositoryOptions): Repository {
     noteVersion: (workflow, n, note) => versions.noteVersion(workflow, n, note),
     deleteVersion: (workflow, n) => versions.deleteVersion(workflow, n),
     importWorkflow: (request) => versions.importWorkflow(request),
+    planMerge: (workflow, list) => versions.planMerge(workflow, list),
     readTemplate: (name) => templates.readTemplate(name),
     createNodeTemplate: (name, data) => templates.createNodeTemplate(name, data),
     readNodeTemplateDraft: (name) => templates.readNodeTemplateDraft(name),

@@ -26,6 +26,7 @@ import * as memory from './i18n/memory.ts'
 import * as output from './i18n/output.ts'
 import * as pack from './i18n/pack.ts'
 import * as plan from './i18n/plan.ts'
+import * as remote from './i18n/remote.ts'
 import * as resources from './i18n/resources.ts'
 import * as run from './i18n/run.ts'
 import * as runState from './i18n/runState.ts'
@@ -54,6 +55,7 @@ export const zh = {
   ...hub.zh,
   ...config.zh,
   ...pack.zh,
+  ...remote.zh,
   ...plan.zh,
   ...memory.zh,
   ...inputs.zh,
@@ -93,6 +95,7 @@ export const en: Record<LocaleKey, string> = {
   ...hub.en,
   ...config.en,
   ...pack.en,
+  ...remote.en,
   ...plan.en,
   ...memory.en,
   ...inputs.en,

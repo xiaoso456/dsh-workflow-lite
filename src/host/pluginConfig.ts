@@ -12,6 +12,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/pluginConfig
  */
 
+import { isMirrorSetting, mirrorPrefix } from '../shared/remoteLink.ts'
 import { isListenHost } from '../shared/triggerHttp.ts'
 import {
   OUTPUT_LINES,
@@ -94,7 +95,7 @@ export async function writePluginConfig(
     if (!isKey(key)) return invalid(`不认识的设置项 ${key}`)
     const problem = checkValue(key, value)
     if (problem !== null) return invalid(problem)
-    ops.push({ op: 'set', path: [key], value: key === 'dataDir' ? String(value).trim() : value })
+    ops.push({ op: 'set', path: [key], value: tidy(key, value) })
   }
   for (const key of write.reset ?? []) {
     if (!isKey(key)) return invalid(`不认识的设置项 ${key}`)
@@ -152,7 +153,21 @@ function checkValue(key: PluginConfigKey, value: unknown): string | null {
       return typeof value === 'string' && (value === '' || shellPath(value))
         ? null
         : '默认 shell 要是 cmd、PowerShell、sh / bash / zsh 这类程序的完整路径'
+    case 'downloadMirror':
+      return typeof value === 'string' && isMirrorSetting(value.trim())
+        ? null
+        : '下载镜像要是一个 http 或 https 的地址前缀'
   }
+}
+
+/** 写进去之前理一理：数据目录去掉首尾空白，镜像前缀补上末尾的 `/`。 */
+function tidy(key: PluginConfigKey, value: unknown): unknown {
+  if (key === 'dataDir') return String(value).trim()
+  if (key === 'downloadMirror') {
+    const text = String(value).trim()
+    return text === '' || text === 'jsdelivr' ? text : (mirrorPrefix(text) ?? text)
+  }
+  return value
 }
 
 /** 一个 shell 程序的完整路径（在不在由选的时候查过，这里只看样子）。 */

@@ -1,27 +1,27 @@
 /**
  * dsh-workflow-lite — 工作流中心「工作流」页右栏：导出一个工作流。
  *
- * 两步：① 选版本（只导出存成了版本的内容；现在的内容没存成版本就提醒一句，不自动存）；
+ * 三步：① 选版本（只导出存成了版本的内容；现在的内容没存成版本就提醒一句，不自动存）；
  * ② 资源清单：按资源种类分类（Skill、文件、文件夹、网址、自定义、资料目录）。能打包的几类在分类标题右端
  * 各有一个开关，开着才列出逐项的勾选（能打包的缺省勾上）和其余各项不打包的原因；资料目录总是整个带上。
- * 工作流的会话设置放在清单最前，触发卡片及各自的会话设置在末尾（见 `ExportTriggers.tsx`）。
- * 点「导出」主机打好 zip，前端一块块取回来交给浏览器下载。
+ * 工作流的会话设置放在清单最前，触发卡片及各自的会话设置在末尾（见 `ExportTriggers.tsx`）；
+ * ③ 导出方式（{@link PackDelivery}）：发布地址，下载或发布到文件夹。
  *
  * 顶上可以换成「导出成 Skill」（见 `shared/skillPack.ts`）：版本只能选一个，资源清单照旧勾（触发卡片、触发脚本不带，提醒一句），
- * 多一步「Skill 信息」（{@link HubSkillInfo}）填 SKILL.md 头部，再下载 zip 或直接装到本机。
+ * 最后一步换成「Skill 信息」（{@link HubSkillInfo}）填 SKILL.md 头部，再下载 zip 或直接装到本机。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubExport
  */
 
 import { type ComponentProps, useCallback, useEffect, useState } from 'react'
 import { memoryTitle } from '../../../shared/memoryLib.ts'
-import type { PackScanItem, PackScanResponse } from '../../../shared/pack.ts'
+import type { PackExportRequest, PackScanItem, PackScanResponse } from '../../../shared/pack.ts'
 import { workflowRelative } from '../../../shared/pathVars.ts'
 import { type ChoiceKeep, DEFAULT_CHOICE_KEEP } from '../../../shared/sessionChoice.ts'
 import { SKILL_PATHS, suggestSkillName } from '../../../shared/skillPack.ts'
 import type { VersionEntry } from '../../../shared/types.ts'
 import { agentCatalog, useAgentCatalog } from '../../app/agents.ts'
-import { downloadPack, saveFile } from '../../app/packTransfer.ts'
+import type { HostAccess } from '../../app/host.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
 import {
@@ -69,6 +69,7 @@ import { TriggerCategory } from './ExportTriggers.tsx'
 import { HubSkillInfo, type SkillDraft } from './HubSkillInfo.tsx'
 import hub from './hub.module.css'
 import css from './hubExport.module.css'
+import { type DeliveryDraft, EMPTY_DELIVERY, PackDelivery } from './PackDelivery.tsx'
 import { Callout, PackRow, PackSection } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { WorkflowHead } from './workflows/WorkflowHead.tsx'
@@ -87,6 +88,8 @@ export function HubExport(props: {
   rpc: WorkflowLiteRpc
   name: string
   scope: PackScope
+  /** 「发布到文件夹」挑文件夹用；不给就只能下载。 */
+  host?: HostAccess | undefined
   onBack(): void
   /** 导出完了：回版本页，带一句结果。 */
   onDone(text: string): void
@@ -120,6 +123,8 @@ export function HubExport(props: {
   const [error, setError] = useState<string | null>(null)
   /** 打包 / 下载中的那句进度；`null` = 没在忙。 */
   const [busy, setBusy] = useState<string | null>(null)
+  /** 发布地址（写进包里，导入的人之后能检查更新）；空着不写。 */
+  const [delivery, setDelivery] = useState<DeliveryDraft>(EMPTY_DELIVERY)
 
   useEffect(() => {
     let live = true
@@ -154,12 +159,13 @@ export function HubExport(props: {
         const defaults = defaultPacked(result)
         setPacked(defaults)
         setSteps(new Map())
-        setTriggers(defaultTriggerPick(result))
-        // 直达 Skill 信息时先核对大小。超限就打开清单，让用户调整勾选。
-        if (
-          skill &&
-          packedBytes(result, effectivePack(result, defaults, switches)) > result.limit
-        ) {
+        // 直达最后一步时先核对大小。超限就打开清单，让用户调整勾选。
+        const pick = defaultTriggerPick(result)
+        setTriggers(pick)
+        const bytes =
+          packedBytes(result, effectivePack(result, defaults, switches)) +
+          (skill ? 0 : triggerBytes(result, pick))
+        if (bytes > result.limit) {
           setStep((current) => (current === 2 ? 1 : current))
         }
         setScan(result)
@@ -178,11 +184,11 @@ export function HubExport(props: {
   const resourceBytes = scan === null ? 0 : packedBytes(scan, effective)
   const total =
     resourceBytes + (skill || scan === null || triggers === null ? 0 : triggerBytes(scan, triggers))
-  const canOpenSkillInfo = skill && picked.size > 0 && (scan === null || total <= scan.limit)
+  const canOpenLast = picked.size > 0 && (scan === null || total <= scan.limit)
 
   const moveTo = (next: number): void => {
     if (busy !== null || next === step) return
-    if (next === 0 || (next === 1 && picked.size > 0) || (next === 2 && canOpenSkillInfo)) {
+    if (next === 0 || (next === 1 && picked.size > 0) || (next === 2 && canOpenLast)) {
       setError(null)
       setStep(next)
     }
@@ -193,37 +199,16 @@ export function HubExport(props: {
     setScan(null)
   }
 
-  const doExport = async (): Promise<void> => {
-    setError(null)
-    setBusy(t('pack.packing'))
-    try {
-      const out = await rpc.call('pack/export', {
-        name,
-        versions: [...picked],
-        pack: [...effective],
-        choice,
-        ...(scan === null ? {} : stepRequest(packSteps(scan.choices), steps)),
-        ...(scan === null || triggers === null ? {} : triggerRequest(scan, triggers)),
-        ...props.scope,
-      })
-      const bytes = await downloadPack(rpc, out.token, out.bytes, (done, total) =>
-        setBusy(
-          t('pack.downloading')
-            .replace('{done}', formatBytes(done))
-            .replace('{total}', formatBytes(total)),
-        ),
-      )
-      saveFile(bytes, out.fileName)
-      props.onDone(
-        t('pack.exported')
-          .replace('{file}', out.fileName)
-          .replace('{size}', formatBytes(out.bytes)),
-      )
-    } catch (caught) {
-      setError(errorMessage(caught))
-      setBusy(null)
-    }
-  }
+  /** 前两步定下的那份导出请求（下载、发布共用）。 */
+  const exportRequest = (): PackExportRequest => ({
+    name,
+    versions: [...picked],
+    pack: [...effective],
+    choice,
+    ...(scan === null ? {} : stepRequest(packSteps(scan.choices), steps)),
+    ...(scan === null || triggers === null ? {} : triggerRequest(scan, triggers)),
+    ...props.scope,
+  })
 
   const usable = (list ?? []).filter((entry) => entry.invalid !== true)
   const unsaved = list !== null && list.length > 0 && !list.some((entry) => entry.current)
@@ -320,15 +305,11 @@ export function HubExport(props: {
             testId: 'wl-pack-step-resources',
             disabled: busy !== null || picked.size === 0,
           },
-          ...(skill
-            ? [
-                {
-                  label: t('skillExport.step'),
-                  testId: 'wl-pack-step-skill',
-                  disabled: busy !== null || !canOpenSkillInfo,
-                },
-              ]
-            : []),
+          {
+            label: t(skill ? 'skillExport.step' : 'pack.stepDeliver'),
+            testId: skill ? 'wl-pack-step-skill' : 'wl-pack-step-deliver',
+            disabled: busy !== null || !canOpenLast,
+          },
         ]}
         at={step}
         onPick={moveTo}
@@ -464,6 +445,19 @@ export function HubExport(props: {
             onPrev={() => setStep(1)}
             onDone={props.onDone}
           />
+        ) : step === 2 && !skill && scan !== null && triggers !== null ? (
+          <PackDelivery
+            t={t}
+            rpc={rpc}
+            request={exportRequest()}
+            host={props.host}
+            draft={delivery}
+            onDraft={setDelivery}
+            onBusy={setBusy}
+            onError={setError}
+            onPrev={() => setStep(1)}
+            onDone={props.onDone}
+          />
         ) : scan === null || triggers === null ? (
           <div className={pack.busy}>
             <span className={hub.spinner} />
@@ -495,7 +489,7 @@ export function HubExport(props: {
               setPacked(next)
             }}
             onPrev={() => moveTo(0)}
-            onExport={() => (skill ? moveTo(2) : void doExport())}
+            onNext={() => moveTo(2)}
           />
         )}
       </Staged>
@@ -524,7 +518,7 @@ function Resources(props: {
   total: number
   switches: PackSwitches
   multi: boolean
-  /** 导出成 skill：打包的放在 skill 里的位置不同，底下的按钮是「下一步」。 */
+  /** 导出成 skill：打包的放在 skill 里的位置不同。 */
   skill: boolean
   rpc: WorkflowLiteRpc
   session: string | undefined
@@ -540,7 +534,7 @@ function Resources(props: {
   onToggle(key: string, on: boolean): void
   onSwitch(kind: PackSwitch, on: boolean): void
   onPrev(): void
-  onExport(): void
+  onNext(): void
 }): React.JSX.Element {
   const { t, scan, packed, effective, total, switches, multi, skill } = props
   const { rpc, session } = props
@@ -764,19 +758,10 @@ function Resources(props: {
           className={cx(ui.btn, ui.small, ui.primary)}
           disabled={over}
           data-testid="wl-pack-do-export"
-          onClick={props.onExport}
+          onClick={props.onNext}
         >
-          {skill ? (
-            <>
-              {t('pack.next')}
-              <Icon name="chevronRight" size={14} />
-            </>
-          ) : (
-            <>
-              <Icon name="download" size={14} />
-              {t('pack.doExport')}
-            </>
-          )}
+          {t('pack.next')}
+          <Icon name="chevronRight" size={14} />
         </button>
       </div>
     </>

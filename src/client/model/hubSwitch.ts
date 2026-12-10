@@ -7,12 +7,25 @@
  * @module @xiaoso/dsh-workflow-lite/client/model/hubSwitch
  */
 
-export type HubPage = 'runs' | 'workflows' | 'triggers' | 'memories' | 'storage' | 'settings'
+export type HubPage =
+  | 'runs'
+  | 'workflows'
+  | 'triggers'
+  | 'memories'
+  | 'discover'
+  | 'storage'
+  | 'settings'
 
-/** 常驻复用的四个主页面（首次访问后保留在隐藏槽位中，切回零重建）。 */
-export type KeptHubPage = 'runs' | 'workflows' | 'triggers' | 'memories'
+/** 常驻复用的五个主页面（首次访问后保留在隐藏槽位中，切回零重建）。 */
+export type KeptHubPage = 'runs' | 'workflows' | 'triggers' | 'memories' | 'discover'
 
-export const KEPT_HUB_PAGES: readonly KeptHubPage[] = ['runs', 'workflows', 'triggers', 'memories']
+export const KEPT_HUB_PAGES: readonly KeptHubPage[] = [
+  'runs',
+  'workflows',
+  'triggers',
+  'memories',
+  'discover',
+]
 
 /** 换页滑动方向：向右切页为 `forward`，向左切页为 `backward`。 */
 export type HubSlideDir = 'forward' | 'backward'
@@ -40,7 +53,7 @@ export const HUB_RAPID_DEFER_MS = 90
 export const HUB_TRANSITION_MS = 240
 
 export function isKeptHubPage(page: HubPage): page is KeptHubPage {
-  return page === 'runs' || page === 'workflows' || page === 'triggers' || page === 'memories'
+  return (KEPT_HUB_PAGES as readonly HubPage[]).includes(page)
 }
 
 /**

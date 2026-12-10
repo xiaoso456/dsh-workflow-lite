@@ -840,6 +840,8 @@ export interface VersionEntry {
   note: string
   /** 切换到别的版本之前自动存的那份：切到的是哪个版本。 */
   autoBefore?: number
+  /** 从来源收到的版本：来源那边的编号（「来源 vN」）。 */
+  upstream?: number
   nodeCount: number
   /** 这一版里开着的触发卡片数（没有不给）：切换时问恢复当时的开关还是全部关掉。 */
   switchedOn?: number

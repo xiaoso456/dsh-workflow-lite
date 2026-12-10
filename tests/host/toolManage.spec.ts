@@ -84,6 +84,7 @@ beforeEach(async () => {
       triggerHost: '127.0.0.1',
       triggerShell: '',
       triggerOutputLines: 500,
+      downloadMirror: '',
     }),
   })
 })

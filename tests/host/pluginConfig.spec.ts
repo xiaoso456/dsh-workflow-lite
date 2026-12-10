@@ -17,6 +17,7 @@ const DEFAULTS: PluginConfigValues = {
   triggerHost: '127.0.0.1',
   triggerShell: '',
   triggerOutputLines: 300,
+  downloadMirror: '',
 }
 
 function fakePort(

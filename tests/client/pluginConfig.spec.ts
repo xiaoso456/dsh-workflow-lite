@@ -19,6 +19,7 @@ const SAVED: PluginConfigValues = {
   triggerHost: '127.0.0.1',
   triggerShell: '',
   triggerOutputLines: 300,
+  downloadMirror: '',
 }
 
 describe('设置草稿与数字步进', () => {
@@ -46,6 +47,7 @@ describe('设置草稿与数字步进', () => {
         triggerHost: '192.168.1',
         triggerShell: '',
         triggerOutputLines: '300',
+        downloadMirror: '',
       },
       SAVED,
       t,

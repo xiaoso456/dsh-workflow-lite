@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto'
 import { appendFile, mkdir, open, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { PACK_CHUNK_BYTES, PACK_MAX_BYTES } from '../../shared/pack.ts'
+import { PACK_CHUNK_BYTES, PACK_MAX_BYTES, type PackOrigin } from '../../shared/pack.ts'
 import type { ErrorCode } from '../../shared/types.ts'
 import { packRoot } from '../store/paths.ts'
 import type { Outcome } from '../store/repoResult.ts'
@@ -154,5 +154,39 @@ export async function readIn(dataDir: string, token: string): Promise<Outcome<Ui
     return { ok: true, result: new Uint8Array(await readFile(join(dir, IN_ZIP))) }
   } catch {
     return fail('not_found', '上传的包不见了（可能已经导入或过期），请重新选择文件')
+  }
+}
+
+/** 从链接取回的包一起记下的来处（导入时能记住来源）。 */
+const ORIGIN_JSON = 'origin.json'
+
+/** 把取回来的包放进一个新暂存，回暂存编号。 */
+export async function stageIn(
+  dataDir: string,
+  zip: Uint8Array,
+  origin?: PackOrigin,
+): Promise<string> {
+  const stage = await newStage(dataDir)
+  await writeFile(join(stage.dir, IN_ZIP), zip)
+  if (origin !== undefined) {
+    await writeFile(join(stage.dir, ORIGIN_JSON), `${JSON.stringify(origin)}\n`)
+  }
+  return stage.token
+}
+
+/** 暂存时记下的来处；没有（本机文件）或读不出来回 `null`。 */
+export async function stagedOrigin(dataDir: string, token: string): Promise<PackOrigin | null> {
+  const dir = stageDir(dataDir, token)
+  if (dir === null) return null
+  try {
+    const raw = JSON.parse(await readFile(join(dir, ORIGIN_JSON), 'utf8')) as Partial<PackOrigin>
+    if (typeof raw.url !== 'string' || (raw.from !== 'link' && raw.from !== 'index')) return null
+    return {
+      url: raw.url,
+      from: raw.from,
+      ...(typeof raw.entry === 'string' ? { entry: raw.entry } : {}),
+    }
+  } catch {
+    return null
   }
 }

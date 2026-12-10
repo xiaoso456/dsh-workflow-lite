@@ -1,0 +1,472 @@
+/**
+ * dsh-workflow-lite — 工作流中心「发现」页：左边加过的来源（源清单），右边选中那个来源里的工作流。
+ *
+ * - 左栏顶上「添加来源」在右栏打开添加来源（{@link AddSource}，和导入同一套入口）；一个来源都没有时右栏就是它；
+ *   每个来源一行：名字、几个工作流、有几个有更新、读不到；自带的官方来源排在最前、也能移除；
+ * - 右栏：来源名、地址、读于何时，「检查」重新读、「移除来源」浮出确认卡；读不到时一条提醒，下面照样列上次读到的；
+ *   工作流能搜，每条「导入」（取包后在右栏原地出导入预览，记住来源默认勾着）、「查看更新」（更新对话框）、
+ *   「已导入」（到「工作流」页选中它）。
+ *
+ * 每次打开工作流中心后第一次进这一页，联网把来源都读一遍（见 {@link useSources}）。
+ * 「查看更新」交给外面打开更新对话框；更新完（`updated`）来源跟上，这一页正开着就顶上一句结果。
+ *
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubDiscover
+ */
+
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { PackImportPreview } from '../../../shared/pack.ts'
+import type { FetchTrace, SourceEntryView, SourceView } from '../../../shared/wire/remote.ts'
+import { applyImport } from '../../app/importApply.ts'
+import { useListDensity } from '../../app/listDensity.ts'
+import { useSources } from '../../app/useSources.ts'
+import type { T } from '../../i18n.ts'
+import { matchesWords, searchWords } from '../../model/search.ts'
+import { sourceTitle, sourceUpdates } from '../../model/sources.ts'
+import { shortTime } from '../../model/time.ts'
+import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
+import { useConfirm } from '../kit/Confirm.tsx'
+import { cx } from '../kit/cx.ts'
+import { Icon } from '../kit/Icon.tsx'
+import { Skeleton } from '../kit/Skeleton.tsx'
+import ui from '../kit/ui.module.css'
+import { AddSource } from './AddSource.tsx'
+import css from './discover.module.css'
+import type { PackScope } from './HubExport.tsx'
+import { HubSearch } from './HubSearch.tsx'
+import hub from './hub.module.css'
+import { ImportPreview } from './ImportPreview.tsx'
+import { GroupedList } from './list/GroupedList.tsx'
+import { HubRow, rowMark } from './list/HubRow.tsx'
+import { Callout } from './PackRow.tsx'
+import pack from './pack.module.css'
+import { SourceEntries } from './SourceEntries.tsx'
+import type { UpdateDone } from './UpdateDialog.tsx'
+
+/** 右栏正在导入的那一条：取到的包和导入预览。 */
+interface Importing {
+  source: string
+  preview: PackImportPreview
+  trace: FetchTrace
+}
+
+export function HubDiscover(props: {
+  t: T
+  rpc: WorkflowLiteRpc
+  active: boolean
+  scope: PackScope
+  /** 编辑页正开着的那张。 */
+  current: string | null
+  flush(): Promise<boolean>
+  onReload(): void
+  /** 工作流目录变了（导入、更新之后）。 */
+  onChanged(): void
+  /** 到「工作流」页选中这一张。 */
+  onShow(workflow: string): void
+  /** 打开更新对话框。 */
+  onUpdate(workflow: string): void
+  /** 最近一次从来源更新的结果。 */
+  updated: UpdateDone | null
+  onNotice(text: string, tone?: 'info' | 'error'): void
+}): React.JSX.Element {
+  const { t, rpc } = props
+  const noticeRef = useRef(props.onNotice)
+  noticeRef.current = props.onNotice
+  const sources = useSources(rpc, props.active, (text) => noticeRef.current(text, 'error'))
+  const [picked, setPicked] = useState<string | null>(null)
+  /** 右栏开着「添加来源」。 */
+  const [addOpen, setAddOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [entryBusy, setEntryBusy] = useState<string | null>(null)
+  const [importing, setImporting] = useState<Importing | null>(null)
+  const [applying, setApplying] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  /** 已有的工作流名（导入预览判断新名字撞没撞）：点「导入」时读一次。 */
+  const [taken, setTaken] = useState<ReadonlySet<string>>(new Set())
+  const removeConfirm = useConfirm<HTMLButtonElement>()
+
+  const list = sources.list
+  const selected = list?.find((source) => source.url === picked) ?? list?.[0]
+  const showAdd = list !== null && (addOpen || selected === undefined)
+  const entries = useMemo(() => {
+    if (selected === undefined) return []
+    const words = searchWords(query)
+    return selected.entries.filter((entry) =>
+      matchesWords(words, [entry.name, entry.description, ...entry.tags]),
+    )
+  }, [selected, query])
+
+  const discard = (token: string): void => {
+    void rpc.call('pack/discard', { token }).catch(() => undefined)
+  }
+  const leaveImport = (): void => {
+    if (importing !== null) discard(importing.preview.token)
+    setImporting(null)
+  }
+
+  const pick = (url: string): void => {
+    setAddOpen(false)
+    if (url === selected?.url) return
+    leaveImport()
+    setPicked(url)
+    setQuery('')
+    setError(null)
+    setNotice(null)
+  }
+
+  const added = (source: SourceView): void => {
+    pick(source.url)
+    setNotice(t('disc.added').replace('{name}', sourceTitle(source, t('disc.unnamed'))))
+  }
+
+  const startImport = async (source: SourceView, entry: SourceEntryView): Promise<void> => {
+    setEntryBusy(entry.id)
+    setError(null)
+    setNotice(null)
+    try {
+      const [staged, catalog] = await Promise.all([
+        rpc.call('remote/entry', { url: source.url, entry: entry.id }),
+        rpc.call('graph/list', {}),
+      ])
+      try {
+        const preview = await rpc.call('pack/inspect', { token: staged.token, ...props.scope })
+        setTaken(new Set(catalog.workflows.map((known) => known.name.toLowerCase())))
+        setImporting({ source: source.url, preview, trace: staged.trace })
+      } catch (caught) {
+        discard(staged.token)
+        throw caught
+      }
+    } catch (caught) {
+      setError(errorMessage(caught))
+    } finally {
+      setEntryBusy(null)
+    }
+  }
+
+  // 从来源更新完：「已导入」「有更新」跟上；这一页正开着就顶上一句结果。
+  const updated = props.updated
+  useEffect(() => {
+    if (updated === null) return
+    sources.reload()
+    if (props.active) setNotice(updated.text)
+  }, [updated?.seq])
+
+  const finished = (text: string, reload: boolean): void => {
+    setNotice(text)
+    if (reload) props.onReload()
+    sources.reload()
+    props.onChanged()
+  }
+
+  return (
+    <div className={hub.wfPage} data-testid="wl-discover">
+      <div className={hub.side}>
+        <div className={css.sideHead}>
+          <span className={css.sideTitle}>{t('disc.sources')}</span>
+          {list !== null && list.length > 0 && (
+            <span className={css.sideCount}>
+              {t('disc.sourceCount').replace('{n}', String(list.length))}
+            </span>
+          )}
+          <button
+            type="button"
+            className={cx(ui.btn, ui.small)}
+            aria-pressed={showAdd}
+            disabled={list === null}
+            data-testid="wl-disc-add-open"
+            onClick={() => {
+              leaveImport()
+              setAddOpen(true)
+            }}
+          >
+            <Icon name="plus" size={14} />
+            {t('disc.add')}
+          </button>
+        </div>
+        {list === null ? (
+          <Skeleton label={t('disc.loading')} />
+        ) : (
+          <GroupedList<SourceView>
+            label={t('hub.discover')}
+            groups={list.length === 0 ? [] : [{ by: 'none', key: 'all', entries: list }]}
+            keyOf={(source) => source.url}
+            selected={showAdd ? '' : (selected?.url ?? '')}
+            face={() => ({ label: '' })}
+            empty={t('disc.empty')}
+            testId="wl-disc-group"
+            row={(source, at) => (
+              <SourceRow
+                t={t}
+                source={source}
+                flip={at.flip}
+                selected={at.selected}
+                onPick={() => pick(source.url)}
+              />
+            )}
+          />
+        )}
+      </div>
+      {list === null ? (
+        <div className={hub.empty} data-testid="wl-disc-empty">
+          <span className={hub.emptyIcon}>
+            <Icon name="compass" size={20} />
+          </span>
+          <p className={hub.emptyTitle}>{t('disc.loading')}</p>
+        </div>
+      ) : showAdd || selected === undefined ? (
+        <AddSource
+          t={t}
+          add={sources.add}
+          onBack={selected === undefined ? null : () => setAddOpen(false)}
+          onAdded={added}
+        />
+      ) : (
+        <div key={selected.url} className={cx(hub.wfDetail, hub.paneIn, hub.pinned)}>
+          <header className={hub.wfHead}>
+            <span className={cx(ui.kind, css.mark)} data-color={sourceColor(selected)}>
+              <Icon name={selected.builtin === true ? 'compass' : 'library'} size={17} />
+            </span>
+            <div className={hub.wfHeadText}>
+              <p className={hub.wfTitle} data-testid="wl-disc-title">
+                {sourceTitle(selected, t('disc.unnamed'))}
+              </p>
+              <p className={cx(hub.wfSub, css.sub)}>
+                <span className={css.url} data-wl-tip={selected.url} data-wl-tip-overflow>
+                  {selected.url}
+                </span>
+                {selected.okAt !== undefined && (
+                  <span>{t('disc.checked').replace('{time}', shortTime(selected.okAt))}</span>
+                )}
+              </p>
+            </div>
+            <div className={hub.headActions}>
+              <button
+                type="button"
+                className={cx(ui.btn, ui.small)}
+                disabled={sources.refreshing !== null}
+                data-wl-tip={t('disc.checkTip')}
+                data-testid="wl-disc-check"
+                onClick={() => void sources.refresh(selected.url)}
+              >
+                {sources.refreshing === '*' || sources.refreshing === selected.url ? (
+                  <span className={hub.spinner} />
+                ) : (
+                  <Icon name="reload" size={13} />
+                )}
+                {t('disc.check')}
+              </button>
+              <button
+                ref={removeConfirm.anchorRef}
+                type="button"
+                className={cx(ui.btn, ui.icon, ui.small, ui.dangerQuiet)}
+                aria-label={t('disc.remove')}
+                aria-expanded={removeConfirm.open}
+                data-wl-tip={removeConfirm.open ? undefined : t('disc.remove')}
+                data-testid="wl-disc-remove"
+                onClick={removeConfirm.toggle}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+              {removeConfirm.render({
+                t,
+                title: t('disc.removeTitle').replace(
+                  '{name}',
+                  sourceTitle(selected, t('disc.unnamed')),
+                ),
+                desc: t('disc.removeDesc'),
+                confirmText: t('disc.remove'),
+                testId: 'wl-disc-remove-confirm',
+                onConfirm: () => {
+                  const url = selected.url
+                  leaveImport()
+                  sources.remove(url).catch((caught: unknown) => {
+                    props.onNotice(errorMessage(caught), 'error')
+                  })
+                },
+              })}
+            </div>
+          </header>
+          {selected.description !== '' && importing === null && (
+            <p className={css.desc}>{selected.description}</p>
+          )}
+          {selected.error !== undefined && (
+            <Callout tone="warn" testId="wl-disc-broken">
+              {selected.okAt === undefined
+                ? t('disc.neverRead').replace('{reason}', selected.error)
+                : t('disc.brokenDesc')
+                    .replace('{time}', shortTime(selected.okAt))
+                    .replace('{reason}', selected.error)}
+            </Callout>
+          )}
+          {error !== null && (
+            <Callout
+              tone="error"
+              testId="wl-disc-error"
+              closeLabel={t('common.close')}
+              onClose={() => setError(null)}
+            >
+              {error}
+            </Callout>
+          )}
+          {notice !== null && (
+            <Callout
+              tone="ok"
+              testId="wl-disc-notice"
+              closeLabel={t('common.close')}
+              onClose={() => setNotice(null)}
+            >
+              {notice}
+            </Callout>
+          )}
+          {importing !== null && importing.source === selected.url ? (
+            applying ? (
+              <div className={css.applying}>
+                <span className={hub.spinner} />
+                {t('pack.importing')}
+              </div>
+            ) : (
+              <div className={cx(pack.page, css.preview)} data-testid="wl-disc-import">
+                <ImportPreview
+                  key={importing.preview.token}
+                  t={t}
+                  preview={importing.preview}
+                  taken={taken}
+                  onCancel={leaveImport}
+                  onApply={async (choice) => {
+                    setError(null)
+                    setApplying(true)
+                    try {
+                      const done = await applyImport(
+                        {
+                          t,
+                          rpc,
+                          scope: props.scope,
+                          current: props.current,
+                          flush: props.flush,
+                        },
+                        importing.preview,
+                        choice,
+                      )
+                      setImporting(null)
+                      finished(done.text, done.reload)
+                    } catch (caught) {
+                      setError(errorMessage(caught))
+                    } finally {
+                      setApplying(false)
+                    }
+                  }}
+                />
+              </div>
+            )
+          ) : (
+            <>
+              {selected.entries.length > 0 && (
+                <HubSearch
+                  t={t}
+                  value={query}
+                  placeholder={t('src.search')}
+                  testId="wl-disc-search"
+                  flush
+                  onChange={setQuery}
+                />
+              )}
+              <div className={css.entries}>
+                <SourceEntries
+                  t={t}
+                  entries={entries}
+                  busy={entryBusy}
+                  empty={selected.entries.length === 0 ? t('imp.indexEmpty') : t('src.noMatch')}
+                  onImport={(entry) => void startImport(selected, entry)}
+                  onUpdate={props.onUpdate}
+                  onShow={props.onShow}
+                />
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/** 来源的图标块颜色：自带的蓝，读不到的珊瑚，别的青。 */
+function sourceColor(source: SourceView): string {
+  if (source.error !== undefined) return 'coral'
+  return source.builtin === true ? 'blue' : 'teal'
+}
+
+/**
+ * 左栏一行：图标块，名字（自带的后面「自带」），第二行几个工作流、几个有更新，读不到时换成一枚红签；
+ * 有更新的行尾一个蓝点。紧凑行高时第二行收起，读不到的签挪到名字后面。
+ */
+function SourceRow(props: {
+  t: T
+  source: SourceView
+  flip: string
+  selected: boolean
+  onPick(): void
+}): React.JSX.Element {
+  const { t, source } = props
+  const compact = useListDensity() === 'compact'
+  const name = sourceTitle(source, t('disc.unnamed'))
+  const updates = sourceUpdates(source)
+  const count = t('src.entries').replace('{n}', String(source.entries.length))
+  const brokenText =
+    source.okAt === undefined
+      ? t('disc.broken')
+      : t('disc.brokenSince').replace('{time}', shortTime(source.okAt))
+  return (
+    <HubRow
+      flip={props.flip}
+      selected={props.selected}
+      current={props.selected}
+      testId="wl-disc-source"
+      value={source.url}
+      mark={
+        <span className={cx(ui.kind, rowMark)} data-color={sourceColor(source)}>
+          <Icon name={source.builtin === true ? 'compass' : 'library'} size={14} />
+        </span>
+      }
+      name={name}
+      badge={
+        <>
+          {source.builtin === true && (
+            <span className={hub.tag} data-tone="plain">
+              {t('disc.builtin')}
+            </span>
+          )}
+          {compact && source.error !== undefined && (
+            <span className={css.broken} data-testid="wl-disc-source-broken">
+              {t('disc.broken')}
+            </span>
+          )}
+        </>
+      }
+      meta={
+        source.error !== undefined ? (
+          <span className={css.broken} data-testid={compact ? undefined : 'wl-disc-source-broken'}>
+            {brokenText}
+          </span>
+        ) : (
+          <span className={css.meta}>
+            {updates > 0
+              ? `${count} · ${t('disc.updates').replace('{n}', String(updates))}`
+              : count}
+          </span>
+        )
+      }
+      end={
+        updates > 0 ? (
+          <span
+            className={css.dot}
+            data-wl-tip={t('disc.updates').replace('{n}', String(updates))}
+          />
+        ) : (
+          String(source.entries.length)
+        )
+      }
+      tip={`${name} · ${source.url}`}
+      onPick={props.onPick}
+    />
+  )
+}

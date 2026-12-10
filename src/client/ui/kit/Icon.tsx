@@ -162,6 +162,11 @@ const BASE_PATHS = {
   wrap: 'M4 6h16M4 12h13a3 3 0 010 6h-4M4 18h5M15 15.5L12.5 18l2.5 2.5',
   unfold: 'M7 9l5-5 5 5M7 15l5 5 5-5',
   fold: 'M7 4l5 5 5-5M7 20l5-5 5 5',
+  // 从链接导入、来源（「发现」页）
+  link: 'M10 14a4 4 0 005.7 0l3-3a4 4 0 00-5.7-5.7l-1.1 1.1M14 10a4 4 0 00-5.7 0l-3 3a4 4 0 005.7 5.7l1.1-1.1',
+  unlink:
+    'M15.5 13.5l3-3a4 4 0 00-5.7-5.7l-1.1 1.1M8.5 10.5l-3 3a4 4 0 005.7 5.7l1.1-1.1M4 4l16 16',
+  compass: 'M12 20.5a8.5 8.5 0 100-17 8.5 8.5 0 000 17zM15.5 8.5l-2.2 4.8-4.8 2.2 2.2-4.8z',
 } as const
 
 const PATHS: Record<keyof typeof BASE_PATHS | StepIcon, string> = {

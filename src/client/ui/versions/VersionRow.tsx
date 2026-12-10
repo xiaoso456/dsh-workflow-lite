@@ -35,7 +35,7 @@ const SLOW_MS = 180
 /** 一行版本要的：工作流的版本、记忆的版本都有这几样。 */
 export type RowEntry = Pick<
   VersionEntry,
-  'n' | 'createdAt' | 'note' | 'autoBefore' | 'current' | 'invalid' | 'switchedOn'
+  'n' | 'createdAt' | 'note' | 'autoBefore' | 'current' | 'invalid' | 'switchedOn' | 'upstream'
 >
 
 export function VersionRow(props: {
@@ -97,6 +97,12 @@ export function VersionRow(props: {
         <span className={v.meta}>
           <span className={v.time}>{shortTime(entry.createdAt)}</span>
           <span>{entry.invalid === true ? t('ver.invalid') : props.meta}</span>
+          {/* 从来源导入、更新来的版本：来源那边的第几版。 */}
+          {entry.upstream !== undefined && (
+            <span className={v.upstream} data-testid={`${testId}-upstream`}>
+              {t('ver.upstream').replace('{n}', String(entry.upstream))}
+            </span>
+          )}
           {entry.current && <span className={v.currentTag}>{t('ver.current')}</span>}
         </span>
       </span>
