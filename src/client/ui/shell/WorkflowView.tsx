@@ -133,7 +133,6 @@ export function WorkflowView(props: WorkflowViewProps): React.JSX.Element {
             rpc={props.rpc}
             t={props.t as T}
             session={props.sessionId}
-            openView={props.openView}
             {...(props.sessions === undefined ? {} : { sessions: props.sessions })}
             {...(props.desktop === undefined ? {} : { desktop: props.desktop })}
           />
@@ -147,8 +146,6 @@ function Shell(props: {
   rpc: WorkflowLiteRpc
   t: T
   session: string | undefined
-  /** 切到本会话的另一个 tab（执行后切到对话看它跑）。 */
-  openView(view: string, focus: string): void
   sessions?: SessionBridge
   desktop?: Desktop
 }): React.JSX.Element {

@@ -14,7 +14,7 @@
 [![npm version](https://img.shields.io/npm/v/@xiaoso/dsh-workflow-lite.svg)](https://www.npmjs.com/package/@xiaoso/dsh-workflow-lite)
 [![license](https://img.shields.io/npm/l/@xiaoso/dsh-workflow-lite.svg)](./LICENSE)
 [![node](https://img.shields.io/node/v/@xiaoso/dsh-workflow-lite.svg)](https://nodejs.org)
-[![DeepSeek Harness 0.2.x](https://img.shields.io/badge/DeepSeek%20Harness-0.2.x-4d6bfe.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![DeepSeek Harness 0.3.x](https://img.shields.io/badge/DeepSeek%20Harness-0.3.x-4d6bfe.svg)](https://github.com/deepseek-ai/deepseek-harness)
 [![docs](https://img.shields.io/badge/docs-xiaoso456.github.io-3e7ce4.svg)](https://xiaoso456.github.io/dsh-workflow-lite/)
 
 </div>
@@ -31,11 +31,11 @@
 
 ## 安装
 
-适配 DeepSeek Harness 0.2.0、0.2.1 与 0.2.2，包括它们的各个预览版（如 0.2.2-rc.1）。
+适配 DeepSeek Harness 0.3.x，包括各个预览版（如 0.3.0-rc.1）；DeepSeek Harness 0.2.x 请用本插件 0.13.1（`@xiaoso/dsh-workflow-lite@0.13.1`）。
 
 ### 网页版
 
-需要 Node.js 24.9 及以上。
+需要 Node.js 24.22.3 及以上（26 版需 26.13.1 及以上）。
 
 ```bash
 dsh plugin --profile web add @xiaoso/dsh-workflow-lite

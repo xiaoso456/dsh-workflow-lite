@@ -27,6 +27,16 @@ import {
 import { openPage, waitFor } from './lib/cdp-session.mjs'
 import { rpc } from './lib/web-session.mjs'
 
+/**
+ * 工作流下拉开着没有：浮层收起后常驻在 DOM 里（只挂 `hidden` / `data-leaving`），
+ * 所以看行所在的浮层是不是正显示着，不看行在不在。
+ */
+const MENU_OPEN = `(() => {
+  const item = document.querySelector('[data-testid="wl-wf-item"]');
+  return item !== null && item.closest('[role="dialog"]')?.dataset.leaving === undefined;
+})()`
+const MENU_CLOSED = `!${MENU_OPEN}`
+
 const NAME = `ui-${Date.now().toString(36)}`
 const RENAMED = `${NAME}-renamed`
 const STEP = `${NAME}-step`
@@ -1155,10 +1165,7 @@ async function run(session) {
     )) === nameBefore,
     '改别的工作流的名字，当前打开的不该变',
   )
-  check(
-    await session.evaluate(`document.querySelector('[data-testid="wl-wf-item"]') !== null`),
-    '改完名下拉应还开着',
-  )
+  check(await session.evaluate(MENU_OPEN), '改完名下拉应还开着')
   pass('下拉里直接给别的工作流改名，不用切过去')
 
   // 删别的那张：确认卡挂在那一行的删除按钮旁，下拉不收，当前打开的不受影响。
@@ -1186,7 +1193,7 @@ async function run(session) {
   check(
     (await session.evaluate(
       `document.querySelector('[data-testid="wl-switcher"]').textContent.trim()`,
-    )) === nameBefore && (await session.evaluate(exists('wl-wf-item'))),
+    )) === nameBefore && (await session.evaluate(MENU_OPEN)),
     '删别的工作流：当前打开的不变、下拉还开着',
   )
   pass('下拉里直接删除别的工作流')
@@ -1196,9 +1203,9 @@ async function run(session) {
   await rpc('graph/create', { name: THIRD })
   const clickRow = async (name) => {
     // 目录是打开下拉时才刷新的：开着就先收，再开一次。
-    if (await session.evaluate(exists('wl-wf-item'))) {
+    if (await session.evaluate(MENU_OPEN)) {
       await mouseClick(session, await centerOf(session, '[data-testid="wl-switcher"]'))
-      await waitFor(session, `document.querySelector('[data-testid="wl-wf-item"]') === null`)
+      await waitFor(session, MENU_CLOSED)
     }
     await mouseClick(session, await centerOf(session, '[data-testid="wl-switcher"]'))
     await waitFor(session, exists(`wl-wf-rename-${name}`))
@@ -1234,13 +1241,13 @@ async function run(session) {
     `document.querySelector('[data-testid="wl-switcher"]').textContent.trim() === ${JSON.stringify(THIRD)}`,
   )
   await sleep(600)
-  check(await session.evaluate(exists('wl-wf-item')), '鼠标点选切换后，下拉应先留着')
+  check(await session.evaluate(MENU_OPEN), '鼠标点选切换后，下拉应先留着')
   check(
     await session.evaluate(`document.querySelector('.react-flow')?.dataset.probe === 'same'`),
     '切换工作流时画布不该卸载重建',
   )
   await moveOutOfMenu()
-  await waitFor(session, `document.querySelector('[data-testid="wl-wf-item"]') === null`)
+  await waitFor(session, MENU_CLOSED)
   pass('鼠标点选切换：下拉留着，移出才收；画布不重建')
   await clickRow(RENAMED)
   await waitFor(
@@ -1263,10 +1270,10 @@ async function run(session) {
     session,
     `document.querySelector('[data-testid="wl-reload"]')?.innerText.includes('已重新加载')`,
   )
-  check(await session.evaluate(exists('wl-wf-item')), '点重新加载后下拉应先留着')
+  check(await session.evaluate(MENU_OPEN), '点重新加载后下拉应先留着')
   pass('下拉：选中滑块贴行，重新加载不收面板、有反馈')
   await moveOutOfMenu()
-  await waitFor(session, `document.querySelector('[data-testid="wl-wf-item"]') === null`)
+  await waitFor(session, MENU_CLOSED)
   // 没点选任何一项：鼠标进过下拉列表后再移出列表外，也应自动收起。
   await mouseClick(session, await centerOf(session, '[data-testid="wl-switcher"]'))
   await waitFor(session, exists(`wl-wf-rename-${RENAMED}`))
@@ -1275,7 +1282,7 @@ async function run(session) {
     await centerOf(session, `[data-testid="wl-wf-item"][data-value=${JSON.stringify(RENAMED)}]`),
   )
   await moveOutOfMenu()
-  await waitFor(session, `document.querySelector('[data-testid="wl-wf-item"]') === null`)
+  await waitFor(session, MENU_CLOSED)
   pass('鼠标进过下拉列表未点选，移出即收起')
   await rpc('graph/delete', { name: THIRD }).catch(() => {})
   // 下面接着在下拉里删正开着的这张：把下拉再打开。

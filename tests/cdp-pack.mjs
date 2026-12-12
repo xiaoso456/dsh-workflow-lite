@@ -181,7 +181,7 @@ async function run(session) {
   pass('工作流页：标题栏有「导出」，左栏有「导入」')
 
   // 把包拖到这一页上：宿主那层「拖动到此处即可添加」不出现，放下直接进导入。
-  // 区域外的拖动照旧弹遮罩（对照），放下后遮罩收掉，宿主不会卡在拖动状态。
+  // 工作流中心是模态框，宿主见到模态框就让开：区域外拖进来也不弹遮罩、不当附件收，放下后也不会卡在拖动状态。
   const overlay = `!!document.body.querySelector(':scope > div[role=status]')`
   const fireDrag = (target, type) =>
     session.evaluate(`(() => {
@@ -194,10 +194,10 @@ async function run(session) {
   const outside = `document.querySelector('[data-testid="wl-hub-open"]') ?? document.body`
   await fireDrag(outside, 'dragenter')
   await sleep(150)
-  check(await session.evaluate(overlay), '区域外拖进文件，宿主应弹遮罩（对照）')
+  check(!(await session.evaluate(overlay)), '工作流中心开着时，区域外拖进文件宿主也不该弹遮罩')
   await fireDrag(outside, 'dragleave')
   await sleep(150)
-  check(!(await session.evaluate(overlay)), '拖出去遮罩应收掉')
+  check(!(await session.evaluate(overlay)), '拖出去后不该有遮罩')
   await fireDrag(inside, 'dragenter')
   await sleep(150)
   check(!(await session.evaluate(overlay)), '拖在导入区域里，宿主的遮罩不该出现')

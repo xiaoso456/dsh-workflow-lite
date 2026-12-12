@@ -5,11 +5,11 @@ sidebar:
   order: 1
 ---
 
-支持 DeepSeek Harness 0.2.x。
+支持 DeepSeek Harness 0.3.x。DeepSeek Harness 0.2.x 请安装本插件 0.13.1：把下面命令里的包名写成 `@xiaoso/dsh-workflow-lite@0.13.1`。
 
 ## 网页版
 
-需要 Node.js 24.9 及以上。
+需要 Node.js 24.22.3 及以上（26 版需 26.13.1 及以上）。
 
 ```bash
 dsh plugin --profile web add @xiaoso/dsh-workflow-lite

@@ -1,9 +1,9 @@
 /**
  * dsh-workflow-lite — 用系统里的程序打开文件（和 DSH 文档预览右上角那个按钮同一套能力）。
  *
- * 借宿主的 Session Remote：`canOpenWorkspacePath`（这台宿主有没有桌面）、
- * `workspacePathApplications`（这类文件注册了哪些程序、哪个是默认）、`openWorkspacePath`
- * （用某个程序打开，或在文件管理器里显示）。服务可选：没接上就不显示「用其他程序打开」。
+ * 借宿主的 `remote.desktopFiles`：`canOpen`（这台宿主有没有桌面）、`applications`
+ * （这类文件注册了哪些程序、哪个是默认）、`open`（用某个程序打开，或在文件管理器里显示）。
+ * 服务可选：没接上、或宿主那边的样子对不上，就当没有桌面，不显示「用其他程序打开」。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/desktop
  */
@@ -19,18 +19,27 @@ export interface DesktopApp {
 
 type RemoteResult<T> = { ok: true; value: T } | { ok: false }
 
-/** `ctx.remote.session` 用到的部分。 */
-export interface SessionRemote {
-  canOpenWorkspacePath(): Promise<RemoteResult<boolean>>
-  workspacePathApplications(
+/** `ctx.remote.desktopFiles` 用到的部分。 */
+export interface DesktopFilesRemote {
+  canOpen(): Promise<RemoteResult<boolean>>
+  applications(
     request: { path: string },
     signal?: AbortSignal,
   ): Promise<RemoteResult<readonly DesktopApp[]>>
-  openWorkspacePath(request: {
+  open(request: {
     path: string
     action?: 'reveal'
     application?: string
   }): Promise<RemoteResult<unknown>>
+}
+
+/** 调一次宿主：方法不在、同步抛错都折成失败的 Promise（宿主换了样子时不让渲染跟着崩）。 */
+function call<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return run()
+  } catch (error) {
+    return Promise.reject(error)
+  }
 }
 
 export interface Desktop {
@@ -57,10 +66,10 @@ function kindKey(path: string): string {
 }
 
 export function createDesktop(): Desktop & {
-  attach(remote: SessionRemote): void
+  attach(remote: DesktopFilesRemote): void
   detach(): void
 } {
-  let remote: SessionRemote | null = null
+  let remote: DesktopFilesRemote | null = null
   let probe: Promise<boolean> | null = null
   let known = new Map<string, readonly DesktopApp[]>()
   let pending = new Map<string, Promise<readonly DesktopApp[] | null>>()
@@ -88,7 +97,7 @@ export function createDesktop(): Desktop & {
     available() {
       const current = remote
       if (current === null) return Promise.resolve(false)
-      probe ??= current.canOpenWorkspacePath().then(
+      probe ??= call(() => current.canOpen()).then(
         (result) => result.ok && result.value,
         () => false,
       )
@@ -102,7 +111,7 @@ export function createDesktop(): Desktop & {
       let task = pending.get(key)
       if (task === undefined) {
         const table = pending
-        task = current.workspacePathApplications({ path }).then(
+        task = call(() => current.applications({ path })).then(
           (result) => {
             if (!result.ok) return null
             if (remote === current) known.set(key, result.value)
@@ -124,7 +133,8 @@ export function createDesktop(): Desktop & {
           ? { path, action: 'reveal' as const }
           : { path, ...(how.application === undefined ? {} : { application: how.application }) }
       try {
-        return (await remote.openWorkspacePath(request)).ok
+        const current = remote
+        return (await call(() => current.open(request))).ok
       } catch {
         return false
       }

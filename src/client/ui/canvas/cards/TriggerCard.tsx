@@ -61,7 +61,9 @@ export const TriggerCard = memo(function TriggerCard(
       </span>
       <div className={face.head}>
         <TriggerMark kind={data.kind} />
-        <span className={face.title}>{data.title}</span>
+        <span className={face.title} data-testid="wl-trigger-title">
+          {data.title}
+        </span>
         {data.tone !== 'ok' && (
           <span className={shared.cardFlag} data-tone={data.tone}>
             <Icon name="alert" size={13} />

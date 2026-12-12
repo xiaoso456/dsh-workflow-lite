@@ -291,7 +291,7 @@ describe('接到宿主上', () => {
     }
     const ctx = {
       get: (name: string) => services[name],
-      tools: { schemas: () => [{ name: 'mcp__web__fetch' }] },
+      tools: { getAll: () => [{ name: 'mcp__web__fetch' }] },
     } as unknown as Context
     const logged: string[] = []
     const read = createMcpServers(ctx, (message) => logged.push(message))
