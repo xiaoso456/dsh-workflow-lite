@@ -342,13 +342,7 @@ export function DiscoverAdd(props: {
       {phase.kind === 'busy' ? (
         <ReadSteps steps={phase.steps} />
       ) : phase.kind === 'pick' ? (
-        <ReadableKinds
-          t={t}
-          title={t('imp.canRead')}
-          kinds={['package', 'index', 'repo', 'page']}
-          over={props.over}
-          testId="wl-disc-kinds"
-        />
+        <ReadableKinds t={t} title={t('imp.canRead')} over={props.over} testId="wl-disc-kinds" />
       ) : (
         <>
           {phase.trace !== null && <TraceLine t={t} trace={phase.trace} />}

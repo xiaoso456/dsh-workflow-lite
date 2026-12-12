@@ -5,8 +5,8 @@
  *   竖线隔开，右边「选择文件」（`files` 时才有）和主按钮；回车或点主按钮开始。
  *   框里空着时粘进链接（`files` 时还有文件）直接读；选了文件时框里换成文件名和大小，点 × 清掉；
  * - {@link EntryHead}：这一栏的标题，和工作流中心别的右栏标题同一套（左边一块带颜色的图标，右边可放「返回」）；
- * - {@link ReadableKinds}：还没读东西时下面一个虚线框，一句说明加几张能读的东西的小卡片（两列）；
- *   还不支持的一种（介绍页面）先占着位置，标「以后支持」；
+ * - {@link ReadableKinds}：还没读东西时下面一个虚线框，一句说明加四张能读的东西的小卡片（两列）：
+ *   本机文件、下载链接、源清单、仓库；
  * - {@link ReadSteps}：读的过程按步骤列出来。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/ImportEntry
@@ -200,24 +200,24 @@ export function EntryHead(props: {
   )
 }
 
-/** 能读的东西：工作流包、源清单、仓库；介绍页面还不支持，先占位。 */
-export type ReadableKind = 'package' | 'index' | 'repo' | 'page'
-
-const KIND_CARD: Record<
-  ReadableKind,
-  { icon: IconName; color: string; title: LocaleKey; desc: LocaleKey; soon?: true }
-> = {
-  package: { icon: 'package', color: 'blue', title: 'imp.kind.package', desc: 'imp.packageDesc' },
-  index: { icon: 'library', color: 'teal', title: 'imp.kind.index', desc: 'imp.indexDesc' },
-  repo: { icon: 'branch', color: 'amber', title: 'imp.repoTitle', desc: 'imp.repoDesc' },
-  page: { icon: 'file', color: 'green', title: 'imp.pageTitle', desc: 'imp.pageDesc', soon: true },
-}
+/** 能读的东西，一种一张卡：本机文件、下载链接（都是工作流包）、源清单、仓库。 */
+const KIND_CARDS: readonly {
+  key: string
+  icon: IconName
+  color: string
+  title: LocaleKey
+  desc: LocaleKey
+}[] = [
+  { key: 'file', icon: 'folderOpen', color: 'blue', title: 'imp.fileTitle', desc: 'imp.fileDesc' },
+  { key: 'link', icon: 'link', color: 'green', title: 'imp.linkTitle', desc: 'imp.linkDesc' },
+  { key: 'index', icon: 'library', color: 'teal', title: 'imp.kind.index', desc: 'imp.indexDesc' },
+  { key: 'repo', icon: 'branch', color: 'amber', title: 'imp.repoTitle', desc: 'imp.repoDesc' },
+]
 
 /** 还没读东西时：虚线框里一句说明，下面几张能读的东西的小卡片；拖着东西经过时框亮起来。 */
 export function ReadableKinds(props: {
   t: T
   title: string
-  kinds: readonly ReadableKind[]
   over: boolean
   testId: string
 }): React.JSX.Element {
@@ -229,27 +229,17 @@ export function ReadableKinds(props: {
         {props.title}
       </p>
       <div className={css.kindGrid}>
-        {props.kinds.map((kind) => {
-          const card = KIND_CARD[kind]
-          return (
-            <div key={kind} className={css.kindCard} data-soon={card.soon === true}>
-              <span className={cx(ui.kind, css.kindIcon)} data-color={card.color}>
-                <Icon name={card.icon} size={14} />
-              </span>
-              <span className={css.kindText}>
-                <span className={css.kindName}>
-                  {t(card.title)}
-                  {card.soon === true && (
-                    <span className={hub.tag} data-tone="plain">
-                      {t('imp.soon')}
-                    </span>
-                  )}
-                </span>
-                <span className={css.kindDesc}>{t(card.desc)}</span>
-              </span>
-            </div>
-          )
-        })}
+        {KIND_CARDS.map((card) => (
+          <div key={card.key} className={css.kindCard}>
+            <span className={cx(ui.kind, css.kindIcon)} data-color={card.color}>
+              <Icon name={card.icon} size={14} />
+            </span>
+            <span className={css.kindText}>
+              <span className={css.kindName}>{t(card.title)}</span>
+              <span className={css.kindDesc}>{t(card.desc)}</span>
+            </span>
+          </div>
+        ))}
       </div>
     </div>
   )
