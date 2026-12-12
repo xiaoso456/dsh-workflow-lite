@@ -5,6 +5,18 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.13.2] - 2026-12-12
+
+这一版适配 DeepSeek Harness 0.3，不再支持 0.2。升级前先把 DeepSeek Harness 升到 0.3.x；工作流、运行实例、记忆和插件设置原样保留，不需要迁移。
+
+### Changed
+
+- 在本会话点「执行」后留在「工作流」页显示刚开的实例，并提示到「对话」页查看对话。
+
+### Other
+
+- 支持 DeepSeek Harness 0.3.x，不再支持 0.2.x：仍在用 0.2.x 的请安装本插件 0.13.1（`@xiaoso/dsh-workflow-lite@0.13.1`），否则升级后「工作流」标签页不会出现；网页版需要 Node.js 24.22.3 及以上。
+
 ## [0.13.1] - 2026-12-07
 
 这一版只做体验优化：卡片很多的大图在打开、平移缩放、点卡片居中、切卡和切换模式时都更跟手，功能、设置和文件格式没有变化，升级不需要做任何事。
