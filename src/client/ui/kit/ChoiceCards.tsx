@@ -19,6 +19,8 @@ export interface ChoiceCard<V extends string> {
   title: string
   desc: string
   icon?: IconName
+  /** 名字后面的一枚小签（如「推荐」），由调用方给好样式。 */
+  badge?: React.ReactNode
   testId?: string
 }
 
@@ -56,7 +58,10 @@ export function ChoiceCards<V extends string>(props: {
                 </FadeMark>
               </span>
             )}
-            <span className={css.title}>{option.title}</span>
+            <span className={css.title}>
+              {option.title}
+              {option.badge}
+            </span>
             <span className={css.desc}>{option.desc}</span>
             <CheckBox className={css.check} on={on} />
           </button>

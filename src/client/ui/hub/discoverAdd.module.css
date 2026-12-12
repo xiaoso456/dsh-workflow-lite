@@ -1,0 +1,29 @@
+/**
+ * dsh-workflow-lite — 「发现」页「添加」（`DiscoverAdd.tsx`）自己的部分：读不出来时的说明、预览顶上的出处。
+ * 入口长条、能读的东西、读的步骤在 importEntry.module.css。
+ */
+
+.shapes {
+  display: block;
+  margin-top: 4px;
+  color: var(--wl-text-2);
+}
+
+.trace {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.traceUrl {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--wl-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

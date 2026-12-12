@@ -1,0 +1,72 @@
+/**
+ * dsh-workflow-lite — 导入预览（`ImportPreview.tsx`）自己的部分：路径、选项宽度、包内文件清单、记住来源。
+ */
+
+.path {
+  font-family: var(--wl-mono);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.choice {
+  max-width: 360px;
+}
+
+.files {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 2px 0 0;
+  padding: 6px 8px;
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text-2);
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-micro);
+  list-style: none;
+}
+
+.files li {
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.files li > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.files li > span:last-child {
+  flex: none;
+  color: var(--wl-text-3);
+}
+
+.rememberCheck {
+  margin-top: 2px;
+}
+
+.remember {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-text);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+  cursor: pointer;
+}
+
+.rememberText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rememberText code {
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-micro);
+}

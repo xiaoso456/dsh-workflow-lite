@@ -1,5 +1,6 @@
 /**
  * dsh-workflow-lite — 从来源更新的对话框（`UpdateDialog.tsx`）：加入后的版本、当前用哪一版、版本之外。
+ * 框（hub.box）、小签（hub.tag）、单选卡（kit/ChoiceCards）、名字 / 值两列（pane/InfoCard）用现成的，这里只排版本行。
  *
  * 动效只动 transform / opacity。
  */
@@ -50,12 +51,8 @@
 /* ── 加入后的版本 ───────────────────────────────────────── */
 
 .versions {
-  display: flex;
-  flex-direction: column;
   max-height: 240px;
   overflow-y: auto;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(9px * var(--wl-round, 1));
   scrollbar-width: thin;
 }
 
@@ -120,39 +117,6 @@
   min-width: 0;
 }
 
-.pill {
-  flex: none;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-fill-strong);
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-meta);
-  font-weight: 400;
-  line-height: 20px;
-  white-space: nowrap;
-}
-
-.pill[data-tone="accent"] {
-  background: var(--wl-accent-soft);
-  color: var(--wl-accent-text);
-}
-
-.pill[data-tone="teal"] {
-  background: color-mix(in srgb, var(--wl-c-teal) 14%, transparent);
-  color: var(--wl-c-teal);
-}
-
-.pill[data-tone="green"] {
-  background: var(--wl-ok-soft);
-  color: var(--wl-ok);
-}
-
-.pill[data-tone="gold"] {
-  background: color-mix(in srgb, var(--wl-c-amber) 16%, transparent);
-  color: var(--wl-c-amber);
-}
-
 .currentTag {
   animation: currentIn 260ms var(--wl-ease);
 }
@@ -172,113 +136,16 @@
   white-space: nowrap;
 }
 
-/* ── 当前用哪一版：单选卡 ───────────────────────────────── */
+/* ── 当前用哪一版：单选卡一张一行 ───────────────────────── */
 
-.radios {
-  display: grid;
-  gap: 8px;
+.choices {
+  --wl-choice-cols: 1;
 }
 
-.radio {
-  display: grid;
-  grid-template-columns: 18px minmax(0, 1fr);
-  gap: 10px;
-  width: 100%;
-  padding: 10px 12px;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(8px * var(--wl-round, 1));
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 160ms var(--wl-ease);
-}
-
-.radio:hover {
-  border-color: var(--wl-line-strong);
-}
-
-.radio[data-on="true"] {
-  border-color: var(--wl-accent);
-  background: color-mix(in srgb, var(--wl-accent) 7%, transparent);
-}
-
-.radioDot {
-  display: grid;
-  place-items: center;
-  width: 16px;
-  height: 16px;
-  margin-top: 2px;
-  border: 1.5px solid var(--wl-line-strong);
-  border-radius: 50%;
-}
-
-.radioDot::after {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--wl-accent);
-  content: "";
-  transform: scale(0);
-  transition: transform 220ms var(--wl-ease);
-}
-
-.radio[data-on="true"] .radioDot {
-  border-color: var(--wl-accent);
-}
-
-.radio[data-on="true"] .radioDot::after {
-  transform: scale(1);
-}
-
-.radioText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.radioTitle {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  font-size: calc(var(--wl-fs-body) + 0.5px);
-  font-weight: 500;
-}
-
-.radioDesc {
-  color: var(--wl-text-2);
-  font-size: calc(var(--wl-fs-meta) + 0.5px);
-  line-height: 1.6;
-}
-
-/* ── 版本之外：一行一项 ─────────────────────────────────── */
+/* ── 版本之外：名字 / 值两列 ────────────────────────────── */
 
 .sum {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(9px * var(--wl-round, 1));
-}
-
-.sumRow {
-  display: grid;
-  grid-template-columns: 64px minmax(0, 1fr);
-  gap: 10px;
-  align-items: start;
-  padding: 9px 12px;
-  border-bottom: 1px solid var(--wl-line);
-  font-size: var(--wl-fs-body);
-}
-
-.sumRow:last-child {
-  border-bottom: 0;
-}
-
-.sumKey {
-  padding-top: 1px;
-  color: var(--wl-text-3);
+  padding: 0 2px;
 }
 
 .sumValue {
@@ -287,7 +154,6 @@
   gap: 6px 10px;
   align-items: center;
   min-width: 0;
-  color: var(--wl-text-2);
   line-height: 1.6;
 }
 
@@ -326,22 +192,8 @@
   font-size: var(--wl-fs-meta);
 }
 
-:global([data-look="swiss"]) .versions,
-:global([data-look="swiss"]) .sum {
-  border-width: 1px 0;
-  border-radius: 0;
-}
-
-:global([data-look="swiss"]) .radio {
-  border-radius: 0;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .currentTag {
     animation: none;
-  }
-
-  .radioDot::after {
-    transition: none;
   }
 }

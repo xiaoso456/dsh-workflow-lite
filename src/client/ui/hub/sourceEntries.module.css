@@ -1,16 +1,8 @@
 /**
- * dsh-workflow-lite — 源清单里的工作流（`SourceEntries.tsx`）：一个框，一条一行，右边一个按钮占满行高。
+ * dsh-workflow-lite — 源清单里的工作流（`SourceEntries.tsx`）：一个框（hub.box），一条一行，右边一个按钮占满行高。
  *
  * 动效只动 transform / opacity。
  */
-
-.list {
-  display: flex;
-  flex-direction: column;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(10px * var(--wl-round, 1));
-  background: var(--wl-panel);
-}
 
 .empty {
   margin: 0;
@@ -83,29 +75,6 @@
   font-family: var(--wl-mono);
 }
 
-.pill {
-  flex: none;
-  height: 18px;
-  padding: 0 7px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-fill-strong);
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-micro);
-  font-weight: 400;
-  line-height: 18px;
-  white-space: nowrap;
-}
-
-.pill[data-tone="accent"] {
-  background: var(--wl-accent-soft);
-  color: var(--wl-accent-text);
-}
-
-.pill[data-tone="ok"] {
-  background: var(--wl-ok-soft);
-  color: var(--wl-ok);
-}
-
 .bad {
   color: var(--wl-warn);
 }
@@ -126,11 +95,6 @@
 .outline {
   border-color: var(--wl-accent);
   color: var(--wl-accent-text);
-}
-
-:global([data-look="swiss"]) .list {
-  border-width: 1px 0;
-  border-radius: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {

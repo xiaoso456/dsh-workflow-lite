@@ -1,139 +1,28 @@
 /**
- * dsh-workflow-lite — 工作流记住的来源（`OriginBlock.tsx`）：框头、一行一项、框底按钮。
- *
- * 动效只动 transform / opacity。
+ * dsh-workflow-lite — 「工作流」页右栏里的来源卡片（`OriginBlock.tsx`）。
+ * 卡片和名字 / 值两列用 `pane/InfoCard`，这里只补地址、换地址的输入框、没读到的原因和底下一排按钮。
  */
-
-.box {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(10px * var(--wl-round, 1));
-  background: var(--wl-panel);
-}
-
-.head {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--wl-line);
-}
-
-.mark {
-  width: 34px;
-  height: 34px;
-  border-radius: calc(9px * var(--wl-round, 1));
-}
-
-.headText {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.title {
-  margin: 0;
-  font-size: var(--wl-fs-body);
-  font-weight: 600;
-}
-
-.sub {
-  margin: 0;
-  color: var(--wl-text-3);
-  font-size: calc(var(--wl-fs-meta) + 0.5px);
-}
-
-.state {
-  flex: none;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-fill);
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-meta);
-  line-height: 20px;
-  white-space: nowrap;
-}
-
-.state[data-state="latest"] {
-  background: var(--wl-ok-soft);
-  color: var(--wl-ok);
-}
-
-.state[data-state="update"] {
-  background: var(--wl-accent-soft);
-  color: var(--wl-accent-text);
-}
-
-.state[data-state="broken"] {
-  background: var(--wl-danger-soft);
-  color: var(--wl-danger);
-}
-
-.state[data-state="gone"] {
-  background: var(--wl-warn-soft);
-  color: var(--wl-warn);
-}
-
-/* 一行一项：左边 96 宽的名字，右边值；行与行之间一条线。 */
-.rows {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  margin: 0;
-  font-size: var(--wl-fs-body);
-}
-
-.rows > dt,
-.rows > dd {
-  min-width: 0;
-  margin: 0;
-  padding: 9px 16px;
-  border-bottom: 1px solid var(--wl-line);
-}
-
-.rows > dt {
-  color: var(--wl-text-3);
-}
-
-.rows > dd {
-  display: flex;
-  align-items: center;
-  padding-left: 0;
-  font-variant-numeric: tabular-nums;
-}
-
-.rows > :nth-last-child(-n + 2) {
-  border-bottom: 0;
-}
 
 .url {
   font-family: var(--wl-mono);
-  font-size: var(--wl-fs-meta);
+  font-size: var(--wl-fs-micro);
   overflow-wrap: anywhere;
 }
 
+/* 换地址：就地一个输入框，压在原来那一行的高度里。 */
 .input {
-  flex: 1 1 auto;
-  min-width: 0;
-  height: 28px;
-  margin: -4px 0;
+  height: 26px;
+  margin: -3px 0;
   padding: 0 8px;
-  border: 1px solid var(--wl-accent);
-  border-radius: calc(6px * var(--wl-round, 1));
-  outline: none;
-  background: var(--wl-panel);
-  color: var(--wl-text);
   font-family: var(--wl-mono);
-  font-size: var(--wl-fs-meta);
-  box-shadow: 0 0 0 3px var(--wl-accent-soft);
+  font-size: var(--wl-fs-micro);
 }
 
 /* 上次检查：时间下面补一句没读到的原因。 */
-.rows > dd.checked {
+.checked {
+  display: flex;
   flex-direction: column;
   gap: 2px;
-  align-items: flex-start;
 }
 
 .reason,
@@ -145,36 +34,18 @@
 }
 
 .problem {
-  margin: 0;
-  padding: 0 16px 9px 96px;
+  margin: 2px 0 0;
 }
 
 .foot {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  padding: 10px 16px;
+  margin-top: 6px;
+  padding: 6px 0 4px;
   border-top: 1px solid var(--wl-line);
-  border-radius: 0 0 calc(10px * var(--wl-round, 1)) calc(10px * var(--wl-round, 1));
-  background: var(--wl-fill);
 }
 
 .spacer {
   flex: 1 1 auto;
-}
-
-:global([data-look="swiss"]) .box {
-  border-width: 1px 0;
-  border-radius: 0;
-}
-
-:global([data-look="swiss"]) .foot {
-  border-radius: 0;
-  background: transparent;
-}
-
-:global([data-look="swiss"]) .input {
-  border-width: 0 0 1px;
-  border-radius: 0;
-  box-shadow: none;
 }

@@ -9,8 +9,8 @@
  * 先改界面上的、再存，存不下就按主机重读一遍并提示。
  * 正在编辑的那张：动手前先把编辑页的改动写下去，切换之后编辑页按磁盘重新加载。
  *
- * 导入导出也在这一页：右栏换成导出（{@link HubExport}，标题栏「导出」）或导入（{@link HubImport}，
- * 左栏顶上「导入」，也可以直接把包或链接拖到、粘贴到这一页上）。做完回到版本，顶上一句结果。
+ * 导出也在这一页：右栏换成导出（{@link HubExport}，标题栏「导出」），做完回到版本，顶上一句结果。
+ * 导入不在这一页，统一在「发现」页的「添加」；一张工作流都没有时给个按钮去那边（`onDiscover`）。
  *
  * 导入时记住了来源的（{@link useOrigins}）：进页面检查一次更新，左栏行上标「有更新」，
  * 右栏标题下面是来源那一栏（{@link OriginBlock}），「查看更新」交给外面打开更新对话框；更新完（`updated`）
@@ -55,18 +55,14 @@ import { SwapScope } from '../../motion/swapScope.tsx'
 import { SwapText } from '../../motion/swapText.tsx'
 import { VersionList } from '../../versions/VersionList.tsx'
 import { DeleteButton } from '../DeleteButton.tsx'
-import { DropVeil, dropHost } from '../DropVeil.tsx'
 import { HubExport, type PackScope } from '../HubExport.tsx'
-import { HubImport } from '../HubImport.tsx'
 import { HubSearch } from '../HubSearch.tsx'
 import hub from '../hub.module.css'
 import { keepShown } from '../list/keepShown.ts'
 import { ViewMenu } from '../list/ViewMenu.tsx'
 import { Callout } from '../PackRow.tsx'
-import css from '../pack.module.css'
 import { TitleEdit } from '../TitleEdit.tsx'
 import type { UpdateDone } from '../UpdateDialog.tsx'
-import { useImportReceiver } from '../useImportReceiver.ts'
 import { OriginBlock } from './OriginBlock.tsx'
 import type { TagColors } from './TagMark.tsx'
 import { TagRow } from './Tags.tsx'
@@ -76,8 +72,8 @@ import detail from './workflowDetail.module.css'
 import { WORKFLOW_GLYPH } from './workflowGlyphs.ts'
 import { arrangeWorkflows, filterLabel, toggleTag, workflowSections } from './workflowView.tsx'
 
-/** 右栏现在是什么：版本（缺省）、导出选中那张、导入。 */
-type Pane = 'versions' | 'export' | 'import'
+/** 右栏现在是什么：版本（缺省）、导出选中那张。 */
+type Pane = 'versions' | 'export'
 
 export function HubWorkflows(props: {
   t: T
@@ -97,6 +93,8 @@ export function HubWorkflows(props: {
   host?: HostAccess
   /** 打开更新对话框。 */
   onUpdate(workflow: string): void
+  /** 到「发现」页（一张工作流都没有时的「去发现」）。 */
+  onDiscover(): void
   /** 最近一次从来源更新的结果。 */
   updated?: UpdateDone | null
   /** 正开着的那张切了版本：编辑页按磁盘重新加载。 */
@@ -241,12 +239,6 @@ export function HubWorkflows(props: {
     return true
   }
 
-  // 把包或链接拖到、粘贴到这一页上：直接进导入（宿主那层「拖动到此处即可添加」不弹，见 useImportReceiver）。
-  const receiver = useImportReceiver(active, () => {
-    setNotice(null)
-    setPane('import')
-  })
-  const { dragging, clear: clearReceived } = receiver
   const origins = useOrigins(
     rpc,
     active,
@@ -268,7 +260,6 @@ export function HubWorkflows(props: {
   const reveal = props.reveal ?? null
   useEffect(() => {
     if (reveal === null) return
-    clearReceived()
     setNotice(null)
     setPane('versions')
     setImmediateWorkflow(reveal.name)
@@ -281,7 +272,6 @@ export function HubWorkflows(props: {
     void load()
     origins.reload()
     if (!active) return
-    clearReceived()
     setPane('versions')
     setImmediateWorkflow(updated.workflow)
     setNotice(updated.text)
@@ -351,62 +341,20 @@ export function HubWorkflows(props: {
         onCommit: () => {
           markSwap()
           setNotice(null)
-          clearReceived()
           setPane('versions')
         },
       })
     },
-    [pickWorkflow, clearReceived],
+    [pickWorkflow],
   )
 
   if (workflows === null) {
     return <Skeleton label={t('hub.loading')} />
   }
 
-  const importPane = (
-    <HubImport
-      t={t}
-      rpc={rpc}
-      scope={props.scope}
-      incoming={receiver.received}
-      over={dragging}
-      taken={new Set(workflows.map((entry) => entry.name.toLowerCase()))}
-      current={current}
-      flush={props.flush}
-      onBack={() => {
-        clearReceived()
-        setPane('versions')
-      }}
-      onDone={(name, text, reload) => {
-        clearReceived()
-        setPane('versions')
-        selection.setImmediate(name)
-        setNotice(text)
-        if (reload) props.onReload()
-        void load()
-        origins.reload()
-        props.onChanged()
-      }}
-      onUpdate={props.onUpdate}
-      onShow={(name) => {
-        clearReceived()
-        setPane('versions')
-        selection.setImmediate(name)
-      }}
-    />
-  )
-
   if (workflows.length === 0) {
-    if (pane === 'import') {
-      return (
-        <div className={cx(hub.wfPage, dragging && css.dropping)} data-wl-file-drop="">
-          <div className={hub.side} />
-          {importPane}
-        </div>
-      )
-    }
     return (
-      <div className={cx(hub.empty, dragging && css.dropping)} data-wl-file-drop="">
+      <div className={hub.empty}>
         <span className={hub.emptyIcon}>
           <Icon name="folder" size={20} />
         </span>
@@ -414,12 +362,11 @@ export function HubWorkflows(props: {
         <button
           type="button"
           className={cx(ui.btn, ui.small, ui.soft)}
-          data-wl-tip={t('pack.importTip')}
-          data-testid="wl-hub-wf-import"
-          onClick={() => receiver.receive(null)}
+          data-testid="wl-hub-wf-discover"
+          onClick={props.onDiscover}
         >
-          <Icon name="upload" size={14} />
-          {t('pack.import')}
+          <Icon name="compass" size={14} />
+          {t('hub.wfGoDiscover')}
         </button>
       </div>
     )
@@ -442,9 +389,7 @@ export function HubWorkflows(props: {
   const origin =
     selected === undefined ? undefined : origins.byName.get(selected.name.toLowerCase())
   return (
-    <div className={cx(hub.wfPage, dropHost, dragging && css.dropping)} data-wl-file-drop="">
-      {/* 拖着东西在页面上、右栏还不是导入：盖一层「松开就导入」。 */}
-      <DropVeil t={t} show={dragging && shown !== 'import'} />
+    <div className={hub.wfPage}>
       <div className={hub.side}>
         <HubSearch
           t={t}
@@ -476,17 +421,6 @@ export function HubWorkflows(props: {
             />
           }
         >
-          <button
-            type="button"
-            className={cx(ui.btn, ui.icon, ui.small)}
-            aria-pressed={pane === 'import'}
-            aria-label={t('pack.import')}
-            data-wl-tip={t('pack.importTip')}
-            data-testid="wl-hub-wf-import"
-            onClick={() => receiver.receive(null)}
-          >
-            <Icon name="upload" size={15} />
-          </button>
           {origins.byName.size > 0 && (
             <button
               type="button"
@@ -522,9 +456,7 @@ export function HubWorkflows(props: {
           onPick={onPickWorkflow}
         />
       </div>
-      {shown === 'import' ? (
-        importPane
-      ) : selected === undefined ? (
+      {selected === undefined ? (
         <div className={hub.empty}>
           <span className={hub.emptyIcon}>
             <Icon name="search" size={20} />

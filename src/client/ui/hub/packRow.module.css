@@ -29,6 +29,13 @@
   min-width: 0;
 }
 
+/* 文字后面的按钮：压进一行字的高度里，和文字居中。 */
+.calloutAction {
+  display: flex;
+  flex: none;
+  margin: -3px 0;
+}
+
 /* 右上角的 ✕：跟着提醒的颜色走，平时淡一点，悬停时垫一层底。 */
 .calloutClose {
   display: grid;

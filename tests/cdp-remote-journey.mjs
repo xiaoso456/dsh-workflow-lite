@@ -335,16 +335,15 @@ try {
     '从「发现」导入：要勾确认才装 skill；skill、记忆、资料模板都落到使用者这边，这一条标「已导入」',
   )
 
-  // ── 从链接读清单：认出已加过的来源，在清单里导入第二张 ──
-  await click(page, 'wl-hub-workflows')
-  await waitFor(page, exists('wl-hub-wf-import'))
-  await click(page, 'wl-hub-wf-import')
-  await waitFor(page, exists('wl-imp-input'))
-  await setReactInput(page, '[data-testid="wl-imp-input"]', INDEX)
-  await waitFor(page, exists('wl-imp-kind'))
-  await click(page, 'wl-imp-read')
-  await waitFor(page, exists('wl-imp-index'), { timeoutMs: 20_000 })
-  check(await page.evaluate(exists('wl-imp-added')), '已经加过的来源应写「已添加」')
+  // ── 再「添加」同一个清单：认出已加过的来源（不重复加），在来源里导入第二张 ──
+  check(!(await page.evaluate(exists('wl-hub-wf-import'))), '「工作流」页不该再有导入')
+  await click(page, 'wl-disc-add-open')
+  await waitFor(page, exists('wl-disc-add-input'))
+  await setReactInput(page, '[data-testid="wl-disc-add-input"]', INDEX)
+  await waitFor(page, exists('wl-disc-add-kind'))
+  await click(page, 'wl-disc-add-read')
+  await waitFor(page, gone('wl-disc-add-pane'), { timeoutMs: 20_000 })
+  check((await rpc('remote/sources', {})).sources.length === 1, '加过的来源不该重复加')
   check(await page.evaluate(exists(`wl-src-imported-${weeklyEntry}`)), '导入过的那条应标「已导入」')
   await click(page, `wl-src-import-${meetingEntry}`)
   await waitFor(page, exists('wl-pack-do-import'), { timeoutMs: 20_000 })
@@ -353,7 +352,7 @@ try {
   await waitFor(page, exists('wl-pack-confirm-pop'))
   await sleep(300)
   await click(page, 'wl-pack-confirm')
-  await waitFor(page, exists('wl-pack-notice'), { timeoutMs: 30_000 })
+  await waitFor(page, exists('wl-disc-notice'), { timeoutMs: 30_000 })
   let origins = (await rpc('remote/origins', {})).origins
   check(
     origins
@@ -362,7 +361,9 @@ try {
       .join(',') === [MEETING, WEEKLY].sort().join(','),
     `两张都应记住来源：${JSON.stringify(origins)}`,
   )
-  pass('从链接读清单：认出已加过的来源，清单里导入第二张，两张都记住了来源')
+  pass('再「添加」同一个清单：认出已加过的来源，在来源里导入第二张，两张都记住了来源')
+  await click(page, 'wl-hub-workflows')
+  await waitFor(page, `document.querySelector(${JSON.stringify(hubRow(WEEKLY))}) !== null`)
 
   // ── 改名：来源跟着走 ──
   await page.evaluate(`document.querySelector(${JSON.stringify(hubRow(WEEKLY))}).click()`)
@@ -555,16 +556,15 @@ try {
     config.values.downloadMirror === `${BASE}mirror/`,
     `镜像应存下：${config.values.downloadMirror}`,
   )
-  await click(page, 'wl-hub-workflows')
-  await waitFor(page, exists('wl-hub-wf-import'))
-  await click(page, 'wl-hub-wf-import')
-  await waitFor(page, exists('wl-imp-input'))
-  await setReactInput(page, '[data-testid="wl-imp-input"]', `${GITHUB_DIR}wflite.json`)
-  await waitFor(page, exists('wl-imp-kind'))
-  await click(page, 'wl-imp-read')
-  await waitFor(page, exists('wl-imp-index'), { timeoutMs: 20_000 })
+  await click(page, 'wl-hub-discover')
+  await waitFor(page, exists('wl-disc-add-open'))
+  await click(page, 'wl-disc-add-open')
+  await waitFor(page, exists('wl-disc-add-input'))
+  await setReactInput(page, '[data-testid="wl-disc-add-input"]', `${GITHUB_DIR}wflite.json`)
+  await waitFor(page, exists('wl-disc-add-kind'))
+  await click(page, 'wl-disc-add-read')
+  await waitFor(page, gone('wl-disc-add-pane'), { timeoutMs: 20_000 })
   check(mirrored.includes(`${GITHUB_DIR}wflite.json`), `应经镜像取：${JSON.stringify(mirrored)}`)
-  check(await page.evaluate(exists('wl-imp-index-via')), '读到的清单应写经哪个镜像')
   pass('「设置」里填自定义下载镜像并保存；之后 GitHub 上的清单经镜像取到')
   await screenshot(page, SHOT('reader-mirror'))
 

@@ -86,7 +86,26 @@ async function waitDownload(timeoutMs = 20_000, suffix = '.wflite.zip') {
   throw new Error('FAIL: 等不到下载的包')
 }
 
-/** 给导入页的文件框塞一个文件（等同用户选了它）。 */
+/** 导入在「发现」页的「添加」里：切过去、打开它，等出「选择文件」。 */
+async function openImport(session) {
+  await session.evaluate(clickTestId('wl-hub-discover'))
+  await waitFor(
+    session,
+    `document.querySelector('[data-testid="wl-disc-add-open"]')?.disabled === false`,
+  )
+  await session.evaluate(clickTestId('wl-disc-add-open'))
+  await waitFor(session, exists('wl-pack-pick'))
+}
+
+/** 导入完：「添加」里一句结果，点「在「工作流」里查看」回到「工作流」页选中它。 */
+async function showImported(session) {
+  const text = await session.evaluate(textOf('wl-disc-add-done'))
+  await session.evaluate(clickTestId('wl-disc-add-show'))
+  await waitFor(session, exists('wl-hub-wf-export'))
+  return text
+}
+
+/** 给「添加」里的文件框塞一个文件（等同用户选了它）。 */
 async function chooseFile(session, path) {
   const { root } = await session.send('DOM.getDocument', { depth: 0 })
   const { nodeId } = await session.send('DOM.querySelector', {
@@ -104,7 +123,7 @@ async function confirmImport(session) {
   await sleep(400)
   await screenshot(session, 'pack-05-confirm.png')
   await session.evaluate(clickTestId('wl-pack-confirm'))
-  await waitFor(session, exists('wl-pack-notice'), { timeoutMs: 30_000 })
+  await waitFor(session, exists('wl-disc-add-done'), { timeoutMs: 30_000 })
 }
 
 async function run(session) {
@@ -178,9 +197,10 @@ async function run(session) {
   await waitFor(session, `document.querySelector(${JSON.stringify(hubRow(NAME))}) !== null`)
   await session.evaluate(`document.querySelector(${JSON.stringify(hubRow(NAME))}).click()`)
   await waitFor(session, exists('wl-hub-wf-export'))
-  pass('工作流页：标题栏有「导出」，左栏有「导入」')
+  check(await session.evaluate(gone('wl-hub-wf-import')), '「工作流」页不该再有导入')
+  pass('工作流页：标题栏有「导出」，导入不在这一页')
 
-  // 把包拖到这一页上：宿主那层「拖动到此处即可添加」不出现，放下直接进导入。
+  // 把包拖到「发现」页上：宿主那层「拖动到此处即可添加」不出现，放下直接进「添加」。
   // 区域外的拖动照旧弹遮罩（对照），放下后遮罩收掉，宿主不会卡在拖动状态。
   const overlay = `!!document.body.querySelector(':scope > div[role=status]')`
   const fireDrag = (target, type) =>
@@ -190,6 +210,9 @@ async function run(session) {
       data.items.add(new File(['x'], 'a.wflite.zip'))
       el.dispatchEvent(new DragEvent(${JSON.stringify(type)}, { bubbles: true, cancelable: true, dataTransfer: data }))
     })()`)
+  await session.evaluate(clickTestId('wl-hub-discover'))
+  await waitFor(session, exists('wl-discover'))
+  await sleep(600) // 等换页走完、这一页接上拖放
   const inside = `document.querySelector('[data-wl-file-drop]')`
   const outside = `document.querySelector('[data-testid="wl-hub-open"]') ?? document.body`
   await fireDrag(outside, 'dragenter')
@@ -203,19 +226,15 @@ async function run(session) {
   check(!(await session.evaluate(overlay)), '拖在导入区域里，宿主的遮罩不该出现')
   await fireDrag(outside, 'dragenter')
   await fireDrag(inside, 'drop')
-  await waitFor(session, exists('wl-pack-import'))
+  await waitFor(session, exists('wl-disc-add-pane'))
   check(!(await session.evaluate(overlay)), '放在区域里之后遮罩应收掉')
-  // 假包会被拒（传上去在检查时），等它不忙了再退出。
-  await waitFor(
-    session,
-    `document.querySelector('[data-testid="wl-pack-back"]')?.disabled === false`,
-    {
-      timeoutMs: 30_000,
-    },
-  )
-  await session.evaluate(clickTestId('wl-pack-back'))
+  // 假包会被拒（传上去在检查时），等它说出原因再回「工作流」页。
+  await waitFor(session, exists('wl-disc-add-error'), { timeoutMs: 30_000 })
+  await session.evaluate(clickTestId('wl-disc-add-back'))
+  await session.evaluate(clickTestId('wl-hub-workflows'))
   await waitFor(session, exists('wl-hub-wf-export'))
-  pass('拖到页面上：宿主遮罩不出现、放下进导入、遮罩不卡住')
+  await sleep(600) // 等换页走完再量页头
+  pass('拖到「发现」页上：宿主遮罩不出现、放下进「添加」、遮罩不卡住')
 
   // 进出导出页时，两页的标题和图标对齐，且轮廓在原位插值。
   const versionTitle = '[data-testid="wl-hub-wf-title"]'
@@ -620,9 +639,9 @@ async function run(session) {
   await session.evaluate(clickTestId('wl-pack-notice-close'))
   pass('导出成 skill：装到本机；同名的先确认覆盖')
 
-  // 4) 导入同一个包：名字撞了，缺省另存为新名字；资料放到哪写清楚；skill 内容一样跳过。
-  await session.evaluate(clickTestId('wl-hub-wf-import'))
-  await waitFor(session, exists('wl-pack-pick'))
+  // 4) 导入同一个包（在「发现」页的「添加」里）：名字撞了，缺省另存为新名字；资料放到哪写清楚；skill 内容一样跳过。
+  check(await session.evaluate(gone('wl-hub-wf-import')), '「工作流」页不该再有导入')
+  await openImport(session)
   await sleep(400) // 等换页的淡入走完
   await screenshot(session, 'pack-03-drop.png')
   await chooseFile(session, zip)
@@ -657,6 +676,7 @@ async function run(session) {
   pass('导入：预览（另存为新名字、资料目标路径、skill 状态、触发卡片与密钥）')
 
   await confirmImport(session)
+  await showImported(session)
   const copied = await rpc('graph/load', { name: COPY })
   const text = JSON.stringify(copied.document)
   check(
@@ -668,11 +688,11 @@ async function run(session) {
     copiedVersions.length === 1 && copiedVersions[0].n === 1 && copiedVersions[0].note === '第一版',
     '版本号与说明应保留',
   )
-  check(
-    await session.evaluate(
-      `document.querySelector('[aria-current="true"][data-testid="wl-hub-wf"]')?.dataset.value === ${JSON.stringify(COPY)}`,
-    ),
-    '导入后应选中新的那张',
+  // 点「在「工作流」里查看」：选中新的那张（目录刷新后到）。
+  await waitFor(
+    session,
+    `document.querySelector('[aria-current="true"][data-testid="wl-hub-wf"]')?.dataset.value === ${JSON.stringify(COPY)}`,
+    { timeoutMs: 10_000 },
   )
   const copiedCards = copied.document.nodes.filter((node) => node.type === 'wfTrigger')
   const switchOf = (id) => copiedCards.find((node) => node.id === id)?.data.enabled
@@ -699,14 +719,13 @@ async function run(session) {
   // 5) 并入原来那张（编辑页正开着它）：包里的 v1 路径改成了 {workflow}/…，和本机 v1 不一样，存成 v2；
   //    编辑页按磁盘重新加载，不拿旧图覆盖回去。
   async function mergeBack() {
-    await session.evaluate(clickTestId('wl-hub-wf-import'))
-    await waitFor(session, exists('wl-pack-pick'))
+    await openImport(session)
     await chooseFile(session, zip)
     await waitFor(session, exists('wl-pack-mode-merge'), { timeoutMs: 30_000 })
     await session.evaluate(clickTestId('wl-pack-mode-merge'))
     await waitFor(session, gone('wl-pack-name'))
     await confirmImport(session)
-    return session.evaluate(textOf('wl-pack-notice'))
+    return showImported(session)
   }
   check((await mergeBack()).includes('新增 1 个版本'), '并入改过路径的版本应新增一版')
   await sleep(1500)

@@ -215,6 +215,8 @@ export function Callout(props: {
   icon?: IconName
   children: React.ReactNode
   testId?: string
+  /** 文字后面一个按钮（如「在「工作流」里查看」），由调用方给好；在 ✕ 前面。 */
+  action?: React.ReactNode
   /** 给了就在右边放一个 ✕，点一下收掉这条（`closeLabel` 是它的名字与悬浮提示）。 */
   onClose?: () => void
   closeLabel?: string
@@ -226,6 +228,7 @@ export function Callout(props: {
         size={14}
       />
       <span className={css.calloutText}>{props.children}</span>
+      {props.action !== undefined && <span className={css.calloutAction}>{props.action}</span>}
       {props.onClose !== undefined && (
         <button
           type="button"

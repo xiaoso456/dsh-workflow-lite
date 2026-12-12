@@ -207,6 +207,32 @@
   color: var(--wl-text-2);
 }
 
+/* 状态：已是最新（ok）、有提醒（warn）、读不到（danger）；版本出处：来源（teal）、没存的改动（amber）。 */
+.tag[data-tone="ok"] {
+  background: var(--wl-ok-soft);
+  color: var(--wl-ok);
+}
+
+.tag[data-tone="warn"] {
+  background: var(--wl-warn-soft);
+  color: var(--wl-warn);
+}
+
+.tag[data-tone="danger"] {
+  background: var(--wl-danger-soft);
+  color: var(--wl-danger);
+}
+
+.tag[data-tone="teal"] {
+  background: color-mix(in srgb, var(--wl-c-teal) 14%, transparent);
+  color: var(--wl-c-teal);
+}
+
+.tag[data-tone="amber"] {
+  background: color-mix(in srgb, var(--wl-c-amber) 16%, transparent);
+  color: var(--wl-c-amber);
+}
+
 .box {
   display: flex;
   flex-direction: column;
@@ -610,6 +636,13 @@
   flex: none;
   gap: 12px;
   align-items: center;
+}
+
+/* 标题左边一块带颜色的图标（和 ui.kind 一起用，颜色走 data-color）。 */
+.wfMark {
+  width: 36px;
+  height: 36px;
+  border-radius: calc(9px * var(--wl-round, 1));
 }
 
 .wfHeadText {

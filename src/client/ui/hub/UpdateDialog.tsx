@@ -4,15 +4,15 @@
  * - 标题「名字 有 N 个新版本」，下面一行来自哪、现在用的是哪一版；
  * - 加入后的版本：一版一行（编号、说明、来源 vN / 本机、日期、当前 / 新），新加的底色带左边一道主色；
  *   有没存的改动时在新版本下面单独一行，切过去时标「先自动存成 vN」；
- * - 当前用哪一版：两张单选卡，切到最新的来源版本或留在现在这版，缺省那张标「推荐」
+ * - 当前用哪一版：两张单选卡（{@link ChoiceCards}），切到最新的来源版本或留在现在这版，缺省那张标「推荐」
  *   （现在用的就是来源的版本才缺省切）；
- * - 版本之外：一行一项（资料、skill、触发卡片、记忆），要选的在行尾；资料文件撞了统一选一边
+ * - 版本之外：名字 / 值两列（{@link InfoRows}：资料、skill、触发卡片、记忆），要选的在行尾；资料文件撞了统一选一边
  *   （缺省跟着切不切走），skill 照导入时的选法（要装就得勾确认）；
  * - 底下一句「不比较、不合并内容」，取消、更新。
  *
  * 打开时取来源最新的包（暂存在主机上）；关掉没更新就让主机删掉暂存。
  *
- * 整个工作流中心只有一个（挂在 `HubDialog` 上），「工作流」页、「发现」页、导入时都从那里打开；
+ * 整个工作流中心只有一个（挂在 `HubDialog` 上），「工作流」页、「发现」页都从那里打开；
  * 更新完各页照 {@link UpdateDone} 跟上。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/UpdateDialog
@@ -26,6 +26,7 @@ import { skillAction, skillPicks, writesSkills } from '../../model/pack.ts'
 import { hostOf } from '../../model/sources.ts'
 import { updateRows } from '../../model/updateRows.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
+import { ChoiceCards } from '../kit/ChoiceCards.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Modal } from '../kit/Modal.tsx'
@@ -36,6 +37,7 @@ import ui from '../kit/ui.module.css'
 import type { PackScope } from './HubExport.tsx'
 import hub from './hub.module.css'
 import { Callout } from './PackRow.tsx'
+import { type InfoRow, InfoRows } from './pane/InfoCard.tsx'
 import { SkillActionSwitch, SkillTrust } from './SkillChoice.tsx'
 import css from './updateDialog.module.css'
 
@@ -150,6 +152,7 @@ export function UpdateDialog(props: {
               .replace('{n}', String(preview.current))
               .replace('{m}', String(preview.currentUpstream))
   const changedSkills = preview?.skills.filter((skill) => skill.state !== 'same') ?? []
+  const recommended = <span className={hub.tag}>{t('upd.recommended')}</span>
   return (
     <Modal
       label={title}
@@ -201,7 +204,7 @@ export function UpdateDialog(props: {
             )}
             <section className={css.section}>
               <h3 className={css.title}>{t('upd.versions')}</h3>
-              <div className={css.versions} data-testid="wl-update-versions">
+              <div className={cx(hub.box, css.versions)} data-testid="wl-update-versions">
                 {rows.map((row) => (
                   <div
                     key={row.key}
@@ -221,10 +224,8 @@ export function UpdateDialog(props: {
                             : t('ver.noNote')}
                     </span>
                     <span
-                      className={css.pill}
-                      data-tone={
-                        row.unsaved ? 'gold' : row.upstream === undefined ? 'green' : 'teal'
-                      }
+                      className={hub.tag}
+                      data-tone={row.unsaved ? 'amber' : row.upstream === undefined ? 'ok' : 'teal'}
                     >
                       {row.unsaved
                         ? t('upd.unsavedTag')
@@ -239,8 +240,7 @@ export function UpdateDialog(props: {
                       {row.current ? (
                         <span
                           key={row.key}
-                          className={cx(css.pill, css.currentTag)}
-                          data-tone="accent"
+                          className={cx(hub.tag, css.currentTag)}
                           data-testid="wl-update-current"
                         >
                           {t('ver.current')}
@@ -250,7 +250,9 @@ export function UpdateDialog(props: {
                           {t('upd.autoSaveAs').replace('{n}', String(row.n))}
                         </span>
                       ) : row.fresh ? (
-                        <span className={css.pill}>{t('upd.fresh')}</span>
+                        <span className={hub.tag} data-tone="plain">
+                          {t('upd.fresh')}
+                        </span>
                       ) : null}
                     </span>
                   </div>
@@ -261,108 +263,111 @@ export function UpdateDialog(props: {
             {canSwitch && target !== null && (
               <section className={css.section}>
                 <h3 className={css.title}>{t('upd.which')}</h3>
-                <div className={css.radios} role="radiogroup" aria-label={t('upd.which')}>
-                  <RadioCard
-                    on={switching}
-                    recommended={preview.defaultSwitch}
-                    t={t}
-                    title={t('upd.switch')
-                      .replace('{n}', String(target.n))
-                      .replace('{m}', String(target.upstream))}
-                    desc={
-                      preview.unsaved && preview.autoSave !== null
-                        ? t('upd.switchDescUnsaved').replace('{n}', String(preview.autoSave))
-                        : preview.currentUpstream !== null
-                          ? t('upd.switchDescClean')
-                          : t('upd.switchDescEdited').replace('{n}', String(preview.current ?? ''))
-                    }
-                    testId="wl-update-switch"
-                    onPick={() => setSwitching(true)}
-                  />
-                  <RadioCard
-                    on={!switching}
-                    recommended={!preview.defaultSwitch}
-                    t={t}
-                    title={
-                      preview.unsaved || preview.current === null
-                        ? t('upd.stayUnsaved')
-                        : t('upd.stayAt').replace('{n}', String(preview.current))
-                    }
-                    desc={t('upd.stayDesc')}
-                    testId="wl-update-stay"
-                    onPick={() => setSwitching(false)}
-                  />
-                </div>
+                <ChoiceCards<'switch' | 'stay'>
+                  label={t('upd.which')}
+                  value={switching ? 'switch' : 'stay'}
+                  className={css.choices}
+                  options={[
+                    {
+                      value: 'switch',
+                      title: t('upd.switch')
+                        .replace('{n}', String(target.n))
+                        .replace('{m}', String(target.upstream)),
+                      desc:
+                        preview.unsaved && preview.autoSave !== null
+                          ? t('upd.switchDescUnsaved').replace('{n}', String(preview.autoSave))
+                          : preview.currentUpstream !== null
+                            ? t('upd.switchDescClean')
+                            : t('upd.switchDescEdited').replace(
+                                '{n}',
+                                String(preview.current ?? ''),
+                              ),
+                      badge: preview.defaultSwitch ? recommended : undefined,
+                      testId: 'wl-update-switch',
+                    },
+                    {
+                      value: 'stay',
+                      title:
+                        preview.unsaved || preview.current === null
+                          ? t('upd.stayUnsaved')
+                          : t('upd.stayAt').replace('{n}', String(preview.current)),
+                      desc: t('upd.stayDesc'),
+                      badge: preview.defaultSwitch ? undefined : recommended,
+                      testId: 'wl-update-stay',
+                    },
+                  ]}
+                  onChange={(next) => setSwitching(next === 'switch')}
+                />
               </section>
             )}
 
             <section className={css.section}>
               <h3 className={css.title}>{t('upd.outside')}</h3>
-              <div className={css.sum}>
-                <div className={css.sumRow} data-testid="wl-update-assets-row">
-                  <span className={css.sumKey}>{t('upd.k.assets')}</span>
-                  {preview.clashes.length > 0 ? (
-                    <span className={css.sumValue} data-testid="wl-update-assets">
-                      <span className={css.sumText}>
-                        {t('upd.assets').replace('{n}', String(preview.clashes.length))}
-                        <span className={css.files}>{preview.clashes.join('、')}</span>
-                      </span>
-                      <Segmented<'package' | 'local'>
-                        label={t('upd.assets').replace('{n}', String(preview.clashes.length))}
-                        value={assetChoice}
-                        testId="wl-update-assets"
-                        options={[
-                          { value: 'package', label: t('upd.assetsSource') },
-                          { value: 'local', label: t('upd.assetsLocal') },
-                        ]}
-                        onChange={setAssets}
-                      />
-                    </span>
-                  ) : (
-                    <span className={css.sumValue}>{t('upd.assetsClean')}</span>
-                  )}
-                </div>
-                {changedSkills.map((skill) => (
-                  <div
-                    key={skill.name}
-                    className={css.sumRow}
-                    data-testid={`wl-update-skill-${skill.name}`}
-                  >
-                    <span className={css.sumKey}>{t('upd.k.skill')}</span>
-                    <span className={css.sumValue}>
-                      <span className={css.sumText}>
-                        <span className={css.mono}>{skill.name}</span>
-                        <span className={css.files}>
-                          {t(skill.state === 'new' ? 'pack.skill.new' : 'pack.skill.different')}
+              <InfoRows
+                className={css.sum}
+                rows={[
+                  [
+                    t('upd.k.assets'),
+                    preview.clashes.length > 0 ? (
+                      <span
+                        key="assets"
+                        className={css.sumValue}
+                        data-testid="wl-update-assets-row"
+                      >
+                        <span className={css.sumText}>
+                          {t('upd.assets').replace('{n}', String(preview.clashes.length))}
+                          <span className={css.files}>{preview.clashes.join('、')}</span>
                         </span>
+                        <Segmented<'package' | 'local'>
+                          label={t('upd.assets').replace('{n}', String(preview.clashes.length))}
+                          value={assetChoice}
+                          testId="wl-update-assets"
+                          options={[
+                            { value: 'package', label: t('upd.assetsSource') },
+                            { value: 'local', label: t('upd.assetsLocal') },
+                          ]}
+                          onChange={setAssets}
+                        />
                       </span>
-                      <SkillActionSwitch
-                        t={t}
-                        skill={skill}
-                        value={skillAction(skills, skill)}
-                        testId={`wl-update-skill-${skill.name}`}
-                        onChange={(next) => setSkills({ ...skills, [skill.name]: next })}
-                      />
-                    </span>
-                  </div>
-                ))}
-                {switching && canSwitch && (
-                  <div className={css.sumRow}>
-                    <span className={css.sumKey}>{t('upd.k.triggers')}</span>
-                    <span className={css.sumValue}>{t('upd.triggers')}</span>
-                  </div>
-                )}
-                <div className={css.sumRow}>
-                  <span className={css.sumKey}>{t('upd.k.memories')}</span>
-                  <span className={css.sumValue}>
-                    {preview.memories.kept + preview.memories.created > 0
+                    ) : (
+                      t('upd.assetsClean')
+                    ),
+                  ],
+                  ...changedSkills.map(
+                    (skill): InfoRow => [
+                      t('upd.k.skill'),
+                      <span
+                        key={skill.name}
+                        className={css.sumValue}
+                        data-testid={`wl-update-skill-${skill.name}`}
+                      >
+                        <span className={css.sumText}>
+                          <span className={css.mono}>{skill.name}</span>
+                          <span className={css.files}>
+                            {t(skill.state === 'new' ? 'pack.skill.new' : 'pack.skill.different')}
+                          </span>
+                        </span>
+                        <SkillActionSwitch
+                          t={t}
+                          skill={skill}
+                          value={skillAction(skills, skill)}
+                          testId={`wl-update-skill-${skill.name}`}
+                          onChange={(next) => setSkills({ ...skills, [skill.name]: next })}
+                        />
+                      </span>,
+                    ],
+                  ),
+                  [t('upd.k.triggers'), switching && canSwitch ? t('upd.triggers') : undefined],
+                  [
+                    t('upd.k.memories'),
+                    preview.memories.kept + preview.memories.created > 0
                       ? t('upd.memories')
                           .replace('{kept}', String(preview.memories.kept))
                           .replace('{created}', String(preview.memories.created))
-                      : t('upd.memoriesNone')}
-                  </span>
-                </div>
-              </div>
+                      : t('upd.memoriesNone'),
+                  ],
+                ]}
+              />
             </section>
 
             {needsTrust && (
@@ -394,42 +399,6 @@ export function UpdateDialog(props: {
         </button>
       </footer>
     </Modal>
-  )
-}
-
-/** 当前用哪一版的一张单选卡：左边圆点，标题（缺省那张带「推荐」），下面一句说明。 */
-function RadioCard(props: {
-  t: T
-  on: boolean
-  recommended: boolean
-  title: string
-  desc: string
-  testId: string
-  onPick(): void
-}): React.JSX.Element {
-  return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={props.on}
-      className={css.radio}
-      data-on={props.on}
-      data-testid={props.testId}
-      onClick={props.onPick}
-    >
-      <span className={css.radioDot} />
-      <span className={css.radioText}>
-        <span className={css.radioTitle}>
-          {props.title}
-          {props.recommended && (
-            <span className={css.pill} data-tone="accent">
-              {props.t('upd.recommended')}
-            </span>
-          )}
-        </span>
-        <span className={css.radioDesc}>{props.desc}</span>
-      </span>
-    </button>
   )
 }
 

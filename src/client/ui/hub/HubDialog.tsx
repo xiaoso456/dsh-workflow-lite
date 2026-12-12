@@ -9,11 +9,12 @@
  *   查看、改整体状态、移到本会话、删除记录（状态文件另外问要不要一起删）；
  * - **工作流**（`workflows/HubWorkflows.tsx`）：全部工作流，按标签 / 触发 / 修改时间分组；每一行能打标签、就地改名、删除，
  *   标签的改名、删除在组标题上；选一张看它的标签和版本——存、切换、改说明、删除，不用先打开它；
- *   导入、导出工作流包也在这一页；
+ *   导出工作流包也在这一页；
  * - **触发**（`triggers/HubTriggers.tsx`）：所有工作流里的触发器——左栏分组、筛选和「全部暂停」，
  *   右栏选中那个的状态、概览、时间线、按触发方式的那一页和设置（铅笔打开和画布面板同一个对话框）；
  * - **记忆**（`HubMemories.tsx`）：记忆库里的每一条——按类型 / 使用 / 工作流分组；名称、描述、在用的工作流、文件和版本，删掉不用的；
- * - **发现**（`HubDiscover.tsx`）：加过的来源（源清单）和其中的工作流，导入、查看更新；
+ * - **发现**（`HubDiscover.tsx`）：加过的来源（源清单）和其中的工作流，导入、查看更新；「添加」是收来源和工作流的唯一入口
+ *   （链接、本机文件、拖进来都行）；
  *   从来源更新的对话框（`UpdateDialog.tsx`）全中心一个，挂在这里，各页更新完照结果跟上；
  * - **存储**（`HubStorage.tsx`）：数据目录、各样东西的占用，清理已结束的实例与旧版本遗留文件；
  * - **设置**（`HubSettings.tsx`）：插件自己的几项设置（数据目录、步骤上限、自动保存等待……）。
@@ -252,6 +253,9 @@ export function HubDialog(props: {
     turnRef.current('settings', 'trigger')
   }, [])
   const openUpdate = useCallback((name: string): void => setUpdating(name), [])
+  const openDiscover = useCallback((): void => {
+    turnRef.current('discover')
+  }, [])
   const showWorkflow = useCallback((name: string): void => {
     setReveal((previous) => ({ name, seq: (previous?.seq ?? 0) + 1 }))
     turnRef.current('workflows')
@@ -303,6 +307,7 @@ export function HubDialog(props: {
         reveal={reveal}
         host={props.host}
         onUpdate={openUpdate}
+        onDiscover={openDiscover}
         updated={updated}
         onNotice={props.onNotice}
         onOpen={openWorkflowAndClose}
@@ -317,6 +322,7 @@ export function HubDialog(props: {
       props.focus,
       reveal,
       openUpdate,
+      openDiscover,
       updated,
       props.onNotice,
       openWorkflowAndClose,

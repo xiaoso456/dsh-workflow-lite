@@ -1,12 +1,13 @@
 /**
- * dsh-workflow-lite — 「工作流」页右栏里这张工作流记住的来源：一个框，放在标题下面、版本列表上面。
+ * dsh-workflow-lite — 「工作流」页右栏里这张工作流记住的来源：一张信息卡片（和「触发」「运行实例」页同一套
+ * {@link InfoCard}），放在标题下面、版本列表上面。
  *
- * - 框头：「来源」，说明是源清单里的一条还是工作流包链接，右边状态签（已是最新、有更新 vN、来源读不到、
+ * - 卡片标题：「来源 · 源清单里的一条 / 工作流包链接」，右上角状态签（已是最新、有更新 vN、来源读不到、
  *   来源里没有这一条了、还没检查）；
  * - 一行一项：地址、当前用（哪一版，是不是来源的版本）、来源最新、上次检查（读不到时补一句原因）；
- * - 框底：有更新时主按钮「查看更新」（打开更新对话框），否则「检查更新」；「换地址」把地址那一行换成输入框
+ * - 卡片底下一排按钮：有更新时主按钮「查看更新」（打开更新对话框），否则「检查更新」；「换地址」把地址那一行换成输入框
  *   （回车保存、Esc 取消），存下后检查一次；右边「解除关联」浮出确认卡；
- * - 读不到、来源撤下了这一条时，框下面一句「不影响本机使用」。
+ * - 读不到、来源撤下了这一条时，卡片下面一句「不影响本机使用」。
  *
  * 检查、换地址、解除关联都在这里办完（记录在 {@link Origins} 里跟上），外面只管「查看更新」打开对话框。
  *
@@ -25,7 +26,17 @@ import { Icon } from '../../kit/Icon.tsx'
 import ui from '../../kit/ui.module.css'
 import hub from '../hub.module.css'
 import { Callout } from '../PackRow.tsx'
+import { InfoCard, InfoRows } from '../pane/InfoCard.tsx'
 import css from './originBlock.module.css'
+
+/** 状态签的颜色（hub.tag 的 data-tone；不给是主色）。 */
+const STATE_TONE: Record<OriginView['state'], string | undefined> = {
+  latest: 'ok',
+  update: undefined,
+  broken: 'danger',
+  gone: 'warn',
+  unknown: 'plain',
+}
 
 const STATE: Record<OriginView['state'], LocaleKey> = {
   latest: 'org.state.latest',
@@ -84,75 +95,82 @@ export function OriginBlock(props: {
             .replace('{n}', String(current.n))
             .replace('{m}', String(current.upstream))
   const broken = origin.state === 'broken' || origin.state === 'gone'
+  const address =
+    editing === null ? (
+      <span className={css.url} data-testid="wl-origin-url">
+        {origin.url}
+      </span>
+    ) : (
+      <input
+        className={cx(ui.input, css.input)}
+        value={editing}
+        placeholder={t('org.relinkPlaceholder')}
+        aria-label={t('org.relink')}
+        spellCheck={false}
+        // biome-ignore lint/a11y/noAutofocus: 点了「换地址」就是要填
+        autoFocus
+        data-testid="wl-origin-relink-input"
+        onChange={(event) => {
+          setEditing(event.currentTarget.value)
+          setProblem(null)
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') void save()
+          if (event.key === 'Escape') {
+            event.stopPropagation()
+            setEditing(null)
+            setProblem(null)
+          }
+        }}
+      />
+    )
+  const checked = (
+    <span className={css.checked}>
+      <span>{origin.checkedAt === undefined ? t('org.never') : shortTime(origin.checkedAt)}</span>
+      {broken && origin.error !== undefined && (
+        <span className={css.reason} data-testid="wl-origin-reason">
+          {origin.okAt === undefined
+            ? origin.error
+            : t('org.brokenDesc')
+                .replace('{time}', shortTime(origin.okAt))
+                .replace('{reason}', origin.error)}
+        </span>
+      )}
+    </span>
+  )
   return (
     <>
-      <section className={css.box} data-state={origin.state} data-testid="wl-origin">
-        <div className={css.head}>
-          <span className={cx(ui.kind, css.mark)} data-color="teal">
-            <Icon name="link" size={16} />
-          </span>
-          <div className={css.headText}>
-            <p className={css.title}>{t('org.title')}</p>
-            <p className={css.sub}>
-              {origin.entry === undefined ? t('org.kindPackage') : t('org.kindEntry')}
-            </p>
-          </div>
-          <span className={css.state} data-state={origin.state} data-testid="wl-origin-state">
+      <InfoCard
+        t={t}
+        icon="link"
+        tint="var(--wl-c-teal)"
+        title={`${t('org.title')} · ${
+          origin.entry === undefined ? t('org.kindPackage') : t('org.kindEntry')
+        }`}
+        testId="wl-origin"
+        action={
+          <span
+            className={hub.tag}
+            data-tone={STATE_TONE[origin.state]}
+            data-testid="wl-origin-state"
+          >
             {stateText}
           </span>
-        </div>
-        <dl className={css.rows}>
-          <dt>{t('org.address')}</dt>
-          <dd>
-            {editing === null ? (
-              <span className={css.url} data-testid="wl-origin-url">
-                {origin.url}
-              </span>
-            ) : (
-              <input
-                className={css.input}
-                value={editing}
-                placeholder={t('org.relinkPlaceholder')}
-                aria-label={t('org.relink')}
-                spellCheck={false}
-                // biome-ignore lint/a11y/noAutofocus: 点了「换地址」就是要填
-                autoFocus
-                data-testid="wl-origin-relink-input"
-                onChange={(event) => {
-                  setEditing(event.currentTarget.value)
-                  setProblem(null)
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void save()
-                  if (event.key === 'Escape') {
-                    event.stopPropagation()
-                    setEditing(null)
-                    setProblem(null)
-                  }
-                }}
-              />
-            )}
-          </dd>
-          <dt>{t('org.using')}</dt>
-          <dd data-testid="wl-origin-using">{using}</dd>
-          <dt>{t('org.latest')}</dt>
-          <dd>{origin.latest === null ? '—' : `v${origin.latest}`}</dd>
-          <dt>{t('org.checked')}</dt>
-          <dd className={css.checked}>
-            <span>
-              {origin.checkedAt === undefined ? t('org.never') : shortTime(origin.checkedAt)}
-            </span>
-            {broken && origin.error !== undefined && (
-              <span className={css.reason} data-testid="wl-origin-reason">
-                {origin.okAt === undefined
-                  ? origin.error
-                  : t('org.brokenDesc')
-                      .replace('{time}', shortTime(origin.okAt))
-                      .replace('{reason}', origin.error)}
-              </span>
-            )}
-          </dd>
-        </dl>
+        }
+      >
+        <InfoRows
+          rows={[
+            [t('org.address'), address],
+            [
+              t('org.using'),
+              <span key="using" data-testid="wl-origin-using">
+                {using}
+              </span>,
+            ],
+            [t('org.latest'), origin.latest === null ? '—' : `v${origin.latest}`],
+            [t('org.checked'), checked],
+          ]}
+        />
         {problem !== null && (
           <p className={css.problem} data-testid="wl-origin-relink-error">
             {problem}
@@ -237,7 +255,7 @@ export function OriginBlock(props: {
             </>
           )}
         </div>
-      </section>
+      </InfoCard>
       {broken && (
         <Callout tone="warn" testId="wl-origin-note">
           {t('org.brokenNote')}

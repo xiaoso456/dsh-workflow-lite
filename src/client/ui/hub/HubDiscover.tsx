@@ -1,7 +1,8 @@
 /**
  * dsh-workflow-lite — 工作流中心「发现」页：左边加过的来源（源清单），右边选中那个来源里的工作流。
  *
- * - 左栏顶上「添加来源」在右栏打开添加来源（{@link AddSource}，和导入同一套入口）；一个来源都没有时右栏就是它；
+ * - 左栏顶上「添加」在右栏打开添加（{@link DiscoverAdd}）：收来源和工作流的唯一入口，源清单加成来源、
+ *   工作流包和本机文件原地导入；一个来源都没有时右栏就是它；把包或链接拖到、粘贴到这一页上也是交给它；
  *   每个来源一行：名字、几个工作流、有几个有更新、读不到；自带的官方来源排在最前、也能移除；
  * - 右栏：来源名、地址、读于何时，「检查」重新读、「移除来源」浮出确认卡；读不到时一条提醒，下面照样列上次读到的；
  *   工作流能搜，每条「导入」（取包后在右栏原地出导入预览，记住来源默认勾着）、「查看更新」（更新对话框）、
@@ -29,7 +30,8 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Skeleton } from '../kit/Skeleton.tsx'
 import ui from '../kit/ui.module.css'
-import { AddSource } from './AddSource.tsx'
+import { DiscoverAdd } from './DiscoverAdd.tsx'
+import { DropVeil, dropHost } from './DropVeil.tsx'
 import css from './discover.module.css'
 import type { PackScope } from './HubExport.tsx'
 import { HubSearch } from './HubSearch.tsx'
@@ -41,6 +43,7 @@ import { Callout } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { SourceEntries } from './SourceEntries.tsx'
 import type { UpdateDone } from './UpdateDialog.tsx'
+import { useImportReceiver } from './useImportReceiver.ts'
 
 /** 右栏正在导入的那一条：取到的包和导入预览。 */
 interface Importing {
@@ -88,6 +91,11 @@ export function HubDiscover(props: {
   const list = sources.list
   const selected = list?.find((source) => source.url === picked) ?? list?.[0]
   const showAdd = list !== null && (addOpen || selected === undefined)
+  // 把包或链接拖到、粘贴到这一页上：打开「添加」交进去（宿主那层「拖动到此处即可添加」不弹，见 useImportReceiver）。
+  const receiver = useImportReceiver(props.active, () => {
+    leaveImport()
+    setAddOpen(true)
+  })
   const entries = useMemo(() => {
     if (selected === undefined) return []
     const words = searchWords(query)
@@ -159,7 +167,13 @@ export function HubDiscover(props: {
   }
 
   return (
-    <div className={hub.wfPage} data-testid="wl-discover">
+    <div
+      className={cx(hub.wfPage, dropHost, receiver.dragging && pack.dropping)}
+      data-wl-file-drop=""
+      data-testid="wl-discover"
+    >
+      {/* 拖着东西在页面上、右栏还不是「添加」：盖一层「松开就导入」。 */}
+      <DropVeil t={t} show={receiver.dragging && !showAdd} />
       <div className={hub.side}>
         <div className={css.sideHead}>
           <span className={css.sideTitle}>{t('disc.sources')}</span>
@@ -174,10 +188,7 @@ export function HubDiscover(props: {
             aria-pressed={showAdd}
             disabled={list === null}
             data-testid="wl-disc-add-open"
-            onClick={() => {
-              leaveImport()
-              setAddOpen(true)
-            }}
+            onClick={() => receiver.receive(null)}
           >
             <Icon name="plus" size={14} />
             {t('disc.add')}
@@ -214,16 +225,38 @@ export function HubDiscover(props: {
           <p className={hub.emptyTitle}>{t('disc.loading')}</p>
         </div>
       ) : showAdd || selected === undefined ? (
-        <AddSource
+        <DiscoverAdd
           t={t}
-          add={sources.add}
-          onBack={selected === undefined ? null : () => setAddOpen(false)}
-          onAdded={added}
+          rpc={rpc}
+          scope={props.scope}
+          incoming={receiver.received}
+          over={receiver.dragging}
+          current={props.current}
+          flush={props.flush}
+          addSource={sources.add}
+          onBack={
+            selected === undefined
+              ? null
+              : () => {
+                  receiver.clear()
+                  setAddOpen(false)
+                }
+          }
+          onSourceAdded={(source) => {
+            receiver.clear()
+            added(source)
+          }}
+          onImported={(_name, reload) => {
+            if (reload) props.onReload()
+            sources.reload()
+            props.onChanged()
+          }}
+          onShow={props.onShow}
         />
       ) : (
         <div key={selected.url} className={cx(hub.wfDetail, hub.paneIn, hub.pinned)}>
           <header className={hub.wfHead}>
-            <span className={cx(ui.kind, css.mark)} data-color={sourceColor(selected)}>
+            <span className={cx(ui.kind, hub.wfMark)} data-color={sourceColor(selected)}>
               <Icon name={selected.builtin === true ? 'compass' : 'library'} size={17} />
             </span>
             <div className={hub.wfHeadText}>
@@ -375,7 +408,7 @@ export function HubDiscover(props: {
                   t={t}
                   entries={entries}
                   busy={entryBusy}
-                  empty={selected.entries.length === 0 ? t('imp.indexEmpty') : t('src.noMatch')}
+                  empty={selected.entries.length === 0 ? t('disc.indexEmpty') : t('src.noMatch')}
                   onImport={(entry) => void startImport(selected, entry)}
                   onUpdate={props.onUpdate}
                   onShow={props.onShow}
@@ -436,7 +469,7 @@ function SourceRow(props: {
             </span>
           )}
           {compact && source.error !== undefined && (
-            <span className={css.broken} data-testid="wl-disc-source-broken">
+            <span className={hub.tag} data-tone="danger" data-testid="wl-disc-source-broken">
               {t('disc.broken')}
             </span>
           )}
@@ -444,7 +477,11 @@ function SourceRow(props: {
       }
       meta={
         source.error !== undefined ? (
-          <span className={css.broken} data-testid={compact ? undefined : 'wl-disc-source-broken'}>
+          <span
+            className={hub.tag}
+            data-tone="danger"
+            data-testid={compact ? undefined : 'wl-disc-source-broken'}
+          >
             {brokenText}
           </span>
         ) : (

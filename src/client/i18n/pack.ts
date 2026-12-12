@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 导入导出文案：工作流包与导出成技能。
  *
- * 工作流中心「工作流」页的导出、导入对话框，以及把工作流导出成独立技能。
+ * 工作流中心「工作流」页的导出、「发现」页的导入预览，以及把工作流导出成独立技能。
  *
  * @module @xiaoso/dsh-workflow-lite/client/i18n/pack
  */
@@ -96,10 +96,6 @@ export const zh = {
   'pack.publishing': '正在发布…',
   'pack.published': '已发布到 {folder}：{file}，清单里共 {n} 个工作流',
   'pack.publishedNew': '（新建了 wflite.json）',
-  'pack.import': '导入',
-  'pack.importTip': '导入一个工作流包（.wflite.zip）',
-  'pack.importTitle': '导入工作流',
-  'pack.importSub': '粘贴链接、选择文件，或直接拖进来',
   'pack.pick': '选择文件',
   'pack.dropTitle': '把 .wflite.zip 拖到这里',
   'pack.dropText': '包里的版本、资料文件、skill 会先列出来，写到哪也会说清楚，确认之后才写入。',
@@ -335,10 +331,6 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.publishing': 'Publishing…',
   'pack.published': 'Published to {folder}: {file}; the index lists {n} workflows',
   'pack.publishedNew': ' (created wflite.json)',
-  'pack.import': 'Import',
-  'pack.importTip': 'Import a workflow package (.wflite.zip)',
-  'pack.importTitle': 'Import workflow',
-  'pack.importSub': 'Paste a link, choose a file, or drop it here',
   'pack.pick': 'Choose file',
   'pack.dropTitle': 'Drop a .wflite.zip here',
   'pack.dropText':

@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 源清单里的工作流：一个框，一条一行。导入页读到清单时、「发现」页选中来源时都用它。
+ * dsh-workflow-lite — 源清单里的工作流：一个框，一条一行。「发现」页选中来源时列出其中的工作流。
  *
  * 每行左边三行字：名字（本机导入过的后面一枚签：有更新是「本机 vN」，否则「本机已是最新」）、说明、
  * 版本号 · 更新时间 · 标签；右边一个按钮占满三行高：「导入」（主按钮）、「查看更新」（描边）、「已导入」。
@@ -34,7 +34,7 @@ export function SourceEntries(props: {
     return <p className={css.empty}>{props.empty}</p>
   }
   return (
-    <div className={css.list} data-testid="wl-src-entries">
+    <div className={hub.box} data-testid="wl-src-entries">
       {props.entries.map((entry, index) => {
         const status = entryStatus(entry)
         const local = entry.local
@@ -51,14 +51,14 @@ export function SourceEntries(props: {
             <p className={css.name}>
               <span className={css.nameText}>{entry.name}</span>
               {local !== undefined && (
-                <span className={css.pill} data-tone={status === 'update' ? 'accent' : 'ok'}>
+                <span className={hub.tag} data-tone={status === 'update' ? undefined : 'ok'}>
                   {status === 'update'
                     ? t('src.localAt').replace('{n}', String(local.received ?? 0))
                     : t('src.localLatest')}
                 </span>
               )}
               {renamed && (
-                <span className={css.pill}>
+                <span className={hub.tag} data-tone="plain">
                   {t('src.localAs').replace('{name}', local.workflow)}
                 </span>
               )}
@@ -73,7 +73,7 @@ export function SourceEntries(props: {
                 </>
               )}
               {entry.tags.map((tag) => (
-                <span key={tag} className={css.pill}>
+                <span key={tag} className={hub.tag} data-tone="plain">
                   {tag}
                 </span>
               ))}

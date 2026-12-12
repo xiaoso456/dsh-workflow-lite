@@ -7,6 +7,7 @@
  */
 
 import type { T } from '../../../i18n.ts'
+import { cx } from '../../kit/cx.ts'
 import { Icon, type IconName } from '../../kit/Icon.tsx'
 import css from './infoCard.module.css'
 
@@ -53,13 +54,17 @@ export function InfoCard(props: {
   )
 }
 
-/** 名字 / 值两列；值是 `undefined` 的行不出。 */
-export function InfoRows(props: { rows: readonly InfoRow[] }): React.JSX.Element {
+/** 名字 / 值两列；值是 `undefined` 的行不出。名字可以重复（几个 skill 各占一行）。 */
+export function InfoRows(props: {
+  rows: readonly InfoRow[]
+  className?: string
+}): React.JSX.Element {
   return (
-    <dl className={css.kv}>
-      {props.rows.map(([label, value]) =>
+    <dl className={cx(css.kv, props.className)}>
+      {props.rows.map(([label, value], index) =>
         value === undefined ? null : (
-          <div key={label} className={css.kvRow}>
+          // biome-ignore lint/suspicious/noArrayIndexKey: 行是按固定顺序拼出来的，名字可能重复
+          <div key={`${index}:${label}`} className={css.kvRow}>
             <dt>{label}</dt>
             <dd>{value}</dd>
           </div>

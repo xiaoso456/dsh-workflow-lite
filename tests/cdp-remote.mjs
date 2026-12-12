@@ -178,17 +178,18 @@ try {
   await waitFor(session, exists('wl-hub-discover'))
   await session.evaluate(clickId('wl-hub-discover'))
   await waitFor(session, exists('wl-discover'))
-  // 「添加来源」在右栏打开和导入同一套入口：长条、快捷键提示、能加的两种地址。
+  // 「添加」是收来源和工作流的唯一入口：长条（能选文件）、能读的东西。
   await waitFor(session, exists('wl-disc-add-open'))
   await session.evaluate(clickId('wl-disc-add-open'))
   await waitFor(session, exists('wl-disc-add-input'))
-  check(await session.evaluate(exists('wl-disc-kinds')), '添加来源时应列出能加的地址')
+  check(await session.evaluate(exists('wl-disc-kinds')), '「添加」时应列出能读的东西')
   check(
     await session.evaluate(
-      `document.querySelector('[data-testid="wl-disc-add-pane"] [data-testid="wl-pack-pick"]') === null`,
+      `document.querySelector('[data-testid="wl-disc-add-pane"] [data-testid="wl-pack-pick"]') !== null`,
     ),
-    '添加来源不该有「选择文件」',
+    '「添加」应能选文件',
   )
+  check(!(await session.evaluate(exists('wl-hub-wf-import'))), '「工作流」页不该再有导入')
   await screenshot(session, SHOT('discover-add'))
   await setReactInput(session, '[data-testid="wl-disc-add-input"]', INDEX)
   await session.evaluate(clickId('wl-disc-add-read'))
@@ -322,7 +323,10 @@ try {
   pass('更新后本机改动原样留着，来源 v4 进了「版本」，「工作流」页顶上一句结果')
   await screenshot(session, SHOT('after-update-unsaved'))
 
-  // ── 拖到页面上：盖一层「松开就导入」；粘贴包地址：直接进导入、读出预览 ──
+  // ── 「发现」页：拖到页面上盖一层「松开就导入」；粘贴包地址直接进「添加」、读出预览 ──
+  await session.evaluate(clickId('wl-hub-discover'))
+  await waitFor(session, exists(`wl-src-imported-${published.entry}`), { timeoutMs: 20_000 })
+  await sleep(600) // 等换页走完、这一页接上拖放
   await session.evaluate(`(() => {
     const dt = new DataTransfer()
     dt.setData('text/uri-list', ${JSON.stringify(`${BASE}${published.file}`)})
@@ -345,35 +349,36 @@ try {
     dt.setData('text/plain', ${JSON.stringify(`${BASE}${published.file}`)})
     document.body.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }))
   })()`)
-  await waitFor(session, exists('wl-imp-trace'), { timeoutMs: 20_000 })
-  const pastedTrace = await session.evaluate(textOf('wl-imp-trace'))
+  await waitFor(session, exists('wl-disc-add-trace'), { timeoutMs: 20_000 })
+  const pastedTrace = await session.evaluate(textOf('wl-disc-add-trace'))
   check(pastedTrace.includes(published.file), `来处应写包的地址，实得 ${pastedTrace}`)
-  pass('在页面上粘贴包地址：直接进导入、读出预览，上方写着从哪取的')
+  pass('在「发现」页粘贴包地址：直接进「添加」、读出预览，上方写着从哪取的')
   await screenshot(session, SHOT('paste-preview'))
-  await session.evaluate(clickId('wl-pack-back'))
-  await waitFor(session, exists('wl-hub-wf-export'))
+  await session.evaluate(clickId('wl-disc-add-back'))
+  await waitFor(session, gone('wl-disc-add-pane'))
 
-  // ── 下载镜像：GitHub 的地址经镜像取（取不到会退回原地址，见单测） ──
+  // ── 下载镜像：GitHub 的地址经镜像取（取不到会退回原地址，见单测）；读到的是源清单就加成来源 ──
   await setMirror(`${BASE}mirror/`)
-  await session.evaluate(clickId('wl-hub-wf-import'))
-  await waitFor(session, exists('wl-imp-input'))
-  await setReactInput(session, '[data-testid="wl-imp-input"]', `${GITHUB_DIR}wflite.json`)
-  await waitFor(session, exists('wl-imp-kind'))
-  await session.evaluate(clickId('wl-imp-read'))
-  await waitFor(session, exists('wl-imp-index'), { timeoutMs: 20_000 })
+  await session.evaluate(clickId('wl-disc-add-open'))
+  await waitFor(session, exists('wl-disc-add-input'))
+  await setReactInput(session, '[data-testid="wl-disc-add-input"]', `${GITHUB_DIR}wflite.json`)
+  await waitFor(session, exists('wl-disc-add-kind'))
+  await session.evaluate(clickId('wl-disc-add-read'))
+  await waitFor(session, gone('wl-disc-add-pane'), { timeoutMs: 20_000 })
   check(
     mirrored.some((url) => url === `${GITHUB_DIR}wflite.json`),
     `应经镜像取源清单，实得 ${JSON.stringify(mirrored)}`,
   )
-  const viaTrace = await session.evaluate(textOf('wl-imp-index-via'))
+  const viaSources = await rpc('remote/sources', {})
   check(
-    viaTrace.includes(`127.0.0.1:${server.address().port}`),
-    `来处应写经哪个镜像，实得 ${viaTrace}`,
+    viaSources.sources.some((source) => source.url === `${GITHUB_DIR}wflite.json`),
+    '经镜像读到的源清单应加成来源',
   )
-  pass('设了下载镜像：GitHub 上的源清单经镜像取到，来处写着经哪个镜像')
+  pass('设了下载镜像：GitHub 上的源清单经镜像取到，加成来源')
   await screenshot(session, SHOT('mirror-index'))
+  await rpc('remote/sourceRemove', { url: `${GITHUB_DIR}wflite.json` })
   await setMirror('')
-  await session.evaluate(clickId('wl-pack-back'))
+  await session.evaluate(clickId('wl-hub-workflows'))
   await waitFor(session, exists('wl-hub-wf-export'))
 
   // ── 导出：最后一步「导出方式」——发布地址、下载或发布到文件夹 ──

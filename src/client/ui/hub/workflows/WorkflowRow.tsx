@@ -15,6 +15,7 @@ import type { OriginView } from '../../../../shared/wire/remote.ts'
 import type { T } from '../../../i18n.ts'
 import { originMark } from '../../../model/origins.ts'
 import { WorkflowKindMark } from '../../chrome/KindMark.tsx'
+import { cx } from '../../kit/cx.ts'
 import hub from '../hub.module.css'
 import { HubRow, rowMark } from '../list/HubRow.tsx'
 import type { TagColors } from './TagMark.tsx'
@@ -79,8 +80,8 @@ export const WorkflowRow = memo(function WorkflowRow(props: WorkflowRowProps): R
           )}
           {mark !== null && (
             <span
-              className={css.origin}
-              data-kind={mark.kind}
+              className={cx(hub.tag, css.origin)}
+              data-tone={mark.kind === 'update' ? undefined : 'warn'}
               data-testid={`wl-hub-wf-origin-${entry.name}`}
             >
               {mark.kind === 'update' && <span className={css.originDot} />}

@@ -113,6 +113,10 @@
 }
 
 .title {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
   font-size: var(--wl-fs-body);
   font-weight: 600;
 }

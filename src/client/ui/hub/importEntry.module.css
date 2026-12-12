@@ -1,54 +1,19 @@
 /**
- * dsh-workflow-lite — 收东西的入口（`ImportEntry.tsx`）：带边框的长条、快捷键提示、能读的东西、读的步骤。
+ * dsh-workflow-lite — 收东西的入口（`ImportEntry.tsx`）：带边框的长条、能读的东西、读的步骤。
+ * 标题、按钮、小标签用工作流中心和 kit 里现成的（hub.wfHead、ui.btn、hub.tag），这里只排长条和卡片。
  *
  * 动效只动 transform / opacity。
  */
 
-/* 导入、添加来源这一栏：比别的右栏留得宽一点；标题下 14，长条（连提示）下 18。 */
+/* 导入、添加来源这一栏：比别的右栏留得宽一点。 */
 .page {
   gap: 14px;
   padding: 20px 24px;
 }
 
-.head {
-  display: flex;
-  flex: none;
-  gap: 12px;
-  align-items: center;
-}
-
-.headMark {
-  width: 36px;
-  height: 36px;
-  border-radius: calc(9px * var(--wl-round, 1));
-}
-
-.headText {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.headTitle {
-  margin: 0;
-  font-size: var(--wl-fs-title);
-  font-weight: 600;
-  line-height: 1.5;
-}
-
+/* 标题下那句说明：比别处的元信息稍大一号。 */
 .headSub {
-  margin: 0;
-  color: var(--wl-text-3);
   font-size: calc(var(--wl-fs-meta) + 0.5px);
-}
-
-.entry {
-  display: flex;
-  flex: none;
-  flex-direction: column;
-  gap: 8px;
-  margin-bottom: 4px;
 }
 
 /* 一个带边框的长条：图标、输入框、认出的类型，竖线隔开「选择文件」和主按钮。 */
@@ -56,6 +21,7 @@
   display: flex;
   gap: 4px;
   align-items: center;
+  flex: none;
   min-width: 0;
   height: 42px;
   padding: 0 5px 0 10px;
@@ -66,7 +32,6 @@
 
 .bar:focus-within {
   border-color: var(--wl-accent);
-  box-shadow: 0 0 0 3px var(--wl-accent-soft);
 }
 
 .bar[data-invalid="true"] {
@@ -142,48 +107,9 @@
   }
 }
 
-.divider {
-  flex: none;
-  width: 1px;
-  height: 20px;
-  margin: 0 4px;
-  background: var(--wl-line);
-}
-
-/* 「选择文件」：没有边框的轻按钮。 */
-.ghost {
-  display: inline-flex;
-  flex: none;
-  gap: 6px;
-  align-items: center;
-  height: 30px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: calc(7px * var(--wl-round, 1));
-  background: transparent;
-  color: var(--wl-text-2);
-  font: inherit;
-  font-size: calc(var(--wl-fs-meta) + 0.5px);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.ghost:hover:not(:disabled) {
-  background: var(--wl-fill);
-  color: var(--wl-text);
-}
-
-.ghost:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .go {
-  flex: none;
-  height: 30px;
   margin-left: 2px;
   padding: 0 12px;
-  font-size: calc(var(--wl-fs-meta) + 0.5px);
 }
 
 /* 选了文件：框里换成一枚带文件名、大小和 × 的小签。 */
@@ -224,48 +150,13 @@
 }
 
 .clear {
-  display: grid;
-  flex: none;
-  place-items: center;
   width: 20px;
   height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: calc(5px * var(--wl-round, 1));
-  background: transparent;
   color: inherit;
-  cursor: pointer;
-}
-
-.clear:hover {
-  background: var(--wl-fill);
 }
 
 .hidden {
   display: none;
-}
-
-/* 长条下面的快捷键提示。 */
-.hintLine {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-  margin: 0;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-meta);
-}
-
-.key {
-  padding: 0 4px;
-  border: 1px solid var(--wl-line-strong);
-  border-bottom-width: 2px;
-  border-radius: calc(4px * var(--wl-round, 1));
-  background: var(--wl-panel);
-  color: var(--wl-text-2);
-  font-family: var(--wl-mono);
-  font-size: var(--wl-fs-micro);
-  line-height: 1.5;
 }
 
 /* ── 能读的东西 ───────────────────────────────────────────── */
@@ -346,15 +237,6 @@
   opacity: 0.6;
 }
 
-.soon {
-  padding: 0 6px;
-  border-radius: calc(4px * var(--wl-round, 1));
-  background: var(--wl-fill-strong);
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
-  font-weight: 400;
-}
-
 /* ── 读的步骤 ─────────────────────────────────────────────── */
 
 .steps {
@@ -418,7 +300,6 @@
 :global([data-look="swiss"]) .bar {
   border-width: 0 0 1px;
   border-radius: 0;
-  box-shadow: none;
 }
 
 :global([data-look="swiss"]) .kindCard {

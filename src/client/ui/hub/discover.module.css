@@ -31,28 +31,6 @@
 
 /* ── 左栏一行的标记 ─────────────────────────────────────── */
 
-.updates,
-.broken {
-  display: inline-flex;
-  flex: none;
-  gap: 4px;
-  align-items: center;
-  height: var(--tag-h, 18px);
-  padding: 0 6px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-accent-soft);
-  color: var(--wl-accent-text);
-  font-size: var(--wl-fs-micro);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.broken {
-  background: var(--wl-danger-soft);
-  color: var(--wl-danger);
-  font-weight: 400;
-}
-
 /* 有更新的来源：行尾一个蓝点。 */
 .dot {
   display: inline-block;
@@ -71,12 +49,6 @@
 }
 
 /* ── 右栏 ──────────────────────────────────────────────── */
-
-.mark {
-  width: 36px;
-  height: 36px;
-  border-radius: calc(9px * var(--wl-round, 1));
-}
 
 .sub {
   display: flex;
