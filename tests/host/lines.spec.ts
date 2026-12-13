@@ -104,18 +104,19 @@ describe('scanLines：分页与追踪', () => {
 })
 
 describe('scanLines：筛选与资源限额', () => {
-  const content =
-    [
-      'info start',
-      'info a',
-      'ERROR boom',
-      'info b',
-      'info c',
-      'info d',
-      'warn x',
-      'error again',
-      'info e',
-    ].join('\n') + '\n'
+  // 末尾的空串让最后一行也带换行
+  const content = [
+    'info start',
+    'info a',
+    'ERROR boom',
+    'info b',
+    'info c',
+    'info d',
+    'warn x',
+    'error again',
+    'info e',
+    '',
+  ].join('\n')
 
   it('关键字、大小写、正则、反选、hits/skip、上下文前后一致性及 follow 补欠下文', async () => {
     const path = await file(content)

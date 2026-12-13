@@ -22,6 +22,7 @@ import { createWorkflowLiteHandler, type ToolExecView } from '../../src/host/too
 import type { InstanceView, StateEdit } from '../../src/shared/runState.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
 import { validateDocument } from '../../src/shared/validate.ts'
+import { need } from '../support/need.ts'
 
 let dataDir: string
 let workspace: string
@@ -350,7 +351,7 @@ describe('产生物文件、文件夹浏览、编码、大图与路径安全', (
     await withNotes()
     const result = await compileWithRuns()
     const id = String(result.instance)
-    const fileNode = (await view(id)).document.nodes.find((n) => n.type === 'wfResource')!
+    const fileNode = need((await view(id)).document.nodes.find((n) => n.type === 'wfResource'))
     expect((await runs.file(id, { node: fileNode.id, item: 0 })).ok).toBe(true)
 
     const out = join(workspace, '.workflow-lite', 'runs', id, 'out')

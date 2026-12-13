@@ -46,7 +46,7 @@ describe('triggerSource 逻辑与模板守卫', () => {
   it('weekOf：高频 every（300s/30s）折叠 dense 计数与实时 next 锚点', () => {
     const dense5m = weekOf({ kind: 'every', seconds: 300 }, now)
     expect(dense5m.days[1]).toMatchObject({ dense: true, fires: [] })
-    expect(dense5m.days[1]!.count).toBeGreaterThan(DAY_DOTS_MAX)
+    expect(dense5m.days[1].count).toBeGreaterThan(DAY_DOTS_MAX)
 
     const evening = new Date(2026, 10, 16, 20, 0).getTime()
     const dense30s = weekOf({ kind: 'every', seconds: 30 }, evening)

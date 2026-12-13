@@ -29,6 +29,7 @@ import {
   type WorkflowDocument,
 } from '../../src/shared/types.ts'
 import { validateDocument } from '../../src/shared/validate.ts'
+import { need } from '../support/need.ts'
 
 let root = ''
 
@@ -348,12 +349,9 @@ describe('导出成 skill', () => {
     await writeFile(join(memoryFolder(deps.dataDir, 'review'), 'SKILL.md'), '# 约定')
 
     const baseDoc = (await repository.load('review')).document as WorkflowDocument
-    const added = addStepMemory(
-      baseDoc,
-      'write',
-      { memory: 'review-write', type: 'step' },
-      { x: 0, y: 100 },
-    )!
+    const added = need(
+      addStepMemory(baseDoc, 'write', { memory: 'review-write', type: 'step' }, { x: 0, y: 100 }),
+    )
     const withMem = addGlobalMemory(
       added.document,
       { memory: 'review', type: 'workflow' },

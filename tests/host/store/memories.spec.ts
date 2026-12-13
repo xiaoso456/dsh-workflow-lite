@@ -29,6 +29,7 @@ import type { Outcome } from '../../../src/host/store/repoResult.ts'
 import { createRepository } from '../../../src/host/store/repository.ts'
 import { addGlobalMemory, addStepMemory } from '../../../src/shared/presets.ts'
 import { NODE_TYPE, type WorkflowDocument } from '../../../src/shared/types.ts'
+import { need } from '../../support/need.ts'
 
 let dataDir = ''
 let deps: MemoryDeps
@@ -60,7 +61,7 @@ async function workflowUsing(name: string, step: string, flow: string): Promise<
     edges: [],
     viewport: { x: 0, y: 0, zoom: 1 },
   }
-  const added = addStepMemory(document, 'a', { memory: step, type: 'step' }, { x: 0, y: 0 })!
+  const added = need(addStepMemory(document, 'a', { memory: step, type: 'step' }, { x: 0, y: 0 }))
   document = addGlobalMemory(
     added.document,
     { memory: flow, type: 'workflow' },

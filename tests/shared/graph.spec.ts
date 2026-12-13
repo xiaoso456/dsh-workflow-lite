@@ -84,7 +84,7 @@ describe('analyzeGraph', () => {
     expect([...analysis.backEdges]).toEqual(['fix-auth->auth-review'])
     expect(analysis.danglingEdges).toEqual([])
     expect(analysis.cycles).toHaveLength(1)
-    const cycle = analysis.cycles[0]!
+    const cycle = analysis.cycles[0]
     expect(cycle.nodes).toEqual(['auth-review', 'fix-auth'])
     expect(cycle.entry).toBe('auth-review')
     expect(cycle.backEdges).toEqual(['fix-auth->auth-review'])
@@ -108,7 +108,7 @@ describe('analyzeGraph', () => {
       ),
     )
     expect(analysis.cycles).toHaveLength(1)
-    const cycle = analysis.cycles[0]!
+    const cycle = analysis.cycles[0]
     expect(cycle.nodes).toEqual(['a', 'b', 'c'])
     expect(cycle.entry).toBe('a')
     expect(cycle.backEdges).toEqual(['c->a'])

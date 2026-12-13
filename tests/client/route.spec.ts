@@ -111,8 +111,8 @@ describe('流程线、走廊与直角绕卡', () => {
     for (let i = 0; i <= 100; i += 1) {
       const t = i / 100
       const u = 1 - t
-      const x = u ** 3 * sx! + 3 * u * u * t * c1x! + 3 * u * t * t * c2x! + t ** 3 * tx!
-      const y = u ** 3 * sy! + 3 * u * u * t * sy! + 3 * u * t * t * ty! + t ** 3 * ty!
+      const x = u ** 3 * sx + 3 * u * u * t * c1x + 3 * u * t * t * c2x + t ** 3 * tx
+      const y = u ** 3 * sy + 3 * u * u * t * c1y + 3 * u * t * t * c2y + t ** 3 * ty
       if (y > 118) expect(x).toBeGreaterThanOrEqual(264)
     }
 

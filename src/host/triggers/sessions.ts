@@ -249,11 +249,7 @@ export function createSessionPort(ctx: Context): SessionPort {
   }
 
   /** 装模型：按目录校验后调 `model.select`；做不到就回退（不抛），并告警。 */
-  async function installModel(
-    sessions: SessionControllerLike,
-    agent: AgentLike,
-    model: ModelChoice,
-  ): Promise<ChoiceFallback[]> {
+  async function installModel(agent: AgentLike, model: ModelChoice): Promise<ChoiceFallback[]> {
     noteSelectable(agent)
     const select = selectorOf(agent)
     if (select === undefined) {
@@ -337,7 +333,7 @@ export function createSessionPort(ctx: Context): SessionPort {
     }
     if (team === true) await enableTeam(agent)
     return [
-      ...(model === undefined ? [] : await installModel(sessions, agent, model)),
+      ...(model === undefined ? [] : await installModel(agent, model)),
       ...(permission === undefined ? [] : installPermission(agent, permission)),
     ]
   }

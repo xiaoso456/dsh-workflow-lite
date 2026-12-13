@@ -34,6 +34,7 @@ import {
   type WorkflowNode,
 } from '../../src/shared/types.ts'
 import { validateDocument } from '../../src/shared/validate.ts'
+import { need } from '../support/need.ts'
 
 function step(id: string): WorkflowNode {
   return { id, type: NODE_TYPE, position: { x: 0, y: 0 }, data: { prompt: `做 ${id}` } }
@@ -141,12 +142,14 @@ describe('引用模型与校验', () => {
     expect(invalid('')).toBe(true)
     expect(invalid('../x')).toBe(true)
 
-    const nonTerminal = addStepMemory(
-      doc([step('scan'), step('review')], [link('scan', 'review')]),
-      'scan',
-      STEP_REF,
-      { x: 0, y: 0 },
-    )!
+    const nonTerminal = need(
+      addStepMemory(
+        doc([step('scan'), step('review')], [link('scan', 'review')]),
+        'scan',
+        STEP_REF,
+        { x: 0, y: 0 },
+      ),
+    )
     expect(
       validateDocument(nonTerminal.document, { workflowName: 'demo', maxNodes: 100 }).hint.map(
         (p) => p.code,
@@ -198,12 +201,12 @@ describe('换类型、开关与存盘往返', () => {
     const added = addStepMemory(base, 'review', STEP_REF, { x: 0, y: 0 })
     expect(added?.id).toBe('mem-review')
     expect(added?.document.edges).toEqual([link('review', 'mem-review', true)])
-    expect(addStepMemory(added!.document, 'review', STEP_REF, { x: 0, y: 0 })).toBeNull()
+    expect(addStepMemory(need(added).document, 'review', STEP_REF, { x: 0, y: 0 })).toBeNull()
 
     const document = withMemories()
     const off = removeStepMemory(document, 'review')
     expect(off?.nodes.map((n) => n.id)).toEqual(['scan', 'review', 'mem-global'])
-    expect(globalMemories(off!).map((n) => n.id)).toEqual(['mem-global'])
+    expect(globalMemories(need(off)).map((n) => n.id)).toEqual(['mem-global'])
     expect(removeStepMemory(document, 'scan')).toBeNull()
 
     const afterDelete = {
