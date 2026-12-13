@@ -37,6 +37,7 @@ import type {
   TriggerEntry,
   TriggerView,
 } from '../../src/shared/wire/trigger.ts'
+import { need } from '../support/need.ts'
 
 const t = (key: LocaleKey): string => zh[key]
 const en = (key: LocaleKey): string => enText[key]
@@ -91,17 +92,17 @@ describe('触发卡片：编辑器操作与放置', () => {
     await add()
     const [first] = triggers(state)
     expect(first).toBeDefined()
-    expect(state.selection).toEqual({ kind: 'node', id: first!.id })
-    expect(first!.position.y).toBeLessThan(100 - TRIGGER_H)
-    expect(first!.id).toMatch(/^trigger-[0-9a-f]{32}$/u)
-    expect(triggerName(first!)).toBe(first!.id.slice(0, 16))
+    expect(state.selection).toEqual({ kind: 'node', id: first.id })
+    expect(first.position.y).toBeLessThan(100 - TRIGGER_H)
+    expect(first.id).toMatch(/^trigger-[0-9a-f]{32}$/u)
+    expect(triggerName(first)).toBe(first.id.slice(0, 16))
 
-    state = reduce(state, { type: 'removeNode', id: first!.id })
+    state = reduce(state, { type: 'removeNode', id: first.id })
     state = reduce(state, { type: 'undo' })
-    expect(triggers(state)[0]?.id).toBe(first!.id)
+    expect(triggers(state)[0]?.id).toBe(first.id)
     state = reduce(state, { type: 'redo' })
     await add()
-    expect(triggers(state)[0]?.id).not.toBe(first!.id)
+    expect(triggers(state)[0]?.id).not.toBe(first.id)
   })
 
   it('patchTrigger：更新、删除属性、幂等、只认触发节点及同合并键只留一条撤销', () => {
@@ -191,9 +192,9 @@ describe('触发卡片：编辑器操作与放置', () => {
       edges: [{ id: 'a->b', source: 'a', target: 'b', sourceHandle: null, targetHandle: null }],
     })
     const placed = await tidy(graph, analyzeGraph(graph))
-    const at = placed.tick!
+    const at = placed.tick
     for (const id of ['a', 'b']) {
-      const other = placed[id]!
+      const other = placed[id]
       const size = cardSize(step(id))
       expect(
         at.x + TRIGGER_W <= other.x ||
@@ -246,8 +247,8 @@ describe('触发卡片：编辑器操作与放置', () => {
         expect(enText[key], key).not.toMatch(/[\u4e00-\u9fff]/u)
       }
     }
-    const cron = scheduleIssue({ kind: 'cron', expression: '60 9 * * *' })!
-    const cmd = sourceIssue({ kind: 'listen', command: ' ' })!
+    const cron = need(scheduleIssue({ kind: 'cron', expression: '60 9 * * *' }))
+    const cmd = need(sourceIssue({ kind: 'listen', command: ' ' }))
     expect(scheduleIssueText(t, cron).length).toBeGreaterThan(0)
     expect(scheduleIssueText(en, cron).length).toBeGreaterThan(0)
     expect(sourceIssueText(t, cmd).length).toBeGreaterThan(0)

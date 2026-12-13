@@ -134,7 +134,7 @@ describe('宽展示卡布局避让', () => {
       mk({ width: 720, height: 450 }),
       analyzeGraph(mk({ width: 720, height: 450 })),
     )
-    expect(wide.b!.x).toBeGreaterThan(wide.board!.x + 720)
+    expect(wide.b.x).toBeGreaterThan(wide.board.x + 720)
 
     const below = NODE_H + 22
     const placed: WorkflowDocument = {

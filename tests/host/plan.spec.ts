@@ -12,6 +12,7 @@ import {
 } from '../../src/host/store/repository.ts'
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import { validateDocument } from '../../src/shared/validate.ts'
+import { need } from '../support/need.ts'
 
 let dataDir: string
 let repository: Repository
@@ -178,7 +179,7 @@ describe('compileWorkflow', () => {
     expect(outcome.result.warnings.some((w) => w.code === 'resource_overwritten')).toBe(true)
     expect(outcome.result.plan).toContain('## 注意事项')
 
-    const analysis = analyzeGraph((await repository.load('code-review')).document!)
+    const analysis = analyzeGraph(need((await repository.load('code-review')).document))
     expect(analysis.batches[0]?.nodes).toEqual(['scan'])
     expect(analysis.batches[1]?.nodes).toEqual(['auth-review'])
     expect(analysis.backEdges.has('fix-auth->auth-review')).toBe(true)

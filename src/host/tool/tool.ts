@@ -28,12 +28,9 @@ import { readExecutorChoice, readSessionChoice } from '../../shared/sessionChoic
 import { commandOf } from '../../shared/trigger.ts'
 import type {
   CheckResult,
-  ExecutorChoice,
   MemoryIndexEntry,
   ReadIndexResult,
   ReadNodeResult,
-  ResourceItem,
-  SessionChoice,
   StepNode,
   ToolWarning,
   ValidationLevel,

@@ -222,9 +222,9 @@ describe('导入', () => {
   it('记忆导入策略（create/use/copy）、importSummary 与 applyRequest', () => {
     const choice = defaultImportChoice(preview)
     expect(preview.memories.map((e) => memoryActionOf(choice, e))).toEqual(['create', 'use'])
-    expect(memoryActionOf(choice, { ...preview.memories[1]!, files: 1 })).toBe('copy')
+    expect(memoryActionOf(choice, { ...preview.memories[1], files: 1 })).toBe('copy')
     expect(
-      memoryActionOf({ ...choice, memories: { 'w-review': 'copy' } }, preview.memories[1]!),
+      memoryActionOf({ ...choice, memories: { 'w-review': 'copy' } }, preview.memories[1]),
     ).toBe('copy')
     expect(applyRequest(preview, choice, {}).memories).toEqual({ 'w-review': 'use' })
 

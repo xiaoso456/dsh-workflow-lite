@@ -71,7 +71,7 @@ describe('基础助手与查询', () => {
     }
     if (copy.edges[0]?.data !== undefined) copy.edges[0].data.when = 'fail'
     expect(d.nodes[0]?.position.x).toBe(1)
-    expect(isStep(d.nodes[0]!) ? d.nodes[0]!.data.prompt : null).toBe('P')
+    expect(isStep(d.nodes[0]) ? d.nodes[0].data.prompt : null).toBe('P')
     expect(d.edges[0]?.data?.when).toBe('pass')
   })
 })

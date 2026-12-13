@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile } from 'node:fs/p
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { RunService } from '../../src/host/runs/service.ts'
 import { DATABASE_FILE, PluginDatabase } from '../../src/host/store/database.ts'
@@ -16,8 +15,7 @@ import {
   type Repository,
   reportProblems,
 } from '../../src/host/store/repository.ts'
-import type { WorkflowLiteArgs } from '../../src/host/tool/args.ts'
-import { createWorkflowLiteHandler, type ToolExecView } from '../../src/host/tool/tool.ts'
+import { createWorkflowLiteHandler } from '../../src/host/tool/tool.ts'
 import type { FinishedRun, RunWatch } from '../../src/host/triggers/after.ts'
 import { cardDataDir, cardDir, cardSecretsDir } from '../../src/host/triggers/cardDirs.ts'
 import { createFireClaims } from '../../src/host/triggers/claims.ts'
@@ -32,7 +30,7 @@ import { LATE_MS, TriggerService } from '../../src/host/triggers/service.ts'
 import type { SessionPort } from '../../src/host/triggers/sessions.ts'
 import { detectShells, systemShell } from '../../src/host/triggers/shells.ts'
 import { TriggerStore } from '../../src/host/triggers/store.ts'
-import type { InstanceView, RunStatus } from '../../src/shared/runState.ts'
+import type { RunStatus } from '../../src/shared/runState.ts'
 import { sessionTitle } from '../../src/shared/sessionTitle.ts'
 import { readTriggerData, settingsOf, withSettings } from '../../src/shared/trigger.ts'
 import type {

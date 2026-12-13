@@ -10,6 +10,7 @@ import type { Outcome } from '../../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../../src/host/store/repository.ts'
 import { createTriggerGraphs } from '../../../src/host/triggers/graphs.ts'
 import type { WorkflowDocument } from '../../../src/shared/types.ts'
+import { need } from '../../support/need.ts'
 
 let root: string
 let repository: Repository
@@ -62,7 +63,7 @@ describe('工作流持久 ID', () => {
 
   it('导入新图分配新 ID、并入保留原 ID；版本恢复可修复损坏图的 ID', async () => {
     check(await repository.create('目标'))
-    const target = (await repository.load('目标')).document!
+    const target = need((await repository.load('目标')).document)
     check(await repository.saveVersion('目标', 'v1'))
     check(
       await repository.importWorkflow({ mode: 'new', name: '副本', versions: [], current: target }),
@@ -95,13 +96,13 @@ describe('工作流持久 ID', () => {
     check(await repository.remove('日报'))
     check(await repository.create('日报'))
     expect(
-      await repository.save('日报', removed.document!, { baseHash: removed.hash }),
+      await repository.save('日报', need(removed.document), { baseHash: removed.hash }),
     ).toMatchObject({
       ok: false,
       error: { code: 'conflict' },
     })
 
-    const original = repository.workflowByName('日报')!
+    const original = need(repository.workflowByName('日报'))
     const graphs = createTriggerGraphs({
       ...repository,
       async load(name) {

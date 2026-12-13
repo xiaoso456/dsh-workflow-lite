@@ -14,6 +14,7 @@ import type {
   WorkflowDocument,
   WorkflowNode,
 } from '../../src/shared/types.ts'
+import { need } from '../support/need.ts'
 
 const node = (id: string, data: NodeData = { prompt: `do ${id}` }, x = 100, y = 100): StepNode => ({
   id,
@@ -409,7 +410,7 @@ describe('连线、设置、交接、资源、提问与记忆', () => {
       data: { items: [] },
       writer: 'a',
     })
-    const resId = resState.doc!.nodes[1]!.id
+    const resId = need(resState.doc).nodes[1].id
     const asMem = run(resState, { type: 'setPreset', id: resId, preset: 'memory', ...on })
     expect(asMem.doc?.nodes[1]?.data).toEqual({
       items: [{ kind: 'folder', value: '{memory}/g-a' }],

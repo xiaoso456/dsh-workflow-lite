@@ -13,13 +13,7 @@ import { type CardTestInput, testCard } from '../../src/host/triggers/cardTest.t
 import type { TriggerDefinition } from '../../src/host/triggers/graphs.ts'
 import { type HookRoute, HookServer, hookUrl } from '../../src/host/triggers/hooks.ts'
 import { Intake, type IntakeBatch, type IntakeClock } from '../../src/host/triggers/intake.ts'
-import {
-  backoff,
-  exitText,
-  HEALTHY_MS,
-  Listener,
-  type ListenerHandlers,
-} from '../../src/host/triggers/listener.ts'
+import { backoff, exitText, HEALTHY_MS, Listener } from '../../src/host/triggers/listener.ts'
 import { OutputLog } from '../../src/host/triggers/outputLog.ts'
 import {
   FRESH_PROBE,

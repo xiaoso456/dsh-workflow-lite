@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
@@ -21,9 +21,8 @@ import {
 import type { Outcome } from '../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
 import { isTrigger, readDocument } from '../../src/shared/model.ts'
-import { PACK_CHUNK_BYTES, PACK_FORMAT, PACK_KIND, PACK_PATHS } from '../../src/shared/pack.ts'
+import { PACK_CHUNK_BYTES, PACK_FORMAT, PACK_KIND } from '../../src/shared/pack.ts'
 import { addGlobalMemory, addStepMemory, memoryRefs } from '../../src/shared/presets.ts'
-import type { ChoiceKeep } from '../../src/shared/sessionChoice.ts'
 import {
   NODE_TYPE,
   RESOURCE_TYPE,

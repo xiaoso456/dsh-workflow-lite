@@ -25,7 +25,8 @@ import {
 import { analyzeGraph } from '../../src/shared/graph.ts'
 import { edgeKind, nodeIndex } from '../../src/shared/resources.ts'
 import { DEFAULT_TRIGGER } from '../../src/shared/trigger.ts'
-import type { Point, WorkflowDocument, WorkflowEdge, WorkflowNode } from '../../src/shared/types.ts'
+import type { Point, WorkflowDocument, WorkflowEdge } from '../../src/shared/types.ts'
+import { need } from '../support/need.ts'
 
 const graph = (
   ids: string[],
@@ -113,8 +114,11 @@ function busLines(doc: WorkflowDocument, placed: Record<string, Point>) {
     const [step, file] = kind === 'write' ? [edge.source, edge.target] : [edge.target, edge.source]
     const bus = buses.get(file)
     if (bus === undefined || !(kind === 'write' ? bus.writes : bus.reads).has(step)) continue
-    const stepEnd = spotOf(rects.get(step)!, STEP_SPOTS[kind === 'write' ? 'fileUp' : 'readTop'])
-    const fileEnd = spotOf(rects.get(file)!, FILE_SPOTS[kind === 'write' ? 'inBus' : 'outBus'])
+    const stepEnd = spotOf(
+      need(rects.get(step)),
+      STEP_SPOTS[kind === 'write' ? 'fileUp' : 'readTop'],
+    )
+    const fileEnd = spotOf(need(rects.get(file)), FILE_SPOTS[kind === 'write' ? 'inBus' : 'outBus'])
     lines.push({ id: edge.id, step, file, points: busPoints(fileEnd, stepEnd, bus.trunk) })
   }
   return lines.sort((a, b) => a.id.localeCompare(b.id))
@@ -125,10 +129,9 @@ function expectClear(doc: WorkflowDocument, placed: Record<string, Point>): void
   for (const line of busLines(doc, placed)) {
     for (let i = 1; i < line.points.length; i += 1) {
       for (const box of all.filter((item) => item.id !== line.step && item.id !== line.file)) {
-        expect(
-          crosses(line.points[i - 1]!, line.points[i]!, box),
-          `${line.id} 穿过 ${box.id}`,
-        ).toBe(false)
+        expect(crosses(line.points[i - 1], line.points[i], box), `${line.id} 穿过 ${box.id}`).toBe(
+          false,
+        )
       }
     }
   }
@@ -187,14 +190,14 @@ describe('tidy', () => {
     const placed = await tidy(doc, analyzeGraph(doc))
     const all = boxes(doc, placed)
     expect(all.some((a, i) => all.slice(i + 1).some((b) => overlap(a, b)))).toBe(false)
-    const code = placed.code!
-    const files = ['scan', 'notes', 'extra'].map((id) => placed[id]!)
+    const code = placed.code
+    const files = ['scan', 'notes', 'extra'].map((id) => placed[id])
     for (const [row, file] of files.entries()) {
       expect(file.x).toBe(code.x + RES_DX)
       expect(file.y).toBeGreaterThan(code.y + NODE_H)
-      if (row > 0) expect(file.y).toBeGreaterThan(files[row - 1]!.y + RES_H)
+      if (row > 0) expect(file.y).toBeGreaterThan(files[row - 1].y + RES_H)
     }
-    expect(Math.min(placed.scout!.y, placed.scout2!.y)).toBeGreaterThan(files[2]!.y + RES_H)
+    expect(Math.min(placed.scout.y, placed.scout2.y)).toBeGreaterThan(files[2].y + RES_H)
     for (const edge of doc.edges) {
       const file = all.find((b) => b.id === edge.target && b.w === RES_W)
       const step = all.find((b) => b.id === edge.source)
@@ -206,8 +209,7 @@ describe('tidy', () => {
         file.h,
       )
       for (const box of all.filter((b) => b.id !== step.id && b.id !== file.id)) {
-        for (let i = 1; i < pts.length; i += 1)
-          expect(crosses(pts[i - 1]!, pts[i]!, box)).toBe(false)
+        for (let i = 1; i < pts.length; i += 1) expect(crosses(pts[i - 1], pts[i], box)).toBe(false)
       }
     }
 
@@ -297,12 +299,12 @@ describe('tidy', () => {
 
     const made = withFiles(['a', 'b'], [['a', 'b']], [['out', 'b', 'a']])
     expect((await tidy(made, analyzeGraph(made))).out?.x).toBe(
-      (await tidy(made, analyzeGraph(made))).b!.x + RES_DX,
+      (await tidy(made, analyzeGraph(made))).b.x + RES_DX,
     )
 
     const pair = withFiles(['a', 'b'], [['a', 'b']], [['ref', null, 'a', 'b']])
     const laidPair = await tidy(pair, analyzeGraph(pair))
-    expect(laidPair.ref?.x).toBe(laidPair.a!.x - COL_STEP + RES_DX)
+    expect(laidPair.ref?.x).toBe(laidPair.a.x - COL_STEP + RES_DX)
   })
 
   it('多条顶部总线文档并排底边对齐且互不穿卡', async () => {
@@ -334,8 +336,8 @@ describe('tidy', () => {
       })
     }
     const placed = await tidy(doc, analyzeGraph(doc))
-    expect(placed.queue!.y).toBe(placed.archive!.y)
-    expect(placed.queue!.x + RES_W).toBeLessThan(placed.archive!.x)
+    expect(placed.queue.y).toBe(placed.archive.y)
+    expect(placed.queue.x + RES_W).toBeLessThan(placed.archive.x)
     expect(busLines(doc, placed)).toHaveLength(7)
     expectClear(doc, placed)
   })
@@ -349,9 +351,9 @@ describe('tidy', () => {
       data: DEFAULT_TRIGGER,
     })
     const sPlaced = await tidy(single, analyzeGraph(single))
-    expect(sPlaced.when!.x + TRIGGER_W).toBeLessThan(sPlaced.a!.x)
+    expect(sPlaced.when.x + TRIGGER_W).toBeLessThan(sPlaced.a.x)
     expect(
-      Math.abs(sPlaced.when!.y + TRIGGER_H / 2 - (sPlaced.a!.y + NODE_H / 2)),
+      Math.abs(sPlaced.when.y + TRIGGER_H / 2 - (sPlaced.a.y + NODE_H / 2)),
     ).toBeLessThanOrEqual(1)
 
     const many = graph(['a', 'b'], [['a', 'b']])
@@ -364,11 +366,11 @@ describe('tidy', () => {
       })
     }
     const laid = await tidy(many, analyzeGraph(many))
-    const cards = many.nodes.filter((n) => n.type === 'wfTrigger').map((n) => laid[n.id]!)
+    const cards = many.nodes.filter((n) => n.type === 'wfTrigger').map((n) => laid[n.id])
     const cols = new Map<number, number>()
     for (const c of cards) {
-      expect(c.x + TRIGGER_W).toBeLessThan(laid.a!.x)
-      expect(c.y).toBeGreaterThanOrEqual(laid.a!.y - TRIGGER_H)
+      expect(c.x + TRIGGER_W).toBeLessThan(laid.a.x)
+      expect(c.y).toBeGreaterThanOrEqual(laid.a.y - TRIGGER_H)
       cols.set(c.x, (cols.get(c.x) ?? 0) + 1)
     }
     expect(Math.max(...cols.values())).toBe(4)
@@ -392,12 +394,12 @@ describe('tidy', () => {
         ['b', 'c'],
       ],
     )
-    doc.edges[0]!.data = { when: '审查结论里没有阻塞项时才往下走' }
+    doc.edges[0].data = { when: '审查结论里没有阻塞项时才往下走' }
     const placed = await tidy(doc, analyzeGraph(doc))
-    const first = placed.b!.x - placed.a!.x
+    const first = placed.b.x - placed.a.x
     expect(first).toBeGreaterThan(COL_STEP)
     expect(first - NODE_W).toBeGreaterThanOrEqual(120 + 18 + 28)
-    expect(placed.c!.x - placed.b!.x).toBe(COL_STEP)
+    expect(placed.c.x - placed.b.x).toBe(COL_STEP)
   })
 
   it('按实测卡片高度把下方文件下推', async () => {
@@ -447,10 +449,10 @@ describe('局部摆位助手', () => {
       targetHandle: null,
     })
     const laid = await tidy(inputDoc, analyzeGraph(inputDoc))
-    expect(laid.q!.x).toBeLessThan(laid.b!.x)
-    expect(laid.q!.x).toBeGreaterThanOrEqual(laid.a!.x)
-    expect(laid.loose!.x).toBe(Math.min(...Object.values(laid).map((p) => p.x)))
-    expect(laid.loose!.y + 56).toBeLessThan(Math.min(laid.a!.y, laid.b!.y, laid.q!.y))
+    expect(laid.q.x).toBeLessThan(laid.b.x)
+    expect(laid.q.x).toBeGreaterThanOrEqual(laid.a.x)
+    expect(laid.loose.x).toBe(Math.min(...Object.values(laid).map((p) => p.x)))
+    expect(laid.loose.y + 56).toBeLessThan(Math.min(laid.a.y, laid.b.y, laid.q.y))
 
     const addIn = graph(['a'], [], { a: { x: 600, y: 200 } })
     addIn.nodes.push({
@@ -467,12 +469,12 @@ describe('局部摆位助手', () => {
       targetHandle: null,
     })
     const missing = await placeMissing(addIn, analyzeGraph(addIn))
-    expect(missing.q!.x).toBeLessThan(600)
-    expect(missing.q!.y).toBe(200)
+    expect(missing.q.x).toBeLessThan(600)
+    expect(missing.q.y).toBe(200)
   })
 
   it('memorySpot：下方空挂下方、下方占满改上方直连、上下皆满退回下方', () => {
-    const stepOf = (d: WorkflowDocument, id: string) => d.nodes.find((n) => n.id === id)!
+    const stepOf = (d: WorkflowDocument, id: string) => need(d.nodes.find((n) => n.id === id))
 
     const belowDoc = graph(['a', 'b'], [['a', 'b']], {
       a: { x: 100, y: 100 },

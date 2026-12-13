@@ -20,6 +20,7 @@ import type {
   WorkflowEdge,
   WorkflowNode,
 } from '../../src/shared/types.ts'
+import { need } from '../support/need.ts'
 
 function laneOf(path: string): number {
   return Math.min(...[...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => Number(m[2])))
@@ -78,17 +79,19 @@ describe('展示布局：骨架', () => {
         [edge('a', 'low'), edge('a', 'high')],
       ),
     )
-    const [a, high, low] = ['a', 'high', 'low'].map((id) => fanout.steps.find((s) => s.id === id)!)
+    const [a, high, low] = ['a', 'high', 'low'].map((id) =>
+      need(fanout.steps.find((s) => s.id === id)),
+    )
     expect(fanout.order).toEqual(['a', 'high', 'low'])
-    expect(high!.y + high!.h).toBeLessThanOrEqual(low!.y - SHOW_GEO.laneGap)
-    expect(center(a!) - center(high!)).toBeCloseTo(center(low!) - center(a!))
+    expect(high.y + high.h).toBeLessThanOrEqual(low.y - SHOW_GEO.laneGap)
+    expect(center(a) - center(high)).toBeCloseTo(center(low) - center(a))
 
     const lone = layout(
       doc([step('a'), step('b'), step('lone', { x: 0, y: 400 })], [edge('a', 'b')]),
     )
     expect(lone.entries.map((e) => e.step).sort()).toEqual(['a', 'lone'])
-    expect(lone.steps.find((s) => s.id === 'lone')!.y).toBeGreaterThanOrEqual(
-      lone.steps.find((s) => s.id === 'a')!.y + lone.steps.find((s) => s.id === 'a')!.h,
+    expect(need(lone.steps.find((s) => s.id === 'lone')).y).toBeGreaterThanOrEqual(
+      need(lone.steps.find((s) => s.id === 'a')).y + need(lone.steps.find((s) => s.id === 'a')).h,
     )
 
     const empty = layout(doc([resource('x')], []))
@@ -169,7 +172,7 @@ describe('展示布局：骨架', () => {
     const ys = [...(skip?.path ?? '').matchAll(/[ML](-?[\d.]+),(-?[\d.]+)/g)].map((m) =>
       Number(m[2]),
     )
-    expect(Math.min(...ys)).toBeLessThan(out.steps.find((s) => s.id === 'b')!.y)
+    expect(Math.min(...ys)).toBeLessThan(need(out.steps.find((s) => s.id === 'b')).y)
   })
 
   it('长条件签放宽列隙且不压卡片，折行后各排 x 对齐', () => {
@@ -185,8 +188,8 @@ describe('展示布局：骨架', () => {
       ],
     )
     const out = layout(d, FLOW)
-    const at = (id: string) => out.steps.find((s) => s.id === id)!
-    const chipW = chipWidth({ back: false, condition: long })!
+    const at = (id: string) => need(out.steps.find((s) => s.id === id))
+    const chipW = need(chipWidth({ back: false, condition: long }))
     const chip = out.lines.find((l) => l.id === `a->b#${long}`)?.chip
     expect(chip).toBeDefined()
     expect((chip?.x ?? 0) - chipW / 2).toBeGreaterThanOrEqual(at('a').x + at('a').w + 8)
@@ -318,12 +321,12 @@ describe('展示布局：停靠与标记', () => {
       }
     }
 
-    const first = out.steps.find((s) => s.id === 'a')!
-    const box = out.wide!
+    const first = need(out.steps.find((s) => s.id === 'a'))
+    const box = need(out.wide)
     expect(box.w).toBe(SHOW_GEO.stepW)
     expect(box.y + box.h).toBe(first.y + first.h)
-    expect(out.triggers[0]!.x).toBe(box.x + box.w + SHOW_GEO.colGap)
-    expect(out.triggers[0]!.x + out.triggers[0]!.w + SHOW_GEO.colGap).toBe(first.x)
+    expect(out.triggers[0].x).toBe(box.x + box.w + SHOW_GEO.colGap)
+    expect(out.triggers[0].x + out.triggers[0].w + SHOW_GEO.colGap).toBe(first.x)
 
     const plain = layout(doc([step('a'), resource('own')], [edge('own', 'a')]))
     expect(plain.wide).toBeNull()
@@ -365,8 +368,8 @@ describe('展示布局：停靠与标记', () => {
     expect(marks(on, 'a')?.executor).toBe(false)
     // 读的资源停在 b 上方：有小机器人时离卡片多出它冒出上沿的高。
     const gap = (out: ShowLayout): number => {
-      const b = out.steps.find((s) => s.id === 'b')!
-      const dock = out.docks.find((d) => d.node === 'spec')!
+      const b = need(out.steps.find((s) => s.id === 'b'))
+      const dock = need(out.docks.find((d) => d.node === 'spec'))
       return b.y - (dock.y + dock.h)
     }
     expect(gap(on) - gap(off)).toBe(SHOW_GEO.markRise)
@@ -397,9 +400,9 @@ describe('展示布局：停靠与标记', () => {
     const view = { w: 520, h: 900 }
     const xs = (d: WorkflowDocument): number[] => {
       const folded = layout(d, FLOW, view)
-      const b = folded.steps.find((s) => s.id === 'b')!
-      expect(folded.steps.find((s) => s.id === 'c')!.y).toBeGreaterThan(b.y)
-      const path = folded.lines.find((l) => l.id === 'b->c')!.path
+      const b = need(folded.steps.find((s) => s.id === 'b'))
+      expect(need(folded.steps.find((s) => s.id === 'c')).y).toBeGreaterThan(b.y)
+      const path = need(folded.lines.find((l) => l.id === 'b->c')).path
       return [...path.matchAll(/[ML]\s*(-?[\d.]+)/g)].map((m) => Number(m[1]) - (b.x + b.w))
     }
     expect(Math.max(...xs(chain(true)))).toBe(Math.max(...xs(chain(false))) + SHOW_GEO.pauseJog)
@@ -413,7 +416,7 @@ describe('展示布局：停靠与标记', () => {
         many.map((id) => edge(id, 'a')),
       ),
     )
-    const a = stacked.steps[0]!
+    const a = stacked.steps[0]
     const ys = [...new Set(stacked.docks.map((d) => d.y))].sort((p, q) => q - p)
     const rows = ys.map((y) => stacked.docks.filter((d) => d.y === y).sort((p, q) => p.x - q.x))
     expect(rows.length).toBeGreaterThan(1)
@@ -423,7 +426,7 @@ describe('展示布局：停靠与标记', () => {
     }
     const heads = rows.map((r) => r[0]?.w ?? 0)
     expect(heads).toEqual([...heads].sort((x, y) => y - x))
-    expect(stacked.bounds.y).toBeLessThanOrEqual(ys.at(-1)!)
+    expect(stacked.bounds.y).toBeLessThanOrEqual(need(ys.at(-1)))
 
     const group = resource('kit', {
       items: [
@@ -468,14 +471,14 @@ describe('展示布局：停靠与标记', () => {
       const pts = [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
         (m) => [Number(m[1]), Number(m[2])] as [number, number],
       )
-      return { from: pts[0]!, to: pts.at(-1)! }
+      return { from: pts[0], to: need(pts.at(-1)) }
     }
     const near = (p: [number, number], box: { x: number; y: number; w: number; h: number }) =>
       p[0] >= box.x - 1 && p[0] <= box.x + box.w + 1 && Math.abs(p[1] - (box.y + box.h / 2)) < 1
     for (const link of out.links) {
       const { from, to } = ends(link.path)
-      const dock = out.docks.find((d) => d.id === link.to)!
-      const s = out.steps.find((one) => one.id === link.step)!
+      const dock = need(out.docks.find((d) => d.id === link.to))
+      const s = need(out.steps.find((one) => one.id === link.step))
       if (link.access === 'produce') {
         expect(near(from, s)).toBe(true)
         expect(near(to, dock)).toBe(true)
@@ -525,7 +528,7 @@ describe('展示布局：Z 字折行', () => {
   const chain = (extra: WorkflowEdge[] = [], more: WorkflowNode[] = []): WorkflowDocument =>
     doc(
       [...ids.map((id) => step(id)), ...more],
-      [...ids.slice(1).map((id, i) => edge(ids[i]!, id)), ...extra],
+      [...ids.slice(1).map((id, i) => edge(ids[i], id)), ...extra],
     )
   const view: ShowView = { w: 900, h: 900 }
   const scaleOf = (out: ReturnType<typeof layout>) =>
@@ -541,11 +544,11 @@ describe('展示布局：Z 字折行', () => {
     const pts = [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map(
       (m) => [Number(m[1]), Number(m[2])] as [number, number],
     )
-    return [pts[0]!, pts.at(-1)!]
+    return [pts[0], need(pts.at(-1))]
   }
   const near = (a: readonly number[], b: readonly number[]) => {
-    expect(a[0]).toBeCloseTo(b[0]!, 0)
-    expect(a[1]).toBeCloseTo(b[1]!, 0)
+    expect(a[0]).toBeCloseTo(b[0], 0)
+    expect(a[1]).toBeCloseTo(b[1], 0)
   }
 
   it('无视图尺寸单排，给定视图折行选最大缩放、排间不重叠且全流程/触发卡留第一排', () => {
@@ -594,12 +597,12 @@ describe('展示布局：Z 字折行', () => {
   it('换排断线与跨排回边：head/tail/grow/retract 首尾相接，中段从两排之间穿过', () => {
     const out = layout(chain([edge('j', 'a', 'fail')]), ALL, view)
     const rows = rowsOf(out)
-    const bottom0 = Math.max(...rows[0]!.map((s) => s.y + s.h))
-    const top1 = Math.min(...rows[1]!.map((s) => s.y))
-    const last0 = rows[0]!.at(-1)!
-    const first1 = rows[1]![0]!
-    const wrap = out.lines.find((l) => l.source === last0.id && l.target === first1.id)!
-    const cut = wrap.cut!
+    const bottom0 = Math.max(...rows[0].map((s) => s.y + s.h))
+    const top1 = Math.min(...rows[1].map((s) => s.y))
+    const last0 = need(rows[0].at(-1))
+    const first1 = rows[1][0]
+    const wrap = need(out.lines.find((l) => l.source === last0.id && l.target === first1.id))
+    const cut = need(wrap.cut)
     expect(cut).toBeTruthy()
     expect(ysOf(wrap.path).some((y) => y > bottom0 && y < top1)).toBe(true)
     near(endsOf(cut.head)[0], [last0.x + last0.w, last0.y + last0.h / 2])
@@ -619,16 +622,16 @@ describe('展示布局：Z 字折行', () => {
     expect(Math.hypot(b[0][0] - cut.to[0], b[0][1] - cut.to[1])).toBeCloseTo(2, 0)
     expect(Math.hypot(a[1][0] - b[1][0], a[1][1] - b[1][1])).toBeCloseTo(2, 0)
 
-    const back = out.lines.find((l) => l.back)!
+    const back = need(out.lines.find((l) => l.back))
     expect(back.cut).not.toBeNull()
-    expect(back.chip?.y).toBeLessThan(Math.min(...rows.at(-1)!.map((s) => s.y)))
+    expect(back.chip?.y).toBeLessThan(Math.min(...need(rows.at(-1)).map((s) => s.y)))
   })
 
   it('往右跨排不断线，每排长度在均分 ±1 挑断线最少且不缩小', () => {
     const eight = 'abcdefgh'.split('')
     const d = doc(
       eight.map((id) => step(id)),
-      [...eight.slice(1).map((id, i) => edge(eight[i]!, id)), edge('b', 'f')],
+      [...eight.slice(1).map((id, i) => edge(eight[i], id)), edge('b', 'f')],
     )
     const wide = layout(d, ALL, { w: 1200, h: 900 })
     expect(rowsOf(wide).map((r) => r.length)).toEqual([3, 5])
@@ -650,8 +653,8 @@ describe('展台、断线标签避让、排一列与缓存', () => {
       ),
     )
     expect(out.boards.map((b) => b.id)).toEqual(['x', 'y'])
-    expect(out.boards[0]!.y).toBe(out.boards[1]!.y)
-    expect(out.boards[0]!.y).toBeGreaterThan(Math.max(...out.steps.map((s) => s.y + s.h)))
+    expect(out.boards[0].y).toBe(out.boards[1].y)
+    expect(out.boards[0].y).toBeGreaterThan(Math.max(...out.steps.map((s) => s.y + s.h)))
 
     const narrow = layout(
       doc(
@@ -659,8 +662,8 @@ describe('展台、断线标签避让、排一列与缓存', () => {
         [edge('a', 'p'), edge('a', 'q'), edge('a', 'r')],
       ),
     )
-    expect(narrow.boards[1]!.y).toBeGreaterThan(narrow.boards[0]!.y)
-    expect(narrow.boards[2]!.scale).toBeCloseTo(SHOW_GEO.stageMinW / 1200)
+    expect(narrow.boards[1].y).toBeGreaterThan(narrow.boards[0].y)
+    expect(narrow.boards[2].scale).toBeCloseTo(SHOW_GEO.stageMinW / 1200)
 
     expect(
       layout(doc([step('a'), board('x', 200, 100)], [edge('a', 'x')]), {
@@ -673,11 +676,11 @@ describe('展台、断线标签避让、排一列与缓存', () => {
     const withGap = layout(
       doc([step('a'), resource('f'), board('x', 200, 100)], [edge('a', 'f'), edge('a', 'x')]),
     )
-    const a = withGap.steps[0]!
-    const f = withGap.docks.find((d) => d.node === 'f')!
-    const linkPath = withGap.links.find((l) => l.access === 'board')!.path
-    const mStart = linkPath.match(/^M([-\d.]+),([-\d.]+)/u)!
-    const mEnd = linkPath.match(/([-\d.]+),([-\d.]+)$/u)!
+    const a = withGap.steps[0]
+    const f = need(withGap.docks.find((d) => d.node === 'f'))
+    const linkPath = need(withGap.links.find((l) => l.access === 'board')).path
+    const mStart = need(linkPath.match(/^M([-\d.]+),([-\d.]+)/u))
+    const mEnd = need(linkPath.match(/([-\d.]+),([-\d.]+)$/u))
     expect(Number(mStart[2])).toBe(a.y + a.h)
     expect(
       Number(mStart[1]) < f.x - SHOW_GEO.boardLinkPad ||
@@ -686,11 +689,11 @@ describe('展台、断线标签避让、排一列与缓存', () => {
 
     const clearDoc = doc([step('a'), board('x', 200, 100)], [edge('a', 'x')])
     const clear = showLayout(clearDoc, analyzeGraph(clearDoc), ALL, dockWidth, undefined, 'clear')
-    const clearEnd = clear.links
-      .find((l) => l.access === 'board')!
-      .path.match(/([-\d.]+),([-\d.]+)$/u)!
-    expect(Number(clearEnd[2])).toBe(clear.boards[0]!.y - SHOW_GEO.boardFrameOut)
-    expect(Number(mEnd[2])).toBe(withGap.boards[0]!.y)
+    const clearEnd = need(
+      need(clear.links.find((l) => l.access === 'board')).path.match(/([-\d.]+),([-\d.]+)$/u),
+    )
+    expect(Number(clearEnd[2])).toBe(clear.boards[0].y - SHOW_GEO.boardFrameOut)
+    expect(Number(mEnd[2])).toBe(withGap.boards[0].y)
   })
 
   it('cutEnds 避让挡路图标，packColumn 保序挤开', () => {
@@ -815,7 +818,7 @@ describe('展示布局：触发卡一列与顶带', () => {
 
   it('骨架矮时 4 张以内照旧在第一步左边一列，各自连线', () => {
     const out = layout(line(triggers(4)))
-    const first = out.steps[0]!
+    const first = out.steps[0]
     expect(out.triggerBand).toBeNull()
     expect(out.triggers).toHaveLength(4)
     for (const box of out.triggers) {
@@ -823,18 +826,18 @@ describe('展示布局：触发卡一列与顶带', () => {
       expect(box.feed).not.toBe('')
     }
     // 围着第一步的中线
-    const top = out.triggers[0]!.y
-    const bottom = out.triggers.at(-1)!.y + SHOW_GEO.triggerH
+    const top = out.triggers[0].y
+    const bottom = need(out.triggers.at(-1)).y + SHOW_GEO.triggerH
     expect((top + bottom) / 2).toBeCloseTo(center(first), 5)
   })
 
   it('再多就排到流程上方：带宽跟流程、一根线落到入口、不压流程', () => {
     const out = layout(line(triggers(5)))
-    const band = out.triggerBand!
+    const band = need(out.triggerBand)
     expect(band).not.toBeNull()
     expect(out.triggers.every((box) => box.feed === '')).toBe(true)
     // 骨架里不再给触发卡留位置：第一步还在最左边
-    expect(out.steps[0]!.x).toBe(0)
+    expect(out.steps[0].x).toBe(0)
     // 三步宽的流程放得下三列：5 张排成 3 + 2
     expect(new Set(out.triggers.map((box) => box.y)).size).toBe(2)
     expect(new Set(out.triggers.map((box) => box.x)).size).toBe(3)
@@ -845,15 +848,15 @@ describe('展示布局：触发卡一列与顶带', () => {
       expect(box.y + box.h).toBeLessThanOrEqual(band.box.y + band.box.h)
       for (const other of out.triggers.slice(i + 1)) expect(overlap(box, other)).toBe(false)
     }
-    expect(band.box.x + band.box.w).toBeLessThanOrEqual(out.steps.at(-1)!.x + SHOW_GEO.stepW)
+    expect(band.box.x + band.box.w).toBeLessThanOrEqual(need(out.steps.at(-1)).x + SHOW_GEO.stepW)
     expect(band.box.y + band.box.h + SHOW_GEO.bandOff).toBeLessThanOrEqual(flowTop(out))
     // 线从框底落下，停在入口左边
-    const entry = out.entries[0]!
+    const entry = out.entries[0]
     const pts = [...band.feed.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => [
       Number(m[1]),
       Number(m[2]),
     ])
-    expect(pts[0]![1]).toBe(band.box.y + band.box.h)
+    expect(pts[0][1]).toBe(band.box.y + band.box.h)
     expect(pts.at(-1)).toEqual([entry.x - 5, entry.y])
     // 整张图的范围包住框（连同框顶的小字）
     expect(out.bounds.y).toBeLessThanOrEqual(band.box.y - 8)
@@ -864,22 +867,22 @@ describe('展示布局：触发卡一列与顶带', () => {
     expect(tall.triggerBand).toBeNull()
     const top = Math.min(...tall.docks.map((d) => d.y), ...tall.steps.map((s) => s.y))
     const bottom = Math.max(...tall.steps.map((s) => s.y + s.h))
-    expect(tall.triggers[0]!.y).toBeGreaterThanOrEqual(top)
-    expect(tall.triggers.at(-1)!.y + SHOW_GEO.triggerH).toBeLessThanOrEqual(bottom)
+    expect(tall.triggers[0].y).toBeGreaterThanOrEqual(top)
+    expect(need(tall.triggers.at(-1)).y + SHOW_GEO.triggerH).toBeLessThanOrEqual(bottom)
 
     // 比骨架还高就上去
     const more = layout(line([...reads(7), ...triggers(8)], readEdges(7)))
     expect(more.triggerBand).not.toBeNull()
-    expect(more.triggerBand!.box.y + more.triggerBand!.box.h).toBeLessThan(
+    expect(need(more.triggerBand).box.y + need(more.triggerBand).box.h).toBeLessThan(
       Math.min(...more.docks.map((d) => d.y)),
     )
   })
 
   it('有「全流程」框时，落下的线走在框和第一步之间，带子压在框上方', () => {
     const out = layout(line([resource('loose'), ...triggers(6)]))
-    const wide = out.wide!
-    const band = out.triggerBand!
-    const first = out.steps[0]!
+    const wide = need(out.wide)
+    const band = need(out.triggerBand)
+    const first = out.steps[0]
     const dropX = Number(/^M(-?[\d.]+)/.exec(band.feed)?.[1])
     expect(dropX).toBeGreaterThan(wide.x + wide.w)
     expect(dropX).toBeLessThan(first.x)
