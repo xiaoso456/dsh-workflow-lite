@@ -1123,6 +1123,8 @@ try {
     )
   await session.evaluate(`document.querySelector('[data-testid="wl-hub-open"]').click()`)
   await revealHubRow(session, instance)
+  // 工作流中心是从按钮处放大进来的：入场动画没放完就按坐标点，按下时小标已经挪走、点在遮罩上会把中心关掉。
+  await settleAnimations(session)
   const statusSel = `[data-testid="wl-hub-run-detail"] [data-testid="wl-hub-status"]`
   const pickStatus = async (value) => {
     await mouseClick(session, await centerOf(session, statusSel))

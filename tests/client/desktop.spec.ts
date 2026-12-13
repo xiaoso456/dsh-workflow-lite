@@ -1,20 +1,24 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createDesktop, type DesktopApp, type SessionRemote } from '../../src/client/app/desktop.ts'
+import {
+  createDesktop,
+  type DesktopApp,
+  type DesktopFilesRemote,
+} from '../../src/client/app/desktop.ts'
 
 const app = (id: string): DesktopApp => ({ id, name: id, default: false, icon: null })
 
 function remoteOf(
   lookup: (path: string) => Promise<{ ok: true; value: readonly DesktopApp[] } | { ok: false }>,
-): SessionRemote & { calls: string[] } {
+): DesktopFilesRemote & { calls: string[] } {
   const calls: string[] = []
   return {
     calls,
-    canOpenWorkspacePath: async () => ({ ok: true, value: true }),
-    workspacePathApplications: ({ path }) => {
+    canOpen: async () => ({ ok: true, value: true }),
+    applications: ({ path }) => {
       calls.push(path)
       return lookup(path)
     },
-    openWorkspacePath: async () => ({ ok: true, value: null }),
+    open: async () => ({ ok: true, value: null }),
   }
 }
 

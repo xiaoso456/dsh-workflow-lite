@@ -15,7 +15,7 @@ import type {} from '@deepseek-ai/dsh-client-connection/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
-import { createDesktop, type SessionRemote } from './app/desktop.ts'
+import { createDesktop, type DesktopFilesRemote } from './app/desktop.ts'
 import {
   type ConversationService,
   createSessionBridge,
@@ -63,12 +63,12 @@ export function apply(ctx: ClientContext): void {
     )
   })
 
-  // 「用其他程序打开」产出文件：借宿主的 Session Remote，可选。
+  // 「用其他程序打开」产出文件：借宿主的 `remote.desktopFiles`，可选。
   const desktop = createDesktop()
-  ctx.inject(['remote', 'remote.session'], (sub) => {
-    const remote = sub.get('remote') as unknown as { session?: SessionRemote } | undefined
-    if (remote?.session === undefined) return
-    desktop.attach(remote.session)
+  ctx.inject(['remote', 'remote.desktopFiles'], (sub) => {
+    const remote = sub.get('remote') as unknown as { desktopFiles?: DesktopFilesRemote } | undefined
+    if (remote?.desktopFiles === undefined) return
+    desktop.attach(remote.desktopFiles)
     sub.effect(() => () => desktop.detach(), 'workflow-lite: desktop bridge')
   })
 

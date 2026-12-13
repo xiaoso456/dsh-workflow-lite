@@ -5,11 +5,11 @@ sidebar:
   order: 1
 ---
 
-Supports DeepSeek Harness 0.2.x.
+Supports DeepSeek Harness 0.3.x. For DeepSeek Harness 0.2.x, install version 0.13.1 of this plugin: use `@xiaoso/dsh-workflow-lite@0.13.1` as the package name in the commands below.
 
 ## Web version
 
-Requires Node.js 24.9 or later.
+Requires Node.js 24.22.3 or later (26.13.1 or later on Node.js 26).
 
 ```bash
 dsh plugin --profile web add @xiaoso/dsh-workflow-lite

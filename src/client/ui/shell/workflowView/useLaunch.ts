@@ -24,7 +24,6 @@ export interface LaunchInput {
   props: {
     rpc: WorkflowLiteRpc
     session: string | undefined
-    openView(view: string, focus: string): void
     sessions?: SessionBridge
     desktop?: Desktop
   }
@@ -130,10 +129,11 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
           wf.notify(fallbackNote(t, opened.catalog, opened.fallbacks))
         }
         if (session === props.session) {
-          // 本会话：切到对话 tab 看它跑（回到工作流 tab 时显示的就是这个实例）。
+          // 本会话：留在这个 tab 看刚开的实例，提一句对话在「对话」tab 里
+          // （宿主只让视图把焦点交给声明收它的 tab，「对话」不收，插件切不过去）。
           seenCurrent.current = started.instance.id
           openRun(started.instance.id)
-          props.openView('chat', 'workflow-lite:run')
+          wf.notify(t('launch.startedHere'))
         } else if (!bridge.open(session)) {
           wf.notify(t('launch.sent').replace('{title}', row?.title ?? session))
         }
@@ -149,7 +149,6 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
       props.sessions,
       props.rpc,
       props.session,
-      props.openView,
       wf,
       t,
       sessionRows,

@@ -78,9 +78,10 @@ function service(ctx: Context, name: string): unknown {
   }
 }
 
+/** 宿主当前登记的工具名（MCP 服务的工具名带 `mcp__<服务>__` 前缀）。 */
 function toolNames(ctx: Context): readonly unknown[] | undefined {
   try {
-    return ctx.tools.schemas().map((schema) => schema.name)
+    return ctx.tools.getAll().map((tool) => tool.name)
   } catch {
     return undefined
   }

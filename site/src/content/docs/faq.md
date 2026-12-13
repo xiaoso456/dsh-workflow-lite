@@ -5,7 +5,7 @@ description: 安装、执行和设置中常见的问题。
 
 ## 安装后没有看到「工作流」标签页
 
-确认 DeepSeek Harness 是 0.2.x，重启它；网页版重新执行 `dsh web` 并刷新页面。
+确认 DeepSeek Harness 是 0.3.x（0.2.x 要装本插件 0.13.1，见[安装](/dsh-workflow-lite/start/install/)），重启它；网页版重新执行 `dsh web` 并刷新页面。
 
 ## 工作流很大，模型读不出来
 

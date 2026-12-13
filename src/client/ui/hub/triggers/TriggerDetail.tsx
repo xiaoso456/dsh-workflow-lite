@@ -188,6 +188,7 @@ ${tab}`,
       className={css.detail}
       style={{ '--wl-kind': triggerTint(kind) } as React.CSSProperties}
       data-testid="wl-hub-trg-detail"
+      data-value={`${entry.workflow}/${view.node}`}
     >
       <div className={css.body}>
         <header className={css.top}>

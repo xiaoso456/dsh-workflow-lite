@@ -297,7 +297,7 @@ try {
   check(
     '状态小标在标题右边',
     await session.evaluate(`(() => {
-      const title = document.querySelector('${CARD} [class*="cardTitle"]').getBoundingClientRect();
+      const title = document.querySelector('${CARD} [data-testid="wl-trigger-title"]').getBoundingClientRect();
       const pill = document.querySelector('${CARD} [data-testid="wl-trigger-state"]').getBoundingClientRect();
       return pill.left >= title.right && Math.abs((pill.top + pill.bottom) / 2 - (title.top + title.bottom) / 2) < 3;
     })()`),
@@ -684,16 +684,31 @@ try {
   const trackRead = session.on('Fetch.requestPaused', ({ requestId }) => {
     waitingRead = requestId
   })
+  // 冷读最多等 160ms：这段时间右栏留在原实例、标着在忙；超时才切过去显示加载态。窗口太短，轮询抓不到，
+  // 所以点之前挂一个观察者，记下右栏第一次标忙那一刻的样子。
   try {
+    await session.evaluate(`(() => {
+      const pane = document.querySelector('${runDetail}');
+      window.__busyAt = null;
+      const seen = new MutationObserver(() => {
+        if (window.__busyAt !== null || pane.getAttribute('aria-busy') !== 'true') return;
+        window.__busyAt = { id: pane.dataset.id, skeleton: pane.querySelector('[data-shape="form"]') !== null };
+        seen.disconnect();
+      });
+      seen.observe(pane, { attributes: true, attributeFilter: ['aria-busy'] });
+    })()`)
     await session.evaluate(`document.querySelector('${otherRow}').click()`)
+    await waitFor(session, 'window.__busyAt !== null')
+    const busyAt = await session.evaluate('window.__busyAt')
+    check(
+      '实例冷读时右栏先留在原实例、标着在忙，不提前挂骨架屏',
+      busyAt.id === instance && !busyAt.skeleton,
+      JSON.stringify(busyAt),
+    )
+    // 读一直没回来：过了上限就切到目标实例，不让右栏卡住。
     await waitFor(
       session,
-      `document.querySelector('${runDetail}')?.getAttribute('aria-busy') === 'true'`,
-    )
-    check(
-      '实例冷读时右栏还是原实例，不提前挂骨架屏',
-      await session.evaluate(`document.querySelector('${runDetail}')?.dataset.id === '${instance}' &&
-        !document.querySelector('${runDetail} [data-shape="form"]')`),
+      `document.querySelector('${runDetail}')?.dataset.id === '${otherRun.result.id}'`,
     )
   } finally {
     trackRead()
@@ -702,12 +717,9 @@ try {
   }
   await waitFor(
     session,
-    `document.querySelector('${runDetail}')?.dataset.id === '${otherRun.result.id}'`,
+    `document.querySelector('${runDetail}')?.dataset.id === '${otherRun.result.id}' && !document.querySelector('${runDetail} [data-shape="form"]')`,
   )
-  check(
-    '目标实例首次显示就是已读好的详情',
-    await session.evaluate(`!document.querySelector('${runDetail} [data-shape="form"]')`),
-  )
+  check('读回来后右栏是目标实例的完整详情', true)
   await revealHubRow(session, instance)
   await session.evaluate(`document.querySelector('${view}').click()`)
   await waitFor(session, `document.querySelector('[data-testid="wl-root"]').dataset.mode === 'run'`)
@@ -1464,8 +1476,9 @@ try {
     const start = performance.now();
     const row = document.querySelector('${hookRow}');
     row.click();
+    // 左栏高亮第一帧就跟上，右栏要等统计读好才换：等右栏换成这张卡再量。
     const sample = () => {
-      if (row.getAttribute('aria-current') === 'true') {
+      if (detail.dataset.value === row.dataset.value) {
         const nextValue = Number(total.dataset.value);
         const reading = {
           sameHeader: detail.querySelector('[data-testid="wl-hub-trg-name"]') === name &&
@@ -1671,14 +1684,16 @@ try {
     const hook = row(${JSON.stringify(`${NAME2}/hook`)});
     const http = row(${JSON.stringify(`${NAME2}/morph-http`)});
     const find = (part) => document.querySelector('[data-testid="wl-hub-trg-' + part + '"]');
+    // 左栏高亮第一帧就跟上，右栏（变形的轮廓）要等预读完才换：等右栏落到这张卡。
+    const shown = (target) => document.querySelector('[data-testid="wl-hub-trg-detail"]')?.dataset.value === target.dataset.value;
     const select = async (target) => {
       if (!target) return false;
       target.click();
       const end = performance.now() + 1500;
-      while (target.getAttribute('aria-current') !== 'true' && performance.now() < end) {
+      while (!shown(target) && performance.now() < end) {
         await new Promise(requestAnimationFrame);
       }
-      return target.getAttribute('aria-current') === 'true';
+      return shown(target);
     };
     try {
       if (!await select(nightly)) return false;

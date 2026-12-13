@@ -81,7 +81,9 @@ function fakeDsh(options: {
             renamed.push(input)
           },
           resolveAgent: async () => ({ agent }),
-          modelCatalog: async () => ({
+        },
+        modelController: {
+          catalog: async () => ({
             default: { provider: 'acme', model: 'small' },
             groups: [
               {

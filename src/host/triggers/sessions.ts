@@ -90,10 +90,14 @@ interface SessionControllerLike {
   rename(input: { sessionId: string; title: string }): Promise<unknown>
   /** 找到回 `{ agent }`，找不到回 `{ error }`。 */
   resolveAgent(sessionId: string): Promise<{ agent?: AgentLike; error?: unknown }>
-  modelCatalog(): Promise<ModelCatalogLike>
 }
 
-/** `modelCatalog()` 回的样子（只取用到的）。 */
+/** 用到的 `modelController`：可选的模型目录。 */
+interface ModelControllerLike {
+  catalog(): Promise<ModelCatalogLike>
+}
+
+/** `modelController.catalog()` 回的样子（只取用到的）。 */
 interface ModelCatalogLike {
   default?: { provider: string; model: string; reasoningEffort?: string }
   groups?: readonly {
@@ -157,6 +161,14 @@ export function createSessionPort(ctx: Context): SessionPort {
   const workspaces = (): WorkspaceRegistryLike | undefined => get('workspaceRegistry')
   const presets = (): AgentPresetsLike | undefined => get('agentPresets')
   const agents = (): AgentsLike | undefined => get('agents')
+  /** 模型目录；DSH 没有模型服务时抛错（调用方按「目录读不到」处理）。 */
+  const modelCatalog = (): Promise<ModelCatalogLike> => {
+    const models = get<Partial<ModelControllerLike>>('modelController')
+    if (typeof models?.catalog !== 'function') {
+      return Promise.reject(new Error('这个 DSH 里没有模型目录'))
+    }
+    return models.catalog()
+  }
   const teams = (): AgentTeamsLike | undefined => {
     const service = get<Partial<AgentTeamsLike>>('agentTeams')
     return typeof service?.setEnabled === 'function' ? (service as AgentTeamsLike) : undefined
@@ -206,12 +218,11 @@ export function createSessionPort(ctx: Context): SessionPort {
 
   /** 按模型目录校验：模型在不在、这一档有没有。回要装的选择（档位不对就去掉）和回退。 */
   async function checkModel(
-    sessions: SessionControllerLike,
     model: ModelChoice,
   ): Promise<{ selection?: object; fallbacks: ChoiceFallback[] }> {
     let catalog: ModelCatalogLike
     try {
-      catalog = await sessions.modelCatalog()
+      catalog = await modelCatalog()
     } catch (error) {
       return { fallbacks: [{ kind: 'failed', message: messageOf(error) }] }
     }
@@ -254,7 +265,7 @@ export function createSessionPort(ctx: Context): SessionPort {
       }
       return [{ kind: 'unsupported' }]
     }
-    const checked = await checkModel(sessions, model)
+    const checked = await checkModel(model)
     if (checked.selection === undefined) {
       warn(`设的模型 ${model.provider}/${model.model} 用不上，用默认模型`)
       return checked.fallbacks
@@ -437,7 +448,7 @@ export function createSessionPort(ctx: Context): SessionPort {
         noteSelectable(agent)
       }
       const [catalog, presetRows] = await Promise.all([
-        sessions.modelCatalog().catch((): ModelCatalogLike => ({})),
+        modelCatalog().catch((): ModelCatalogLike => ({})),
         presetList().catch(() => []),
       ])
       const providers: ModelProviderEntry[] = (catalog.groups ?? []).map((group) => ({
