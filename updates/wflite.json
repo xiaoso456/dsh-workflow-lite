@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "kind": "dsh-workflow-lite.source",
+  "name": "更新演示源",
+  "description": "这里的「更新演示」已是 v2；old/ 里的 v1 包会到这里检查更新。",
+  "workflows": [
+    {
+      "id": "c88c5b00-df02-4574-a8ed-20de657d58a5",
+      "name": "更新演示",
+      "description": "第二版多了「审稿」一步。",
+      "tags": [
+        "演示"
+      ],
+      "version": 2,
+      "updatedAt": "2026-12-14T01:56:28.822Z",
+      "url": "%E6%9B%B4%E6%96%B0%E6%BC%94%E7%A4%BA.wflite.zip",
+      "sha256": "a8f146e21e30e6ae3499dbc17a590ab3e4ec51ddfd9fd2df08d670f6c3ef3a24",
+      "bytes": 1576
+    }
+  ]
+}

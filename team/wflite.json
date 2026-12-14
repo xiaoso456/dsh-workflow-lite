@@ -1,0 +1,21 @@
+{
+  "format": 1,
+  "kind": "dsh-workflow-lite.source",
+  "name": "团队子目录源",
+  "description": "放在子目录里的源，测「仓库里的某个目录」这种地址。",
+  "workflows": [
+    {
+      "id": "8be91c43-2abc-49d1-838a-96727a632b91",
+      "name": "夜间巡检",
+      "description": "检查服务健康度并汇总异常。",
+      "tags": [
+        "运维"
+      ],
+      "version": 1,
+      "updatedAt": "2026-12-14T01:56:28.739Z",
+      "url": "%E5%A4%9C%E9%97%B4%E5%B7%A1%E6%A3%80.wflite.zip",
+      "sha256": "5742c237a38ac13481c9132d768bfcd9582906eed921d335b5e1b911f8d6b936",
+      "bytes": 1015
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "format": 1,
+  "kind": "dsh-workflow-lite.source",
+  "name": "包不存在",
+  "description": "条目指向一个不存在的包。",
+  "workflows": [
+    {
+      "id": "ghost-flow",
+      "name": "找不到的包",
+      "version": 1,
+      "url": "ghost.wflite.zip"
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "format": 1,
+  "kind": "dsh-workflow-lite.source",
+  "name": "校验和不对",
+  "description": "条目指向真实的包，但 sha256 故意写错。",
+  "workflows": [
+    {
+      "id": "cc404069-b730-4113-a18c-aac268006f60",
+      "name": "代码评审",
+      "description": "读改动、列问题、写审查结论。",
+      "tags": [
+        "研发",
+        "评审"
+      ],
+      "version": 2,
+      "updatedAt": "2026-12-14T01:56:28.657Z",
+      "url": "../../%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1.wflite.zip",
+      "sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "bytes": 1562
+    }
+  ]
+}

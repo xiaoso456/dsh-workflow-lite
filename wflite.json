@@ -1,0 +1,49 @@
+{
+  "format": 1,
+  "kind": "dsh-workflow-lite.source",
+  "name": "workflow-lite 测试源",
+  "description": "「发现」功能的测试源：三张工作流，版本数不同。",
+  "workflows": [
+    {
+      "id": "cc404069-b730-4113-a18c-aac268006f60",
+      "name": "代码评审",
+      "description": "读改动、列问题、写审查结论。",
+      "tags": [
+        "研发",
+        "评审"
+      ],
+      "version": 2,
+      "updatedAt": "2026-12-14T01:56:28.657Z",
+      "url": "%E4%BB%A3%E7%A0%81%E8%AF%84%E5%AE%A1.wflite.zip",
+      "sha256": "971c24fa6542326c93541d91bcc2e4c953f477051950313b497654dc8d76f735",
+      "bytes": 1562
+    },
+    {
+      "id": "6bc0d67c-e49e-4477-bec7-3afae70c3546",
+      "name": "周报整理",
+      "description": "把本周记录归类后写成周报。",
+      "tags": [
+        "写作"
+      ],
+      "version": 1,
+      "updatedAt": "2026-12-14T01:56:28.671Z",
+      "url": "%E5%91%A8%E6%8A%A5%E6%95%B4%E7%90%86.wflite.zip",
+      "sha256": "564815326c77328e3881ccd8997c069af85f762d3f146194203c7e7634a7b1a4",
+      "bytes": 1052
+    },
+    {
+      "id": "ac582c19-7a15-4cc5-a0d0-bcfb5bd2d188",
+      "name": "发版检查",
+      "description": "发版前核对变更、验证产物、写说明并通知。",
+      "tags": [
+        "研发",
+        "发版"
+      ],
+      "version": 3,
+      "updatedAt": "2026-12-14T01:56:28.695Z",
+      "url": "%E5%8F%91%E7%89%88%E6%A3%80%E6%9F%A5.wflite.zip",
+      "sha256": "1b00e535d4d3b2e8ccf4cf7fc76b9e3c2d74c6f0c750386031028043958f6a5b",
+      "bytes": 2163
+    }
+  ]
+}
