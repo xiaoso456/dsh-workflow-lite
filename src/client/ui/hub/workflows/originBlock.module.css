@@ -9,6 +9,11 @@
   overflow-wrap: anywhere;
 }
 
+/* 经镜像的签跟在地址的最后一个字后面（地址折行时跟在最后一行）。 */
+.mirror {
+  vertical-align: 1px;
+}
+
 /* 换地址：就地一个输入框，压在原来那一行的高度里。 */
 .input {
   height: 26px;

@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 源清单里的工作流：一个框，一条一行。「发现」页选中来源时列出其中的工作流。
  *
- * 每行左边三行字：名字（本机导入过的后面一枚签：有更新是「本机 vN」，否则「本机已是最新」）、说明、
+ * 每行左边三行字：名字（本机导入过的后面一枚签：有更新是「本机 vN」，否则「本机已有最新版」）、说明、
  * 版本号 · 更新时间 · 标签；右边一个按钮占满三行高：「导入」（主按钮）、「查看更新」（描边）、「已导入」。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/SourceEntries
@@ -20,9 +20,11 @@ import css from './sourceEntries.module.css'
 export function SourceEntries(props: {
   t: T
   entries: readonly SourceEntryView[]
-  /** 正在取的那一条（按钮转圈，别的按钮先不让点）。 */
+  /** 正在取的那一条（它的按钮换成「取消」，别的按钮先不让点）。 */
   busy: string | null
   onImport(entry: SourceEntryView): void
+  /** 取到一半不要了。 */
+  onCancel(): void
   /** 本机导入过、来源又更新了：打开更新对话框。 */
   onUpdate(workflow: string): void
   /** 本机导入过：在「工作流」页选中它（不给就不能点）。 */
@@ -80,7 +82,17 @@ export function SourceEntries(props: {
               {entry.href === null && <span className={css.bad}>{t('src.badUrl')}</span>}
             </p>
             <div className={css.action}>
-              {status === 'new' ? (
+              {status === 'new' && busy ? (
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.small, css.button)}
+                  data-testid={`wl-src-cancel-${entry.id}`}
+                  onClick={props.onCancel}
+                >
+                  <span className={hub.spinner} />
+                  {t('common.cancel')}
+                </button>
+              ) : status === 'new' ? (
                 <button
                   type="button"
                   className={cx(ui.btn, ui.small, ui.primary, css.button)}
@@ -88,7 +100,6 @@ export function SourceEntries(props: {
                   data-testid={`wl-src-import-${entry.id}`}
                   onClick={() => props.onImport(entry)}
                 >
-                  {busy && <span className={hub.spinner} />}
                   {t('src.import')}
                 </button>
               ) : status === 'update' && local !== undefined ? (

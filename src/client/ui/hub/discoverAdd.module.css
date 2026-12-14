@@ -3,6 +3,13 @@
  * 入口长条、能读的东西、读的步骤在 importEntry.module.css。
  */
 
+/* 报错和紧跟的镜像建议。 */
+.errorStack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
 .shapes {
   display: block;
   margin-top: 4px;
@@ -25,5 +32,11 @@
   overflow: hidden;
   font-family: var(--wl-mono);
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 地址之外的（图标、大小、经镜像的签）不让挤：挤的只有地址。 */
+.trace > :not(.traceUrl) {
+  flex: none;
   white-space: nowrap;
 }

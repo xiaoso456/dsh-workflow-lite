@@ -20,6 +20,13 @@
   transition: transform 160ms var(--wl-ease-out);
 }
 
+/* 能停留的提示（data-wl-tip-hold）：接指针，字能拖选、复制。 */
+.tipSeat[data-hold="true"] {
+  pointer-events: auto;
+  cursor: text;
+  user-select: text;
+}
+
 .tipLayer {
   padding: 4px 8px;
   border-radius: calc(6px * var(--wl-round, 1));

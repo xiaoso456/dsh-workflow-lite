@@ -22,10 +22,11 @@ import { useEffect, useRef, useState } from 'react'
 import type { PackSkillAction } from '../../../shared/pack.ts'
 import type { UpdatePreview } from '../../../shared/wire/remote.ts'
 import type { T } from '../../i18n.ts'
+import { canSuggestMirror } from '../../model/mirror.ts'
 import { skillAction, skillPicks, writesSkills } from '../../model/pack.ts'
 import { hostOf } from '../../model/sources.ts'
 import { updateRows } from '../../model/updateRows.ts'
-import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
+import { errorMessage, unreachableUrl, type WorkflowLiteRpc } from '../../rpc.ts'
 import { ChoiceCards } from '../kit/ChoiceCards.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -36,6 +37,7 @@ import { Skeleton } from '../kit/Skeleton.tsx'
 import ui from '../kit/ui.module.css'
 import type { PackScope } from './HubExport.tsx'
 import hub from './hub.module.css'
+import { MirrorHint } from './MirrorHint.tsx'
 import { Callout } from './PackRow.tsx'
 import { type InfoRow, InfoRows } from './pane/InfoCard.tsx'
 import { SkillActionSwitch, SkillTrust } from './SkillChoice.tsx'
@@ -64,6 +66,9 @@ export function UpdateDialog(props: {
   const { t, rpc } = props
   const [preview, setPreview] = useState<UpdatePreview | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** 取更新时没连通的 GitHub 地址（给镜像建议）；`attempt` 换了镜像之后加一，重取一次。 */
+  const [mirrorFor, setMirrorFor] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const [switching, setSwitching] = useState(false)
   /** 资料文件撞了用哪边；没动过就跟着切不切走。 */
   const [assets, setAssets] = useState<'package' | 'local' | null>(null)
@@ -74,6 +79,8 @@ export function UpdateDialog(props: {
 
   useEffect(() => {
     let live = true
+    setError(null)
+    setMirrorFor(null)
     const load = async (): Promise<void> => {
       // 正开着的这张：先把编辑页的改动写下去，「没存的改动」才算得准。
       if (props.workflow === props.current) await props.flush()
@@ -87,7 +94,10 @@ export function UpdateDialog(props: {
       setSwitching(loaded.defaultSwitch)
     }
     load().catch((caught: unknown) => {
-      if (live) setError(errorMessage(caught))
+      if (!live) return
+      setError(errorMessage(caught))
+      const url = unreachableUrl(caught)
+      setMirrorFor(canSuggestMirror(url) ? url : null)
     })
     return () => {
       live = false
@@ -95,7 +105,7 @@ export function UpdateDialog(props: {
       pending.current = null
       if (token !== null) void rpc.call('pack/discard', { token }).catch(() => undefined)
     }
-  }, [rpc, props.workflow])
+  }, [rpc, props.workflow, attempt])
 
   const needsTrust = preview !== null && writesSkills(preview.skills, skills)
   const assetChoice = assets ?? (switching ? 'package' : 'local')
@@ -188,6 +198,15 @@ export function UpdateDialog(props: {
           <Callout tone="error" testId="wl-update-error">
             {error}
           </Callout>
+        )}
+        {mirrorFor !== null && (
+          <MirrorHint
+            t={t}
+            rpc={rpc}
+            url={mirrorFor}
+            testId="wl-update-mirror"
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
         )}
         {preview === null ? (
           error === null && (

@@ -118,6 +118,8 @@ import type {
   RemoteCheckRequest,
   RemoteEntryRequest,
   RemoteOriginsResponse,
+  RemoteProbeRequest,
+  RemoteProbeResponse,
   RemoteReadRequest,
   RemoteReadResponse,
   RemoteRelinkRequest,
@@ -318,6 +320,7 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'remote/unlink',
   'remote/update',
   'remote/updateApply',
+  'remote/probeMirrors',
 ] as const
 
 export type WorkflowLiteEndpoint = (typeof WORKFLOW_LITE_ENDPOINTS)[number]
@@ -465,4 +468,5 @@ export interface WorkflowLiteRpcMap {
   'remote/unlink': { args: RemoteWorkflowRequest; result: { removed: true } }
   'remote/update': { args: RemoteUpdateRequest; result: UpdatePreview }
   'remote/updateApply': { args: RemoteUpdateApplyRequest; result: RemoteUpdateApplyResponse }
+  'remote/probeMirrors': { args: RemoteProbeRequest; result: RemoteProbeResponse }
 }

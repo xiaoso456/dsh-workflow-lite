@@ -242,10 +242,11 @@ export function HubWorkflows(props: {
   const origins = useOrigins(
     rpc,
     active,
+    // 名字和各自的版本信号：改名、删掉、新建，或切版本、存版本、改了内容，来源那几行（「当前用」）都跟上。
     workflows === null
       ? null
       : workflows
-          .map((entry) => entry.name)
+          .map((entry) => `${entry.name}\t${versionSignal(entry)}`)
           .sort()
           .join('\n'),
     (text) => noticeRef.current(text, 'error'),

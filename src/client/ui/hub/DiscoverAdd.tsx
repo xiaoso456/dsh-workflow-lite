@@ -21,8 +21,9 @@ import { uploadPack } from '../../app/packTransfer.ts'
 import type { T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
 import type { Incoming } from '../../model/incoming.ts'
+import { canSuggestMirror } from '../../model/mirror.ts'
 import { hostOf } from '../../model/sources.ts'
-import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
+import { errorMessage, unreachableUrl, type WorkflowLiteRpc } from '../../rpc.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import ui from '../kit/ui.module.css'
@@ -33,6 +34,8 @@ import hub from './hub.module.css'
 import { EntryHead, ImportEntry, ReadableKinds, type ReadStep, ReadSteps } from './ImportEntry.tsx'
 import { ImportPreview } from './ImportPreview.tsx'
 import entryCss from './importEntry.module.css'
+import { MirrorHint } from './MirrorHint.tsx'
+import { MirrorTag } from './MirrorTag.tsx'
 import { Callout } from './PackRow.tsx'
 import pack from './pack.module.css'
 
@@ -47,6 +50,13 @@ type Phase =
       taken: ReadonlySet<string>
     }
 
+/** 读取失败：`shapes` = 后面列出能用的链接；`mirror` = 没连通的 GitHub 地址和要重读的链接。 */
+interface ReadError {
+  text: string
+  shapes: boolean
+  mirror?: { url: string; link: string }
+}
+
 /** 导入完的一句结果，和导进来的那张。 */
 interface Done {
   name: string
@@ -58,33 +68,23 @@ function looksLikePackage(file: File): boolean {
   return file.name.toLowerCase().endsWith('.zip')
 }
 
-/** 下载那一步：多大、经哪个镜像。 */
+/** 下载那一步：连的是哪（经镜像时是镜像）、多大，后面跟经镜像的签。 */
 function downloadSteps(t: T, trace: FetchTrace): ReadStep[] {
-  const steps: ReadStep[] = [
+  const reached =
+    trace.mirror !== undefined && 'url' in trace.mirror ? trace.mirror.url : trace.final
+  return [
     {
       key: 'connect',
-      label: t('imp.step.connect').replace('{host}', hostOf(trace.final)),
+      label: t('imp.step.connect').replace('{host}', hostOf(reached)),
       done: true,
     },
     {
       key: 'download',
       label: t('imp.step.downloaded').replace('{size}', formatBytes(trace.bytes)),
-      ...(trace.via === undefined
-        ? {}
-        : { detail: t('imp.step.via').replace('{mirror}', trace.via) }),
+      after: <MirrorTag t={t} mirror={trace.mirror} testId="wl-disc-add-step-mirror" />,
       done: true,
     },
   ]
-  if (trace.fellBack !== undefined) {
-    steps.push({
-      key: 'fellBack',
-      label: t('imp.step.fellBack'),
-      detail: trace.fellBack,
-      done: true,
-      warn: true,
-    })
-  }
-  return steps
 }
 
 export function DiscoverAdd(props: {
@@ -113,7 +113,7 @@ export function DiscoverAdd(props: {
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' })
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
-  const [error, setError] = useState<{ text: string; shapes: boolean } | null>(null)
+  const [error, setError] = useState<ReadError | null>(null)
   const [done, setDone] = useState<Done | null>(null)
   /** 传上去 / 取回来还没导入的暂存：离开这一栏时让主机删掉。 */
   const pending = useRef<string | null>(null)
@@ -127,8 +127,15 @@ export function DiscoverAdd(props: {
   }
   useEffect(() => drop, [])
 
-  const fail = (caught: unknown, shapes = false): void => {
-    setError({ text: errorMessage(caught), shapes })
+  /** `link`：读的是这个链接（没连通时据此建议镜像、重读）。 */
+  const fail = (caught: unknown, shapes = false, link?: string): void => {
+    const url = unreachableUrl(caught)
+    setError({
+      text: errorMessage(caught),
+      // 没连通不是链接写错了，不列「能用的链接」。
+      shapes: shapes && url === null,
+      ...(link !== undefined && canSuggestMirror(url) ? { mirror: { url, link } } : {}),
+    })
     setPhase({ kind: 'pick' })
   }
 
@@ -242,7 +249,7 @@ export function DiscoverAdd(props: {
       setPhase({ kind: 'pick' })
       props.onSourceAdded(source)
     } catch (caught) {
-      if (mine === seq.current) fail(caught, true)
+      if (mine === seq.current) fail(caught, true, link)
     }
   }
 
@@ -269,6 +276,17 @@ export function DiscoverAdd(props: {
     setPhase({ kind: 'pick' })
   }
 
+  /**
+   * 读着的时候停下：这次的结果不要了（晚到的暂存照样让主机删掉），输入框里的链接留着好改了再读。
+   * 主机那边的下载自己到时候结束，不占这一栏。
+   */
+  const cancel = (): void => {
+    seq.current += 1
+    drop()
+    setFile(null)
+    setPhase({ kind: 'pick' })
+  }
+
   const busy = phase.kind === 'busy'
   return (
     <div
@@ -280,7 +298,6 @@ export function DiscoverAdd(props: {
           <button
             type="button"
             className={cx(ui.btn, ui.small)}
-            disabled={busy}
             data-testid="wl-disc-add-back"
             onClick={() => {
               reset()
@@ -308,13 +325,24 @@ export function DiscoverAdd(props: {
         onRead={() => void readLink(text)}
         onIncoming={receive}
         onClear={reset}
+        onCancel={cancel}
       />
       <Presence show={error !== null}>
         {error !== null && (
-          <Callout tone="error" testId="wl-disc-add-error">
-            {error.text}
-            {error.shapes && <span className={css.shapes}>{t('imp.shapes')}</span>}
-          </Callout>
+          <div className={css.errorStack}>
+            <Callout tone="error" testId="wl-disc-add-error">
+              {error.text}
+              {error.shapes && <span className={css.shapes}>{t('imp.shapes')}</span>}
+            </Callout>
+            {error.mirror !== undefined && (
+              <MirrorHint
+                t={t}
+                rpc={rpc}
+                url={error.mirror.url}
+                onRetry={() => readLink(error.mirror?.link ?? text)}
+              />
+            )}
+          </div>
         )}
       </Presence>
       <Presence show={done !== null}>
@@ -382,17 +410,22 @@ export function DiscoverAdd(props: {
   )
 }
 
-/** 预览顶上一行：从哪取的、多大、经哪个镜像。 */
+/** 预览顶上一行：从哪取的（原地址）、多大，后面跟经镜像的签。 */
 function TraceLine(props: { t: T; trace: FetchTrace }): React.JSX.Element {
   const { t, trace } = props
   return (
     <p className={css.trace} data-testid="wl-disc-add-trace">
       <Icon name="link" size={12} />
-      <span className={css.traceUrl} data-wl-tip={trace.final} data-wl-tip-overflow>
+      <span
+        className={css.traceUrl}
+        data-wl-tip={trace.final}
+        data-wl-tip-overflow
+        data-wl-tip-hold
+      >
         {trace.final}
       </span>
       <span>{formatBytes(trace.bytes)}</span>
-      {trace.via !== undefined && <span>{t('imp.step.via').replace('{mirror}', trace.via)}</span>}
+      <MirrorTag t={t} mirror={trace.mirror} testId="wl-disc-add-trace-mirror" />
     </p>
   )
 }

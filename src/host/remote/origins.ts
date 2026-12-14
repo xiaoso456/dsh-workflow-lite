@@ -17,6 +17,7 @@ import { openPack } from '../pack/open.ts'
 import { stageIn } from '../pack/staging.ts'
 import { sha256 } from '../pack/tree.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
+import { isUnreachable } from './download.ts'
 import { type Fetched, fetchAny, fetchEntryPackage, type RemoteDeps } from './fetchers.ts'
 import { readRemote, type StoredOrigin, updateRemote } from './store.ts'
 
@@ -43,6 +44,8 @@ function viewOf(
     ...(origin.checkedAt === undefined ? {} : { checkedAt: origin.checkedAt }),
     ...(origin.okAt === undefined ? {} : { okAt: origin.okAt }),
     ...(origin.error === undefined ? {} : { error: origin.error }),
+    ...(origin.unreachable === true ? { unreachable: true as const } : {}),
+    ...(origin.mirror === undefined ? {} : { mirror: origin.mirror }),
   }
 }
 
@@ -151,7 +154,9 @@ async function checkOne(
   const now = deps.now()
   const base: StoredOrigin = { ...origin, checkedAt: now }
   delete base.error
+  delete base.unreachable
   delete base.gone
+  delete base.mirror
   // 清单要每次都读（几 KB）；直接给的包带 ETag 问。
   const got = await fetchOnce(
     deps,
@@ -159,8 +164,15 @@ async function checkOne(
     origin.url,
     origin.entry === undefined ? origin.etag : undefined,
   )
-  if (!got.ok) return { ...base, error: got.error.message }
+  if (!got.ok) {
+    return {
+      ...base,
+      error: got.error.message,
+      ...(isUnreachable(got.error) ? { unreachable: true as const } : {}),
+    }
+  }
   const fetched = got.result
+  if (fetched.trace.mirror !== undefined) base.mirror = fetched.trace.mirror
   if (fetched.kind === 'same') return { ...base, okAt: now }
   if (fetched.kind === 'index') {
     const entry = fetched.index.workflows.find((item) => item.id === origin.entry)
@@ -271,6 +283,7 @@ export async function markReceived(deps: RemoteDeps, id: string, latest: number)
     origin.checkedAt = now
     origin.okAt = now
     delete origin.error
+    delete origin.unreachable
     delete origin.gone
   })
 }

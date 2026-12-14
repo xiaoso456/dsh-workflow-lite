@@ -9,9 +9,15 @@
 
 import { parseLink } from '../../shared/remoteLink.ts'
 import { resolveEntryUrl, type SourceIndex } from '../../shared/source.ts'
-import type { RemoteReadResponse, SourceEntryView, SourceView } from '../../shared/wire/remote.ts'
+import type {
+  MirrorUse,
+  RemoteReadResponse,
+  SourceEntryView,
+  SourceView,
+} from '../../shared/wire/remote.ts'
 import { stageIn } from '../pack/staging.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
+import { isUnreachable } from './download.ts'
 import { fetchAny, fetchIndex, type RemoteDeps } from './fetchers.ts'
 import {
   BUILTIN_SOURCE,
@@ -91,7 +97,15 @@ function storedView(source: StoredSource & { builtin?: true }, local: LocalEntri
     ...(source.checkedAt === undefined ? {} : { checkedAt: source.checkedAt }),
     ...(source.okAt === undefined ? {} : { okAt: source.okAt }),
     ...(source.error === undefined ? {} : { error: source.error }),
+    ...(source.unreachable === true ? { unreachable: true as const } : {}),
+    ...(source.mirror === undefined ? {} : { mirror: source.mirror }),
   })
+}
+
+/** 记下这次和镜像的关系（没经镜像就去掉上次的）。 */
+function withMirror(target: StoredSource, mirror: MirrorUse | undefined): void {
+  if (mirror === undefined) delete target.mirror
+  else target.mirror = mirror
 }
 
 /** 「发现」页：加过的来源（上次读到的内容）。 */
@@ -127,6 +141,8 @@ export async function readLink(
         okAt: now,
       })
       delete known.error
+      delete known.unreachable
+      withMirror(known, fetched.trace.mirror)
     }
     return stored
   })
@@ -158,6 +174,7 @@ export async function addSource(deps: RemoteDeps, input: string): Promise<Outcom
       base: got.result.base,
       checkedAt: now,
       okAt: now,
+      ...(got.result.trace.mirror === undefined ? {} : { mirror: got.result.trace.mirror }),
     }
     const at = stored.sources.findIndex((source) => source.url === link.url)
     if (at === -1) stored.sources.push(fresh)
@@ -200,8 +217,13 @@ export async function refreshSources(deps: RemoteDeps, url?: string): Promise<So
         target.base = got.result.base
         target.okAt = now
         delete target.error
+        delete target.unreachable
+        withMirror(target, got.result.trace.mirror)
       } else {
         target.error = got.error.message
+        delete target.mirror
+        if (isUnreachable(got.error)) target.unreachable = true
+        else delete target.unreachable
       }
     }
     return stored

@@ -9,7 +9,7 @@ import { applyPack } from '../../src/host/pack/importer.ts'
 import { inspectPack } from '../../src/host/pack/inspect.ts'
 import { publishPack } from '../../src/host/pack/publisher.ts'
 import { classify } from '../../src/host/remote/classify.ts'
-import { download, type FetchLike } from '../../src/host/remote/download.ts'
+import { download, type FetchLike, isUnreachable } from '../../src/host/remote/download.ts'
 import { type RemoteDeps, stageEntry } from '../../src/host/remote/fetchers.ts'
 import {
   checkOrigins,
@@ -18,6 +18,7 @@ import {
   relinkOrigin,
   unlinkOrigin,
 } from '../../src/host/remote/origins.ts'
+import { probeMirrors } from '../../src/host/remote/probe.ts'
 import {
   addSource,
   listSources,
@@ -110,6 +111,17 @@ function site(folder: string, seen: string[] = []): FetchLike {
 
 const INDEX = 'https://example.test/flows/wflite.json'
 
+/** 连不上：Node 的 fetch 把原因放在 cause 里。 */
+const refused: FetchLike = async () => {
+  throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })
+}
+
+/** 一直不回，直到被取消。 */
+const hang: FetchLike = (_url, init) =>
+  new Promise((_resolve, reject) => {
+    init.signal.addEventListener('abort', () => reject(new Error('aborted')))
+  })
+
 describe('下载（download）', () => {
   const body = (text: string, init: ResponseInit = {}): Response =>
     new Response(new TextEncoder().encode(text), init)
@@ -130,16 +142,21 @@ describe('下载（download）', () => {
       }),
     )
     expect(seen).toEqual([`https://gh-proxy.com/${url}`, url])
-    expect(got.changed && got.trace.fellBack).toContain('502')
+    const fell = got.changed ? got.trace.mirror : undefined
+    expect(fell !== undefined && 'fellBack' in fell && fell.fellBack).toContain('502')
+    expect(fell?.mirror).toBe('gh-proxy.com')
   })
 
-  it('经镜像取到时 trace 写镜像名，基准还是原地址', async () => {
+  it('经镜像取到时 trace 写镜像名和实际地址，基准还是原地址', async () => {
     const fetch: FetchLike = async () => body('{}')
     const url = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
     const got = expectOk(
       await download(url, { fetch, mirror: 'jsdelivr', maxBytes: 100, timeoutMs: 1000 }),
     )
-    expect(got.changed && got.trace.via).toBe('jsDelivr')
+    expect(got.changed && got.trace.mirror).toEqual({
+      mirror: 'jsDelivr',
+      url: 'https://cdn.jsdelivr.net/gh/o/r@main/wflite.json',
+    })
     expect(got.changed && got.base).toBe(url)
   })
 
@@ -162,6 +179,52 @@ describe('下载（download）', () => {
     )
     expect(same.changed).toBe(false)
     expect((await download('file:///etc/passwd', { ...options, fetch: big })).ok).toBe(false)
+  })
+
+  it('没连通（连不上、超时）带标记和原地址，镜像也没连通时照留；服务器回错不带', async () => {
+    const url = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
+    const options = { mirror: '', maxBytes: 100, timeoutMs: 1000 }
+    const down = await download(url, { ...options, fetch: refused })
+    if (down.ok) throw new Error('应当失败')
+    expect(down.error.message).toContain('ECONNREFUSED')
+    expect(isUnreachable(down.error)).toBe(true)
+    expect(down.error.detail).toEqual({ unreachable: true, url })
+
+    const viaMirror = await download(url, { ...options, mirror: 'jsdelivr', fetch: refused })
+    expect(!viaMirror.ok && viaMirror.error.detail).toEqual({ unreachable: true, url })
+
+    const slow = await download(url, { ...options, timeoutMs: 20, fetch: hang })
+    if (slow.ok) throw new Error('应当超时')
+    expect(slow.error.message).toContain('秒')
+    expect(isUnreachable(slow.error)).toBe(true)
+
+    const missing = await download(url, {
+      ...options,
+      fetch: async () => body('', { status: 404 }),
+    })
+    expect(!missing.ok && isUnreachable(missing.error)).toBe(false)
+  })
+
+  it('镜像测速：通的给毫秒数，不通的给原因；不是 GitHub 的地址不测', async () => {
+    const seen: string[] = []
+    const fetch: FetchLike = async (url, init) => {
+      seen.push(url)
+      if (url.startsWith('https://gh-proxy.org/')) return body('', { status: 502 })
+      if (url.startsWith('https://cdn.jsdelivr.net/')) return refused(url, init)
+      return body('{}')
+    }
+    const probes = await probeMirrors(fetch, 'https://github.com/o/r/tree/main')
+    expect(probes.map((item) => [item.mirror, item.ms === null])).toEqual([
+      ['https://gh-proxy.com/', false],
+      ['https://gh-proxy.org/', true],
+      ['jsdelivr', true],
+    ])
+    expect(probes[1]?.error).toContain('502')
+    expect(probes[2]?.error).toContain('ECONNREFUSED')
+    expect(seen).toContain(
+      'https://gh-proxy.com/https://raw.githubusercontent.com/o/r/main/wflite.json',
+    )
+    expect(await probeMirrors(fetch, 'https://example.test/wflite.json')).toEqual([])
   })
 })
 
@@ -267,6 +330,16 @@ describe('发布、发现、记住来源、检查与更新', () => {
     sources = await refreshSources(deps)
     expect(sources[0]?.entries[0]?.local).toEqual({ workflow: 'review', received: 2 })
 
+    // 来源没连通：照列上次读到的，标上没连通；再读通了就清掉。
+    const offline = await refreshSources({ ...deps, fetch: refused }, INDEX)
+    const stale = offline.find((source) => source.url === INDEX)
+    expect(stale).toMatchObject({ unreachable: true })
+    expect(stale?.error).toContain('ECONNREFUSED')
+    expect(stale?.entries).toHaveLength(1)
+    const again = (await refreshSources(deps, INDEX)).find((source) => source.url === INDEX)
+    expect(again?.unreachable).toBeUndefined()
+    expect(again?.error).toBeUndefined()
+
     // 作者发了第三版：检查出有更新。
     await saveVersion(from.repository, 'review', '第三版')
     await publish(from, folder, [1, 2, 3])
@@ -345,6 +418,15 @@ describe('发布、发现、记住来源、检查与更新', () => {
     const checked = expectOk(await checkOrigins(broken))
     expect(checked[0]).toMatchObject({ state: 'broken' })
     expect(checked[0]?.error).toContain('404')
+    expect(checked[0]?.unreachable).toBeUndefined()
+
+    // 没连通的记下来（界面据此建议镜像）；再查通了就清掉。
+    const offline = expectOk(await checkOrigins({ ...deps, fetch: refused }))
+    expect(offline[0]).toMatchObject({ state: 'broken', unreachable: true })
+    expect((await listOrigins(deps))[0]?.unreachable).toBe(true)
+    const back = expectOk(await checkOrigins(deps))
+    expect(back[0]?.unreachable).toBeUndefined()
+    expect(back[0]?.error).toBeUndefined()
 
     const moved = expectOk(await relinkOrigin(deps, 'review', INDEX))
     expect(moved.url).toBe(INDEX)
@@ -372,5 +454,73 @@ describe('发布、发现、记住来源、检查与更新', () => {
     expect(checked.map((view) => view.workflow)).toEqual(['review', 'review-copy'])
     expect(checked[0]).toMatchObject({ state: 'update', latest: 3 })
     expect(checked[1]).toEqual(before)
+  })
+})
+
+describe('记下上次和镜像的关系', () => {
+  const GH = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
+  const VIA = `https://gh-proxy.org/${GH}`
+  const index = JSON.stringify({
+    format: 1,
+    kind: 'dsh-workflow-lite.source',
+    name: '测试源',
+    description: '',
+    workflows: [
+      {
+        id: 'e1',
+        name: 'review',
+        description: '',
+        tags: [],
+        version: 2,
+        updatedAt: '',
+        url: 'review.wflite.zip',
+      },
+    ],
+  })
+  /** 镜像那边按 `mirrorUp` 通或回 502，原地址总是通的。 */
+  function served(mirrorUp: boolean): FetchLike {
+    return async (url) =>
+      url.startsWith('https://gh-proxy.org/') && !mirrorUp
+        ? new Response('', { status: 502 })
+        : new Response(index, { headers: { 'content-type': 'application/json' } })
+  }
+  function remoteVia(to: Side, fetch: FetchLike, mirror: string): RemoteDeps {
+    return { pack: to.deps, fetch, mirror: () => mirror, now: () => 1000 }
+  }
+  const mirrorOf = async (deps: RemoteDeps) =>
+    (await listSources(deps)).find((source) => source.url === GH)?.mirror
+
+  it('来源：经镜像取到记镜像和实际地址；镜像没取到记原因；直连或没读到就去掉', async () => {
+    const to = await side('to')
+    const on = remoteVia(to, served(true), 'https://gh-proxy.org/')
+    expectOk(await addSource(on, GH))
+    expect(await mirrorOf(on)).toEqual({ mirror: 'gh-proxy.org', url: VIA })
+
+    await refreshSources(remoteVia(to, served(false), 'https://gh-proxy.org/'), GH)
+    const fell = await mirrorOf(on)
+    expect(fell !== undefined && 'fellBack' in fell && fell.fellBack).toContain('502')
+
+    await refreshSources(remoteVia(to, served(true), ''), GH)
+    expect(await mirrorOf(on)).toBeUndefined()
+
+    await refreshSources(on, GH)
+    expect(await mirrorOf(on)).toEqual({ mirror: 'gh-proxy.org', url: VIA })
+    await refreshSources(remoteVia(to, refused, 'https://gh-proxy.org/'), GH)
+    expect(await mirrorOf(on)).toBeUndefined()
+  })
+
+  it('记住的来源：检查时一样记下，直连后去掉', async () => {
+    const to = await side('to')
+    expectOk(await to.repository.create('review'))
+    const on = remoteVia(to, served(true), 'https://gh-proxy.org/')
+    await recordOrigin(on, 'review', { url: GH, entry: 'e1' }, 1)
+    const checked = expectOk(await checkOrigins(on))
+    expect(checked[0]).toMatchObject({
+      state: 'update',
+      latest: 2,
+      mirror: { mirror: 'gh-proxy.org', url: VIA },
+    })
+    const direct = expectOk(await checkOrigins(remoteVia(to, served(true), '')))
+    expect(direct[0]?.mirror).toBeUndefined()
   })
 })

@@ -7,16 +7,19 @@
 import type { PackSkillAction, PackSkillPreview } from '../pack.ts'
 import type { SourceEntry } from '../source.ts'
 
+/**
+ * 这一次和镜像的关系（没开镜像、地址套不上镜像时不给）：
+ * 经镜像取到（镜像名、实际请求的地址）；或镜像没取到、改从原地址取到（镜像名、镜像那边的原因）。
+ */
+export type MirrorUse = { mirror: string; url: string } | { mirror: string; fellBack: string }
+
 /** 取一次远端内容的经过（读取步骤里给人看）。 */
 export interface FetchTrace {
   /** 要取的地址（原地址，没经镜像）。 */
   url: string
   /** 跟随跳转之后的地址（经镜像时是原地址）。 */
   final: string
-  /** 经哪个镜像下载的（没用镜像不给）。 */
-  via?: string
-  /** 镜像失败、改从原地址下载时，镜像那边的原因。 */
-  fellBack?: string
+  mirror?: MirrorUse
   bytes: number
 }
 
@@ -43,6 +46,10 @@ export interface SourceView {
   okAt?: number
   /** 上次没读到的原因（列出来的是上次读到的内容）。 */
   error?: string
+  /** 上次没读到是因为没连通（连不上、超时）：GitHub 的地址可以建议经镜像下载。 */
+  unreachable?: true
+  /** 上次读的时候和镜像的关系（没读到时不给）。 */
+  mirror?: MirrorUse
 }
 
 /** `remote/read`：读一个链接。是包就暂存好（接着走 `pack/inspect`），是清单就列出来。 */
@@ -107,6 +114,10 @@ export interface OriginView {
   checkedAt?: number
   okAt?: number
   error?: string
+  /** 上次没读到是因为没连通（连不上、超时）：GitHub 的地址可以建议经镜像下载。 */
+  unreachable?: true
+  /** 上次读的时候和镜像的关系（没读到时不给）。 */
+  mirror?: MirrorUse
 }
 
 export interface RemoteOriginsResponse {
@@ -202,4 +213,28 @@ export interface RemoteUpdateApplyResponse {
   switched: number | null
   /** 切之前自动存的那份（没存是 `null`）。 */
   saved: number | null
+}
+
+// ── 镜像测速 ─────────────────────
+
+/** `remote/probeMirrors`：没连通时，看这个地址经各个预设镜像能不能取到、多快。 */
+export interface RemoteProbeRequest {
+  /** 没取到的地址（输入框里的原样也行）。 */
+  url: string
+}
+
+/** 一个镜像的测速结果。 */
+export interface MirrorProbe {
+  /** 「下载镜像」设置里存的值。 */
+  mirror: string
+  label: string
+  /** 取到第一块内容用的毫秒数；没取到是 `null`。 */
+  ms: number | null
+  /** 没取到的原因。 */
+  error?: string
+}
+
+export interface RemoteProbeResponse {
+  /** 按预设的顺序；这个地址用不了的镜像不列。 */
+  probes: MirrorProbe[]
 }

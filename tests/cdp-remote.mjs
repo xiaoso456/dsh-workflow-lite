@@ -241,15 +241,15 @@ try {
   await waitFor(session, exists(`wl-src-imported-${published.entry}`))
   pass('导入后记住了来源，清单里这一条标「已导入」')
 
-  // ── 已导入 → 工作流页选中它，来源一栏「已是最新」 ──
+  // ── 已导入 → 工作流页选中它，来源一栏「已有最新版」 ──
   await session.evaluate(clickId(`wl-src-imported-${published.entry}`))
   await waitFor(session, exists('wl-origin'), { timeoutMs: 20_000 })
   await waitFor(
     session,
-    `${JSON.stringify('已是最新')} === (document.querySelector('[data-testid="wl-origin-state"]')?.textContent ?? '').trim()`,
+    `${JSON.stringify('已有最新版')} === (document.querySelector('[data-testid="wl-origin-state"]')?.textContent ?? '').trim()`,
     { timeoutMs: 20_000 },
   )
-  pass('「已导入」跳到「工作流」页选中它，来源一栏「已是最新」')
+  pass('「已导入」跳到「工作流」页选中它，来源一栏「已有最新版」')
   await screenshot(session, SHOT('origin-latest'))
 
   // ── 作者发第三版：在「发现」页检查、从这里更新；回到「工作流」页版本已经跟上 ──
@@ -280,10 +280,10 @@ try {
   await waitFor(session, exists('wl-ver-3-upstream'), { timeoutMs: 20_000 })
   await waitFor(
     session,
-    `${JSON.stringify('已是最新')} === (document.querySelector('[data-testid="wl-origin-state"]')?.textContent ?? '').trim()`,
+    `${JSON.stringify('已有最新版')} === (document.querySelector('[data-testid="wl-origin-state"]')?.textContent ?? '').trim()`,
     { timeoutMs: 20_000 },
   )
-  pass('回到「工作流」页：版本列表已有「来源 v3」，来源一栏「已是最新」')
+  pass('回到「工作流」页：版本列表已有「来源 v3」，来源一栏「已有最新版」')
   await screenshot(session, SHOT('after-update'))
 
   // ── 本机改过没存 + 作者发第四版：缺省留在现在这版，新版只进「版本」 ──

@@ -1,0 +1,87 @@
+/*
+ * 镜像建议（MirrorHint.tsx）：标题、每个镜像一行、底下一句说明。
+ * 各行共用一套列（subgrid 接上）：名字、速度、小标、按钮上下对齐，不随「测速中 / 1.2 秒 / 不通」的字数挪位。
+ */
+
+.hint {
+  flex: none;
+  padding: 10px 12px;
+  gap: 8px;
+}
+
+.title {
+  margin: 0;
+  color: var(--wl-text);
+  font-size: var(--wl-fs-meta);
+}
+
+/* 名字、速度、小标挨着放在左边，按钮靠右；中间空出来的给小标那一列。 */
+.rows {
+  display: grid;
+  grid-template-columns: minmax(7em, max-content) auto minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 34px;
+  border-top: 1px solid var(--wl-line);
+}
+
+.row:first-child {
+  border-top: none;
+}
+
+.name {
+  overflow: hidden;
+  color: var(--wl-text);
+  font-size: var(--wl-fs-meta);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.speed {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  /* 「测速中」「12.3 秒」「不通」同宽，换字时后面的列不跳。 */
+  min-width: 5.5em;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  font-variant-numeric: tabular-nums;
+}
+
+.speed[data-state="failed"] {
+  color: var(--wl-danger);
+}
+
+.tags {
+  display: inline-flex;
+  gap: 4px;
+  justify-content: flex-start;
+  min-width: 3.5em;
+}
+
+.spinner {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-width: 1.5px;
+}
+
+.foot {
+  margin: 0;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.foot[data-tone="warn"] {
+  color: var(--wl-warn);
+}
+
+:global([data-look="swiss"]) .row {
+  border-top-color: var(--wl-line-strong);
+}

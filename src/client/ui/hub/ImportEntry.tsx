@@ -56,6 +56,8 @@ export function ImportEntry(props: {
   /** 选了 / 粘进来一个文件，或粘进来一个链接：直接读。 */
   onIncoming(incoming: Incoming): void
   onClear(): void
+  /** 给了的话，读着的时候主按钮换成「取消」，点了停下这次读取。 */
+  onCancel?(): void
 }): React.JSX.Element {
   const { t, testId } = props
   const fileRef = useRef<HTMLInputElement>(null)
@@ -151,15 +153,26 @@ export function ImportEntry(props: {
           {t('imp.pick')}
         </button>
       )}
-      <button
-        type="button"
-        className={cx(ui.btn, ui.small, ui.primary, css.go)}
-        disabled={props.busy || props.file !== null || hint === null || hint === 'invalid'}
-        data-testid={`${testId}-read`}
-        onClick={props.onRead}
-      >
-        {props.action}
-      </button>
+      {props.busy && props.onCancel !== undefined ? (
+        <button
+          type="button"
+          className={cx(ui.btn, ui.small, css.go)}
+          data-testid={`${testId}-cancel`}
+          onClick={props.onCancel}
+        >
+          {t('common.cancel')}
+        </button>
+      ) : (
+        <button
+          type="button"
+          className={cx(ui.btn, ui.small, ui.primary, css.go)}
+          disabled={props.busy || props.file !== null || hint === null || hint === 'invalid'}
+          data-testid={`${testId}-read`}
+          onClick={props.onRead}
+        >
+          {props.action}
+        </button>
+      )}
       {props.files && (
         <input
           ref={fileRef}
@@ -251,29 +264,21 @@ export interface ReadStep {
   label: string
   detail?: string
   done: boolean
-  /** 镜像没取到这类：标成提醒的颜色。 */
-  warn?: boolean
+  /** 跟在这一步后面的东西（经镜像的签）。 */
+  after?: React.ReactNode
 }
 
 export function ReadSteps(props: { steps: readonly ReadStep[] }): React.JSX.Element {
   return (
     <ol className={css.steps} data-testid="wl-imp-steps">
       {props.steps.map((step) => (
-        <li
-          key={step.key}
-          className={css.step}
-          data-done={step.done}
-          data-warn={step.warn === true}
-        >
+        <li key={step.key} className={css.step} data-done={step.done}>
           <span className={css.stepMark}>
-            {step.done ? (
-              <Icon name={step.warn === true ? 'alert' : 'check'} size={12} />
-            ) : (
-              <span className={hub.spinner} />
-            )}
+            {step.done ? <Icon name="check" size={12} /> : <span className={hub.spinner} />}
           </span>
           <span className={css.stepLabel}>{step.label}</span>
           {step.detail !== undefined && <span className={css.stepDetail}>{step.detail}</span>}
+          {step.after}
         </li>
       ))}
     </ol>

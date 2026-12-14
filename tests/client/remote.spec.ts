@@ -1,9 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import { canReceive, incomingFrom, linkHint } from '../../src/client/model/incoming.ts'
-import { mirrorPick, mirrorValue } from '../../src/client/model/mirror.ts'
+import {
+  canSuggestMirror,
+  fastestMirror,
+  mirrorPick,
+  mirrorValue,
+  secondsText,
+} from '../../src/client/model/mirror.ts'
 import { originMark } from '../../src/client/model/origins.ts'
 import { entryStatus, sourceTitle, sourceUpdates } from '../../src/client/model/sources.ts'
 import { updateRows } from '../../src/client/model/updateRows.ts'
+import { unreachableUrl, WorkflowLiteRpcError } from '../../src/client/rpc.ts'
 import type { OriginView, UpdatePreview } from '../../src/shared/wire/remote.ts'
 
 const transfer = (data: Record<string, string>, files: File[] = []) => ({
@@ -83,6 +90,32 @@ describe('下载镜像下拉', () => {
     expect(mirrorValue('off', 'https://my.proxy/')).toBe('')
     expect(mirrorValue('custom', 'https://my.proxy/')).toBe('https://my.proxy/')
     expect(mirrorValue('custom', 'jsdelivr')).toBe('https://')
+  })
+})
+
+describe('没连通时的镜像建议', () => {
+  it('只有没连通的失败取得到原地址', () => {
+    const url = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
+    expect(
+      unreachableUrl(new WorkflowLiteRpcError('io_error', '连不上', { unreachable: true, url })),
+    ).toBe(url)
+    expect(unreachableUrl(new WorkflowLiteRpcError('io_error', '404', {}))).toBeNull()
+    expect(unreachableUrl(new Error('x'))).toBeNull()
+  })
+
+  it('GitHub 的地址才建议；推荐最快的那个通的；都不通不推荐', () => {
+    expect(canSuggestMirror('https://github.com/o/r')).toBe(true)
+    expect(canSuggestMirror('https://example.test/wflite.json')).toBe(false)
+    expect(canSuggestMirror(null)).toBe(false)
+    const probe = (mirror: string, ms: number | null) => ({ mirror, label: mirror, ms })
+    expect(fastestMirror([probe('a', 900), probe('b', null), probe('c', 300)])).toBe('c')
+    expect(fastestMirror([probe('a', null), probe('b', null)])).toBeNull()
+    expect(fastestMirror([])).toBeNull()
+  })
+
+  it('秒数一位小数，最少 0.1', () => {
+    expect(secondsText(1234)).toBe('1.2')
+    expect(secondsText(12)).toBe('0.1')
   })
 })
 

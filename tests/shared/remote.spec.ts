@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { JSDELIVR, mirrorUrl, parseLink } from '../../src/shared/remoteLink.ts'
+import { JSDELIVR, mirrorChoices, mirrorUrl, parseLink } from '../../src/shared/remoteLink.ts'
 import {
   emptySourceIndex,
   readSourceIndex,
@@ -73,6 +73,32 @@ describe('下载镜像（mirrorUrl）', () => {
   it('jsDelivr 换成 cdn 地址', () => {
     expect(mirrorUrl(raw, JSDELIVR)).toBe('https://cdn.jsdelivr.net/gh/o/r@main/flows/wflite.json')
     expect(mirrorUrl('https://github.com/o/r/releases/download/v1/a.zip', JSDELIVR)).toBeNull()
+  })
+
+  it('mirrorChoices：仓库链接先换成要取的文件再改写；不是 GitHub 不列，jsDelivr 不认的不列', () => {
+    const choices = mirrorChoices('https://github.com/o/r/tree/main/team')
+    const file = 'https://raw.githubusercontent.com/o/r/main/team/wflite.json'
+    expect(choices).toEqual([
+      {
+        value: 'https://gh-proxy.com/',
+        label: 'gh-proxy.com',
+        url: `https://gh-proxy.com/${file}`,
+      },
+      {
+        value: 'https://gh-proxy.org/',
+        label: 'gh-proxy.org',
+        url: `https://gh-proxy.org/${file}`,
+      },
+      {
+        value: JSDELIVR,
+        label: 'jsDelivr',
+        url: 'https://cdn.jsdelivr.net/gh/o/r@main/team/wflite.json',
+      },
+    ])
+    expect(mirrorChoices('https://example.com/wflite.json')).toEqual([])
+    const release = mirrorChoices('https://github.com/o/r/releases/download/v1/a.wflite.zip')
+    expect(release.map((choice) => choice.value)).not.toContain(JSDELIVR)
+    expect(release).toHaveLength(2)
   })
 })
 

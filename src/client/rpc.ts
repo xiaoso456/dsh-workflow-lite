@@ -83,6 +83,15 @@ export function errorCode(error: unknown): string | undefined {
   return error instanceof WorkflowLiteRpcError ? error.code : undefined
 }
 
+/** 没连通（连不上、超时）的那个原地址；不是这种失败给 `null`。 */
+export function unreachableUrl(error: unknown): string | null {
+  if (!(error instanceof WorkflowLiteRpcError) || error.details.get('unreachable') !== true) {
+    return null
+  }
+  const url = error.details.get('url')
+  return typeof url === 'string' ? url : null
+}
+
 /** 错误的人话说明。 */
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error)

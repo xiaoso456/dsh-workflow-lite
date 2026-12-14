@@ -2,8 +2,8 @@
  * dsh-workflow-lite — 工作流中心里「记住来源」的工作流：读一遍记录，进页面时顺手检查一次更新（见 {@link useRemoteList}）。
  *
  * 检查出错不打断别的：记录里那一条标成读不到，原因在 `error` 里。
- * 主机按工作流 id 记来源、读的时候换成当前的名字：`names`（这一页列着的工作流名）一变
- * （改名、删掉、新建），就重读一遍，按名字找的表才对得上。
+ * 主机按工作流 id 记来源、读的时候换成当前的名字，「当前用」按读的时候的版本算：`signature`
+ * （这一页列着的工作流名和各自的版本信号）一变（改名、删掉、新建，切版本、存版本、改了内容），就重读一遍。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/useOrigins
  */
@@ -27,8 +27,8 @@ export interface Origins {
 export function useOrigins(
   rpc: WorkflowLiteRpc,
   active: boolean,
-  /** 这一页列着的工作流名，排好序拼成一串（只看有哪些名字，不看列表顺序）；还没读到是 `null`。 */
-  names: string | null,
+  /** 这一页列着的工作流名和各自的版本信号，排好序拼成一串（不看列表顺序）；还没读到是 `null`。 */
+  signature: string | null,
   onError: (text: string) => void,
 ): Origins {
   const remote = useRemoteList<OriginView>({
@@ -39,14 +39,14 @@ export function useOrigins(
     onError,
   })
   const { reload } = remote
-  const seenNames = useRef(names)
+  const seen = useRef(signature)
   useEffect(() => {
-    const before = seenNames.current
-    seenNames.current = names
+    const before = seen.current
+    seen.current = signature
     // 第一次读到列表不算变；页面藏着时不读，再进页面会重读。
-    if (before === null || names === before || !active) return
+    if (before === null || signature === before || !active) return
     reload()
-  }, [names, active, reload])
+  }, [signature, active, reload])
   const byName = useMemo(() => originsByName(remote.list ?? []), [remote.list])
   return { byName, checking: remote.busy, check: remote.check, reload: remote.reload }
 }

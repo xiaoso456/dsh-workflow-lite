@@ -16,6 +16,10 @@
  * - `data-wl-tip` 变了（比如「复制路径」→「已复制」）跟着换字；元素没了就收起。
  * - 亮着时指向相邻的元素（扫一排工具按钮）：提示滑到新位置、换字，不先收再弹；
  *   中途划过按钮之间的空隙，稍等一下再收，接得上下一个。
+ * - 提示里的字要拿来用的（地址这类），写 `data-wl-tip-hold`：指针能从元素挪进提示里，停在提示上不收，
+ *   字能拖选、复制；在提示里按下、滚动都不收，离开提示再稍等一下才收。
+ *   从元素往提示挪的路上（离开元素那一点和整个提示框围成的一片，连同两者之间的空隙）不收、也不换成路过元素的提示，
+ *   走多慢、斜着走都行；半路停住不动一阵才收，走出这片再稍等一下才收（够绕回来）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/TipLayer
  */
@@ -33,6 +37,15 @@ const WARM_MS = 400
 const GAP = 8
 /** 指针离开带提示的元素后，提示再留多久：这段时间里指向下一个就滑过去。 */
 const LINGER_MS = 90
+/** 指针离开能停留的提示、或往提示去的路上走偏了，多留一会儿：够挪回来。 */
+const HOLD_LINGER_MS = 320
+/** 往能停留的提示挪的路上停住不动，过这么久收起。 */
+const STALL_MS = 700
+
+interface Point {
+  x: number
+  y: number
+}
 
 interface Place {
   seq: number
@@ -73,6 +86,50 @@ function tipOf(node: EventTarget | null, areas: readonly HTMLElement[]): HTMLEle
   return element
 }
 
+/** 这个元素的提示能不能停留（指针挪进去选字）。 */
+function holds(element: HTMLElement | null): boolean {
+  return element?.dataset.wlTipHold !== undefined
+}
+
+/**
+ * 指针是不是正从元素（`from`）往提示里挪：在提示上；或在两者之间那条空隙里；
+ * 或从元素朝提示那一侧离开、落在离开点和提示框围成的一片里（从离开点看过去提示框遮住的那一片，斜着走也算）。
+ * 往反方向离开的不算。
+ */
+function heading(exit: Point, from: DOMRect, tip: DOMRect, at: Point): boolean {
+  if (at.x >= tip.left && at.x <= tip.right && at.y >= tip.top && at.y <= tip.bottom) return true
+  const below = tip.top + tip.bottom > from.top + from.bottom
+  const near = below ? from.bottom : from.top
+  const edge = below ? tip.top : tip.bottom
+  const inGap =
+    at.y >= Math.min(near, edge) - 2 &&
+    at.y <= Math.max(near, edge) + 2 &&
+    at.x >= Math.min(from.left, tip.left) &&
+    at.x <= Math.max(from.right, tip.right)
+  if (inGap) return true
+  const towardTip = below ? exit.y >= from.top : exit.y <= from.bottom
+  if (!towardTip) return false
+  const corners: Point[] = [
+    { x: tip.left, y: tip.top },
+    { x: tip.right, y: tip.top },
+    { x: tip.right, y: tip.bottom },
+    { x: tip.left, y: tip.bottom },
+  ]
+  // 离开点和提示框的凸包 = 离开点到提示框每条边的三角之并。
+  return corners.some((corner, i) => inTriangle(at, exit, corner, corners[(i + 1) % 4] as Point))
+}
+
+function inTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
+  const cross = (o: Point, u: Point, v: Point): number =>
+    (u.x - o.x) * (v.y - o.y) - (u.y - o.y) * (v.x - o.x)
+  const d1 = cross(p, a, b)
+  const d2 = cross(p, b, c)
+  const d3 = cross(p, c, a)
+  const negative = d1 < 0 || d2 < 0 || d3 < 0
+  const positive = d1 > 0 || d2 > 0 || d3 > 0
+  return !(negative && positive)
+}
+
 /** 元素里的字有没有被截掉（放不下、出了省略号）。 */
 function clipped(element: HTMLElement): boolean {
   return element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight
@@ -109,6 +166,16 @@ export function TipLayer(props: {
     let hiddenAt = Number.NEGATIVE_INFINITY
     /** 刚按过的元素：指针离开它之前不弹。 */
     let muted: HTMLElement | null = null
+    /** 正显示着的提示是谁的（指针划到空处时 `current` 已经空了，提示还亮着）。 */
+    let owner: HTMLElement | null = null
+    /** 在能停留的提示里按下、正在拖选字：松开之前不收。 */
+    let selecting = false
+    /** 指针离开能停留的元素时在哪；正往提示里挪时有值，挪到了、回来了、走岔了就清掉。 */
+    let exit: Point | null = null
+    /** 指针在能停留的提示上：离开时多留一会儿，够挪回元素。 */
+    let onTip = false
+    const inTip = (node: EventTarget | null): boolean =>
+      node instanceof Node && tipRef.current?.contains(node) === true
 
     const watch = new MutationObserver(() => {
       if (current === null || !visible) return
@@ -123,11 +190,16 @@ export function TipLayer(props: {
       if (visible) hiddenAt = performance.now()
       visible = false
       current = null
+      owner = null
+      selecting = false
+      exit = null
+      onTip = false
       watch.disconnect()
       setShown(null)
     }
     function show(target: HTMLElement): void {
       visible = true
+      owner = target
       seq += 1
       setShown({ seq, target, text: target.dataset.wlTip ?? '' })
       for (const area of areas) {
@@ -139,14 +211,19 @@ export function TipLayer(props: {
         })
       }
     }
-    function aim(target: HTMLElement | null): void {
+    /** `fromTip`：指针刚离开能停留的提示。 */
+    function aim(target: HTMLElement | null, fromTip = false): void {
       if (target === current) return
       window.clearTimeout(timer)
       if (visible) {
         current = target
         // 亮着：指向别的就滑过去；指向空处稍等再收。
-        if (target === null) timer = window.setTimeout(hide, LINGER_MS)
-        else setShown({ seq, target, text: target.dataset.wlTip ?? '' })
+        if (target === null) {
+          timer = window.setTimeout(hide, fromTip ? HOLD_LINGER_MS : LINGER_MS)
+        } else {
+          owner = target
+          setShown({ seq, target, text: target.dataset.wlTip ?? '' })
+        }
         return
       }
       const warm = performance.now() - hiddenAt < WARM_MS
@@ -157,20 +234,76 @@ export function TipLayer(props: {
       else timer = window.setTimeout(() => show(target), OPEN_MS)
     }
 
-    const onOver = (event: PointerEvent): void => {
-      if (event.pointerType === 'touch') return
-      const target = tipOf(event.target, areas)
+    /** 指针正往能停留的提示里挪：留着；停住不动一阵才收。 */
+    function enRoute(event: PointerEvent): boolean {
+      const tip = tipRef.current
+      if (exit === null || !visible || tip === null || owner === null) return false
+      const at = { x: event.clientX, y: event.clientY }
+      if (!heading(exit, owner.getBoundingClientRect(), tip.getBoundingClientRect(), at)) {
+        exit = null
+        return false
+      }
+      window.clearTimeout(timer)
+      current = null
+      timer = window.setTimeout(hide, STALL_MS)
+      return true
+    }
+    function pointAt(node: EventTarget | null, fromTip = false): void {
+      const target = tipOf(node, areas)
       if (target !== muted) muted = null
-      aim(target === muted ? null : target)
+      aim(target === muted ? null : target, fromTip)
+    }
+
+    const onOver = (event: PointerEvent): void => {
+      if (event.pointerType === 'touch' || selecting) return
+      // 挪进了能停留的提示：留着，算还指着原来的元素。
+      if (visible && holds(owner) && inTip(event.target)) {
+        exit = null
+        onTip = true
+        window.clearTimeout(timer)
+        current = owner
+        return
+      }
+      const fromTip = onTip
+      onTip = false
+      const target = tipOf(event.target, areas)
+      if (exit !== null && target !== owner && enRoute(event)) return
+      exit = null
+      pointAt(event.target, fromTip)
+    }
+    /** 往提示挪的路上：走出那片就按指针下的元素照常处理（多半是收起或换成别的提示）。 */
+    const onMove = (event: PointerEvent): void => {
+      if (exit === null || selecting || event.pointerType === 'touch') return
+      if (enRoute(event)) return
+      window.clearTimeout(timer)
+      if (tipOf(event.target, areas) === null) timer = window.setTimeout(hide, HOLD_LINGER_MS)
+      else pointAt(event.target)
     }
     const onOut = (event: PointerEvent): void => {
+      if (selecting) return
       const next = event.relatedTarget
+      // 离开能停留的元素（不是挪进它自己的子元素、也不是直接进了提示）：记下离开点，看是不是往提示里去。
+      if (
+        visible &&
+        owner !== null &&
+        holds(owner) &&
+        event.target instanceof Node &&
+        owner.contains(event.target) &&
+        !(next instanceof Node && owner.contains(next)) &&
+        !inTip(next)
+      ) {
+        exit = { x: event.clientX, y: event.clientY }
+      }
       if (!(next instanceof Node) || !areas.some((area) => area.contains(next))) {
         muted = null
-        aim(null)
+        aim(null, onTip)
       }
     }
     const onDown = (event: PointerEvent): void => {
+      if (inTip(event.target)) {
+        selecting = true
+        return
+      }
       muted = tipOf(event.target, areas)
       pressed.current = true
       hide()
@@ -187,17 +320,26 @@ export function TipLayer(props: {
     const onKey = (event: KeyboardEvent): void => {
       if (event.key === 'Escape') hide()
     }
+    const onUp = (): void => {
+      selecting = false
+    }
+    /** 滚动、滚轮收起提示，提示自己里面的除外（能停留的提示截断了也能滚着看）。 */
+    const onScroll = (event: Event): void => {
+      if (!inTip(event.target)) hide()
+    }
 
     for (const area of areas) {
       area.addEventListener('pointerover', onOver)
       area.addEventListener('pointerout', onOut)
+      area.addEventListener('pointermove', onMove)
       area.addEventListener('pointerdown', onDown, true)
       area.addEventListener('focusin', onFocusIn)
       area.addEventListener('focusout', onFocusOut)
       area.addEventListener('keydown', onKey, true)
-      area.addEventListener('scroll', hide, true)
-      area.addEventListener('wheel', hide, { capture: true, passive: true })
+      area.addEventListener('scroll', onScroll, true)
+      area.addEventListener('wheel', onScroll, { capture: true, passive: true })
     }
+    window.addEventListener('pointerup', onUp, true)
     window.addEventListener('blur', hide)
     return () => {
       window.clearTimeout(timer)
@@ -205,13 +347,15 @@ export function TipLayer(props: {
       for (const area of areas) {
         area.removeEventListener('pointerover', onOver)
         area.removeEventListener('pointerout', onOut)
+        area.removeEventListener('pointermove', onMove)
         area.removeEventListener('pointerdown', onDown, true)
         area.removeEventListener('focusin', onFocusIn)
         area.removeEventListener('focusout', onFocusOut)
         area.removeEventListener('keydown', onKey, true)
-        area.removeEventListener('scroll', hide, true)
-        area.removeEventListener('wheel', hide, { capture: true })
+        area.removeEventListener('scroll', onScroll, true)
+        area.removeEventListener('wheel', onScroll, { capture: true })
       }
+      window.removeEventListener('pointerup', onUp, true)
       window.removeEventListener('blur', hide)
     }
   }, [root, layer])
@@ -305,6 +449,7 @@ export function TipLayer(props: {
       ref={tipRef}
       className={css.tipSeat}
       data-glide={placed?.glide === true}
+      data-hold={holds(shown.target) || undefined}
       style={{
         transform: `translate(${placed?.left ?? 0}px, ${placed?.top ?? 0}px)`,
         // 第一帧还没量好位置：先藏着量尺寸，摆好了再出现。

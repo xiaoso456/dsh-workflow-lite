@@ -488,8 +488,8 @@ try {
   await waitFor(page, exists('wl-origin-relink-input'))
   await setReactInput(page, '[data-testid="wl-origin-relink-input"]', INDEX)
   await click(page, 'wl-origin-relink-save')
-  await waitFor(page, originState('已是最新'), { timeoutMs: 20_000 })
-  pass('换地址到读不到的：标「来源读不到」写原因；换回来又是「已是最新」')
+  await waitFor(page, originState('已有最新版'), { timeoutMs: 20_000 })
+  pass('换地址到读不到的：标「来源读不到」写原因；换回来又是「已有最新版」')
 
   // ── 作者从清单里撤掉一条：那张标「来源里没有这一条了」，然后解除关联 ──
   const current = JSON.parse(await readFile(join(PUB, 'wflite.json'), 'utf8'))
@@ -505,7 +505,7 @@ try {
   await page.evaluate(`document.querySelector(${JSON.stringify(hubRow(MEETING))}).click()`)
   await waitFor(
     page,
-    `document.querySelectorAll('[data-testid="wl-origin"]').length === 1 && ${originState('已是最新')} && document.querySelector('[data-testid="wl-origin"]').innerText.includes('v1')`,
+    `document.querySelectorAll('[data-testid="wl-origin"]').length === 1 && ${originState('已有最新版')} && document.querySelector('[data-testid="wl-origin"]').innerText.includes('v1')`,
   )
   await click(page, 'wl-origin-check')
   await waitFor(page, originState('来源里没有这一条了'), { timeoutMs: 20_000 })

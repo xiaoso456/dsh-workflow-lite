@@ -205,3 +205,24 @@ function jsdelivr(url: URL): string | null {
   }
   return `https://cdn.jsdelivr.net/gh/${owner}/${repo}@${ref}/${rest.join('/')}`
 }
+
+/** 一个地址经某个预设镜像的下载地址。 */
+export interface MirrorChoice {
+  /** 「下载镜像」设置里存的值。 */
+  value: string
+  label: string
+  /** 经这个镜像要去取的地址。 */
+  url: string
+}
+
+/**
+ * 这个地址能经哪些预设镜像下载：输入框里的仓库、网页链接先换成要取的文件，再按镜像改写；
+ * 不是 GitHub 的地址、镜像不支持的不列（如 jsDelivr 不认 Release 附件）。
+ */
+export function mirrorChoices(input: string): MirrorChoice[] {
+  const target = parseLink(input)?.url ?? input.trim()
+  return MIRROR_PRESETS.flatMap((preset) => {
+    const url = mirrorUrl(target, preset.value)
+    return url === null ? [] : [{ value: preset.value, label: preset.label, url }]
+  })
+}

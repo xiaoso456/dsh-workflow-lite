@@ -4,6 +4,8 @@
  * 设了「下载镜像」且是 GitHub 的地址时先经镜像取；镜像取不到就再试一次原地址，并记下镜像那边的原因。
  * 镜像只改从哪下载：返回的地址、解析相对路径的基准都是原地址那边的。
  *
+ * 没连通（连不上、超时）的失败带上标记，界面据此建议经镜像下载；{@link probe} 只测通不通、多快，给镜像测速用。
+ *
  * 取文件的函数从外面给（测试里换成假的）；宿主里就是 Node 自带的 `fetch`。
  *
  * @module @xiaoso/dsh-workflow-lite/host/remote/download
@@ -57,11 +59,14 @@ export async function download(
 ): Promise<Outcome<Downloaded>> {
   if (!isWebUrl(url)) return fail('invalid_args', '只能读 http 或 https 的地址')
   const mirrored = mirrorUrl(url, options.mirror)
+  const mirror = mirrorLabel(options.mirror)
   let fellBack: string | undefined
   if (mirrored !== null) {
     const viaMirror = await attempt(mirrored, options)
     if (viaMirror.ok) {
-      return ok(shape(viaMirror.result, { url, final: url, via: mirrorLabel(options.mirror) }, url))
+      return ok(
+        shape(viaMirror.result, { url, final: url, mirror: { mirror, url: mirrored } }, url),
+      )
     }
     fellBack = viaMirror.error.message
   }
@@ -70,14 +75,15 @@ export async function download(
     if (fellBack === undefined) return direct
     return fail(
       direct.error.code,
-      `${direct.error.message}（经 ${mirrorLabel(options.mirror)} 镜像也没取到：${fellBack}）`,
+      `${direct.error.message}（经 ${mirror} 镜像也没取到：${fellBack}）`,
+      direct.error.detail,
     )
   }
   const final = direct.result.final
   return ok(
     shape(
       direct.result,
-      { url, final, ...(fellBack === undefined ? {} : { fellBack }) },
+      { url, final, ...(fellBack === undefined ? {} : { mirror: { mirror, fellBack } }) },
       sourceBase(url, final),
     ),
   )
@@ -104,6 +110,70 @@ export function isWebUrl(text: string): boolean {
   }
 }
 
+/**
+ * 这次失败是不是没连通（连不上、超时），不是服务器回了错：经镜像可能就通了。
+ * 没连通的失败在 `detail` 里带 `unreachable: true` 和没连通的原地址 `url`（界面拿它测速）。
+ */
+export function isUnreachable(error: { detail?: Record<string, unknown> }): boolean {
+  return error.detail?.unreachable === true
+}
+
+function headersFor(etag: string | undefined): Record<string, string> {
+  return {
+    accept: 'application/zip, application/json, */*',
+    'user-agent': 'dsh-workflow-lite',
+    ...(etag === undefined ? {} : { 'if-none-match': etag }),
+  }
+}
+
+/** 没连通时的失败（超时与连不上分开说）。 */
+function unreachable(
+  url: string,
+  error: unknown,
+  timedOut: boolean,
+  timeoutMs: number,
+): Outcome<never> {
+  const text = timedOut
+    ? `等了 ${Math.round(timeoutMs / 1000)} 秒还没取完`
+    : `连不上：${reason(error)}`
+  return fail('io_error', text, { unreachable: true, url })
+}
+
+/**
+ * 测一个地址通不通、多快：收到第一块内容就停，不整个下载。
+ * @returns 通的话从发出请求到收到第一块的毫秒数。
+ */
+export async function probe(
+  url: string,
+  fetcher: FetchLike,
+  timeoutMs: number,
+): Promise<Outcome<{ ms: number }>> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const started = performance.now()
+  try {
+    const response = await fetcher(url, {
+      signal: controller.signal,
+      redirect: 'follow',
+      headers: headersFor(undefined),
+    })
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined)
+      return fail('io_error', statusText(response.status))
+    }
+    const reader = response.body?.getReader()
+    if (reader !== undefined) {
+      await reader.read()
+      await reader.cancel().catch(() => undefined)
+    }
+    return ok({ ms: Math.round(performance.now() - started) })
+  } catch (error) {
+    return unreachable(url, error, controller.signal.aborted, timeoutMs)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 async function attempt(url: string, options: DownloadOptions): Promise<Outcome<Attempt>> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), options.timeoutMs)
@@ -111,11 +181,7 @@ async function attempt(url: string, options: DownloadOptions): Promise<Outcome<A
     const response = await options.fetch(url, {
       signal: controller.signal,
       redirect: 'follow',
-      headers: {
-        accept: 'application/zip, application/json, */*',
-        'user-agent': 'dsh-workflow-lite',
-        ...(options.etag === undefined ? {} : { 'if-none-match': options.etag }),
-      },
+      headers: headersFor(options.etag),
     })
     const final = response.url === '' ? url : response.url
     const type = response.headers.get('content-type') ?? ''
@@ -148,10 +214,7 @@ async function attempt(url: string, options: DownloadOptions): Promise<Outcome<A
       ...(etag === undefined ? {} : { etag }),
     })
   } catch (error) {
-    if (controller.signal.aborted) {
-      return fail('io_error', `等了 ${Math.round(options.timeoutMs / 1000)} 秒还没取完`)
-    }
-    return fail('io_error', `连不上：${reason(error)}`)
+    return unreachable(url, error, controller.signal.aborted, options.timeoutMs)
   } finally {
     clearTimeout(timer)
   }

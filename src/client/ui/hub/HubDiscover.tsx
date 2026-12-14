@@ -21,10 +21,11 @@ import { applyImport } from '../../app/importApply.ts'
 import { useListDensity } from '../../app/listDensity.ts'
 import { useSources } from '../../app/useSources.ts'
 import type { T } from '../../i18n.ts'
+import { canSuggestMirror } from '../../model/mirror.ts'
 import { matchesWords, searchWords } from '../../model/search.ts'
 import { sourceTitle, sourceUpdates } from '../../model/sources.ts'
 import { shortTime } from '../../model/time.ts'
-import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
+import { errorMessage, unreachableUrl, type WorkflowLiteRpc } from '../../rpc.ts'
 import { useConfirm } from '../kit/Confirm.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -39,6 +40,8 @@ import hub from './hub.module.css'
 import { ImportPreview } from './ImportPreview.tsx'
 import { GroupedList } from './list/GroupedList.tsx'
 import { HubRow, rowMark } from './list/HubRow.tsx'
+import { MirrorHint } from './MirrorHint.tsx'
+import { MirrorTag } from './MirrorTag.tsx'
 import { Callout } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { SourceEntries } from './SourceEntries.tsx'
@@ -82,7 +85,11 @@ export function HubDiscover(props: {
   const [entryBusy, setEntryBusy] = useState<string | null>(null)
   const [importing, setImporting] = useState<Importing | null>(null)
   const [applying, setApplying] = useState(false)
-  const [error, setError] = useState<string | null>(null)
+  /** 这一栏的报错；`mirror` = 没连通的 GitHub 地址，和换了镜像之后怎么重试。 */
+  const [error, setError] = useState<{
+    text: string
+    mirror?: { url: string; retry(): Promise<void> }
+  } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   /** 已有的工作流名（导入预览判断新名字撞没撞）：点「导入」时读一次。 */
   const [taken, setTaken] = useState<ReadonlySet<string>>(new Set())
@@ -127,7 +134,10 @@ export function HubDiscover(props: {
     setNotice(t('disc.added').replace('{name}', sourceTitle(source, t('disc.unnamed'))))
   }
 
+  /** 每取一条加一：取到一半点了「取消」（或又取了别的），晚到的结果不要，暂存让主机删掉。 */
+  const importSeq = useRef(0)
   const startImport = async (source: SourceView, entry: SourceEntryView): Promise<void> => {
+    const mine = ++importSeq.current
     setEntryBusy(entry.id)
     setError(null)
     setNotice(null)
@@ -136,8 +146,16 @@ export function HubDiscover(props: {
         rpc.call('remote/entry', { url: source.url, entry: entry.id }),
         rpc.call('graph/list', {}),
       ])
+      if (mine !== importSeq.current) {
+        discard(staged.token)
+        return
+      }
       try {
         const preview = await rpc.call('pack/inspect', { token: staged.token, ...props.scope })
+        if (mine !== importSeq.current) {
+          discard(staged.token)
+          return
+        }
         setTaken(new Set(catalog.workflows.map((known) => known.name.toLowerCase())))
         setImporting({ source: source.url, preview, trace: staged.trace })
       } catch (caught) {
@@ -145,10 +163,21 @@ export function HubDiscover(props: {
         throw caught
       }
     } catch (caught) {
-      setError(errorMessage(caught))
+      if (mine !== importSeq.current) return
+      const url = unreachableUrl(caught)
+      setError({
+        text: errorMessage(caught),
+        ...(canSuggestMirror(url)
+          ? { mirror: { url, retry: () => startImport(source, entry) } }
+          : {}),
+      })
     } finally {
-      setEntryBusy(null)
+      if (mine === importSeq.current) setEntryBusy(null)
     }
+  }
+  const cancelImport = (): void => {
+    importSeq.current += 1
+    setEntryBusy(null)
   }
 
   // 从来源更新完：「已导入」「有更新」跟上；这一页正开着就顶上一句结果。
@@ -264,9 +293,15 @@ export function HubDiscover(props: {
                 {sourceTitle(selected, t('disc.unnamed'))}
               </p>
               <p className={cx(hub.wfSub, css.sub)}>
-                <span className={css.url} data-wl-tip={selected.url} data-wl-tip-overflow>
+                <span
+                  className={css.url}
+                  data-wl-tip={selected.url}
+                  data-wl-tip-overflow
+                  data-wl-tip-hold
+                >
                   {selected.url}
                 </span>
+                <MirrorTag t={t} mirror={selected.mirror} testId="wl-disc-mirror-tag" />
                 {selected.okAt !== undefined && (
                   <span>{t('disc.checked').replace('{time}', shortTime(selected.okAt))}</span>
                 )}
@@ -331,6 +366,15 @@ export function HubDiscover(props: {
                     .replace('{reason}', selected.error)}
             </Callout>
           )}
+          {selected.unreachable === true && canSuggestMirror(selected.url) && (
+            <MirrorHint
+              t={t}
+              rpc={rpc}
+              url={selected.url}
+              testId="wl-disc-broken-mirror"
+              onRetry={() => sources.refresh(selected.url)}
+            />
+          )}
           {error !== null && (
             <Callout
               tone="error"
@@ -338,8 +382,17 @@ export function HubDiscover(props: {
               closeLabel={t('common.close')}
               onClose={() => setError(null)}
             >
-              {error}
+              {error.text}
             </Callout>
+          )}
+          {error?.mirror !== undefined && (
+            <MirrorHint
+              t={t}
+              rpc={rpc}
+              url={error.mirror.url}
+              testId="wl-disc-error-mirror"
+              onRetry={error.mirror.retry}
+            />
           )}
           {notice !== null && (
             <Callout
@@ -383,7 +436,7 @@ export function HubDiscover(props: {
                       setImporting(null)
                       finished(done.text, done.reload)
                     } catch (caught) {
-                      setError(errorMessage(caught))
+                      setError({ text: errorMessage(caught) })
                     } finally {
                       setApplying(false)
                     }
@@ -410,6 +463,7 @@ export function HubDiscover(props: {
                   busy={entryBusy}
                   empty={selected.entries.length === 0 ? t('disc.indexEmpty') : t('src.noMatch')}
                   onImport={(entry) => void startImport(selected, entry)}
+                  onCancel={cancelImport}
                   onUpdate={props.onUpdate}
                   onShow={props.onShow}
                 />

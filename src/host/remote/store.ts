@@ -13,6 +13,7 @@
 
 import { join } from 'node:path'
 import { readSourceIndex, type SourceIndex } from '../../shared/source.ts'
+import type { MirrorUse } from '../../shared/wire/remote.ts'
 import { readFileText, writeFileAtomic } from '../store/atomic.ts'
 
 /** 插件自带的来源：插件仓库根目录的源清单（可以移除）。 */
@@ -29,6 +30,10 @@ export interface StoredSource {
   checkedAt?: number
   okAt?: number
   error?: string
+  /** 上次没读到是因为没连通（连不上、超时），经镜像可能就通了。 */
+  unreachable?: true
+  /** 上次读的时候和镜像的关系（没读到时不给）。 */
+  mirror?: MirrorUse
 }
 
 export interface StoredOrigin {
@@ -41,6 +46,10 @@ export interface StoredOrigin {
   checkedAt?: number
   okAt?: number
   error?: string
+  /** 上次没读到是因为没连通（连不上、超时），经镜像可能就通了。 */
+  unreachable?: true
+  /** 上次读的时候和镜像的关系（没读到时不给）。 */
+  mirror?: MirrorUse
   /** 清单里没有这一条了。 */
   gone?: true
   /** 直接给包链接时：上次的 ETag 和包的哈希（没变就不用再拆包看）。 */
@@ -127,6 +136,8 @@ function normalize(raw: unknown): RemoteRecord {
         checkedAt: num(item.checkedAt),
         okAt: num(item.okAt),
         error: str(item.error),
+        unreachable: item.unreachable === true ? (true as const) : undefined,
+        mirror: mirrorUse(item.mirror),
       }),
     )
   }
@@ -144,6 +155,8 @@ function normalize(raw: unknown): RemoteRecord {
         checkedAt: num(item.checkedAt),
         okAt: num(item.okAt),
         error: str(item.error),
+        unreachable: item.unreachable === true ? (true as const) : undefined,
+        mirror: mirrorUse(item.mirror),
         gone: item.gone === true ? (true as const) : undefined,
         etag: str(item.etag),
         sha256: str(item.sha256),
@@ -151,6 +164,16 @@ function normalize(raw: unknown): RemoteRecord {
     }
   }
   return record
+}
+
+function mirrorUse(raw: unknown): MirrorUse | undefined {
+  if (!isRecord(raw)) return undefined
+  const mirror = str(raw.mirror)
+  if (mirror === undefined) return undefined
+  const url = str(raw.url)
+  if (url !== undefined) return { mirror, url }
+  const fellBack = str(raw.fellBack)
+  return fellBack === undefined ? undefined : { mirror, fellBack }
 }
 
 /** 去掉值是 `undefined` 的键（写出去的文件干净些，也合 `exactOptionalPropertyTypes`）。 */

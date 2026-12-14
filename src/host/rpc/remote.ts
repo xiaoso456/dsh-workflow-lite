@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — `remote/*`：从链接读取、「发现」页的来源、导入后记住的来源与更新。
+ * dsh-workflow-lite — `remote/*`：从链接读取、「发现」页的来源、导入后记住的来源与更新、没连通时的镜像测速。
  *
  * @module @xiaoso/dsh-workflow-lite/host/rpc/remote
  */
@@ -8,6 +8,7 @@ import type { PackSkillAction } from '../../shared/pack.ts'
 import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { stageEntry } from '../remote/fetchers.ts'
 import { checkOrigins, listOrigins, relinkOrigin, unlinkOrigin } from '../remote/origins.ts'
+import { probeMirrors } from '../remote/probe.ts'
 import {
   addSource,
   listSources,
@@ -127,6 +128,9 @@ export async function dispatchRemote(
       })
       return outcome.ok ? ok(outcome.result) : failFrom(outcome.error)
     }
+
+    case 'remote/probeMirrors':
+      return ok({ probes: await probeMirrors(remote.fetch, requireString(input, 'url')) })
 
     default: {
       const exhaustive: never = endpoint
