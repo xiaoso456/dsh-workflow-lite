@@ -77,10 +77,24 @@
   font-weight: 500;
 }
 
-.nameInput {
-  width: min(240px, 100%);
-  height: 30px;
-  font-weight: 600;
+/*
+ * 新那张的名字：原地改名那种底线输入框，不画整圈框，字重和上一行的名字一样（不加粗）。
+ * 输入框左右各留 6px，往左挪回来，字和上一行的名字对齐；平时一道淡线说明能改，聚焦时强调色的线从左边伸出来，名字撞了线变红。
+ */
+.nameField {
+  justify-self: start;
+  max-width: calc(100% + 6px);
+  margin-left: -6px;
+}
+
+/* 输入框跟着字宽，底线和名字一样长；太短不好点，至少 6 个字宽。 */
+.nameField .nameInput {
+  field-sizing: content;
+  width: auto;
+  min-width: 6em;
+  max-width: 240px;
+  height: 28px;
+  font-weight: 500;
 }
 
 .afterStatus {
@@ -139,7 +153,7 @@
 
 /*
  * 横向小时间线：一段已有的（灰线、灰圈），接一段新加的（蓝线、蓝圈），导入后的内容实心蓝；点一样大、不加光晕。
- * 点、连线、「⋯」各是一小块（VersionTrack 的 Unit），换选法时各自横着展开收起；整条靠右。
+ * 点、连线、断开处各是一小块（VersionTrack 的 Unit），换选法时各自横着展开收起；整条靠右。
  */
 .track {
   display: inline-flex;
@@ -190,18 +204,37 @@
   box-shadow: none;
 }
 
-/* 中间折起来的几版：一个「⋯」，悬停说折了几版。 */
-.trackGap {
-  padding: 0 2px;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
-  font-weight: 700;
-  letter-spacing: -1px;
-  line-height: 16px;
+/* 中间折起来的几版：线在这里断开，两道斜杠（图表里「省略一段」的记号），悬停说折了几版。 */
+.trackBreak {
+  position: relative;
+  flex: none;
+  width: 10px;
+  height: 18px;
 }
 
-.trackGap[data-side="added"] {
-  color: var(--wl-accent-text);
+.trackBreak::before,
+.trackBreak::after {
+  position: absolute;
+  top: 4.5px;
+  width: 1.5px;
+  height: 9px;
+  border-radius: calc(1px * var(--wl-round, 1));
+  background: color-mix(in srgb, var(--wl-text-3) 70%, transparent);
+  content: "";
+  transform: rotate(28deg);
+}
+
+.trackBreak::before {
+  left: 2.5px;
+}
+
+.trackBreak::after {
+  left: 6.5px;
+}
+
+.trackBreak[data-side="added"]::before,
+.trackBreak[data-side="added"]::after {
+  background: var(--wl-accent);
 }
 
 .trackCount {

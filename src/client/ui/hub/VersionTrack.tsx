@@ -1,9 +1,10 @@
 /**
  * dsh-workflow-lite — 导入预览里的横向小时间线：一张工作流导入后的版本。已有的灰圈、新加的蓝圈、
  * 导入后的内容实心蓝，点都一样大、不加光晕（和下面「包里的版本」竖线一个画法）。
- * 多了中间折成「⋯」（悬停说折了几版），实心那点总露着；每个点悬停看是哪一版；数目由旁边的字说，这里不写编号。
+ * 多了中间折起来：线在那里断开、画两道斜杠（图表里「省略一段」的记号，悬停说折了几版），实心那点总露着；
+ * 每个点悬停看是哪一版；数目由旁边的字说，这里不写编号。
  *
- * 换选法（最新 / 全部）、并入前存了一版时，点不是一下子多出来、没了：每个点、每段连线、每个「⋯」各是一小块，
+ * 换选法（最新 / 全部）、并入前存了一版时，点不是一下子多出来、没了：每个点、每段连线、每处断开各是一小块，
  * 横着展开收起（{@link Presence} 的 `axis="x"`：点从线上中间长出来、缩回去，不被裁）。所以画的是这一段
  * **可能出现**的全部版本（`pool`），这会儿露着的展开，其余收着；时间线靠右，新长出来的把前面的往左推开。
  *
@@ -42,7 +43,7 @@ function Unit(props: { show: boolean; children: React.ReactNode }): React.JSX.El
 }
 
 /**
- * 一段（已有的 / 新加的）：`pool` 里每一版前面可能有一个「⋯」（折起来的一串从它开始），
+ * 一段（已有的 / 新加的）：`pool` 里每一版前面可能有一处断开（折起来的一串从它开始），
  * 再是连到前面的一段线（前面有东西才有），再是它自己的点。
  */
 function SideUnits(props: {
@@ -70,12 +71,10 @@ function SideUnits(props: {
       <Unit key={`g${version.n}`} show={gap !== undefined}>
         <span className={css.trackSeg} data-side={side} />
         <span
-          className={css.trackGap}
+          className={css.trackBreak}
           data-side={side}
           data-wl-tip={t('pack.track.gap').replace('{n}', String(gap ?? 0))}
-        >
-          ⋯
-        </span>
+        />
       </Unit>,
     )
     if (gap !== undefined) before = true

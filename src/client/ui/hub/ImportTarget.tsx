@@ -81,15 +81,19 @@ export function ImportTarget(props: {
         t={t}
         hot
         name={
-          <input
-            className={cx(ui.input, css.nameInput)}
-            value={choice.name}
-            maxLength={64}
-            aria-label={t('pack.nameLabel')}
-            aria-invalid={props.nameProblem !== null}
-            data-testid="wl-pack-name"
-            onChange={(event) => onChoice({ ...choice, name: event.currentTarget.value })}
-          />
+          <span className={cx(ui.editRow, css.nameField)}>
+            <span className={ui.lineField} data-invalid={props.nameProblem !== null || undefined}>
+              <input
+                className={cx(ui.lineInput, css.nameInput)}
+                value={choice.name}
+                maxLength={64}
+                aria-label={t('pack.nameLabel')}
+                aria-invalid={props.nameProblem !== null}
+                data-testid="wl-pack-name"
+                onChange={(event) => onChoice({ ...choice, name: event.currentTarget.value })}
+              />
+            </span>
+          </span>
         }
         track={asNew.track}
         pool={pool}
@@ -213,7 +217,10 @@ export function ImportTarget(props: {
   )
 }
 
-/** 导入后的一张工作流：图标、名字、小时间线、数目、状态。`hot` = 这次会写的那张。 */
+/**
+ * 导入后的一张工作流：图标、名字、小时间线、数目、状态。`hot` = 这次会写的那张。
+ * 名字是字时这里包一层（太长省略）；是输入框时原样放进那一格（它自己管宽度，底线要画出格子下沿）。
+ */
 function TargetRow(props: {
   t: T
   hot?: boolean
@@ -229,7 +236,11 @@ function TargetRow(props: {
       <span className={cx(ui.kind, css.afterMark)} data-color={hot ? 'blue' : 'slate'}>
         <Icon name="hub" size={11} />
       </span>
-      <span className={css.afterName}>{props.name}</span>
+      {typeof props.name === 'string' ? (
+        <span className={css.afterName}>{props.name}</span>
+      ) : (
+        props.name
+      )}
       <VersionTrack t={props.t} track={props.track} pool={props.pool} />
       <TrackCount t={props.t} track={props.track} />
       <span className={css.afterStatus}>{props.status}</span>

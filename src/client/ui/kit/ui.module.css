@@ -1117,13 +1117,21 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
   opacity: 1;
   transform: scaleX(0);
   transform-origin: left center;
-  transition: transform var(--line-ms) var(--wl-ease-out);
+  transition:
+    transform var(--line-ms) var(--wl-ease-out),
+    background-color 120ms linear;
 }
 
 /* 动画（不是过渡）：输入框是挂上来就带着焦点的，第一帧已经在聚焦态，过渡不会放。 */
 .lineField:focus-within::after {
   transform: scaleX(1);
   animation: lineIn var(--line-ms) var(--wl-ease-out) backwards;
+}
+
+/* 填的不行（比如名字撞了）：线换成危险色、整条亮着，不等聚焦；改好了褪回去。 */
+.lineField[data-invalid]::after {
+  background: var(--wl-danger);
+  transform: scaleX(1);
 }
 
 @keyframes lineIn {
