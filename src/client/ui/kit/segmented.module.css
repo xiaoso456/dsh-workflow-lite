@@ -163,6 +163,11 @@
   padding: 0 10px;
 }
 
+/* 矮一号：放进标题行，不把那一行撑高。 */
+.seg[data-small] .segItem {
+  height: 22px;
+}
+
 /* 字前面的小图标：和字之间留 5px，往下压一点和字的中线对齐。 */
 .segIcon {
   margin-right: 5px;

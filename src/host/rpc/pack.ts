@@ -270,6 +270,10 @@ export async function dispatchPack(
         }
       }
       const enable = optionalStrings(input, 'enable')
+      const versions = input.versions
+      if (versions !== undefined && versions !== 'all' && versions !== 'latest') {
+        throw new Error('versions must be all or latest')
+      }
       const outcome = await applyPack(packDeps(deps), {
         token: requireString(input, 'token'),
         mode,
@@ -279,6 +283,7 @@ export async function dispatchPack(
         memories,
         ...(enable === undefined ? {} : { enable }),
         ...(input.remember === true ? { remember: true } : {}),
+        ...(versions === undefined ? {} : { versions }),
         ...readScope(input),
       })
       if (!outcome.ok) return failFrom(outcome.error)

@@ -24,13 +24,46 @@
   min-height: 0;
 }
 
+/*
+ * 横着展开：宽度从 0 长到内容那么宽（一排小点里多出 / 少了几个）。内容同时从中间放大，比例和宽度同一条曲线，
+ * 放大后正好填满这一格，所以不裁——裁一半的圆点像个「C」。高度不跟着收（一排里的东西本来就一样高）。
+ */
+.presence[data-axis="x"] {
+  grid-template-columns: 0fr;
+  grid-template-rows: auto;
+  transition:
+    grid-template-columns 260ms var(--wl-ease),
+    opacity 260ms var(--wl-ease);
+}
+
+.presence[data-axis="x"][data-opened="true"] {
+  grid-template-columns: 1fr;
+}
+
+.presence[data-axis="x"] > .presenceInner {
+  display: flex;
+  justify-content: center;
+  transform: scale(0);
+  transition: transform 260ms var(--wl-ease);
+}
+
+.presence[data-axis="x"][data-opened="true"] > .presenceInner {
+  transform: none;
+}
+
+.presence[data-axis="x"] > .presenceInner > * {
+  flex: none;
+}
+
 /* 只在动的这段时间裁内容（长到一半时不露出还没到位的部分）；平时不裁，阴影、焦点环照常画。 */
-.presence[data-moving] > .presenceInner {
+.presence[data-moving]:not([data-axis="x"]) > .presenceInner {
   overflow: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .presence {
+  .presence,
+  .presence[data-axis="x"],
+  .presence[data-axis="x"] > .presenceInner {
     transition: none;
   }
 }

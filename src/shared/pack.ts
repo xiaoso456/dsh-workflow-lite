@@ -556,6 +556,37 @@ export interface PackImportPreview {
   triggers: PackTriggerPreview | null
   /** 能记住的来源（从链接读的，或包里写了发布地址）；没有不给。 */
   origin?: PackOrigin
+  /** 同名那张已经在了（`exists`）才有：它已有的版本，和两种选法并进去各自怎么落。 */
+  merge?: PackMergePreview
+}
+
+/**
+ * 导入哪几版：包里的全部，或只要导入后用的那一版（包里的当前版本，一般就是最新的）。
+ * 当前版本总会带上——导入后工作流的内容就是它。
+ */
+export type PackVersionPick = 'latest' | 'all'
+
+/** 这种选法导入包里的哪几版（照包里的顺序）。 */
+export function pickVersions<V extends { n: number }>(
+  versions: readonly V[],
+  current: number,
+  pick: PackVersionPick,
+): V[] {
+  return pick === 'all' ? [...versions] : versions.filter((version) => version.n === current)
+}
+
+/** 包里的版本并进同名那张会怎样（试排，没写任何东西）。 */
+export interface PackMergePlan {
+  /** 包里每一版落到本机哪一版（和已有的一样就落在那一版上）。 */
+  placed: { from: number; to: number }[]
+  /** 和本机已有内容一样、不再存的（包里的编号）。 */
+  duplicates: number[]
+}
+
+export interface PackMergePreview {
+  /** 本机已有的版本，旧的在前。 */
+  existing: { n: number; note: string }[]
+  plans: Record<PackVersionPick, PackMergePlan>
 }
 
 /** 导入时能记住的来源：`from` 是怎么来的（链接、源清单、包里写的发布地址）。 */
@@ -651,6 +682,8 @@ export interface PackApplyRequest {
   enable?: string[]
   /** 记住来源（预览里有 `origin` 时才有用）：之后能检查更新。 */
   remember?: boolean
+  /** 导入哪几版；缺省全部。 */
+  versions?: PackVersionPick
   cwd?: string
   session?: string
 }

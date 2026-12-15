@@ -1,6 +1,6 @@
 /**
- * dsh-workflow-lite — 导入预览（{@link inspectPack}）：暂存的包和本机比一比——重名、没存的改动、资料文件撞没撞、
- * skill / 记忆本机有没有、外部的东西找不找得到、触发卡片在这台机器上能不能打开，以及包从哪来的（记住来源用）。
+ * dsh-workflow-lite — 导入预览（{@link inspectPack}）：暂存的包和本机比一比——重名、没存的改动、并进同名那张时版本怎么落、
+ * 资料文件撞没撞、skill / 记忆本机有没有、外部的东西找不找得到、触发卡片在这台机器上能不能打开，以及包从哪来的（记住来源用）。
  *
  * 只读，不写任何东西。
  *
@@ -17,15 +17,19 @@ import {
   freeName,
   type PackImportPreview,
   type PackMemoryPreview,
+  type PackMergePreview,
   type PackOrigin,
   type PackSkill,
   type PackSkillPreview,
+  pickVersions,
 } from '../../shared/pack.ts'
+import type { VersionEntry } from '../../shared/types.ts'
 import type { HostAgentsResponse } from '../../shared/wire/host.ts'
 import { listSkills } from '../hostFs.ts'
 import { freeMemoryId, readMemoryMeta } from '../store/memories.ts'
 import { assetsDir, assetsRoot, pathKind, scanWorkflowDir } from '../store/paths.ts'
 import type { Outcome } from '../store/repoResult.ts'
+import type { ImportVersion } from '../store/versionPlan.ts'
 import type { PackDeps } from './exporter.ts'
 import { openPack } from './open.ts'
 import { readIn, stagedOrigin } from './staging.ts'
@@ -119,9 +123,11 @@ export async function inspectPack(
   const takenNames = await takenWorkflowNames(deps.dataDir)
   const present = takenNames.has(target.toLowerCase())
   let unsaved = false
+  let merge: PackMergePreview | undefined
   if (present) {
     const listed = await deps.repository.listVersions(target)
     unsaved = !listed.ok || !listed.result.some((version) => version.current)
+    merge = await previewMerge(deps, target, opened.result.versions, manifest.current, listed)
   }
   const suggested = freeName(name, (candidate) => takenNames.has(candidate.toLowerCase()))
 
@@ -252,7 +258,31 @@ export async function inspectPack(
       external,
       triggers,
       ...(origin === undefined ? {} : { origin }),
+      ...(merge === undefined ? {} : { merge }),
     },
+  }
+}
+
+/** 并进同名那张：它已有的版本（旧的在前），和全部导入 / 只要最新各自试排一次。排不了（读不到版本）就不给。 */
+async function previewMerge(
+  deps: PackDeps,
+  target: string,
+  versions: readonly ImportVersion[],
+  current: number,
+  listed: Outcome<VersionEntry[]>,
+): Promise<PackMergePreview | undefined> {
+  if (!listed.ok) return undefined
+  const plans: Partial<PackMergePreview['plans']> = {}
+  for (const pick of ['all', 'latest'] as const) {
+    const planned = await deps.repository.planMerge(target, pickVersions(versions, current, pick))
+    if (!planned.ok) return undefined
+    plans[pick] = { placed: planned.result.placed, duplicates: planned.result.duplicates }
+  }
+  return {
+    existing: [...listed.result]
+      .sort((a, b) => a.n - b.n)
+      .map((version) => ({ n: version.n, note: version.note })),
+    plans: plans as PackMergePreview['plans'],
   }
 }
 

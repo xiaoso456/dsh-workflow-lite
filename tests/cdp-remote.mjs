@@ -221,7 +221,7 @@ try {
   await waitFor(session, exists('wl-disc-import'), { timeoutMs: 20_000 })
   check(
     await session.evaluate(
-      `document.querySelector('[data-testid="wl-pack-remember-check"]')?.checked === true`,
+      `document.querySelector('[data-testid="wl-pack-remember"] input')?.checked === true`,
     ),
     '导入预览里「记住来源」应默认勾着',
   )

@@ -115,6 +115,13 @@
   }
 }
 
+/* 标题行最右边的控件：靠右、和标题行竖直居中。 */
+.sectionEnd {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}
+
 /* 标题不让：后面的说明（长路径）挤的时候是说明省略，不是标题折行。 */
 .sectionTitle {
   flex: none;

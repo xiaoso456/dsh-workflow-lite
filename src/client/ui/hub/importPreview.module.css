@@ -1,11 +1,356 @@
 /**
- * dsh-workflow-lite — 导入预览（`ImportPreview.tsx`）自己的部分：路径、选项宽度、包内文件清单、记住来源。
+ * dsh-workflow-lite — 导入预览（`ImportPreview.tsx`、`ImportTarget.tsx`、`ImportVersions.tsx`、`VersionTrack.tsx`）
+ * 自己的部分：「导入成」的几行和小时间线、包里的版本、路径、选项宽度、包内文件清单。
  */
 
 .path {
   font-family: var(--wl-mono);
   overflow-wrap: anywhere;
   user-select: text;
+}
+
+/*
+ * 「导入成」：名字撞了时一条分段，下面是导入后本机的那几张工作流（一行一张），并入时再跟一句后果和提醒。
+ * 内容比小标题缩进 10px（和下面版本竖线、最后的「记住来源」同一条线起）。
+ */
+.target {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 640px;
+  padding: 0 10px 8px;
+}
+
+/* 标题旁的「重名」和后面那句隔开一点。 */
+.clashTag {
+  margin-right: 6px;
+}
+
+/* 选另存还是并入的分段按字宽排，不铺满整行。 */
+.mode {
+  align-self: flex-start;
+}
+
+/* 「并入已有的」那一格：那一行和后果一句、没存的提醒、资料文件撞了怎么办，竖着排。 */
+.pane {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/*
+ * 导入后的几行共用一套列（subgrid）：图标 / 名字 / 小时间线 / 数目 / 状态。时间线那一列各行右端对齐，
+ * 数目紧跟在后面（至少 84px：另存、并入两格切换时时间线右端不挪），状态贴最右。
+ */
+.after {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr) auto minmax(84px, auto) minmax(40px, auto);
+  column-gap: 12px;
+  row-gap: 2px;
+}
+
+.afterRow {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  min-height: 36px;
+}
+
+.afterMark {
+  width: 18px;
+  height: 18px;
+  margin-left: -1px;
+  border-radius: calc(5px * var(--wl-round, 1));
+}
+
+.afterName {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.afterRow[data-hot="false"] .afterName {
+  color: var(--wl-text-3);
+  font-weight: 500;
+}
+
+.nameInput {
+  width: min(240px, 100%);
+  height: 30px;
+  font-weight: 600;
+}
+
+.afterStatus {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.afterRow[data-hot="true"] .afterStatus {
+  color: var(--wl-accent-text);
+  font-weight: 600;
+}
+
+/* 行下面跟的一句：和名字那一列对齐（图标 16 + 间距 12）。 */
+.sub {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding-left: 28px;
+}
+
+.hint {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  line-height: 1.6;
+}
+
+/* 并入前没存的提醒 / 已经存了：一行字，前面一个小图标，「存为版本」紧跟在字后面。 */
+.saveLine {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  align-items: center;
+  font-size: var(--wl-fs-micro);
+  line-height: 1.6;
+}
+
+.saveLine[data-tone="warn"] {
+  color: var(--wl-warn);
+}
+
+.saveLine[data-tone="ok"] {
+  color: var(--wl-ok);
+}
+
+.saveLine > button {
+  margin-left: 0;
+  font-weight: 600;
+}
+
+/* 「存为版本」没存成：另起一行。 */
+.saveError {
+  flex-basis: 100%;
+  color: var(--wl-danger);
+}
+
+/*
+ * 横向小时间线：一段已有的（灰线、灰圈），接一段新加的（蓝线、蓝圈），导入后的内容实心蓝；点一样大、不加光晕。
+ * 点、连线、「⋯」各是一小块（VersionTrack 的 Unit），换选法时各自横着展开收起；整条靠右。
+ */
+.track {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  height: 18px;
+}
+
+.trackUnit {
+  display: flex;
+  align-items: center;
+  height: 18px;
+}
+
+/* 两点之间的一段线；新加那一段是淡一些的主色，两段之间那截是灰的、长一点。 */
+.trackSeg {
+  flex: none;
+  width: 7px;
+  height: 1.5px;
+  background: var(--wl-line-strong);
+}
+
+.trackSeg[data-side="added"] {
+  background: color-mix(in srgb, var(--wl-accent) 45%, var(--wl-panel));
+}
+
+.trackSeg[data-cross] {
+  width: 11px;
+}
+
+.trackDot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  /* 宿主给所有圆角都设了超椭圆，点要正圆。 */
+  corner-shape: round;
+  background: var(--wl-panel);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--wl-text-3) 70%, transparent);
+}
+
+.trackDot[data-side="added"] {
+  box-shadow: inset 0 0 0 1.5px var(--wl-accent);
+}
+
+.trackDot[data-content] {
+  background: var(--wl-accent);
+  box-shadow: none;
+}
+
+/* 中间折起来的几版：一个「⋯」，悬停说折了几版。 */
+.trackGap {
+  padding: 0 2px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-weight: 700;
+  letter-spacing: -1px;
+  line-height: 16px;
+}
+
+.trackGap[data-side="added"] {
+  color: var(--wl-accent-text);
+}
+
+.trackCount {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.trackAdded {
+  color: var(--wl-accent-text);
+  font-weight: 700;
+}
+
+/*
+ * 包里的版本：一条竖线，新的在上，每版一个点；导入后内容是哪一版，那个点是实心的主色。
+ * 每一行自己带着左边那一截（点、上下两半段线都在行里面）：行展开收起时被裁着长出来，点和线跟着一起，不被裁掉。
+ * 点的圆心和「记住来源」的勾选框、上面分段的左边落在同一条竖线附近（缩进 10px + 8px）。
+ */
+.timeline {
+  padding-right: 10px;
+}
+
+.tick {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 4px 0 6px 32px;
+}
+
+.tickDot {
+  position: absolute;
+  top: 10px;
+  left: 13px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  /* 宿主给所有圆角都设了超椭圆，点要正圆。 */
+  corner-shape: round;
+  background: var(--wl-panel);
+  box-shadow: inset 0 0 0 1.5px var(--wl-line-strong);
+}
+
+.tick[data-current="true"] > .tickDot {
+  background: var(--wl-accent);
+  box-shadow: none;
+}
+
+/* 竖线的上半段（行顶到点）和下半段（点到行底）：第一行没有上半段，最后一行没有下半段，换人时淡入淡出。 */
+.tick::before,
+.tick::after {
+  position: absolute;
+  left: 17.25px;
+  width: 1.5px;
+  background: var(--wl-line-strong);
+  content: "";
+  transition: opacity 200ms linear;
+}
+
+.tick::before {
+  top: 0;
+  height: 10px;
+}
+
+.tick::after {
+  top: 20px;
+  bottom: 0;
+}
+
+.tick[data-first="true"]::before,
+.tick[data-last="true"]::after {
+  opacity: 0;
+}
+
+/* 折起来的更早几版：虚线圈，一行可点的字。 */
+.tick[data-more="true"] {
+  padding-top: 2px;
+  padding-bottom: 4px;
+}
+
+.tick[data-more="true"] > .tickDot {
+  top: 6px;
+  background: none;
+  box-shadow: none;
+  border: 1.5px dashed var(--wl-line-strong);
+}
+
+.tick[data-more="true"]::before {
+  height: 6px;
+}
+
+/* 链接紧跟在虚线圈后面（不像标题行里那样推到最右）。 */
+.tick[data-more="true"] > button {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tick::before,
+  .tick::after {
+    transition: none;
+  }
+}
+
+/* 只要最新时：其余几版不导入，一句话跟在竖线下面，和版本的字对齐。 */
+.left {
+  margin: 2px 0 0;
+  padding-left: 32px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.tickHead {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.tickN {
+  flex: none;
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-meta);
+  font-weight: 700;
+}
+
+.tick[data-current="true"] .tickN {
+  color: var(--wl-accent-text);
+}
+
+.tickNote {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tickMeta {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 并入时和本机已有的一样、跳过的那几版：字淡下去（点和线不淡，竖线不断）。 */
+.tick[data-skipped="true"] > .tickHead,
+.tick[data-skipped="true"] > .tickMeta {
+  opacity: 0.55;
 }
 
 .choice {
@@ -40,33 +385,4 @@
 .files li > span:last-child {
   flex: none;
   color: var(--wl-text-3);
-}
-
-.rememberCheck {
-  margin-top: 2px;
-}
-
-.remember {
-  display: flex;
-  gap: 8px;
-  align-items: flex-start;
-  padding: 10px 12px;
-  border-radius: calc(8px * var(--wl-round, 1));
-  background: var(--wl-accent-soft);
-  color: var(--wl-text);
-  font-size: var(--wl-fs-meta);
-  line-height: 1.55;
-  cursor: pointer;
-}
-
-.rememberText {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.rememberText code {
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-micro);
 }

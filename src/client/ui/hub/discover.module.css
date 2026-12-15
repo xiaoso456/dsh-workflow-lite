@@ -1,33 +1,8 @@
 /**
- * dsh-workflow-lite — 工作流中心「发现」页（`HubDiscover.tsx`）：左栏顶上「添加来源」、来源行上的标记，右栏的地址行与列表。
+ * dsh-workflow-lite — 工作流中心「发现」页（`HubDiscover.tsx`）：来源行上的标记，右栏的地址行与列表。
  *
  * 动效只动 transform / opacity。
  */
-
-/* ── 左栏顶上：「添加来源」（和别的页的搜索框同高、同位置） ── */
-
-/* 左栏顶上一行：「来源」、几个，右边「添加」。 */
-.sideHead {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  align-items: center;
-  padding: 10px 10px 6px 12px;
-}
-
-.sideTitle {
-  font-size: var(--wl-fs-body);
-  font-weight: 600;
-}
-
-.sideCount {
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-meta);
-}
-
-.sideHead > button {
-  margin-left: auto;
-}
 
 /* ── 左栏一行的标记 ─────────────────────────────────────── */
 

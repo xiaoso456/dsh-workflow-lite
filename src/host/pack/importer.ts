@@ -13,6 +13,7 @@ import {
   type PackApplyRequest,
   type PackApplyResponse,
   type PackOrigin,
+  pickVersions,
 } from '../../shared/pack.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
 import type { PackDeps } from './exporter.ts'
@@ -63,9 +64,10 @@ export async function applyPack(
   const wanted = request.enable ?? cards.filter((card) => card.enabled).map((card) => card.node)
   const enable = new Set(wanted.filter((node) => openable.has(node)))
 
-  // 记住来源时，收进来的版本标上来源的编号。
+  // 记住来源时，收进来的版本标上来源的编号。只要最新时只收当前那一版（编号照包里的）。
   const origin = request.remember === true ? preview.result.origin : undefined
-  const versions = opened.result.versions.map((version) => {
+  const picked = pickVersions(opened.result.versions, manifest.current, request.versions ?? 'all')
+  const versions = picked.map((version) => {
     const document = landing.result.rewrite(version.document)
     return {
       ...version,

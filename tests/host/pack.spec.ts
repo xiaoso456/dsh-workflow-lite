@@ -399,6 +399,57 @@ describe('导出 → 导入（新工作流与合并）', () => {
     ).toBe('invalid_args')
   })
 
+  it('只要最新：预览给出两种选法各自怎么并入，导入时只收当前那一版（另存时编号照包里的）', async () => {
+    const { from } = await sourceSide()
+    const exported = expectOk(
+      await exportPack(from.deps, { name: 'review', versions: [1, 2], pack: [] }),
+    )
+    const zip = await download(from.dataDir, exported.token)
+    const to = await side('to')
+    await makeWorkflow(to.repository, 'review', [graph([], '本机的一版')])
+
+    const token = await upload(to.dataDir, zip)
+    expect(expectOk(await inspectPack(to.deps, { token })).merge).toEqual({
+      existing: [{ n: 1, note: '第 1 版' }],
+      plans: {
+        all: {
+          placed: [
+            { from: 1, to: 2 },
+            { from: 2, to: 3 },
+          ],
+          duplicates: [],
+        },
+        latest: { placed: [{ from: 2, to: 2 }], duplicates: [] },
+      },
+    })
+    const merged = expectOk(
+      await applyPack(to.deps, { token, mode: 'merge', name: 'review', versions: 'latest' }),
+    )
+    expect(merged).toMatchObject({ versions: [2], duplicates: [] })
+    expect(expectOk(await to.repository.listVersions('review'))).toHaveLength(2)
+
+    // 再读一次同一个包：包里的 v2 和本机的 v2 一样了，两种选法都跳过它。
+    const again = await upload(to.dataDir, zip)
+    const preview = expectOk(await inspectPack(to.deps, { token: again }))
+    expect(preview.merge?.plans).toEqual({
+      all: {
+        placed: [
+          { from: 1, to: 3 },
+          { from: 2, to: 2 },
+        ],
+        duplicates: [2],
+      },
+      latest: { placed: [{ from: 2, to: 2 }], duplicates: [2] },
+    })
+    const copied = expectOk(
+      await applyPack(to.deps, { token: again, mode: 'new', name: 'review-2', versions: 'latest' }),
+    )
+    expect(copied.versions).toEqual([2])
+    expect(
+      expectOk(await to.repository.listVersions('review-2')).map((version) => version.n),
+    ).toEqual([2])
+  })
+
   it('会话启动设置：缺省只保留权限，按工作流与每张触发卡片开关分别裁剪', async () => {
     const from = await side('choices')
     const base = graph([])

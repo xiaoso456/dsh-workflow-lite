@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 按导入预览里的选择把暂存的包导进来（「发现」页的「添加」和来源里的「导入」共用）。
  *
  * 并入编辑页正开着的那张之前先把编辑页的改动写下去；写不下去就不导，报「先处理顶栏的保存问题」。
- * 回导进来的名字、一句结果，和要不要让编辑页按磁盘重新加载。
+ * 回导进来的名字、一句结果，和要不要让编辑页按磁盘重新加载。并入前也能先把同名那张现在的内容存成一版。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/importApply
  */
@@ -26,6 +26,27 @@ export interface ImportApplied {
   text: string
   /** 编辑页正开着它：要按磁盘重新加载。 */
   reload: boolean
+}
+
+/**
+ * 并入之前把同名那张现在的内容存成一版（预览里「还没存成版本」那条提醒上的按钮）：编辑页正开着它就先把改动写下去。
+ * 回存成的版本号。
+ */
+export async function saveBeforeMerge(
+  deps: ImportApplyDeps,
+  preview: PackImportPreview,
+): Promise<number> {
+  const { t } = deps
+  if (preview.name === deps.current && !(await deps.flush())) throw new Error(t('ver.flushFailed'))
+  const result = await deps.rpc.call('graph/versionSave', {
+    name: preview.name,
+    note: t('pack.saveNote'),
+  })
+  // 不带记忆时内容和某一版一样主机直接报错，`null` 只是类型上的可能。
+  if (result.version === null) {
+    throw new Error(t('ver.sameKept').replace('{n}', String(result.same ?? '')))
+  }
+  return result.version.n
 }
 
 export async function applyImport(

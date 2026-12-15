@@ -1,13 +1,14 @@
 /**
- * dsh-workflow-lite — 导入预览：包里的版本、导入后叫什么（或并入同名的那张）、资料文件、skill、记忆、触发卡片、
- * 包里没带的引用，确认之后才写入。工作流页的导入和「发现」页的导入共用这一块。
+ * dsh-workflow-lite — 导入预览：先是「导入成」（导入后本机有哪几张工作流、各自的版本怎么变，见 ImportTarget），
+ * 再是包里的版本（选只要最新还是全部，见 ImportVersions）、资料文件、skill、记忆、触发卡片、包里没带的引用，
+ * 确认之后才写入。工作流页的导入和「发现」页的导入共用这一块。
+ * 各节不画框，内容比小标题缩进一截。
  *
  * 预览把每样东西**落到哪**都写明：资料文件放进 `<dataDir>/assets/<名>/`，skill 装进 `~/.agents/skills/<名>/`；
  * 包里没带的引用逐条说本机有没有。要往 `~/.agents/skills` 里写东西时，得先勾「我确认」才能导入
- * （skill 里的脚本会被 agent 执行）。名字撞了：另存为新名字（缺省），或并入已有的那张——
- * 并入**不自动存**本机现在的内容，没存成版本就提醒一句。
+ * （skill 里的脚本会被 agent 执行）。
  *
- * 从链接读的、或包里写了发布地址的，顶上一行「记住来源」（缺省勾上）：记住了之后能检查更新。
+ * 从链接读的、或包里写了发布地址的，最后一行「记住来源」（缺省勾上），记住了之后能检查更新。
  *
  * 带了触发卡片的包另有一段：每张卡片导入后的开关、打不开的原因、带了几个密钥文件；
  * 密钥、脚本数据和别的资料文件一样落进工作流目录，并入时撞了的照「保留本机的 / 用包里的」处理。
@@ -24,6 +25,7 @@ import type {
 } from '../../../shared/pack.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
+import { importPlan } from '../../model/importPlan.ts'
 import {
   defaultImportChoice,
   gapLines,
@@ -35,7 +37,6 @@ import {
   skillChoices,
   skillDestination,
 } from '../../model/pack.ts'
-import { shortTime } from '../../model/time.ts'
 import { useConfirm } from '../kit/Confirm.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -45,11 +46,12 @@ import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
 import { WarnMark } from '../kit/WarnMark.tsx'
 import { Presence } from '../motion/exits.tsx'
-import { Checkbox } from '../motion/marks.tsx'
 import { memoryTypeText } from '../resources/ResourcePresets.tsx'
 import hub from './hub.module.css'
+import { ImportTarget } from './ImportTarget.tsx'
+import { ImportVersions } from './ImportVersions.tsx'
 import css from './importPreview.module.css'
-import { Callout, PackRow, PackSection } from './PackRow.tsx'
+import { PackRow, PackSection } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { SkillActionSwitch, SkillTrust } from './SkillChoice.tsx'
 
@@ -69,6 +71,8 @@ export function ImportPreview(props: {
   taken: ReadonlySet<string>
   onCancel(): void
   onApply(choice: ImportChoice): Promise<void>
+  /** 把同名那张现在的内容存成一版，回版本号（「还没存成版本」那句末尾的「存为版本」）。 */
+  onSaveCurrent(): Promise<number>
 }): React.JSX.Element {
   const { t, preview } = props
   const [choice, setChoice] = useState<ImportChoice>(() => defaultImportChoice(preview))
@@ -79,6 +83,7 @@ export function ImportPreview(props: {
   const scrollFade = useScrollFade()
 
   const summary = importSummary(preview, choice)
+  const plan = importPlan(preview, choice, null)
   const trimmed = choice.name.trim()
   const nameProblem =
     choice.mode === 'merge'
@@ -98,128 +103,25 @@ export function ImportPreview(props: {
   return (
     <>
       <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
-        {origin !== undefined && (
-          <label className={css.remember} data-testid="wl-pack-remember">
-            <Checkbox
-              className={css.rememberCheck}
-              checked={choice.remember}
-              data-testid="wl-pack-remember-check"
-              onChange={(event) => setChoice({ ...choice, remember: event.currentTarget.checked })}
-            />
-            <span className={css.rememberText}>
-              <span>
-                {t('imp.remember')}
-                {origin.from === 'manifest' && (
-                  <span className={hub.wfSub}>{` · ${t('imp.rememberManifest')}`}</span>
-                )}
-              </span>
-              <code className={css.path}>{origin.url}</code>
-            </span>
-          </label>
-        )}
-        <PackSection
-          title={t('pack.versionsIn')}
-          note={t('pack.meta')
-            .replace('{format}', String(preview.format))
-            .replace('{plugin}', preview.plugin || '?')
-            .replace('{time}', shortTime(preview.exportedAt))}
-        >
-          {[...preview.versions].reverse().map((version) => (
-            <PackRow
-              key={version.n}
-              icon="bookmark"
-              tone={version.n === preview.current ? 'accent' : undefined}
-              title={
-                <>
-                  v{version.n}
-                  <span className={hub.wfSub}>
-                    {' '}
-                    {version.note === '' ? t('ver.noNote') : version.note}
-                  </span>
-                </>
-              }
-              badge={
-                version.n === preview.current ? (
-                  <span className={hub.tag} data-wl-tip={t('pack.contentIs')}>
-                    {t('ver.current')}
-                  </span>
-                ) : null
-              }
-              meta={[
-                shortTime(version.createdAt),
-                t('ver.steps').replace('{n}', String(version.nodeCount)),
-              ]}
-            />
-          ))}
-        </PackSection>
-
-        <PackSection title={t('pack.sectionName')} testId="wl-pack-target">
-          {preview.exists && (
-            <div className={pack.field}>
-              <span>{t('pack.exists').replace('{name}', preview.name)}</span>
-              <div className={css.choice}>
-                <Segmented<ImportChoice['mode']>
-                  label={t('pack.sectionName')}
-                  value={choice.mode}
-                  testId="wl-pack-mode"
-                  options={[
-                    { value: 'new', label: t('pack.asNew') },
-                    { value: 'merge', label: t('pack.merge') },
-                  ]}
-                  onChange={(mode) => setChoice({ ...choice, mode })}
-                />
-              </div>
-            </div>
-          )}
-          {choice.mode === 'new' ? (
-            <div className={pack.field}>
-              <label className={pack.fieldRow}>
-                <span className={hub.wfSub}>{t('pack.nameLabel')}</span>
-                <input
-                  className={ui.input}
-                  value={choice.name}
-                  maxLength={64}
-                  aria-invalid={nameProblem !== null}
-                  data-testid="wl-pack-name"
-                  onChange={(event) => setChoice({ ...choice, name: event.currentTarget.value })}
-                />
-              </label>
-              {nameProblem !== null && <span className={pack.fieldError}>{nameProblem}</span>}
-            </div>
-          ) : (
-            <div className={pack.field}>
-              <span className={hub.wfSub}>
-                {t('pack.mergeHint').replace('{n}', String(preview.current))}
-              </span>
-              {preview.unsaved && (
-                <Callout tone="warn" testId="wl-pack-merge-unsaved">
-                  {t('pack.mergeUnsaved').replace('{name}', preview.name)}
-                </Callout>
-              )}
-              {preview.clashes.length > 0 && (
-                <div className={pack.fieldRow}>
-                  <span className={hub.wfSub}>
-                    {t('pack.clashes').replace('{n}', String(preview.clashes.length))}
-                  </span>
-                  <div className={css.choice}>
-                    <Segmented<ImportChoice['assets']>
-                      label={t('pack.clashes').replace('{n}', String(preview.clashes.length))}
-                      value={choice.assets}
-                      options={[
-                        { value: 'local', label: t('pack.keepLocal') },
-                        { value: 'package', label: t('pack.usePackage') },
-                      ]}
-                      onChange={(assets) => setChoice({ ...choice, assets })}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-        </PackSection>
+        <ImportTarget
+          t={t}
+          preview={preview}
+          choice={choice}
+          nameProblem={nameProblem}
+          onChoice={setChoice}
+          onSaveCurrent={props.onSaveCurrent}
+        />
+        <ImportVersions
+          t={t}
+          preview={preview}
+          plan={plan}
+          pick={choice.versions}
+          onPick={(versions) => setChoice({ ...choice, versions })}
+        />
 
         {preview.assets.length > 0 && (
           <PackSection
+            flat
             title={t('pack.sectionAssets')}
             note={
               <>
@@ -267,6 +169,7 @@ export function ImportPreview(props: {
 
         {preview.skills.length > 0 && (
           <PackSection
+            flat
             title={t('pack.sectionSkills')}
             note={
               <>
@@ -367,7 +270,7 @@ export function ImportPreview(props: {
         )}
 
         {preview.memories.length > 0 && (
-          <PackSection title={t('pack.sectionMemories')} testId="wl-pack-memories">
+          <PackSection flat title={t('pack.sectionMemories')} testId="wl-pack-memories">
             {preview.memories.map((memory) => {
               const action = memoryActionOf(choice, memory)
               return (
@@ -432,7 +335,7 @@ export function ImportPreview(props: {
         )}
 
         {preview.external.length > 0 && (
-          <PackSection title={t('pack.sectionExternal')} testId="wl-pack-external">
+          <PackSection flat title={t('pack.sectionExternal')} testId="wl-pack-external">
             {preview.external.map((entry) => (
               <PackRow
                 key={`${entry.kind}\n${entry.value}`}
@@ -463,6 +366,22 @@ export function ImportPreview(props: {
               />
             ))}
           </PackSection>
+        )}
+
+        {origin !== undefined && (
+          <div className={pack.flat}>
+            <PackRow
+              title={t('imp.remember')}
+              meta={[
+                <code key="url">{origin.url}</code>,
+                origin.from === 'manifest' ? t('imp.rememberManifest') : null,
+              ]}
+              checked={choice.remember}
+              dim={!choice.remember}
+              testId="wl-pack-remember"
+              onCheck={(remember) => setChoice({ ...choice, remember })}
+            />
+          </div>
         )}
 
         {needsTrust && (
@@ -535,6 +454,7 @@ function ImportTriggers(props: {
   const rows = importTriggerRows(triggers, enable, props.replacing)
   return (
     <PackSection
+      flat
       title={t('pack.sectionTriggers')}
       note={t('pack.trg.cards')
         .replace('{n}', String(triggers.cards.length))

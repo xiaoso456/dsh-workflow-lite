@@ -1,9 +1,10 @@
 /**
  * dsh-workflow-lite — 工作流中心「发现」页：左边加过的来源（源清单），右边选中那个来源里的工作流。
  *
- * - 左栏顶上「添加」在右栏打开添加（{@link DiscoverAdd}）：收来源和工作流的唯一入口，源清单加成来源、
+ * - 左栏顶上和别的页一样是搜索框（搜来源名、地址和清单里的工作流）、视图选项（{@link SOURCE_LIST}），
+ *   框外的「＋」在右栏打开添加（{@link DiscoverAdd}）：收来源和工作流的唯一入口，源清单加成来源、
  *   工作流包和本机文件原地导入；一个来源都没有时右栏就是它；把包或链接拖到、粘贴到这一页上也是交给它；
- *   每个来源一行：名字、几个工作流、有几个有更新、读不到；自带的官方来源排在最前、也能移除；
+ *   每个来源一行：名字、几个工作流、有几个有更新、读不到；自带的官方来源也能移除；
  * - 右栏：来源名、地址、读于何时，「检查」重新读、「移除来源」浮出确认卡；读不到时一条提醒，下面照样列上次读到的；
  *   工作流能搜，每条「导入」（取包后在右栏原地出导入预览，记住来源默认勾着）、「查看更新」（更新对话框）、
  *   「已导入」（到「工作流」页选中它）。
@@ -17,18 +18,32 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PackImportPreview } from '../../../shared/pack.ts'
 import type { FetchTrace, SourceEntryView, SourceView } from '../../../shared/wire/remote.ts'
-import { applyImport } from '../../app/importApply.ts'
+import { applyImport, type ImportApplyDeps, saveBeforeMerge } from '../../app/importApply.ts'
 import { useListDensity } from '../../app/listDensity.ts'
+import { useListView } from '../../app/listView.ts'
 import { useSources } from '../../app/useSources.ts'
-import type { T } from '../../i18n.ts'
+import type { LocaleKey, T } from '../../i18n.ts'
+import { arrangeList, type ListGroup } from '../../model/listView.ts'
 import { canSuggestMirror } from '../../model/mirror.ts'
 import { matchesWords, searchWords } from '../../model/search.ts'
+import {
+  SOURCE_GROUPS,
+  SOURCE_LIST,
+  SOURCE_SHOWS,
+  SOURCE_SORTS,
+  SOURCE_VIEW,
+  type SourceGroupBy,
+  type SourceListView,
+  type SourceShow,
+  type SourceSortBy,
+  sourceSearchText,
+} from '../../model/sourceList.ts'
 import { sourceTitle, sourceUpdates } from '../../model/sources.ts'
 import { shortTime } from '../../model/time.ts'
 import { errorMessage, unreachableUrl, type WorkflowLiteRpc } from '../../rpc.ts'
 import { useConfirm } from '../kit/Confirm.tsx'
 import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
+import { Icon, type IconName } from '../kit/Icon.tsx'
 import { Skeleton } from '../kit/Skeleton.tsx'
 import ui from '../kit/ui.module.css'
 import { DiscoverAdd } from './DiscoverAdd.tsx'
@@ -38,8 +53,11 @@ import type { PackScope } from './HubExport.tsx'
 import { HubSearch } from './HubSearch.tsx'
 import hub from './hub.module.css'
 import { ImportPreview } from './ImportPreview.tsx'
+import type { GroupFace } from './list/GroupedList.tsx'
 import { GroupedList } from './list/GroupedList.tsx'
 import { HubRow, rowMark } from './list/HubRow.tsx'
+import { keepShown } from './list/keepShown.ts'
+import { type MenuSection, ViewMenu } from './list/ViewMenu.tsx'
 import { MirrorHint } from './MirrorHint.tsx'
 import { MirrorTag } from './MirrorTag.tsx'
 import { Callout } from './PackRow.tsx'
@@ -75,6 +93,14 @@ export function HubDiscover(props: {
   onNotice(text: string, tone?: 'info' | 'error'): void
 }): React.JSX.Element {
   const { t, rpc } = props
+  /** 导入、并入前存一版共用：作用域、编辑页正开着哪张、怎么把编辑页的改动写下去。 */
+  const importDeps: ImportApplyDeps = {
+    t,
+    rpc,
+    scope: props.scope,
+    current: props.current,
+    flush: props.flush,
+  }
   const noticeRef = useRef(props.onNotice)
   noticeRef.current = props.onNotice
   const sources = useSources(rpc, props.active, (text) => noticeRef.current(text, 'error'))
@@ -82,6 +108,9 @@ export function HubDiscover(props: {
   /** 右栏开着「添加来源」。 */
   const [addOpen, setAddOpen] = useState(false)
   const [query, setQuery] = useState('')
+  /** 左栏的搜索（右栏另有一个搜这个来源里的工作流）。 */
+  const [sideQuery, setSideQuery] = useState('')
+  const [view, changeView] = useListView(SOURCE_VIEW)
   const [entryBusy, setEntryBusy] = useState<string | null>(null)
   const [importing, setImporting] = useState<Importing | null>(null)
   const [applying, setApplying] = useState(false)
@@ -96,7 +125,16 @@ export function HubDiscover(props: {
   const removeConfirm = useConfirm<HTMLButtonElement>()
 
   const list = sources.list
-  const selected = list?.find((source) => source.url === picked) ?? list?.[0]
+  const arranged = useMemo(() => {
+    const words = searchWords(sideQuery)
+    const matched = (list ?? []).filter((source) =>
+      matchesWords(words, sourceSearchText(source, t('disc.unnamed'))),
+    )
+    return arrangeList(matched, view, SOURCE_LIST)
+  }, [list, sideQuery, view, t])
+  // 没点过左栏时右栏看左栏第一个；搜不到、筛空了也不换成「添加」，还看原来的第一个。
+  const selected =
+    list?.find((source) => source.url === picked) ?? arranged.groups[0]?.entries[0] ?? list?.[0]
   const showAdd = list !== null && (addOpen || selected === undefined)
   // 把包或链接拖到、粘贴到这一页上：打开「添加」交进去（宿主那层「拖动到此处即可添加」不弹，见 useImportReceiver）。
   const receiver = useImportReceiver(props.active, () => {
@@ -127,6 +165,11 @@ export function HubDiscover(props: {
     setQuery('')
     setError(null)
     setNotice(null)
+  }
+
+  const onView = (change: Partial<SourceListView>): void => {
+    keepShown(picked, selected?.url, setPicked)
+    changeView(change)
   }
 
   const added = (source: SourceView): void => {
@@ -204,35 +247,53 @@ export function HubDiscover(props: {
       {/* 拖着东西在页面上、右栏还不是「添加」：盖一层「松开就导入」。 */}
       <DropVeil t={t} show={receiver.dragging && !showAdd} />
       <div className={hub.side}>
-        <div className={css.sideHead}>
-          <span className={css.sideTitle}>{t('disc.sources')}</span>
-          {list !== null && list.length > 0 && (
-            <span className={css.sideCount}>
-              {t('disc.sourceCount').replace('{n}', String(list.length))}
-            </span>
-          )}
+        <HubSearch
+          t={t}
+          value={sideQuery}
+          placeholder={t('disc.search')}
+          testId="wl-disc-side-search"
+          onChange={setSideQuery}
+          filter={
+            view.show === 'all'
+              ? undefined
+              : {
+                  label: t(SHOW[view.show].label),
+                  count: arranged.shown,
+                  testId: 'wl-disc-showing',
+                  onClear: () => onView({ show: 'all' }),
+                }
+          }
+          view={
+            <ViewMenu
+              t={t}
+              sections={sourceSections(t, view, arranged.counts, onView)}
+              testId="wl-disc-view"
+            />
+          }
+        >
           <button
             type="button"
-            className={cx(ui.btn, ui.small)}
+            className={cx(ui.btn, ui.icon, ui.small)}
             aria-pressed={showAdd}
+            aria-label={t('disc.addTitle')}
+            data-wl-tip={t('disc.addTitle')}
             disabled={list === null}
             data-testid="wl-disc-add-open"
             onClick={() => receiver.receive(null)}
           >
-            <Icon name="plus" size={14} />
-            {t('disc.add')}
+            <Icon name="plus" size={15} />
           </button>
-        </div>
+        </HubSearch>
         {list === null ? (
           <Skeleton label={t('disc.loading')} />
         ) : (
-          <GroupedList<SourceView>
+          <GroupedList<SourceView, SourceGroupKey>
             label={t('hub.discover')}
-            groups={list.length === 0 ? [] : [{ by: 'none', key: 'all', entries: list }]}
+            groups={arranged.groups}
             keyOf={(source) => source.url}
             selected={showAdd ? '' : (selected?.url ?? '')}
-            face={() => ({ label: '' })}
-            empty={t('disc.empty')}
+            face={(group) => sourceGroupFace(t, group)}
+            empty={list.length === 0 ? t('disc.empty') : t('disc.noMatch')}
             testId="wl-disc-group"
             row={(source, at) => (
               <SourceRow
@@ -418,21 +479,12 @@ export function HubDiscover(props: {
                   preview={importing.preview}
                   taken={taken}
                   onCancel={leaveImport}
+                  onSaveCurrent={() => saveBeforeMerge(importDeps, importing.preview)}
                   onApply={async (choice) => {
                     setError(null)
                     setApplying(true)
                     try {
-                      const done = await applyImport(
-                        {
-                          t,
-                          rpc,
-                          scope: props.scope,
-                          current: props.current,
-                          flush: props.flush,
-                        },
-                        importing.preview,
-                        choice,
-                      )
+                      const done = await applyImport(importDeps, importing.preview, choice)
                       setImporting(null)
                       finished(done.text, done.reload)
                     } catch (caught) {
@@ -474,6 +526,77 @@ export function HubDiscover(props: {
       )}
     </div>
   )
+}
+
+type SourceGroupKey = Exclude<SourceGroupBy, 'none'>
+
+const GROUP: Record<SourceGroupBy, { label: LocaleKey; icon: IconName }> = {
+  kind: { label: 'disc.group.kind', icon: 'compass' },
+  none: { label: 'hub.group.none', icon: 'overview' },
+}
+
+const SORT: Record<SourceSortBy, { label: LocaleKey; icon: IconName }> = {
+  name: { label: 'hub.sort.name', icon: 'font' },
+  recent: { label: 'disc.sort.recent', icon: 'history' },
+  count: { label: 'disc.sort.count', icon: 'hub' },
+}
+
+const SHOW: Record<SourceShow, { label: LocaleKey; icon: IconName }> = {
+  all: { label: 'disc.show.all', icon: 'overview' },
+  updates: { label: 'disc.show.updates', icon: 'download' },
+  broken: { label: 'disc.show.broken', icon: 'alert' },
+}
+
+function sourceSections(
+  t: T,
+  view: SourceListView,
+  counts: Record<SourceShow, number>,
+  onView: (change: Partial<SourceListView>) => void,
+): MenuSection[] {
+  return [
+    {
+      id: 'group',
+      title: t('hub.groupBy'),
+      choices: SOURCE_GROUPS.map((value) => ({
+        value,
+        label: t(GROUP[value].label),
+        icon: GROUP[value].icon,
+      })),
+      checked: (value) => view.group === value,
+      onPick: (value) => onView({ group: value as SourceGroupBy }),
+    },
+    {
+      id: 'sort',
+      title: t('hub.sortBy'),
+      choices: SOURCE_SORTS.map((value) => ({
+        value,
+        label: t(SORT[value].label),
+        icon: SORT[value].icon,
+      })),
+      checked: (value) => view.sort === value,
+      onPick: (value) => onView({ sort: value as SourceSortBy }),
+    },
+    {
+      id: 'show',
+      title: t('hub.showBy'),
+      choices: SOURCE_SHOWS.map((value) => ({
+        value,
+        label: t(SHOW[value].label),
+        icon: SHOW[value].icon,
+        count: counts[value],
+      })),
+      checked: (value) => view.show === value,
+      onPick: (value) => onView({ show: value as SourceShow }),
+    },
+  ]
+}
+
+/** 分组标题：按类型是自带 / 我添加的；不分组时没有标题。 */
+function sourceGroupFace(t: T, group: ListGroup<SourceView, SourceGroupKey>): GroupFace {
+  if (group.by === 'kind') {
+    return { label: t(group.key === 'builtin' ? 'disc.bucket.builtin' : 'disc.bucket.added') }
+  }
+  return { label: '' }
 }
 
 /** 来源的图标块颜色：自带的蓝，读不到的珊瑚，别的青。 */

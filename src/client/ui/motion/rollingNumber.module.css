@@ -6,6 +6,14 @@
   font-variant-numeric: tabular-nums;
 }
 
+/*
+ * 一个不占宽的占位字：各位都是绝对定位，没有它盒子的基线落在底边，夹在一行字里（「2 版」）时数字整个往上浮；
+ * 有了它基线和旁边的字是同一条。
+ */
+.number::before {
+  content: "\200b";
+}
+
 .number[data-roll="1"] {
   --roll-enter: 100%;
 }

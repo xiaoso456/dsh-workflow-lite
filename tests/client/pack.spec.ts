@@ -176,7 +176,7 @@ describe('导入', () => {
     expect(skillChoices(skill('different', false))).toEqual(['skip', 'rename'])
 
     const choice = defaultImportChoice(preview)
-    expect(choice).toMatchObject({ mode: 'new', name: 'w-2', assets: 'local' })
+    expect(choice).toMatchObject({ mode: 'new', name: 'w-2', assets: 'local', versions: 'latest' })
     expect(preview.skills.map((e) => skillAction(choice.skills, e))).toEqual([
       'install',
       'skip',
@@ -236,7 +236,9 @@ describe('导入', () => {
       memories: { 'w-review': 'copy' as const },
       enable: ['tick'],
       remember: false,
+      versions: 'all' as const,
     }
+    expect(importSummary(preview, { ...custom, versions: 'latest' }).versions).toBe(1)
     expect(importSummary(preview, custom)).toEqual({
       versions: 2,
       assets: 1,
@@ -251,6 +253,7 @@ describe('导入', () => {
       skills: { 'k-new': 'install', 'k-same': 'skip', 'k-different': 'overwrite', 'k-far': 'skip' },
       memories: { 'w-review': 'copy' },
       enable: ['tick'],
+      versions: 'all',
       session: 's',
     })
   })

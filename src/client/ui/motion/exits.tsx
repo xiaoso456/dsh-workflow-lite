@@ -690,6 +690,9 @@ const READY_WAIT_MS = 180
  * 高度走 `grid-template-rows: 0fr ↔ 1fr`（布局属性，是「只动 transform / opacity」的例外）：折叠区不知道自己多高，
  * 这是不量高度就能从 0 长到内容那么高的办法；只在动的这段时间里动，内容区同时 `overflow: hidden`，平时不裁（阴影、焦点环照常画出来）。
  *
+ * `axis="x"`：横着展开收起（一排小点里多出 / 少了几个）——宽度走 `grid-template-columns`，同一个例外；
+ * 内容不裁，而是跟着宽度从中间放大缩小（圆点被裁掉一半很难看），一直正好填满长到一半的那一格。
+ *
  * 内容要现读（展开一行才去读它的输出）时给 `ready`：没读到先不开，最多等 {@link READY_WAIT_MS}。
  * 高度是「内容的几分之几」，长到一半内容才到，就会一帧里蹿一大截；等到了再开，一口气从 0 长到整高。
  */
@@ -699,6 +702,8 @@ export function Presence(props: {
   className?: string
   /** 内容准备好了没有（缺省是好了）。 */
   ready?: boolean
+  /** 往哪个方向展开：缺省竖着（高度），`x` 横着（宽度）。 */
+  axis?: 'x'
 }): React.JSX.Element | null {
   const ready = useReadyOrWaited(props.show, props.ready !== false)
   const show = props.show && ready
@@ -740,10 +745,15 @@ export function Presence(props: {
       ref={ref}
       className={cx(css.presence, props.className)}
       data-opened={open}
+      data-axis={props.axis}
       data-moving={moving ? true : undefined}
       aria-hidden={show ? undefined : true}
       onTransitionEnd={(event) => {
-        if (event.target === event.currentTarget && event.propertyName === 'grid-template-rows') {
+        if (
+          event.target === event.currentTarget &&
+          event.propertyName ===
+            (props.axis === 'x' ? 'grid-template-columns' : 'grid-template-rows')
+        ) {
           settle()
         }
       }}

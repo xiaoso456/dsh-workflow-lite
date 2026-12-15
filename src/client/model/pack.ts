@@ -16,12 +16,14 @@ import type {
   PackSkillPreview,
   PackTriggerGap,
   PackTriggerPreview,
+  PackVersionPick,
 } from '../../shared/pack.ts'
 import { defaultMemoryAction, importTriggerGaps } from '../../shared/pack.ts'
 import { isMemoryPath } from '../../shared/pathVars.ts'
 import type { SkillExisting, SkillPreviewResponse } from '../../shared/skillPack.ts'
 import type { ResourceKind, VersionEntry } from '../../shared/types.ts'
 import type { T } from '../i18n.ts'
+import { importPlan } from './importPlan.ts'
 import { permissionName, presetName } from './sessionChoice.ts'
 
 /** 导出默认带哪些版本：和现在一样的那版；没有就最新的那版。 */
@@ -197,6 +199,8 @@ export interface ImportChoice {
   enable: readonly string[]
   /** 记住来源（预览里有能记住的来源时才有用），缺省记住。 */
   remember: boolean
+  /** 导入哪几版，缺省只要最新。 */
+  versions: PackVersionPick
 }
 
 export function defaultImportChoice(preview: PackImportPreview): ImportChoice {
@@ -212,6 +216,7 @@ export function defaultImportChoice(preview: PackImportPreview): ImportChoice {
       .filter((card) => card.enabled && card.gaps.every((gap) => gap.kind === 'hook'))
       .map((card) => card.node),
     remember: true,
+    versions: 'latest',
   }
 }
 
@@ -310,7 +315,7 @@ export function importSummary(preview: PackImportPreview, choice: ImportChoice):
   }
   const kept = choice.mode === 'merge' && choice.assets === 'local' ? preview.clashes.length : 0
   return {
-    versions: preview.versions.length,
+    versions: importPlan(preview, choice, null).writes,
     assets: preview.assets.length - kept,
     skills,
     overwrite,
@@ -328,6 +333,7 @@ export function applyRequest(
     mode: choice.mode,
     name: choice.mode === 'merge' ? preview.name : choice.name.trim(),
     assets: choice.assets,
+    versions: choice.versions,
     skills: skillPicks(preview.skills, choice.skills),
     memories: Object.fromEntries(
       preview.memories

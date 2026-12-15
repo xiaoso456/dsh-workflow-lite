@@ -161,7 +161,7 @@ export function PackRow(props: {
 }
 
 /**
- * 一节：标题、旁注、可选的右端链接，下面一个圆角框。
+ * 一节：标题、旁注、可选的右端链接，下面一个圆角框；`flat` 不画框，内容直接铺在面板上（导入预览）。
  * `quiet`：旁注和链接这会儿用不上（导出成 Skill 时的「已选几个」「全选」）——原地淡掉、不能点，但位置留着，
  * 来回切时标题行不跳；标题换字也是原地换。
  */
@@ -170,9 +170,13 @@ export function PackSection(props: {
   note?: React.ReactNode
   hint?: string
   action?: { label: string; onClick(): void }
+  /** 标题行最右边放的控件（比如一个小分段）。 */
+  end?: React.ReactNode
   quiet?: boolean
   children: React.ReactNode
   box?: boolean
+  /** 不画框、行间不画线：分节只靠标题和留白分开，能勾的行悬停铺一层淡底。 */
+  flat?: boolean
   testId?: string
   className?: string
 }): React.JSX.Element {
@@ -201,10 +205,15 @@ export function PackSection(props: {
             <SwapText text={props.action.label} />
           </button>
         )}
+        {props.end !== undefined && <span className={css.sectionEnd}>{props.end}</span>}
         <span className={css.sectionRule} aria-hidden="true" />
       </div>
       {props.hint !== undefined && <p className={pack.sectionHint}>{props.hint}</p>}
-      {props.box === false ? props.children : <div className={hub.box}>{props.children}</div>}
+      {props.box === false ? (
+        props.children
+      ) : (
+        <div className={props.flat === true ? pack.flat : hub.box}>{props.children}</div>
+      )}
     </section>
   )
 }

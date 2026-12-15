@@ -16,7 +16,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { PackImportPreview } from '../../../shared/pack.ts'
 import { parseLink } from '../../../shared/remoteLink.ts'
 import type { FetchTrace, SourceView } from '../../../shared/wire/remote.ts'
-import { applyImport } from '../../app/importApply.ts'
+import { applyImport, type ImportApplyDeps, saveBeforeMerge } from '../../app/importApply.ts'
 import { uploadPack } from '../../app/packTransfer.ts'
 import type { T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
@@ -110,6 +110,14 @@ export function DiscoverAdd(props: {
   onShow(name: string): void
 }): React.JSX.Element {
   const { t, rpc } = props
+  /** 导入、并入前存一版共用：作用域、编辑页正开着哪张、怎么把编辑页的改动写下去。 */
+  const importDeps: ImportApplyDeps = {
+    t,
+    rpc,
+    scope: props.scope,
+    current: props.current,
+    flush: props.flush,
+  }
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' })
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
@@ -380,6 +388,7 @@ export function DiscoverAdd(props: {
             preview={phase.preview}
             taken={phase.taken}
             onCancel={reset}
+            onSaveCurrent={() => saveBeforeMerge(importDeps, phase.preview)}
             onApply={async (choice) => {
               setError(null)
               setPhase({
@@ -387,11 +396,7 @@ export function DiscoverAdd(props: {
                 steps: [{ key: 'apply', label: t('pack.importing'), done: false }],
               })
               try {
-                const result = await applyImport(
-                  { t, rpc, scope: props.scope, current: props.current, flush: props.flush },
-                  phase.preview,
-                  choice,
-                )
+                const result = await applyImport(importDeps, phase.preview, choice)
                 pending.current = null
                 setFile(null)
                 setText('')

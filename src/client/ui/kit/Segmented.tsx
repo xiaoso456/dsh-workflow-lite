@@ -5,6 +5,7 @@
  * 不是瞬间变色；选项前的小色点（`color`）只在选中、悬停时亮起；`icon` 是字前面的小图标（灰 → 强调色同样交叉淡过去；
  * 给了 `tint` 就一直是那个颜色：没选中时淡一些、悬停和选中满色）；
  * `count` 是字后面一个小数字标；`tip` 是悬停说明。`fit` 时各格按自己的字宽排，不等分。
+ * `small` 矮一号（放进标题行这类窄的地方）。
  * `off` 是这一格暂时选不了的原因（悬停时说；格子用 `aria-disabled` 而不是 `disabled`，好让悬停提示照常出来）。
  * `warn` 是这一格背后有要留意的事（右上角一个黄点，悬停时说）；给 `null` 是现在没有、但随时可能有：
  * 黄点一直挂着，有没有只换属性（淡入弹出 / 缩回淡出），不插拔。
@@ -44,12 +45,15 @@ export function Segmented<V extends string>(props: {
   plain?: boolean
   /** 各格按字宽排（默认等分整条）。 */
   fit?: boolean
+  /** 矮一号（标题行里用）。 */
+  small?: boolean
 }): React.JSX.Element {
   return (
     <div
       className={css.seg}
       data-plain={props.plain === true || undefined}
       data-fit={props.fit === true || undefined}
+      data-small={props.small === true || undefined}
       role="radiogroup"
       aria-label={props.label}
       aria-disabled={props.disabled === true ? true : undefined}

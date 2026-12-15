@@ -230,6 +230,56 @@ div.page {
   grid-column: 3 / -1;
 }
 
+/*
+ * 不画框的一节（PackSection 的 `flat`，导入预览用）：行没有分隔线，内容比标题往里缩 10px，
+ * 能勾的行悬停铺一层淡底（淡底和标题左边齐）。
+ */
+.flat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.flat > .row {
+  min-height: 40px;
+  margin-inline: 0;
+  padding: 6px 10px;
+  border-top: 0;
+  border-radius: calc(8px * var(--wl-round, 1));
+}
+
+.flat > .row[data-compact="true"] {
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 0 10px;
+  align-items: start;
+}
+
+/* 两行字时勾选框和第一行对齐。 */
+.flat > .row[data-compact="true"] > :first-child {
+  margin-top: 2px;
+}
+
+.flat > .row[data-check="true"]:not(:has(input:disabled)) {
+  transition: background-color 120ms linear;
+}
+
+.flat > .row[data-check="true"]:not(:has(input:disabled)):hover {
+  background: var(--wl-fill);
+}
+
+/*
+ * 标题栏吸顶、上下各收进 6px，排第一的一节不滚也算「贴住了」，会亮出标题下那道线（有框时被框的上边盖住）；
+ * 往下让 6px，滚动之后才贴住。
+ */
+.scroll > .section:first-child:has(> .flat) {
+  padding-top: 6px;
+}
+
+/* 中间这块底下 14px 压在操作栏下面（给滚动渐隐留的）：不画框时最后一节没有框的下边撑开，再留一截，别贴着操作栏的线。 */
+.scroll:has(> .section > .flat) {
+  padding-bottom: 30px;
+}
+
 /* ── 名字与方式 ───────────────────────────────────────────── */
 
 .field {

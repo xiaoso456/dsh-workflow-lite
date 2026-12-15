@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { canReceive, incomingFrom, linkHint } from '../../src/client/model/incoming.ts'
+import { arrangeList } from '../../src/client/model/listView.ts'
 import {
   canSuggestMirror,
   fastestMirror,
@@ -8,10 +9,22 @@ import {
   secondsText,
 } from '../../src/client/model/mirror.ts'
 import { originMark } from '../../src/client/model/origins.ts'
+import { matchesWords, searchWords } from '../../src/client/model/search.ts'
+import {
+  SOURCE_LIST,
+  SOURCE_VIEW,
+  type SourceListView,
+  sourceSearchText,
+} from '../../src/client/model/sourceList.ts'
 import { entryStatus, sourceTitle, sourceUpdates } from '../../src/client/model/sources.ts'
 import { updateRows } from '../../src/client/model/updateRows.ts'
 import { unreachableUrl, WorkflowLiteRpcError } from '../../src/client/rpc.ts'
-import type { OriginView, UpdatePreview } from '../../src/shared/wire/remote.ts'
+import type {
+  OriginView,
+  SourceEntryView,
+  SourceView,
+  UpdatePreview,
+} from '../../src/shared/wire/remote.ts'
 
 const transfer = (data: Record<string, string>, files: File[] = []) => ({
   files,
@@ -155,5 +168,79 @@ describe('更新对话框的版本行（updateRows）', () => {
     const go = updateRows(p, true)
     expect(go[1]).toMatchObject({ unsaved: true, n: 4, current: false })
     expect(go.find((row) => row.current)?.n).toBe(3)
+  })
+})
+
+describe('「发现」左栏怎么排（SOURCE_LIST）', () => {
+  const source = (url: string, extra: Partial<SourceView> = {}): SourceView => ({
+    url,
+    name: '',
+    description: '',
+    entries: [],
+    added: true,
+    ...extra,
+  })
+  const entry = (id: string, version: number, received?: number): SourceEntryView => ({
+    id,
+    url: `${id}.wflite.zip`,
+    updatedAt: '2026-12-01',
+    name: id,
+    description: '',
+    tags: [],
+    version,
+    href: `https://a.test/${id}.wflite.zip`,
+    ...(received === undefined ? {} : { local: { workflow: id, received } }),
+  })
+  const official = source('https://a.test/official.json', {
+    name: 'Official',
+    builtin: true,
+    okAt: 1,
+    entries: [entry('周报整理', 2, 1)],
+  })
+  const mine = source('https://b.test/mine.json', {
+    name: 'Alpha',
+    okAt: 3,
+    entries: [entry('代码评审', 1), entry('发版检查', 1)],
+  })
+  const broken = source('https://c.test/x.json', { name: 'Beta', error: '超时' })
+  const all = [official, mine, broken]
+  const urls = (view: SourceListView) =>
+    arrangeList(all, view, SOURCE_LIST).groups.map((group) => [
+      group.key,
+      group.entries.map((item) => item.name),
+    ])
+
+  it('按名称、最近读到（没读到过的在最后）、工作流数排；筛有更新、读不到，各自计数', () => {
+    expect(urls({ group: 'none', sort: 'name', show: 'all' })).toEqual([
+      ['', ['Alpha', 'Beta', 'Official']],
+    ])
+    expect(urls({ group: 'none', sort: 'recent', show: 'all' })).toEqual([
+      ['', ['Alpha', 'Official', 'Beta']],
+    ])
+    expect(urls({ group: 'none', sort: 'count', show: 'all' })).toEqual([
+      ['', ['Alpha', 'Official', 'Beta']],
+    ])
+    expect(urls({ group: 'none', sort: 'name', show: 'updates' })).toEqual([['', ['Official']]])
+    expect(urls({ group: 'none', sort: 'name', show: 'broken' })).toEqual([['', ['Beta']]])
+    expect(arrangeList(all, SOURCE_VIEW.defaults, SOURCE_LIST).counts).toEqual({
+      all: 3,
+      updates: 1,
+      broken: 1,
+    })
+  })
+
+  it('按类型分组：自带在前，我添加的在后', () => {
+    expect(urls({ group: 'kind', sort: 'name', show: 'all' })).toEqual([
+      ['builtin', ['Official']],
+      ['added', ['Alpha', 'Beta']],
+    ])
+  })
+
+  it('搜索能搜到来源名、地址和清单里的工作流', () => {
+    const text = sourceSearchText(mine, '未命名')
+    expect(matchesWords(searchWords('alpha'), text)).toBe(true)
+    expect(matchesWords(searchWords('b.test'), text)).toBe(true)
+    expect(matchesWords(searchWords('发版'), text)).toBe(true)
+    expect(matchesWords(searchWords('周报'), text)).toBe(false)
   })
 })

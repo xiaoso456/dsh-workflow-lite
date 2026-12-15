@@ -723,7 +723,11 @@ async function run(session) {
     await chooseFile(session, zip)
     await waitFor(session, exists('wl-pack-mode-merge'), { timeoutMs: 30_000 })
     await session.evaluate(clickTestId('wl-pack-mode-merge'))
-    await waitFor(session, gone('wl-pack-name'))
+    // 两种叠在一格里，另存那格只是藏起来、还在 DOM 里：以名字框看不见为准。
+    await waitFor(
+      session,
+      `getComputedStyle(document.querySelector('[data-testid="wl-pack-name"]')).visibility === 'hidden'`,
+    )
     await confirmImport(session)
     return showImported(session)
   }
