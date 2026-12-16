@@ -54,6 +54,9 @@ import { HandoffField } from './Handoff.tsx'
 import { InputPanel, StepInputsField } from './InputPanel.tsx'
 import local from './inspector.module.css'
 import { RunSettingsField } from './RunSettingsField.tsx'
+import { StepPortsField } from './StepPortsField.tsx'
+
+export { StepPortsField, type StepPortsFieldProps } from './StepPortsField.tsx'
 
 export interface InspectorProps {
   t: T
@@ -251,6 +254,9 @@ function NodePanel(props: InspectorProps & { node: StepNode }): React.JSX.Elemen
             onSeal: props.onSeal,
           }}
         />
+
+        {/* 端口契约：只有声明了 ports 的步骤才渲染（老节点返回 null，不占面板空间）。 */}
+        <StepPortsField ports={node.data.ports} node={node} doc={doc} onEdit={onEdit} />
 
         <RunSettingsField
           t={t}

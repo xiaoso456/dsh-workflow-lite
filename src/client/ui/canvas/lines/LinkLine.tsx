@@ -38,6 +38,8 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
   const text = data?.text ?? ''
   const showWhen = text !== '' || data?.back === true
   const handoff = data?.handoff ?? null
+  const bindingCount = data?.bindingCount ?? 0
+  const hasLabels = showWhen || handoff !== null || bindingCount > 0
   const color = data?.color ?? WHEN_COLOR.always
   return (
     <>
@@ -56,18 +58,20 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
           data?.back === true && line.back,
           handoff?.none === true && line.orderOnly,
         )}
-        style={{ stroke: color }}
+        // 承载具名数据绑定的流程线画成虚线：与只表示先后 / 条件的普通流程线一眼区分。
+        style={{ stroke: color, ...(bindingCount > 0 ? { strokeDasharray: '6 3' } : {}) }}
         {...(markerEnd ? { markerEnd } : {})}
       />
       {data !== undefined && (
         <FlowStreaks path={path} color={color} active={data.active && handoff?.none !== true} />
       )}
-      {(showWhen || handoff !== null) && data !== undefined && (
+      {hasLabels && data !== undefined && (
         <OnLabels>
           {/* 条件在上、交接在下，竖着叠在线的中点：两张卡之间的空隙放不下横排的两块。
               两块都和线同色。 */}
           <div
             className={cx(css.linkLabels, 'nodrag', 'nopan')}
+            data-testid="wl-link-labels"
             data-vanish={id}
             style={
               {
@@ -76,6 +80,16 @@ export const LinkLine = memo(function LinkLine(props: EdgeProps<LinkEdge>): Reac
               } as React.CSSProperties
             }
           >
+            {bindingCount > 0 && (
+              <span
+                className={css.bindingBadge}
+                data-testid="wl-edge-binding-badge"
+                data-binding-count={bindingCount}
+                title={`具名绑定: ${bindingCount}`}
+              >
+                {bindingCount}
+              </span>
+            )}
             {showWhen && (
               <LineChip
                 text={text}

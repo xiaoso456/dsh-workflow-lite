@@ -13,6 +13,8 @@ import type { ResourceRole } from '../../../shared/resources.ts'
 import type { NodeStatus } from '../../../shared/runState.ts'
 import type {
   InputKind,
+  NodePorts,
+  PortBindings,
   ResourceItem,
   ResourceKind,
   ResourceView,
@@ -72,6 +74,10 @@ export interface StepData extends Record<string, unknown> {
   /** 实例视图里的运行状态；模板编辑时为 `null`。 */
   run: StepRun | null
   onRunStatus: (id: string, anchor: Element) => void
+  /** 端口契约（输入 / 输出端口清单）：来自文档 `data.ports`，没有声明时为 undefined。 */
+  ports?: NodePorts
+  /** 具名数据绑定：输入端口名 → 源步骤的输出端口。 */
+  bindings?: PortBindings
 }
 
 /** 资源卡上的一项（展开时一行一项）。 */
@@ -165,6 +171,8 @@ export interface LinkData extends Record<string, unknown> {
   labelX: number | null
   /** 直连的线上牌子往下挪多少（同一对卡片之间不止一条时画成一条线、牌子叠开，见 model/route.ts 的 `stackChips`）；只有一条是 0。 */
   chipShift: number
+  /** 这条流程线上承载的具名绑定数（目标步骤的 bindings 里源节点是本线起点的条数）。 */
+  bindingCount?: number
   t: T
   onPick: (id: string) => void
   /** 线上交接卡片里就地改说明。 */
