@@ -4,14 +4,14 @@
     "zh": {
       "kicker": "工作流插件",
       "text": "在画布上编排步骤、分支和循环，进度实时回到画布",
-      "compat": "适配 DeepSeek Harness 0.2.x",
+      "compat": "适配 DeepSeek Harness 0.3.x",
       "updates": "本版更新",
       "install": "安装"
     },
     "en": {
       "kicker": "A workflow plugin",
       "text": "Lay out steps, branches and loops on a canvas, and watch progress live on it",
-      "compat": "Works with DeepSeek Harness 0.2.x",
+      "compat": "Works with DeepSeek Harness 0.3.x",
       "updates": "What's new",
       "install": "Install"
     }
@@ -381,6 +381,66 @@
             "tone": "gold",
             "title": "Ask model to fix",
             "text": "Send check issues in one click"
+          }
+        ]
+      }
+    },
+    "0.14.0": {
+      "zh": {
+        "headline": "粘贴链接导入工作流，作者发新版就能更新",
+        "items": [
+          {
+            "icon": "link",
+            "tone": "blue",
+            "title": "从链接导入",
+            "text": "包、源清单、仓库链接都能读"
+          },
+          {
+            "icon": "compass",
+            "tone": "teal",
+            "title": "「发现」页",
+            "text": "加来源，里面的工作流挑着导入"
+          },
+          {
+            "icon": "download",
+            "tone": "green",
+            "title": "按版本更新",
+            "text": "新版本进「版本」，本机的不删"
+          },
+          {
+            "icon": "folderOpen",
+            "tone": "gold",
+            "title": "发布到文件夹",
+            "text": "包和清单一起写好，放网上即可"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Import from a link, get new versions",
+        "items": [
+          {
+            "icon": "link",
+            "tone": "blue",
+            "title": "Import by link",
+            "text": "Packages, indexes, GitHub repos"
+          },
+          {
+            "icon": "compass",
+            "tone": "teal",
+            "title": "Discover page",
+            "text": "Add sources, pick what to import"
+          },
+          {
+            "icon": "download",
+            "tone": "green",
+            "title": "Versioned updates",
+            "text": "New versions land; yours stay"
+          },
+          {
+            "icon": "folderOpen",
+            "tone": "gold",
+            "title": "Publish to folder",
+            "text": "Package and index, ready to host"
           }
         ]
       }

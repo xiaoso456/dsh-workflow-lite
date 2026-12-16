@@ -16,6 +16,8 @@
     },
     {
       "version": "0.9.0",
+      "to": "0.10.0",
+      "label": "v0.9~0.10",
       "zh": {
         "title": "画布展示",
         "tag": "Beta",
@@ -25,17 +27,6 @@
         "title": "Canvas view",
         "tag": "Beta",
         "lines": ["Boards, logs, tables", "Replay every round"]
-      }
-    },
-    {
-      "version": "0.10.0",
-      "zh": {
-        "title": "性能优化",
-        "lines": ["拖动、平移更顺", "打字、切换更快"]
-      },
-      "en": {
-        "title": "Performance",
-        "lines": ["Smoother drag & pan", "Snappier typing"]
       }
     },
     {
@@ -71,6 +62,17 @@
       "en": {
         "title": "Step settings",
         "lines": ["Pick preset & model", "Pause, MCP servers"]
+      }
+    },
+    {
+      "version": "next",
+      "zh": {
+        "title": "链接导入",
+        "lines": ["粘贴链接就能导入", "作者发新版可更新"]
+      },
+      "en": {
+        "title": "Import by link",
+        "lines": ["Paste a link to import", "Take new versions"]
       }
     }
   ]

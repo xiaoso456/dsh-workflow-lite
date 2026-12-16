@@ -99,10 +99,11 @@ Describe the flow in one sentence in the conversation (see the use cases above f
 | File preview | Open a run's resources in place: Markdown, HTML pages (make one a dashboard updated every round to follow a loop's output), images; browse folders in a two-pane view |
 | Versions | Save versions with notes, compare differences, switch back at any time |
 | Import / export | Pack a workflow and the versions you pick into one `.wflite.zip`, optionally with the files and Skills it uses; before importing, see where each item will go |
+| Import from links & updates | Paste a link to a workflow package, a source index or a GitHub / Gitee repository to import it; manage sources on the **Discover** page and take new versions when the author publishes them; **Publish to folder** to host your own source, and use a download mirror when GitHub is slow |
 | Export as a Skill | Compile one version into a skill (SKILL.md, a task description per step, plus the files and Skills you pack) that works without the plugin; download a zip or install it straight into `~/.agents/skills` |
 | Memory | A workflow keeps what worked and its pitfalls as a skill and follows it on the next run; manage and version it on the **Memory** page, and export it with a workflow pack |
 | Triggers (experimental) | Run a workflow automatically on a schedule, when a check command succeeds, when a long-running program prints a `::trigger::` line, on an HTTP request, or after another workflow finishes; the model can set one up and test it for you |
-| Workflow hub | One place for run records across sessions, all workflows and their versions, triggers, and plugin settings; tag workflows and group or filter by tag |
+| Workflow hub | One place for run records across sessions, all workflows and their versions, triggers, memory, sources, and plugin settings; tag workflows and group or filter by tag |
 | Interface | Four light and four dark color themes that follow DSH light or dark mode; English / 中文 |
 
 ## Path variables
