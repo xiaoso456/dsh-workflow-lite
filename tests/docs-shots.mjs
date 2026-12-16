@@ -11,10 +11,12 @@
  */
 
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parse, stringify } from 'yaml'
+import { publishPack } from '../src/host/pack/publisher.ts'
 import { mapAfterWorkflows } from '../src/host/pack/triggerPack.ts'
 import { RunHistory } from '../src/host/runs/history.ts'
 import { RunService } from '../src/host/runs/service.ts'
@@ -892,6 +894,281 @@ async function chainRuns(ids) {
   await writeFile(file, JSON.stringify(index, null, 2))
 }
 
+/**
+ * 「来源与更新」那几张图：作者那边一个单独的库，把三张工作流发布到一个文件夹，本机起一个 HTTP 服务当来源。
+ * 本机这边：一张从来源导入了最新版（之后作者又发了两版 →「查看更新」），一张导入了最新版（「已导入」），
+ * 一张没导入、但本机有一张同名的自己的工作流（导入预览里名字撞了，缺省「另存为新的」）。
+ */
+const SOURCE_SHOT_NAMES = ['discover-add', 'discover-source', 'import-preview', 'update-dialog']
+const SOURCE_SCRATCH = join(HERE, 'runs', 'docs-source')
+
+/** 来源里的一张工作流：几个步骤连成一串。`tail` 加在最后一步的任务后面，每版内容不一样（一样的版本存不下）。 */
+function sourceFlow(steps, tail = '') {
+  return {
+    nodes: steps.map(([id, label, prompt], i) => ({
+      id,
+      type: 'wfNode',
+      position: { x: i * 320, y: 0 },
+      data: {
+        label,
+        prompt: i === steps.length - 1 && tail !== '' ? `${prompt}\n${tail}` : prompt,
+      },
+    })),
+    edges: steps.slice(1).map(([id], i) => ({
+      id: `${steps[i][0]}->${id}`,
+      source: steps[i][0],
+      target: id,
+    })),
+    viewport: { x: 0, y: 0, zoom: 1 },
+  }
+}
+
+async function sourceShots(session) {
+  if (!SOURCE_SHOT_NAMES.some(wants)) return
+  const pub = join(SOURCE_SCRATCH, 'pub')
+  const authorDir = join(SOURCE_SCRATCH, 'author')
+  await rm(SOURCE_SCRATCH, { recursive: true, force: true })
+  await mkdir(pub, { recursive: true })
+  await mkdir(authorDir, { recursive: true })
+  const author = createRepository({ dataDir: authorDir })
+  const authorDeps = {
+    dataDir: authorDir,
+    repository: author,
+    skillsRoot: join(SOURCE_SCRATCH, 'author-skills'),
+    plugin: '0.14.0',
+    now: () => Date.now(),
+  }
+  const DIGEST = t('周报摘要', 'weekly-digest')
+  const RELEASE = t('发版检查', 'release-check')
+  const UPGRADE = t('依赖升级', 'dependency-upgrade')
+  const entries = [
+    {
+      name: DIGEST,
+      tags: [t('写作', 'writing')],
+      description: t(
+        '汇总一周的提交和议题，写成周报。',
+        'Sum up the week’s commits and issues into a report.',
+      ),
+      notes: [t('第一版', 'First version'), t('按模块分节', 'Sections by module')],
+      steps: [
+        [
+          'collect',
+          t('收集改动', 'Collect changes'),
+          t(
+            '列出本周合入的提交和关闭的议题。',
+            'List this week’s merged commits and closed issues.',
+          ),
+        ],
+        [
+          'write',
+          t('写周报', 'Write report'),
+          t('按模块写成周报。', 'Write the report by module.'),
+        ],
+      ],
+    },
+    {
+      name: RELEASE,
+      tags: [t('发布', 'release')],
+      description: t(
+        '发版前跑一遍检查清单，列出没过的项。',
+        'Run the release checklist and list what fails.',
+      ),
+      notes: [t('第一版', 'First version')],
+      steps: [
+        [
+          'check',
+          t('跑检查', 'Run checks'),
+          t('跑测试、类型检查和打包。', 'Run tests, type checks and the build.'),
+        ],
+        ['report', t('汇总', 'Summarise'), t('列出没过的项。', 'List what failed.')],
+      ],
+    },
+    {
+      name: UPGRADE,
+      tags: [t('维护', 'maintenance')],
+      description: t(
+        '升级过期的依赖，逐个跑测试确认。',
+        'Upgrade outdated dependencies and test each one.',
+      ),
+      notes: [
+        t('第一版', 'First version'),
+        t('一次只升一个', 'One upgrade at a time'),
+        t('失败时回退', 'Roll back on failure'),
+      ],
+      steps: [
+        [
+          'scan',
+          t('找过期的', 'Find outdated'),
+          t('列出有新版本的依赖。', 'List dependencies with newer versions.'),
+        ],
+        [
+          'upgrade',
+          t('升级', 'Upgrade'),
+          t('一次升一个，跑测试。', 'Upgrade one at a time and run tests.'),
+        ],
+        ['report', t('汇总', 'Summarise'), t('写下升级了哪些。', 'Write down what was upgraded.')],
+      ],
+    },
+  ]
+  const authorVersion = async (entry, note) => {
+    const saved = await author.save(entry.name, sourceFlow(entry.steps, note), { baseHash: null })
+    if (!saved.ok) throw new Error(saved.error.message)
+    const version = await author.saveVersion(entry.name, note)
+    if (!version.ok) throw new Error(version.error.message)
+  }
+  const server = createServer(async (request, response) => {
+    const name = decodeURIComponent((request.url ?? '/').split('?')[0]).replace(/^\//u, '')
+    try {
+      const bytes = await readFile(join(pub, name))
+      response.writeHead(200, {
+        'content-type': name.endsWith('.json') ? 'application/json' : 'application/zip',
+      })
+      response.end(bytes)
+    } catch {
+      response.writeHead(404)
+      response.end('missing')
+    }
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  // 本机的 HTTP 服务不走代理。
+  process.env.NO_PROXY = ['127.0.0.1', 'localhost', process.env.NO_PROXY].filter(Boolean).join(',')
+  process.env.no_proxy = process.env.NO_PROXY
+  const base = `http://127.0.0.1:${server.address().port}/`
+  const index = `${base}wflite.json`
+  const ids = {}
+  const publish = async (entry, versions) => {
+    const out = await publishPack(authorDeps, {
+      name: entry.name,
+      versions,
+      pack: [],
+      folder: pub,
+      baseUrl: base,
+      sourceName: t('团队工作流', 'Team workflows'),
+    })
+    if (!out.ok) throw new Error(out.error.message)
+    ids[entry.name] = out.result.entry
+  }
+  /** 作者手写的说明：清单里每条的描述和来源的介绍（再发布时插件不动已有的描述）。 */
+  const describe = async () => {
+    const file = join(pub, 'wflite.json')
+    const data = JSON.parse(await readFile(file, 'utf8'))
+    data.description = t('团队常用的几张工作流。', 'Workflows our team uses every week.')
+    for (const item of data.workflows) {
+      const entry = entries.find((one) => ids[one.name] === item.id)
+      if (entry !== undefined) item.description = entry.description
+    }
+    await writeFile(file, `${JSON.stringify(data, null, 2)}\n`)
+  }
+  const importLatest = async (entry) => {
+    const staged = await rpc('remote/entry', { url: index, entry: ids[entry.name] })
+    await rpc('pack/inspect', { token: staged.token })
+    await rpc('pack/apply', {
+      token: staged.token,
+      mode: 'new',
+      name: entry.name,
+      remember: true,
+      versions: 'latest',
+    })
+  }
+  /** 重新打开工作流中心再进「发现」：经 RPC 加的来源、导入的工作流，页面要重读才看得到。 */
+  const openDiscover = async () => {
+    if (await session.evaluate(has('wl-hub'))) {
+      await pressEscape(session)
+      await waitFor(session, `document.querySelector('[data-testid="wl-hub"]') === null`)
+      await sleep(500)
+    }
+    await session.evaluate(clickTestId('wl-hub-open'))
+    await waitFor(session, has('wl-hub'))
+    await session.evaluate(clickTestId('wl-hub-discover'))
+    await waitFor(session, has('wl-discover'))
+    await sleep(1200)
+  }
+  const hubBox = (height = 620) => session.evaluate(rectOf('[data-testid="wl-hub"]', 0, height))
+  try {
+    for (const entry of entries) {
+      if (!(await author.create(entry.name)).ok) throw new Error(`建不了 ${entry.name}`)
+      for (const note of entry.notes) await authorVersion(entry, note)
+      const tagged = await author.setTags(entry.name, entry.tags)
+      if (!tagged.ok) throw new Error(tagged.error.message)
+      await publish(
+        entry,
+        entry.notes.map((_, i) => i + 1),
+      )
+    }
+    await describe()
+
+    // 还没有来源时的「添加」。
+    await step('discover-add', async () => {
+      await openDiscover()
+      await waitFor(session, has('wl-disc-add-input'))
+      await mouseMove(session, { x: 8, y: 8 })
+      await snap(session, 'discover-add', await hubBox())
+    })
+
+    // 加来源、导入两张；一张同名的本机工作流；作者再给周报发两版。
+    await rpc('remote/sourceAdd', { url: index })
+    await importLatest(entries[0])
+    await importLatest(entries[1])
+    await rpc('graph/create', { name: UPGRADE })
+    const local = await rpc('graph/load', { name: UPGRADE })
+    await rpc('graph/save', {
+      name: UPGRADE,
+      document: sourceFlow(entries[2].steps.slice(0, 2)),
+      baseHash: local.hash,
+    })
+    await rpc('graph/versionSave', { name: UPGRADE, note: t('自己写的', 'My own') })
+    await authorVersion(entries[0], t('加上下周计划', 'Add next week’s plan'))
+    await authorVersion(entries[0], t('附上议题链接', 'Link the issues'))
+    await publish(entries[0], [1, 2, 3, 4])
+    await describe()
+
+    await step('discover-source', async () => {
+      await openDiscover()
+      await waitFor(session, has('wl-disc-check'), { timeoutMs: 20_000 })
+      await session.evaluate(clickTestId('wl-disc-check'))
+      await waitFor(session, has(`wl-src-update-${ids[DIGEST]}`), { timeoutMs: 20_000 })
+      await sleep(1000)
+      await mouseMove(session, { x: 8, y: 8 })
+      await snap(session, 'discover-source', await hubBox())
+    })
+    await step('import-preview', async () => {
+      await openDiscover()
+      await waitFor(session, has(`wl-src-import-${ids[UPGRADE]}`), { timeoutMs: 20_000 })
+      await session.evaluate(clickTestId(`wl-src-import-${ids[UPGRADE]}`))
+      await waitFor(session, has('wl-pack-target'), { timeoutMs: 20_000 })
+      await sleep(1500)
+      await mouseMove(session, { x: 8, y: 8 })
+      await snap(session, 'import-preview', await hubBox(700))
+      await session.evaluate(
+        `[...document.querySelectorAll('[data-testid="wl-disc-import"] button')].find((el) => el.textContent.trim() === ${JSON.stringify(t('取消', 'Cancel'))})?.click()`,
+      )
+      await waitFor(session, has(`wl-src-update-${ids[DIGEST]}`))
+      await sleep(600)
+    })
+    await step('update-dialog', async () => {
+      await openDiscover()
+      await waitFor(session, has(`wl-src-update-${ids[DIGEST]}`), { timeoutMs: 20_000 })
+      await session.evaluate(clickTestId(`wl-src-update-${ids[DIGEST]}`))
+      await waitFor(session, has('wl-update-versions'), { timeoutMs: 20_000 })
+      await sleep(1500)
+      await mouseMove(session, { x: 8, y: 8 })
+      await snap(
+        session,
+        'update-dialog',
+        await session.evaluate(rectOf('[data-testid="wl-update-dialog"]', 0)),
+      )
+      await pressEscape(session)
+      await waitFor(session, `document.querySelector('[data-testid="wl-update-dialog"]') === null`)
+      await sleep(500)
+    })
+  } finally {
+    for (const entry of entries) await rpc('graph/delete', { name: entry.name }).catch(() => {})
+    await rpc('remote/sourceRemove', { url: index }).catch(() => {})
+    server.close()
+    await rm(SOURCE_SCRATCH, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
 async function main(session) {
   await mkdir(OUT, { recursive: true })
   await triggerShots(session)
@@ -1070,6 +1347,43 @@ async function main(session) {
     await pressEscape(session)
     await sleep(500)
   })
+  // 导出第三步「导出方式」：选「发布到文件夹」，填上文件夹的网址。
+  await step('pack-publish', async () => {
+    const hub = '[data-testid="wl-hub"]'
+    // 只拍这一张时前面「版本」那张没跑：先存一版才能导出（已经存过、内容一样时主机不再存）。
+    await rpc('graph/versionSave', { name: NAME, note: t('第一版', 'First version') }).catch(
+      () => {},
+    )
+    await session.evaluate(clickTestId('wl-export-open'))
+    // 上一张停在「导出成 Skill」的最后一步：换回工作流包、从第一步走。
+    await waitFor(session, has('wl-pack-kind-pack'))
+    await session.evaluate(clickTestId('wl-pack-kind-pack'))
+    await sleep(800)
+    await session.evaluate(clickTestId('wl-pack-step-versions'))
+    await waitFor(session, has('wl-pack-next'))
+    await sleep(800)
+    await session.evaluate(clickTestId('wl-pack-next'))
+    await waitFor(session, has('wl-pack-do-export'), { timeoutMs: 20_000 })
+    await sleep(800)
+    await session.evaluate(clickTestId('wl-pack-do-export'))
+    await waitFor(session, has('wl-pack-way-folder'), { timeoutMs: 20_000 })
+    await session.evaluate(clickTestId('wl-pack-way-folder'))
+    await waitFor(session, has('wl-pack-publish-url'))
+    await setReactInput(
+      session,
+      '[data-testid="wl-pack-publish-url"]',
+      'https://example.com/flows/',
+    )
+    await sleep(800)
+    await mouseMove(session, { x: 8, y: 8 })
+    await snap(session, 'pack-publish', await session.evaluate(rectOf(hub, 0, 640)))
+    // 回到版本页再关：不然「工作流」页下次打开还停在导出上，后面「工作流」页那张就拍错了。
+    await session.evaluate(clickTestId('wl-pack-back'))
+    await sleep(600)
+    await pressEscape(session)
+    await sleep(500)
+  })
+  await sourceShots(session)
 
   // 实例：状态写好后从工作流中心打开它。
   await mkdir(WORKSPACE, { recursive: true })

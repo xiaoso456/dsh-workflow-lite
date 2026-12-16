@@ -33,22 +33,26 @@ Click **Export workflow** next to **Versions** in the canvas top bar, or select 
 
 URLs, custom text and output files are not in the list, and the workflow's own materials folder is included as a whole. For memories you can choose per entry whether to bring the content; otherwise only the name and description are brought. Steps with an executor set are listed under **Steps**, where you choose per step whether to include its executor settings; by default they are not included, and unticked steps follow the workflow settings. Absolute paths that are not packed stay in the package as they are and contain local folder names; the list tells you how many.
 
-A package is at most 200 MB and 5000 files, excluding `.git`, `node_modules` and links; beyond that it says "Over the limit, tick fewer items". Click **Export** to download.
+A package is at most 200 MB and 5000 files, excluding `.git`, `node_modules` and links; beyond that it says "Over the limit, tick fewer items".
+
+**Step 3: delivery.** **Publish address** is optional; when filled in it is written into the package, so whoever imports it can check for updates later. Choose **Download** and click **Export** to download it in the browser; for **Publish to folder** see [Publish your own source](/dsh-workflow-lite/en/sources/publish/).
 
 ## Import
 
-On the **Workflows** page, click the **Import** button next to the search box and choose a file, or drag a `.wflite.zip` onto the page. A list is shown first, and nothing is written until you confirm.
+On the **Discover** page of the **Workflow hub**, click **+** next to the search box and choose a file, or drag a `.wflite.zip` onto the page; a package link can be pasted too, see [Import from a link](/dsh-workflow-lite/en/sources/import-link/). The import preview is shown first, and nothing is written until you confirm.
+
+![The import preview: which workflows the import becomes, and the versions in the package](../../../../assets/shots/en/import-preview.webp)
 
 | Part | Content |
 |---|---|
-| Versions in the package | Which versions there are, and which version each becomes after import. |
-| Import to | If the name already exists, choose to save under a new name or merge into the existing one. |
+| **Import as** | The workflows here after the import, one row each, with a small timeline of existing and added versions. If the name already exists, choose **Save as new** or **Merge into existing**; when saving as new, click the new name or the pencil next to it to rename. |
+| **Versions in the package** | Which versions there are, and which one the content becomes. **Latest** (the default) imports only the newest version; **All** imports every version. |
 | Materials | Placed under `assets/<workflow name>/` in the data folder. |
 | Memories | New, or already on this machine. |
 | Skills | Where they are installed, and whether this machine already has them. |
 | References not in the package | Whether external paths can be found on this machine. |
 
-**Merge into an existing workflow**: versions with identical content are not saved again, the rest are numbered on, and the workflow's content is replaced with the version from the package. If the current content has not been saved as a version it is replaced, so save a version before importing. When materials differ from the local ones, choose **Keep local** or use the package's.
+**Merge into an existing workflow**: versions with identical content are not saved again, the rest are numbered on, and the workflow's content is replaced with the version from the package. If the current content has not been saved as a version it is replaced; click **Save version** after the notice to save one first. When materials differ from the local ones, choose **Keep local** or use the package's.
 
 **Memories**: when the same entry already exists locally, choose to keep the local one or save a copy.
 

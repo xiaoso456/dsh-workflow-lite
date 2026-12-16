@@ -1,20 +1,21 @@
 ---
 title: Workflow hub
-description: Manage execution records of all sessions, all workflows, triggers, memories, storage and plugin settings in one place.
+description: Manage execution records of all sessions, all workflows, triggers, memories, sources, storage and plugin settings in one place.
 sidebar:
   order: 4
 ---
 
-Open the **Workflow hub** at the top left of the canvas to manage the instances of every session, all workflows and versions, triggers, the memory library, local data and settings.
+Open the **Workflow hub** at the top left of the canvas to manage the instances of every session, all workflows and versions, triggers, the memory library, sources, local data and settings.
 
 When viewing an instance, the hub opens **Instances** with that instance selected. When editing a workflow, it opens **Workflows** with that workflow selected.
 
 | Page | Use |
 |---|---|
 | Instances | See the progress, timeline and origin of every instance. |
-| Workflows | Manage workflows, tags and versions, export and import. |
+| Workflows | Manage workflows, tags and versions, export, and check sources for updates. |
 | Triggers | Triggers of every workflow and Pause all; see [The Triggers page and Pause all](/dsh-workflow-lite/en/trigger/manage/). |
 | Memory | Manage the memory library; see [Memory](/dsh-workflow-lite/en/materials/memory/). |
+| Discover | Add sources and import from links or files; see [The Discover page](/dsh-workflow-lite/en/sources/discover/). |
 | Storage | See local data usage and clean up. Next to the close button at the top right. |
 | Settings | Themes and plugin settings. Next to the close button at the top right. |
 
@@ -53,7 +54,7 @@ For an instance whose state file has a problem, click **Show why**.
 
 ## Workflows
 
-Workflows are on the left and can be grouped by tag, trigger or last modified, or narrowed to those with triggers, versions or problems; the right side shows the selected workflow's versions and export. The button next to the search box imports.
+Workflows are on the left and can be grouped by tag, trigger or last modified, or narrowed to those with triggers, versions or problems; the right side shows the selected workflow's versions and export, plus a **Source** card for workflows that remember their source; see [Check for and take updates](/dsh-workflow-lite/en/sources/updates/). Importing is on the **Discover** page.
 
 ![The Workflows page: grouped by tag on the left, versions and export on the right](../../../../assets/shots/en/hub-workflows.webp)
 
