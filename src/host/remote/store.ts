@@ -16,9 +16,11 @@ import { readSourceIndex, type SourceIndex } from '../../shared/source.ts'
 import type { MirrorUse, ReadStatus } from '../../shared/wire/remote.ts'
 import { readFileText, writeFileAtomic } from '../store/atomic.ts'
 
-/** 插件自带的来源：插件仓库根目录的源清单（可以移除）。 */
-export const BUILTIN_SOURCE =
-  'https://raw.githubusercontent.com/xiaoso456/dsh-workflow-lite/HEAD/wflite.json'
+/**
+ * 插件自带的来源（源清单地址）：「发现」里自动列在最前、标「自带」，用户可以移除（记进 `hidden`，不再自动列出）。
+ * 眼下还没有整理好的官方清单，先不带；有了把地址加进来。
+ */
+export const BUILTIN_SOURCES: readonly string[] = []
 
 export interface StoredSource extends ReadStatus {
   url: string

@@ -26,7 +26,6 @@ import {
   refreshSources,
   removeSource,
 } from '../../src/host/remote/sources.ts'
-import { BUILTIN_SOURCE } from '../../src/host/remote/store.ts'
 import { applyUpdate, previewUpdate } from '../../src/host/remote/update.ts'
 import type { Outcome } from '../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
@@ -110,6 +109,8 @@ function site(folder: string, seen: string[] = []): FetchLike {
 }
 
 const INDEX = 'https://example.test/flows/wflite.json'
+/** 测试里的自带来源：没有这个地址，读不到也照样列着。 */
+const BUILTIN = 'https://builtin.test/wflite.json'
 
 /** 连不上：Node 的 fetch 把原因放在 cause 里。 */
 const refused: FetchLike = async () => {
@@ -269,7 +270,13 @@ describe('发布、发现、记住来源、检查与更新', () => {
   }
 
   function remote(to: Side, folder: string, seen: string[] = []): RemoteDeps {
-    return { pack: to.deps, fetch: site(folder, seen), mirror: () => '', now: () => 1000 }
+    return {
+      pack: to.deps,
+      fetch: site(folder, seen),
+      mirror: () => '',
+      now: () => 1000,
+      builtins: [BUILTIN],
+    }
   }
 
   it('发布到文件夹写包和清单，再发一次只更新这一条', async () => {
@@ -296,11 +303,11 @@ describe('发布、发现、记住来源、检查与更新', () => {
     expect(read.source.entries.map((item) => item.id)).toEqual([entry])
     expect(read.source.added).toBe(false)
 
-    // 加成来源：内置来源排最前，可以移除（之后不再列出）。
+    // 加成来源：自带的来源排最前，可以移除（之后不再列出）。
     expectOk(await addSource(deps, INDEX))
     let sources = await listSources(deps)
-    expect(sources.map((source) => source.url)).toEqual([BUILTIN_SOURCE, INDEX])
-    await removeSource(deps, BUILTIN_SOURCE)
+    expect(sources.map((source) => source.url)).toEqual([BUILTIN, INDEX])
+    await removeSource(deps, BUILTIN)
     sources = await listSources(deps)
     expect(sources.map((source) => source.url)).toEqual([INDEX])
 
@@ -485,7 +492,7 @@ describe('记下上次和镜像的关系', () => {
         : new Response(index, { headers: { 'content-type': 'application/json' } })
   }
   function remoteVia(to: Side, fetch: FetchLike, mirror: string): RemoteDeps {
-    return { pack: to.deps, fetch, mirror: () => mirror, now: () => 1000 }
+    return { pack: to.deps, fetch, mirror: () => mirror, now: () => 1000, builtins: [] }
   }
   const mirrorOf = async (deps: RemoteDeps) =>
     (await listSources(deps)).find((source) => source.url === GH)?.mirror

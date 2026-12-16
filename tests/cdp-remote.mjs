@@ -15,7 +15,7 @@ import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { publishPack } from '../src/host/pack/publisher.ts'
-import { BUILTIN_SOURCE } from '../src/host/remote/store.ts'
+import { BUILTIN_SOURCES } from '../src/host/remote/store.ts'
 import { createRepository } from '../src/host/store/repository.ts'
 import { saveGraph, sleep } from './lib/big-canvas.mjs'
 import { bootToCanvas, screenshot, setReactInput } from './lib/canvas-harness.mjs'
@@ -164,8 +164,8 @@ try {
   session = await openPage()
   await session.send('Network.clearBrowserCookies').catch(() => {})
   await installShotsCookie(session, env.base, env.cookie)
-  // 自带的官方来源要联网：先移除，只看本机的。
-  await rpc('remote/sourceRemove', { url: BUILTIN_SOURCE })
+  // 自带的来源要联网：有的话先移除，只看本机的。
+  for (const url of BUILTIN_SOURCES) await rpc('remote/sourceRemove', { url })
   await saveGraph('canvas-anchor', graph('占位'))
   await bootToCanvas(session, 'canvas-anchor', {
     width: 1440,

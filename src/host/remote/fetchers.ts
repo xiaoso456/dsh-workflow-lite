@@ -28,6 +28,8 @@ export interface RemoteDeps {
   /** 「下载镜像」设置的现值。 */
   mirror: () => string
   now: () => number
+  /** 自带的来源（`store.ts` 的 `BUILTIN_SOURCES`；测试里换成假的）。 */
+  builtins: readonly string[]
 }
 
 const INDEX_TIMEOUT_MS = 30_000

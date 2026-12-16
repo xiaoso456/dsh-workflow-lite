@@ -18,7 +18,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { BUILTIN_SOURCE } from '../src/host/remote/store.ts'
+import { BUILTIN_SOURCES } from '../src/host/remote/store.ts'
 import { assetsDir, memoryFolder } from '../src/host/store/paths.ts'
 import { addGlobalMemory } from '../src/shared/presets.ts'
 import { sleep } from './lib/big-canvas.mjs'
@@ -285,7 +285,7 @@ try {
 
   // ── 使用者：发现、导入第一张（装 skill 要确认，记忆、模板跟着落） ──
   use(reader)
-  await rpc('remote/sourceRemove', { url: BUILTIN_SOURCE })
+  for (const url of BUILTIN_SOURCES) await rpc('remote/sourceRemove', { url })
   await rpc('graph/create', { name: 'anchor' })
   const readerPage = authorPage
   await bootToCanvas(readerPage, 'anchor', {

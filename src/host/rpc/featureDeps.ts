@@ -8,6 +8,7 @@
 
 import type { PackDeps } from '../pack/exporter.ts'
 import type { RemoteDeps } from '../remote/fetchers.ts'
+import { BUILTIN_SOURCES } from '../remote/store.ts'
 import { optionalString, type RpcDeps } from './shared.ts'
 
 export function packDeps(deps: RpcDeps): PackDeps {
@@ -30,6 +31,7 @@ export function remoteDeps(deps: RpcDeps): RemoteDeps {
     fetch: deps.fetch ?? ((url, init) => fetch(url, init)),
     mirror: () => deps.config.live().downloadMirror,
     now: () => Date.now(),
+    builtins: BUILTIN_SOURCES,
   }
 }
 

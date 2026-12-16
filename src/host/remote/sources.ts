@@ -13,13 +13,7 @@ import type { SourceEntryView, SourceView } from '../../shared/wire/remote.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
 import { type FetchedIndex, fetchIndex, type RemoteDeps } from './fetchers.ts'
 import { markFailed, markRead, readStatusOf } from './readStatus.ts'
-import {
-  BUILTIN_SOURCE,
-  type RemoteRecord,
-  readRemote,
-  type StoredSource,
-  updateRemote,
-} from './store.ts'
+import { type RemoteRecord, readRemote, type StoredSource, updateRemote } from './store.ts'
 
 type LocalEntries = Map<string, { workflow: string; received: number | null }>
 
@@ -66,22 +60,23 @@ function viewOf(
   }
 }
 
-/** 加过的来源，自带的那个在最前面（移除过就不列）。 */
-function storedSources(record: RemoteRecord): (StoredSource & { builtin?: true })[] {
+/** 加过的来源，自带的排在最前面（移除过的不列）。 */
+function storedSources(
+  deps: RemoteDeps,
+  record: RemoteRecord,
+): (StoredSource & { builtin?: true })[] {
   const list: (StoredSource & { builtin?: true })[] = record.sources.map((source) =>
-    source.url === BUILTIN_SOURCE ? { ...source, builtin: true as const } : source,
+    deps.builtins.includes(source.url) ? { ...source, builtin: true as const } : source,
   )
-  if (
-    !record.hidden.includes(BUILTIN_SOURCE) &&
-    !list.some((item) => item.url === BUILTIN_SOURCE)
-  ) {
-    list.unshift({ url: BUILTIN_SOURCE, addedAt: 0, builtin: true })
-  }
+  const missing = deps.builtins.filter(
+    (url) => !record.hidden.includes(url) && !list.some((item) => item.url === url),
+  )
+  list.unshift(...missing.map((url) => ({ url, addedAt: 0, builtin: true as const })))
   return list.sort((a, b) => Number(b.builtin === true) - Number(a.builtin === true))
 }
 
-function isAdded(record: RemoteRecord, url: string): boolean {
-  return storedSources(record).some((source) => source.url === url)
+function isAdded(deps: RemoteDeps, record: RemoteRecord, url: string): boolean {
+  return storedSources(deps, record).some((source) => source.url === url)
 }
 
 function storedView(source: StoredSource & { builtin?: true }, local: LocalEntries): SourceView {
@@ -103,7 +98,7 @@ function keepIndex(target: StoredSource, read: FetchedIndex, now: number): void 
 export async function listSources(deps: RemoteDeps): Promise<SourceView[]> {
   const record = await readRemote(deps.pack.dataDir)
   const local = localEntries(deps, record)
-  return storedSources(record).map((source) => storedView(source, local))
+  return storedSources(deps, record).map((source) => storedView(source, local))
 }
 
 /**
@@ -121,7 +116,7 @@ export async function indexAsSource(
     return stored
   })
   return viewOf(url, read.index, read.base, localEntries(deps, record), {
-    added: isAdded(record, url),
+    added: isAdded(deps, record, url),
     checkedAt: now,
     okAt: now,
   })
@@ -143,7 +138,7 @@ export async function addSource(deps: RemoteDeps, input: string): Promise<Outcom
     else stored.sources[at] = fresh
     return stored
   })
-  const source = storedSources(record).find((item) => item.url === link.url)
+  const source = storedSources(deps, record).find((item) => item.url === link.url)
   if (source === undefined) return fail('io_error', '来源没加上')
   return ok(storedView(source, localEntries(deps, record)))
 }
@@ -152,14 +147,16 @@ export async function addSource(deps: RemoteDeps, input: string): Promise<Outcom
 export async function removeSource(deps: RemoteDeps, url: string): Promise<void> {
   await updateRemote(deps.pack.dataDir, (stored) => {
     stored.sources = stored.sources.filter((source) => source.url !== url)
-    if (url === BUILTIN_SOURCE && !stored.hidden.includes(url)) stored.hidden.push(url)
+    if (deps.builtins.includes(url) && !stored.hidden.includes(url)) stored.hidden.push(url)
   })
 }
 
 /** 重读来源（不给 `url` 重读全部）：读不到的留着上次的内容，记下原因。 */
 export async function refreshSources(deps: RemoteDeps, url?: string): Promise<SourceView[]> {
   const before = await readRemote(deps.pack.dataDir)
-  const targets = storedSources(before).filter((source) => url === undefined || source.url === url)
+  const targets = storedSources(deps, before).filter(
+    (source) => url === undefined || source.url === url,
+  )
   const results = await Promise.all(
     targets.map(async (source) => ({ source, got: await fetchIndex(deps, source.url) })),
   )
@@ -179,5 +176,5 @@ export async function refreshSources(deps: RemoteDeps, url?: string): Promise<So
     return stored
   })
   const local = localEntries(deps, record)
-  return storedSources(record).map((source) => storedView(source, local))
+  return storedSources(deps, record).map((source) => storedView(source, local))
 }
