@@ -9,52 +9,44 @@
  *
  * 拖到「发现」页上、在页面上粘贴的文件或链接由外面交进来（`incoming`），一进来就开始读。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/DiscoverAdd
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/DiscoverAdd
  */
 
-import { useEffect, useRef, useState } from 'react'
-import type { PackImportPreview } from '../../../shared/pack.ts'
-import { parseLink } from '../../../shared/remoteLink.ts'
-import type { FetchTrace, SourceView } from '../../../shared/wire/remote.ts'
-import { applyImport, type ImportApplyDeps, saveBeforeMerge } from '../../app/importApply.ts'
-import { uploadPack } from '../../app/packTransfer.ts'
-import type { T } from '../../i18n.ts'
-import { formatBytes } from '../../model/fileKind.ts'
-import type { Incoming } from '../../model/incoming.ts'
-import { canSuggestMirror } from '../../model/mirror.ts'
-import { hostOf } from '../../model/sources.ts'
-import { errorMessage, unreachableUrl, type WorkflowLiteRpc } from '../../rpc.ts'
-import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
-import ui from '../kit/ui.module.css'
-import { Presence } from '../motion/exits.tsx'
+import { useEffect, useState } from 'react'
+import { parseLink } from '../../../../shared/remoteLink.ts'
+import type { FetchTrace, SourceView } from '../../../../shared/wire/remote.ts'
+import type { ImportPlace } from '../../../app/importApply.ts'
+import { uploadPack } from '../../../app/packTransfer.ts'
+import { type ReadFailure, readFailure } from '../../../app/readFailure.ts'
+import type { Ticket } from '../../../app/staging.ts'
+import { type Inspected, useImportSession } from '../../../app/useImportSession.ts'
+import type { T } from '../../../i18n.ts'
+import { formatBytes } from '../../../model/fileKind.ts'
+import type { Incoming } from '../../../model/incoming.ts'
+import { hostOf } from '../../../model/sources.ts'
+import { unreachableUrl, type WorkflowLiteRpc } from '../../../rpc.ts'
+import { Callout } from '../../kit/Callout.tsx'
+import { cx } from '../../kit/cx.ts'
+import { Icon } from '../../kit/Icon.tsx'
+import ui from '../../kit/ui.module.css'
+import { Presence } from '../../motion/exits.tsx'
+import hub from '../hub.module.css'
+import { ImportPreview } from '../import/ImportPreview.tsx'
+import pack from '../pack.module.css'
+import { MirrorTag } from '../remote/MirrorTag.tsx'
+import { ReadFailureNotice } from '../remote/ReadFailureNotice.tsx'
 import css from './discoverAdd.module.css'
-import type { PackScope } from './HubExport.tsx'
-import hub from './hub.module.css'
 import { EntryHead, ImportEntry, ReadableKinds, type ReadStep, ReadSteps } from './ImportEntry.tsx'
-import { ImportPreview } from './ImportPreview.tsx'
 import entryCss from './importEntry.module.css'
-import { MirrorHint } from './MirrorHint.tsx'
-import { MirrorTag } from './MirrorTag.tsx'
-import { Callout } from './PackRow.tsx'
-import pack from './pack.module.css'
 
 type Phase =
   | { kind: 'pick' }
   | { kind: 'busy'; steps: ReadStep[] }
-  | {
-      kind: 'preview'
-      preview: PackImportPreview
-      trace: FetchTrace | null
-      /** 已有的工作流名（小写，判断新名字撞没撞）。 */
-      taken: ReadonlySet<string>
-    }
+  | ({ kind: 'preview'; trace: FetchTrace | null } & Inspected)
 
-/** 读取失败：`shapes` = 后面列出能用的链接；`mirror` = 没连通的 GitHub 地址和要重读的链接。 */
-interface ReadError {
-  text: string
+/** 读取失败；`shapes` = 后面列出能用的链接。 */
+interface ReadError extends ReadFailure {
   shapes: boolean
-  mirror?: { url: string; link: string }
 }
 
 /** 导入完的一句结果，和导进来的那张。 */
@@ -90,14 +82,11 @@ function downloadSteps(t: T, trace: FetchTrace): ReadStep[] {
 export function DiscoverAdd(props: {
   t: T
   rpc: WorkflowLiteRpc
-  scope: PackScope
+  place: ImportPlace
   /** 拖到 / 粘贴到页面上的文件或链接：一进来就开始读（`seq` 变了算新的一次）。 */
   incoming: { incoming: Incoming; seq: number } | null
   /** 有东西正拖在这一页上（高亮虚线框）。 */
   over: boolean
-  /** 编辑页正开着的那张（并入它之前先把改动写下去）。 */
-  current: string | null
-  flush(): Promise<boolean>
   /** 加一个来源（读到的是源清单时）。 */
   addSource(url: string): Promise<SourceView>
   /** 「返回」：一个来源都没有时没有（这一栏就是这一页的全部）。 */
@@ -105,79 +94,56 @@ export function DiscoverAdd(props: {
   /** 加好了来源：外面选中它。 */
   onSourceAdded(source: SourceView): void
   /** 导入完了；`reload` = 编辑页正开着它，要按磁盘重新加载。 */
-  onImported(name: string, reload: boolean): void
+  onImported(reload: boolean): void
   /** 到「工作流」页选中这一张。 */
   onShow(name: string): void
 }): React.JSX.Element {
   const { t, rpc } = props
-  /** 导入、并入前存一版共用：作用域、编辑页正开着哪张、怎么把编辑页的改动写下去。 */
-  const importDeps: ImportApplyDeps = {
-    t,
-    rpc,
-    scope: props.scope,
-    current: props.current,
-    flush: props.flush,
-  }
+  /** 传上去 / 取回来还没导入的暂存：读新的、停下、离开这一栏时让主机删掉。 */
+  const session = useImportSession({ t, rpc, ...props.place })
   const [phase, setPhase] = useState<Phase>({ kind: 'pick' })
   const [text, setText] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<ReadError | null>(null)
   const [done, setDone] = useState<Done | null>(null)
-  /** 传上去 / 取回来还没导入的暂存：离开这一栏时让主机删掉。 */
-  const pending = useRef<string | null>(null)
-  /** 每读一次加一：读到一半又换了东西，旧的那次的结果不要。 */
-  const seq = useRef(0)
-
-  const drop = (): void => {
-    const token = pending.current
-    pending.current = null
-    if (token !== null) void rpc.call('pack/discard', { token }).catch(() => undefined)
-  }
-  useEffect(() => drop, [])
 
   /** `link`：读的是这个链接（没连通时据此建议镜像、重读）。 */
   const fail = (caught: unknown, shapes = false, link?: string): void => {
-    const url = unreachableUrl(caught)
+    session.stop()
     setError({
-      text: errorMessage(caught),
+      ...readFailure(caught, link === undefined ? undefined : () => readLink(link)),
       // 没连通不是链接写错了，不列「能用的链接」。
-      shapes: shapes && url === null,
-      ...(link !== undefined && canSuggestMirror(url) ? { mirror: { url, link } } : {}),
+      shapes: shapes && unreachableUrl(caught) === null,
     })
     setPhase({ kind: 'pick' })
   }
 
   /** 开始读一样新东西：旧的暂存、结果、错误都收掉。 */
-  const begin = (): number => {
-    const mine = ++seq.current
-    drop()
+  const begin = (): Ticket => {
     setError(null)
     setDone(null)
-    return mine
+    return session.begin()
   }
 
+  /** 校验那一步：主机解开、校验，读成导入预览。 */
   const inspect = async (
-    mine: number,
+    ticket: Ticket,
     token: string,
     trace: FetchTrace | null,
     steps: ReadStep[],
   ): Promise<void> => {
-    pending.current = token
-    setPhase({
-      kind: 'busy',
-      steps: [...steps, { key: 'verify', label: t('imp.step.verify'), done: false }],
-    })
-    const [preview, catalog] = await Promise.all([
-      rpc.call('pack/inspect', { token, ...props.scope }),
-      rpc.call('graph/list', {}),
-    ])
-    if (mine !== seq.current) return
-    const taken = new Set(catalog.workflows.map((entry) => entry.name.toLowerCase()))
-    setPhase({ kind: 'preview', preview, trace, taken })
+    if (ticket.live()) {
+      setPhase({
+        kind: 'busy',
+        steps: [...steps, { key: 'verify', label: t('imp.step.verify'), done: false }],
+      })
+    }
+    const inspected = await session.inspect(ticket, token)
+    if (inspected !== null) setPhase({ kind: 'preview', trace, ...inspected })
   }
 
   const readFile = async (picked: File): Promise<void> => {
-    const mine = begin()
+    const ticket = begin()
     setFile(picked)
     setText('')
     if (!looksLikePackage(picked)) {
@@ -195,15 +161,11 @@ export function DiscoverAdd(props: {
     setPhase({ kind: 'busy', steps: [uploadStep(0, picked.size)] })
     try {
       const token = await uploadPack(rpc, picked, (sent, total) => {
-        if (mine === seq.current) setPhase({ kind: 'busy', steps: [uploadStep(sent, total)] })
+        if (ticket.live()) setPhase({ kind: 'busy', steps: [uploadStep(sent, total)] })
       })
-      if (mine !== seq.current) {
-        void rpc.call('pack/discard', { token }).catch(() => undefined)
-        return
-      }
-      await inspect(mine, token, null, [uploadStep(picked.size, picked.size)])
+      await inspect(ticket, token, null, [uploadStep(picked.size, picked.size)])
     } catch (caught) {
-      if (mine === seq.current) fail(caught)
+      if (ticket.live()) fail(caught)
     }
   }
 
@@ -213,7 +175,7 @@ export function DiscoverAdd(props: {
       setError({ text: t('imp.notLink'), shapes: true })
       return
     }
-    const mine = begin()
+    const ticket = begin()
     setFile(null)
     setPhase({
       kind: 'busy',
@@ -227,17 +189,12 @@ export function DiscoverAdd(props: {
     })
     try {
       const read = await rpc.call('remote/read', { url: link.trim() })
-      if (mine !== seq.current) {
-        if (read.kind === 'package') {
-          void rpc.call('pack/discard', { token: read.token }).catch(() => undefined)
-        }
-        return
-      }
       const steps = downloadSteps(t, read.trace)
       if (read.kind === 'package') {
-        await inspect(mine, read.token, read.trace, steps)
+        await inspect(ticket, read.token, read.trace, steps)
         return
       }
+      if (!ticket.live()) return
       // 源清单：加成来源，交给外面选中它。
       setPhase({
         kind: 'busy',
@@ -252,12 +209,12 @@ export function DiscoverAdd(props: {
         ],
       })
       const source = await props.addSource(read.source.url)
-      if (mine !== seq.current) return
+      if (!ticket.live()) return
       setText('')
       setPhase({ kind: 'pick' })
       props.onSourceAdded(source)
     } catch (caught) {
-      if (mine === seq.current) fail(caught, true, link)
+      if (ticket.live()) fail(caught, true, link)
     }
   }
 
@@ -276,8 +233,7 @@ export function DiscoverAdd(props: {
   }, [outside?.seq])
 
   const reset = (): void => {
-    seq.current += 1
-    drop()
+    session.stop()
     setFile(null)
     setText('')
     setError(null)
@@ -289,8 +245,7 @@ export function DiscoverAdd(props: {
    * 主机那边的下载自己到时候结束，不占这一栏。
    */
   const cancel = (): void => {
-    seq.current += 1
-    drop()
+    session.stop()
     setFile(null)
     setPhase({ kind: 'pick' })
   }
@@ -338,18 +293,9 @@ export function DiscoverAdd(props: {
       <Presence show={error !== null}>
         {error !== null && (
           <div className={css.errorStack}>
-            <Callout tone="error" testId="wl-disc-add-error">
-              {error.text}
+            <ReadFailureNotice t={t} rpc={rpc} failure={error} testId="wl-disc-add-error">
               {error.shapes && <span className={css.shapes}>{t('imp.shapes')}</span>}
-            </Callout>
-            {error.mirror !== undefined && (
-              <MirrorHint
-                t={t}
-                rpc={rpc}
-                url={error.mirror.url}
-                onRetry={() => readLink(error.mirror?.link ?? text)}
-              />
-            )}
+            </ReadFailureNotice>
           </div>
         )}
       </Presence>
@@ -388,7 +334,7 @@ export function DiscoverAdd(props: {
             preview={phase.preview}
             taken={phase.taken}
             onCancel={reset}
-            onSaveCurrent={() => saveBeforeMerge(importDeps, phase.preview)}
+            onSaveCurrent={() => session.saveCurrent(phase.preview)}
             onApply={async (choice) => {
               setError(null)
               setPhase({
@@ -396,15 +342,14 @@ export function DiscoverAdd(props: {
                 steps: [{ key: 'apply', label: t('pack.importing'), done: false }],
               })
               try {
-                const result = await applyImport(importDeps, phase.preview, choice)
-                pending.current = null
+                const result = await session.apply(phase.preview, choice)
                 setFile(null)
                 setText('')
                 setPhase({ kind: 'pick' })
                 setDone({ name: result.name, text: result.text })
-                props.onImported(result.name, result.reload)
+                props.onImported(result.reload)
               } catch (caught) {
-                setError({ text: errorMessage(caught), shapes: false })
+                setError({ ...readFailure(caught), shapes: false })
                 setPhase(phase)
               }
             }}

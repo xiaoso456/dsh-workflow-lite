@@ -13,19 +13,19 @@
  * 带了触发卡片的包另有一段：每张卡片导入后的开关、打不开的原因、带了几个密钥文件；
  * 密钥、脚本数据和别的资料文件一样落进工作流目录，并入时撞了的照「保留本机的 / 用包里的」处理。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/ImportPreview
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/import/ImportPreview
  */
 
 import { Fragment, useState } from 'react'
-import { memoryTitle } from '../../../shared/memoryLib.ts'
+import { memoryTitle } from '../../../../shared/memoryLib.ts'
 import type {
   PackImportPreview,
   PackMemoryAction,
   PackTriggerPreview,
-} from '../../../shared/pack.ts'
-import type { LocaleKey, T } from '../../i18n.ts'
-import { formatBytes } from '../../model/fileKind.ts'
-import { importPlan } from '../../model/importPlan.ts'
+} from '../../../../shared/pack.ts'
+import type { LocaleKey, T } from '../../../i18n.ts'
+import { formatBytes } from '../../../model/fileKind.ts'
+import { importPlan } from '../../../model/importPlan.ts'
 import {
   defaultImportChoice,
   gapLines,
@@ -36,23 +36,23 @@ import {
   skillAction,
   skillChoices,
   skillDestination,
-} from '../../model/pack.ts'
-import { useConfirm } from '../kit/Confirm.tsx'
-import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
-import { KIND_ICON } from '../kit/resourceUi.ts'
-import { Segmented } from '../kit/Segmented.tsx'
-import { useScrollFade } from '../kit/scrollFade.ts'
-import ui from '../kit/ui.module.css'
-import { WarnMark } from '../kit/WarnMark.tsx'
-import { Presence } from '../motion/exits.tsx'
-import { memoryTypeText } from '../resources/ResourcePresets.tsx'
-import hub from './hub.module.css'
+} from '../../../model/pack.ts'
+import { useConfirm } from '../../kit/Confirm.tsx'
+import { cx } from '../../kit/cx.ts'
+import { Icon } from '../../kit/Icon.tsx'
+import { KIND_ICON } from '../../kit/resourceUi.ts'
+import { Segmented } from '../../kit/Segmented.tsx'
+import { useScrollFade } from '../../kit/scrollFade.ts'
+import ui from '../../kit/ui.module.css'
+import { WarnMark } from '../../kit/WarnMark.tsx'
+import { Presence } from '../../motion/exits.tsx'
+import { memoryTypeText } from '../../resources/ResourcePresets.tsx'
+import hub from '../hub.module.css'
+import { PackRow, PackSection } from '../PackRow.tsx'
+import pack from '../pack.module.css'
 import { ImportTarget } from './ImportTarget.tsx'
 import { ImportVersions } from './ImportVersions.tsx'
 import css from './importPreview.module.css'
-import { PackRow, PackSection } from './PackRow.tsx'
-import pack from './pack.module.css'
 import { SkillActionSwitch, SkillTrust } from './SkillChoice.tsx'
 
 /** 资料文件一开始列几个（多了点「还有 N 个」展开）。 */

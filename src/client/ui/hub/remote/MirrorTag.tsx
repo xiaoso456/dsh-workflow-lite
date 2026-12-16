@@ -3,14 +3,14 @@
  * 镜像没取到、改从原地址取到是琥珀色「镜像没取到」；鼠标停上去看实际请求的地址或镜像那边的原因。
  * 没经镜像不画。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/MirrorTag
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/remote/MirrorTag
  */
 
-import type { MirrorUse } from '../../../shared/wire/remote.ts'
-import type { T } from '../../i18n.ts'
-import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
-import hub from './hub.module.css'
+import type { MirrorUse } from '../../../../shared/wire/remote.ts'
+import type { T } from '../../../i18n.ts'
+import { cx } from '../../kit/cx.ts'
+import { Icon } from '../../kit/Icon.tsx'
+import hub from '../hub.module.css'
 import css from './mirrorTag.module.css'
 
 export function MirrorTag(props: {

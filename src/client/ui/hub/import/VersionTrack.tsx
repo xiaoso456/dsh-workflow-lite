@@ -8,13 +8,13 @@
  * 横着展开收起（{@link Presence} 的 `axis="x"`：点从线上中间长出来、缩回去，不被裁）。所以画的是这一段
  * **可能出现**的全部版本（`pool`），这会儿露着的展开，其余收着；时间线靠右，新长出来的把前面的往左推开。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/VersionTrack
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/import/VersionTrack
  */
 
-import type { T } from '../../i18n.ts'
-import { foldTrack, type ImportTrack, type TrackVersion } from '../../model/importPlan.ts'
-import { Presence } from '../motion/exits.tsx'
-import { RollingNumber } from '../motion/RollingNumber.tsx'
+import type { T } from '../../../i18n.ts'
+import { foldTrack, type ImportTrack, type TrackVersion } from '../../../model/importPlan.ts'
+import { Presence } from '../../motion/exits.tsx'
+import { RollingNumber } from '../../motion/RollingNumber.tsx'
 import css from './importPreview.module.css'
 
 type Side = 'old' | 'added'

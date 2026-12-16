@@ -34,6 +34,7 @@ import {
   leftAbsolute,
   PACK_CATEGORIES,
   type PackCategory,
+  type PackScope,
   type PackSwitch,
   type PackSwitches,
   packedBytes,
@@ -50,6 +51,7 @@ import {
 } from '../../model/packTriggers.ts'
 import { shortTime } from '../../model/time.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
+import { Callout } from '../kit/Callout.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { KIND_ICON, KIND_LABEL } from '../kit/resourceUi.ts'
@@ -70,18 +72,13 @@ import { HubSkillInfo, type SkillDraft } from './HubSkillInfo.tsx'
 import hub from './hub.module.css'
 import css from './hubExport.module.css'
 import { type DeliveryDraft, EMPTY_DELIVERY, PackDelivery } from './PackDelivery.tsx'
-import { Callout, PackRow, PackSection } from './PackRow.tsx'
+import { PackRow, PackSection } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { WorkflowHead } from './workflows/WorkflowHead.tsx'
 import detail from './workflows/workflowDetail.module.css'
 
 /** 导出成什么：工作流包（`.wflite.zip`，导回 workflow-lite）或 skill（不装插件也能用）。 */
 type ExportKind = 'pack' | 'skill'
-
-export interface PackScope {
-  cwd?: string
-  session?: string
-}
 
 export function HubExport(props: {
   t: T

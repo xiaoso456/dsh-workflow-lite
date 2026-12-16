@@ -647,7 +647,9 @@ async function run(session) {
   await chooseFile(session, zip)
   await waitFor(session, exists('wl-pack-target'), { timeoutMs: 30_000 })
   check(await session.evaluate(exists('wl-pack-mode-new')), '名字撞了应能选另存或并入')
-  await setReactInput(session, '[data-testid="wl-pack-name"]', COPY)
+  await session.evaluate(clickTestId('wl-pack-name-rename'))
+  await waitFor(session, exists('wl-pack-name-input'))
+  await setReactInput(session, '[data-testid="wl-pack-name-input"]', COPY)
   const assets = await session.evaluate(textOf('wl-pack-assets'))
   check(
     assets.includes(`/assets/${COPY}/`) && assets.includes('spec.md'),

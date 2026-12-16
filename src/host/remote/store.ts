@@ -13,43 +13,29 @@
 
 import { join } from 'node:path'
 import { readSourceIndex, type SourceIndex } from '../../shared/source.ts'
-import type { MirrorUse } from '../../shared/wire/remote.ts'
+import type { MirrorUse, ReadStatus } from '../../shared/wire/remote.ts'
 import { readFileText, writeFileAtomic } from '../store/atomic.ts'
 
 /** 插件自带的来源：插件仓库根目录的源清单（可以移除）。 */
 export const BUILTIN_SOURCE =
   'https://raw.githubusercontent.com/xiaoso456/dsh-workflow-lite/HEAD/wflite.json'
 
-export interface StoredSource {
+export interface StoredSource extends ReadStatus {
   url: string
   addedAt: number
   /** 上次读到的清单。 */
   snapshot?: SourceIndex
   /** 解析相对路径的基准（上次读到清单的地址）。 */
   base?: string
-  checkedAt?: number
-  okAt?: number
-  error?: string
-  /** 上次没读到是因为没连通（连不上、超时），经镜像可能就通了。 */
-  unreachable?: true
-  /** 上次读的时候和镜像的关系（没读到时不给）。 */
-  mirror?: MirrorUse
 }
 
-export interface StoredOrigin {
+export interface StoredOrigin extends ReadStatus {
   url: string
   entry?: string
   /** 本机收过的来源最新版本号。 */
   received: number | null
   /** 上次检查时来源的最新版本号。 */
   latest: number | null
-  checkedAt?: number
-  okAt?: number
-  error?: string
-  /** 上次没读到是因为没连通（连不上、超时），经镜像可能就通了。 */
-  unreachable?: true
-  /** 上次读的时候和镜像的关系（没读到时不给）。 */
-  mirror?: MirrorUse
   /** 清单里没有这一条了。 */
   gone?: true
   /** 直接给包链接时：上次的 ETag 和包的哈希（没变就不用再拆包看）。 */
@@ -133,11 +119,7 @@ function normalize(raw: unknown): RemoteRecord {
         addedAt: num(item.addedAt) ?? 0,
         snapshot: read?.ok === true ? read.index : undefined,
         base: str(item.base),
-        checkedAt: num(item.checkedAt),
-        okAt: num(item.okAt),
-        error: str(item.error),
-        unreachable: item.unreachable === true ? (true as const) : undefined,
-        mirror: mirrorUse(item.mirror),
+        ...readStatus(item),
       }),
     )
   }
@@ -152,11 +134,7 @@ function normalize(raw: unknown): RemoteRecord {
         entry: str(item.entry),
         received: version(item.received),
         latest: version(item.latest),
-        checkedAt: num(item.checkedAt),
-        okAt: num(item.okAt),
-        error: str(item.error),
-        unreachable: item.unreachable === true ? (true as const) : undefined,
-        mirror: mirrorUse(item.mirror),
+        ...readStatus(item),
         gone: item.gone === true ? (true as const) : undefined,
         etag: str(item.etag),
         sha256: str(item.sha256),
@@ -164,6 +142,19 @@ function normalize(raw: unknown): RemoteRecord {
     }
   }
   return record
+}
+
+/** 上次读远端的情况（来源、记住的来源都记）。 */
+function readStatus(item: Record<string, unknown>): {
+  [K in keyof ReadStatus]: ReadStatus[K] | undefined
+} {
+  return {
+    checkedAt: num(item.checkedAt),
+    okAt: num(item.okAt),
+    error: str(item.error),
+    unreachable: item.unreachable === true ? (true as const) : undefined,
+    mirror: mirrorUse(item.mirror),
+  }
 }
 
 function mirrorUse(raw: unknown): MirrorUse | undefined {

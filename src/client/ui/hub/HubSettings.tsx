@@ -35,7 +35,7 @@ import hub from './hub.module.css'
 import css from './hubSettings.module.css'
 import { ListenHostSelect } from './ListenHostSelect.tsx'
 import { ListenStatus } from './ListenStatus.tsx'
-import { MirrorSelect } from './MirrorSelect.tsx'
+import { MirrorSelect } from './remote/MirrorSelect.tsx'
 import { ThemePicker } from './ThemePicker.tsx'
 
 const DESC: Record<PluginConfigKey, LocaleKey> = {

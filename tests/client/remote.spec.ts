@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { readFailure } from '../../src/client/app/readFailure.ts'
 import { canReceive, incomingFrom, linkHint } from '../../src/client/model/incoming.ts'
 import { arrangeList } from '../../src/client/model/listView.ts'
 import {
@@ -11,9 +12,11 @@ import {
 import { originMark } from '../../src/client/model/origins.ts'
 import { matchesWords, searchWords } from '../../src/client/model/search.ts'
 import {
+  arrangeSources,
   SOURCE_LIST,
   SOURCE_VIEW,
   type SourceListView,
+  shownSource,
   sourceSearchText,
 } from '../../src/client/model/sourceList.ts'
 import { entryStatus, sourceTitle, sourceUpdates } from '../../src/client/model/sources.ts'
@@ -124,6 +127,20 @@ describe('没连通时的镜像建议', () => {
     expect(fastestMirror([probe('a', 900), probe('b', null), probe('c', 300)])).toBe('c')
     expect(fastestMirror([probe('a', null), probe('b', null)])).toBeNull()
     expect(fastestMirror([])).toBeNull()
+  })
+
+  it('读失败的提示：GitHub 的地址没连通且给了重试才带镜像建议', () => {
+    const url = 'https://raw.githubusercontent.com/o/r/main/wflite.json'
+    const retry = () => undefined
+    const unreachable = new WorkflowLiteRpcError('io_error', '连不上', { unreachable: true, url })
+    expect(readFailure(unreachable, retry)).toEqual({ text: '连不上', mirror: { url, retry } })
+    expect(readFailure(unreachable)).toEqual({ text: '连不上' })
+    const elsewhere = new WorkflowLiteRpcError('io_error', '连不上', {
+      unreachable: true,
+      url: 'https://example.test/x.json',
+    })
+    expect(readFailure(elsewhere, retry)).toEqual({ text: '连不上' })
+    expect(readFailure(new Error('坏了'), retry)).toEqual({ text: '坏了' })
   })
 
   it('秒数一位小数，最少 0.1', () => {
@@ -242,5 +259,27 @@ describe('「发现」左栏怎么排（SOURCE_LIST）', () => {
     expect(matchesWords(searchWords('b.test'), text)).toBe(true)
     expect(matchesWords(searchWords('发版'), text)).toBe(true)
     expect(matchesWords(searchWords('周报'), text)).toBe(false)
+  })
+
+  it('左栏先按搜索的字筛，再照视图选项排', () => {
+    const view: SourceListView = { group: 'none', sort: 'name', show: 'all' }
+    const names = (query: string) =>
+      arrangeSources(all, query, view, '未命名').groups.flatMap((group) =>
+        group.entries.map((item) => item.name),
+      )
+    expect(names('')).toEqual(['Alpha', 'Beta', 'Official'])
+    expect(names('周报')).toEqual(['Official'])
+    expect(names('没有这个')).toEqual([])
+  })
+
+  it('右栏看点过的那个；没点过或它没了看左栏第一个；搜空了看列表第一个', () => {
+    const view: SourceListView = { group: 'none', sort: 'name', show: 'all' }
+    const arranged = arrangeSources(all, '', view, '未命名')
+    expect(shownSource(all, broken.url, arranged)).toBe(broken)
+    expect(shownSource(all, null, arranged)).toBe(mine)
+    expect(shownSource(all, 'https://gone.test/x.json', arranged)).toBe(mine)
+    const nothing = arrangeSources(all, '没有这个', view, '未命名')
+    expect(shownSource(all, null, nothing)).toBe(official)
+    expect(shownSource([], null, arrangeSources([], '', view, '未命名'))).toBeUndefined()
   })
 })

@@ -3,11 +3,11 @@
  *
  * 挂在收东西的页面根上（根要带 {@link dropHost}，盖层按它定位，不占网格的格子）。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/DropVeil
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/DropVeil
  */
 
-import type { T } from '../../i18n.ts'
-import { Icon } from '../kit/Icon.tsx'
+import type { T } from '../../../i18n.ts'
+import { Icon } from '../../kit/Icon.tsx'
 import css from './dropVeil.module.css'
 
 /** 收东西的页面根要带的类名。 */

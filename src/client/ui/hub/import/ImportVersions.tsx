@@ -10,20 +10,20 @@
  * 竖线分两半画在每一行自己里面（上半段从行顶到点、下半段从点到行底），行被裁着长出来时线跟着一起长；
  * 第一行没有上半段、最后一行没有下半段，换了谁是第一、最后，那半段淡入淡出。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/ImportVersions
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/import/ImportVersions
  */
 
 import { useState } from 'react'
-import type { PackImportPreview, PackVersionPick } from '../../../shared/pack.ts'
-import type { T } from '../../i18n.ts'
-import { currentIsNewest, type ImportPlanView, versionRows } from '../../model/importPlan.ts'
-import { shortTime } from '../../model/time.ts'
-import { Segmented } from '../kit/Segmented.tsx'
-import { Presence } from '../motion/exits.tsx'
-import hub from './hub.module.css'
+import type { PackImportPreview, PackVersionPick } from '../../../../shared/pack.ts'
+import type { T } from '../../../i18n.ts'
+import { currentIsNewest, type ImportPlanView, versionRows } from '../../../model/importPlan.ts'
+import { shortTime } from '../../../model/time.ts'
+import { Segmented } from '../../kit/Segmented.tsx'
+import { Presence } from '../../motion/exits.tsx'
+import hub from '../hub.module.css'
+import { PackSection } from '../PackRow.tsx'
+import pack from '../pack.module.css'
 import css from './importPreview.module.css'
-import { PackSection } from './PackRow.tsx'
-import pack from './pack.module.css'
 
 export function ImportVersions(props: {
   t: T

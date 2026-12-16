@@ -4,17 +4,17 @@
  * 每行左边三行字：名字（本机导入过的后面一枚签：有更新是「本机 vN」，否则「本机已有最新版」）、说明、
  * 版本号 · 更新时间 · 标签；右边一个按钮占满三行高：「导入」（主按钮）、「查看更新」（描边）、「已导入」。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/SourceEntries
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/SourceEntries
  */
 
-import type { SourceEntryView } from '../../../shared/wire/remote.ts'
-import type { T } from '../../i18n.ts'
-import { entryStatus } from '../../model/sources.ts'
-import { shortTime } from '../../model/time.ts'
-import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
-import ui from '../kit/ui.module.css'
-import hub from './hub.module.css'
+import type { SourceEntryView } from '../../../../shared/wire/remote.ts'
+import type { T } from '../../../i18n.ts'
+import { entryStatus } from '../../../model/sources.ts'
+import { shortTime } from '../../../model/time.ts'
+import { cx } from '../../kit/cx.ts'
+import { Icon } from '../../kit/Icon.tsx'
+import ui from '../../kit/ui.module.css'
+import hub from '../hub.module.css'
 import css from './sourceEntries.module.css'
 
 export function SourceEntries(props: {

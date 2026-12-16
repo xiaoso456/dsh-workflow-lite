@@ -1,16 +1,16 @@
 /**
  * dsh-workflow-lite — 设置页「下载镜像」：不用、几个预设、自定义；选了自定义下面多一个地址前缀的输入框。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/MirrorSelect
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/remote/MirrorSelect
  */
 
-import { JSDELIVR, MIRROR_PRESETS } from '../../../shared/remoteLink.ts'
-import type { T } from '../../i18n.ts'
-import { type MirrorPick, mirrorPick, mirrorValue } from '../../model/mirror.ts'
-import { cx } from '../kit/cx.ts'
-import { Select } from '../kit/Select.tsx'
-import ui from '../kit/ui.module.css'
-import css from './hubSettings.module.css'
+import { JSDELIVR, MIRROR_PRESETS } from '../../../../shared/remoteLink.ts'
+import type { T } from '../../../i18n.ts'
+import { type MirrorPick, mirrorPick, mirrorValue } from '../../../model/mirror.ts'
+import { cx } from '../../kit/cx.ts'
+import { Select } from '../../kit/Select.tsx'
+import ui from '../../kit/ui.module.css'
+import css from '../hubSettings.module.css'
 
 export function mirrorOptions(t: T): { value: MirrorPick; label: string; desc?: string }[] {
   return [

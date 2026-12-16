@@ -15,32 +15,32 @@
  * 整个工作流中心只有一个（挂在 `HubDialog` 上），「工作流」页、「发现」页都从那里打开；
  * 更新完各页照 {@link UpdateDone} 跟上。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/UpdateDialog
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/remote/UpdateDialog
  */
 
-import { useEffect, useRef, useState } from 'react'
-import type { PackSkillAction } from '../../../shared/pack.ts'
-import type { UpdatePreview } from '../../../shared/wire/remote.ts'
-import type { T } from '../../i18n.ts'
-import { canSuggestMirror } from '../../model/mirror.ts'
-import { skillAction, skillPicks, writesSkills } from '../../model/pack.ts'
-import { hostOf } from '../../model/sources.ts'
-import { updateRows } from '../../model/updateRows.ts'
-import { errorMessage, unreachableUrl, type WorkflowLiteRpc } from '../../rpc.ts'
-import { ChoiceCards } from '../kit/ChoiceCards.tsx'
-import { cx } from '../kit/cx.ts'
-import { Icon } from '../kit/Icon.tsx'
-import { Modal } from '../kit/Modal.tsx'
-import overlay from '../kit/overlay.module.css'
-import { Segmented } from '../kit/Segmented.tsx'
-import { Skeleton } from '../kit/Skeleton.tsx'
-import ui from '../kit/ui.module.css'
-import type { PackScope } from './HubExport.tsx'
-import hub from './hub.module.css'
-import { MirrorHint } from './MirrorHint.tsx'
-import { Callout } from './PackRow.tsx'
-import { type InfoRow, InfoRows } from './pane/InfoCard.tsx'
-import { SkillActionSwitch, SkillTrust } from './SkillChoice.tsx'
+import { useEffect, useState } from 'react'
+import type { PackSkillAction } from '../../../../shared/pack.ts'
+import type { UpdatePreview } from '../../../../shared/wire/remote.ts'
+import { type ReadFailure, readFailure } from '../../../app/readFailure.ts'
+import { useStaging } from '../../../app/staging.ts'
+import type { T } from '../../../i18n.ts'
+import { type PackScope, skillAction, skillPicks, writesSkills } from '../../../model/pack.ts'
+import { hostOf } from '../../../model/sources.ts'
+import { updateRows } from '../../../model/updateRows.ts'
+import type { WorkflowLiteRpc } from '../../../rpc.ts'
+import { Callout } from '../../kit/Callout.tsx'
+import { ChoiceCards } from '../../kit/ChoiceCards.tsx'
+import { cx } from '../../kit/cx.ts'
+import { Icon } from '../../kit/Icon.tsx'
+import { Modal } from '../../kit/Modal.tsx'
+import overlay from '../../kit/overlay.module.css'
+import { Segmented } from '../../kit/Segmented.tsx'
+import { Skeleton } from '../../kit/Skeleton.tsx'
+import ui from '../../kit/ui.module.css'
+import hub from '../hub.module.css'
+import { SkillActionSwitch, SkillTrust } from '../import/SkillChoice.tsx'
+import { type InfoRow, InfoRows } from '../pane/InfoCard.tsx'
+import { ReadFailureNotice } from './ReadFailureNotice.tsx'
 import css from './updateDialog.module.css'
 
 /** 一次更新的结果，各页据此刷新（`seq` 每次加一）。 */
@@ -65,9 +65,8 @@ export function UpdateDialog(props: {
 }): React.JSX.Element {
   const { t, rpc } = props
   const [preview, setPreview] = useState<UpdatePreview | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  /** 取更新时没连通的 GitHub 地址（给镜像建议）；`attempt` 换了镜像之后加一，重取一次。 */
-  const [mirrorFor, setMirrorFor] = useState<string | null>(null)
+  const [failure, setFailure] = useState<ReadFailure | null>(null)
+  /** 换了镜像之后加一，重取一次。 */
   const [attempt, setAttempt] = useState(0)
   const [switching, setSwitching] = useState(false)
   /** 资料文件撞了用哪边；没动过就跟着切不切走。 */
@@ -75,37 +74,24 @@ export function UpdateDialog(props: {
   const [skills, setSkills] = useState<Record<string, PackSkillAction>>({})
   const [trusted, setTrusted] = useState(false)
   const [busy, setBusy] = useState(false)
-  const pending = useRef<string | null>(null)
+  /** 取来的包：重取、关掉没更新时让主机删掉。 */
+  const staging = useStaging(rpc)
 
   useEffect(() => {
-    let live = true
-    setError(null)
-    setMirrorFor(null)
+    const ticket = staging.begin()
+    setFailure(null)
     const load = async (): Promise<void> => {
       // 正开着的这张：先把编辑页的改动写下去，「没存的改动」才算得准。
       if (props.workflow === props.current) await props.flush()
       const loaded = await rpc.call('remote/update', { workflow: props.workflow, ...props.scope })
-      if (!live) {
-        void rpc.call('pack/discard', { token: loaded.token }).catch(() => undefined)
-        return
-      }
-      pending.current = loaded.token
+      if (!ticket.keep(loaded.token)) return
       setPreview(loaded)
       setSwitching(loaded.defaultSwitch)
     }
     load().catch((caught: unknown) => {
-      if (!live) return
-      setError(errorMessage(caught))
-      const url = unreachableUrl(caught)
-      setMirrorFor(canSuggestMirror(url) ? url : null)
+      if (ticket.live()) setFailure(readFailure(caught, () => setAttempt((n) => n + 1)))
     })
-    return () => {
-      live = false
-      const token = pending.current
-      pending.current = null
-      if (token !== null) void rpc.call('pack/discard', { token }).catch(() => undefined)
-    }
-  }, [rpc, props.workflow, attempt])
+  }, [staging, rpc, props.workflow, attempt])
 
   const needsTrust = preview !== null && writesSkills(preview.skills, skills)
   const assetChoice = assets ?? (switching ? 'package' : 'local')
@@ -113,10 +99,10 @@ export function UpdateDialog(props: {
   const apply = async (): Promise<void> => {
     if (preview === null) return
     setBusy(true)
-    setError(null)
+    setFailure(null)
     try {
       if (preview.workflow === props.current && !(await props.flush())) {
-        setError(t('ver.flushFailed'))
+        setFailure({ text: t('ver.flushFailed') })
         setBusy(false)
         return
       }
@@ -128,7 +114,7 @@ export function UpdateDialog(props: {
         skills: skillPicks(preview.skills, skills),
         ...props.scope,
       })
-      pending.current = null
+      staging.consumed()
       let text = t('upd.done')
         .replace('{name}', result.workflow)
         .replace('{n}', String(result.added.length))
@@ -138,7 +124,7 @@ export function UpdateDialog(props: {
       if (result.saved !== null) text += t('upd.doneSaved').replace('{n}', String(result.saved))
       props.onDone(result.workflow, text, result.workflow === props.current)
     } catch (caught) {
-      setError(errorMessage(caught))
+      setFailure(readFailure(caught))
       setBusy(false)
     }
   }
@@ -194,22 +180,11 @@ export function UpdateDialog(props: {
         </button>
       </header>
       <div className={cx(overlay.sheetBody, css.body)}>
-        {error !== null && (
-          <Callout tone="error" testId="wl-update-error">
-            {error}
-          </Callout>
-        )}
-        {mirrorFor !== null && (
-          <MirrorHint
-            t={t}
-            rpc={rpc}
-            url={mirrorFor}
-            testId="wl-update-mirror"
-            onRetry={() => setAttempt((n) => n + 1)}
-          />
+        {failure !== null && (
+          <ReadFailureNotice t={t} rpc={rpc} failure={failure} testId="wl-update-error" />
         )}
         {preview === null ? (
-          error === null && (
+          failure === null && (
             <div className={css.loading}>
               <Skeleton label={t('upd.loading')} shape="form" />
             </div>

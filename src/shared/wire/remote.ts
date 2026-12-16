@@ -31,16 +31,8 @@ export interface SourceEntryView extends SourceEntry {
   local?: { workflow: string; received: number | null }
 }
 
-/** 一个来源（加过的，或刚读到的清单）。 */
-export interface SourceView {
-  url: string
-  name: string
-  description: string
-  entries: SourceEntryView[]
-  /** 已经在「发现」的来源里。 */
-  added: boolean
-  /** 插件自带的来源。 */
-  builtin?: true
+/** 上次读远端的情况（来源和导入后记住的来源都记）。 */
+export interface ReadStatus {
   /** 上次读的时间、上次读到的时间（毫秒时间戳）。 */
   checkedAt?: number
   okAt?: number
@@ -50,6 +42,18 @@ export interface SourceView {
   unreachable?: true
   /** 上次读的时候和镜像的关系（没读到时不给）。 */
   mirror?: MirrorUse
+}
+
+/** 一个来源（加过的，或刚读到的清单）。 */
+export interface SourceView extends ReadStatus {
+  url: string
+  name: string
+  description: string
+  entries: SourceEntryView[]
+  /** 已经在「发现」的来源里。 */
+  added: boolean
+  /** 插件自带的来源。 */
+  builtin?: true
 }
 
 /** `remote/read`：读一个链接。是包就暂存好（接着走 `pack/inspect`），是清单就列出来。 */
@@ -97,7 +101,7 @@ export interface RemoteSourceRefreshRequest {
  */
 export type OriginState = 'unknown' | 'latest' | 'update' | 'broken' | 'gone'
 
-export interface OriginView {
+export interface OriginView extends ReadStatus {
   /** 本机的工作流名（改过名也跟着走）。 */
   workflow: string
   /** 源清单或包的地址（原地址）。 */
@@ -111,13 +115,6 @@ export interface OriginView {
   state: OriginState
   /** 现在用的那版：本机编号，是来源的版本时带来源那边的编号；内容没存成版本是 `null`。 */
   current: { n: number; upstream: number | null } | null
-  checkedAt?: number
-  okAt?: number
-  error?: string
-  /** 上次没读到是因为没连通（连不上、超时）：GitHub 的地址可以建议经镜像下载。 */
-  unreachable?: true
-  /** 上次读的时候和镜像的关系（没读到时不给）。 */
-  mirror?: MirrorUse
 }
 
 export interface RemoteOriginsResponse {

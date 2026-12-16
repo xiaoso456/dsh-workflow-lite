@@ -2,14 +2,14 @@
  * dsh-workflow-lite — 包里的 skill 怎么落到本机：每个 skill 的处理方式（装 / 不装、保留 / 覆盖 / 换名安装），
  * 和要往 skill 目录写东西时的「我确认」。导入预览和从来源更新共用。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/SkillChoice
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/import/SkillChoice
  */
 
-import type { PackSkillAction, PackSkillPreview } from '../../../shared/pack.ts'
-import type { LocaleKey, T } from '../../i18n.ts'
-import { skillChoices } from '../../model/pack.ts'
-import { Segmented } from '../kit/Segmented.tsx'
-import { Checkbox } from '../motion/marks.tsx'
+import type { PackSkillAction, PackSkillPreview } from '../../../../shared/pack.ts'
+import type { LocaleKey, T } from '../../../i18n.ts'
+import { skillChoices } from '../../../model/pack.ts'
+import { Segmented } from '../../kit/Segmented.tsx'
+import { Checkbox } from '../../motion/marks.tsx'
 import css from './skillChoice.module.css'
 
 function actionLabel(action: PackSkillAction, isNew: boolean): LocaleKey {

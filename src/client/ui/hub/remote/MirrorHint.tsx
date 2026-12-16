@@ -4,19 +4,19 @@
  *
  * 行一开始就按预设列好（测速中），结果回来只改行里的字，不增删行。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/MirrorHint
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/remote/MirrorHint
  */
 
 import { useEffect, useState } from 'react'
-import { mirrorChoices } from '../../../shared/remoteLink.ts'
-import type { MirrorProbe } from '../../../shared/wire/remote.ts'
-import { readMirror, switchMirror } from '../../app/mirrorSwitch.ts'
-import type { T } from '../../i18n.ts'
-import { fastestMirror, secondsText } from '../../model/mirror.ts'
-import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
-import { cx } from '../kit/cx.ts'
-import ui from '../kit/ui.module.css'
-import hub from './hub.module.css'
+import { mirrorChoices } from '../../../../shared/remoteLink.ts'
+import type { MirrorProbe } from '../../../../shared/wire/remote.ts'
+import { readMirror, switchMirror } from '../../../app/mirrorSwitch.ts'
+import type { T } from '../../../i18n.ts'
+import { fastestMirror, secondsText } from '../../../model/mirror.ts'
+import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
+import { cx } from '../../kit/cx.ts'
+import ui from '../../kit/ui.module.css'
+import hub from '../hub.module.css'
 import css from './mirrorHint.module.css'
 
 export function MirrorHint(props: {

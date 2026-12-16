@@ -17,8 +17,8 @@ import { openPack } from '../pack/open.ts'
 import { stageIn } from '../pack/staging.ts'
 import { sha256 } from '../pack/tree.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
-import { isUnreachable } from './download.ts'
 import { type Fetched, fetchAny, fetchEntryPackage, type RemoteDeps } from './fetchers.ts'
+import { markFailed, markRead, readStatusOf } from './readStatus.ts'
 import { readRemote, type StoredOrigin, updateRemote } from './store.ts'
 
 function stateOf(origin: StoredOrigin): OriginState {
@@ -41,11 +41,7 @@ function viewOf(
     latest: origin.latest,
     state: stateOf(origin),
     current,
-    ...(origin.checkedAt === undefined ? {} : { checkedAt: origin.checkedAt }),
-    ...(origin.okAt === undefined ? {} : { okAt: origin.okAt }),
-    ...(origin.error === undefined ? {} : { error: origin.error }),
-    ...(origin.unreachable === true ? { unreachable: true as const } : {}),
-    ...(origin.mirror === undefined ? {} : { mirror: origin.mirror }),
+    ...readStatusOf(origin),
   }
 }
 
@@ -85,14 +81,13 @@ export async function recordOrigin(
   if (id === undefined) return
   const now = deps.now()
   await updateRemote(deps.pack.dataDir, (record) => {
-    record.origins[id] = {
+    const fresh: StoredOrigin = {
       url: origin.url,
       ...(origin.entry === undefined ? {} : { entry: origin.entry }),
       received: latest,
       latest,
-      checkedAt: now,
-      okAt: now,
     }
+    record.origins[id] = markRead(fresh, now, undefined)
   })
 }
 
@@ -152,11 +147,8 @@ async function checkOne(
   origin: StoredOrigin,
 ): Promise<StoredOrigin> {
   const now = deps.now()
-  const base: StoredOrigin = { ...origin, checkedAt: now }
-  delete base.error
-  delete base.unreachable
+  const base: StoredOrigin = { ...origin }
   delete base.gone
-  delete base.mirror
   // 清单要每次都读（几 KB）；直接给的包带 ETag 问。
   const got = await fetchOnce(
     deps,
@@ -164,28 +156,22 @@ async function checkOne(
     origin.url,
     origin.entry === undefined ? origin.etag : undefined,
   )
-  if (!got.ok) {
-    return {
-      ...base,
-      error: got.error.message,
-      ...(isUnreachable(got.error) ? { unreachable: true as const } : {}),
-    }
-  }
+  if (!got.ok) return markFailed(base, now, got.error)
   const fetched = got.result
-  if (fetched.trace.mirror !== undefined) base.mirror = fetched.trace.mirror
-  if (fetched.kind === 'same') return { ...base, okAt: now }
+  const read = (next: StoredOrigin): StoredOrigin => markRead(next, now, fetched.trace.mirror)
+  if (fetched.kind === 'same') return read(base)
   if (fetched.kind === 'index') {
     const entry = fetched.index.workflows.find((item) => item.id === origin.entry)
-    if (entry === undefined) return { ...base, okAt: now, gone: true }
-    return { ...base, okAt: now, latest: entry.version }
+    if (entry === undefined) return read({ ...base, gone: true })
+    return read({ ...base, latest: entry.version })
   }
   const hash = sha256(fetched.bytes)
   const etag = fetched.etag === undefined ? {} : { etag: fetched.etag }
-  if (hash === origin.sha256 && origin.latest !== null) return { ...base, ...etag, okAt: now }
+  if (hash === origin.sha256 && origin.latest !== null) return read({ ...base, ...etag })
   const opened = openPack(fetched.bytes)
-  if (!opened.ok) return { ...base, error: opened.error.message }
+  if (!opened.ok) return markFailed(base, now, opened.error)
   const latest = Math.max(...opened.result.manifest.versions.map((version) => version.n))
-  return { ...base, ...etag, sha256: hash, okAt: now, latest }
+  return read({ ...base, ...etag, sha256: hash, latest })
 }
 
 /** 检查更新：给了工作流只查这一张，不给查全部；回的都是整张记录（没查的照原样）。 */
@@ -280,10 +266,8 @@ export async function markReceived(deps: RemoteDeps, id: string, latest: number)
     if (origin === undefined) return
     origin.received = Math.max(origin.received ?? 0, latest)
     origin.latest = Math.max(origin.latest ?? 0, latest)
-    origin.checkedAt = now
-    origin.okAt = now
-    delete origin.error
-    delete origin.unreachable
     delete origin.gone
+    // 取更新那次经没经镜像这里不知道，照上次检查记的。
+    markRead(origin, now, origin.mirror)
   })
 }

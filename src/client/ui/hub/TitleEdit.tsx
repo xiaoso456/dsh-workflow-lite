@@ -53,8 +53,6 @@ export function TitleEdit(props: {
     nameRef.current?.focus({ preventScroll: true })
   }, [editing])
   const shown = props.display ?? props.value
-  // 名字换了长短（换了一项、改了名）：后面的铅笔滑过去，不跳。
-  const row = useRowSlide()
   if (editing) {
     return (
       <TitleInput
@@ -67,23 +65,49 @@ export function TitleEdit(props: {
     )
   }
   return (
-    <span ref={row} className={css.title}>
+    <TitleText
+      text={shown}
+      label={props.label}
+      testId={props.testId}
+      nameRef={nameRef}
+      onEdit={() => setEditing(true)}
+    />
+  )
+}
+
+/**
+ * 平时的样子：名字（点了改）+ 后面一支铅笔，名字太长截成省略号时悬停看全名，换了长短铅笔滑过去。
+ * `size="row"`：放在列表行里，字号跟着行、不加粗（导入预览里新那张的名字）。
+ * 名字 `${testId}`、铅笔 `${testId}-rename`。
+ */
+export function TitleText(props: {
+  text: string
+  /** 「重命名」这类说法：铅笔的提示、读屏念的。 */
+  label: string
+  testId: string
+  size?: 'title' | 'row'
+  nameRef?: React.Ref<HTMLButtonElement>
+  onEdit(): void
+}): React.JSX.Element {
+  const row = useRowSlide()
+  return (
+    <span ref={row} className={css.title} data-size={props.size ?? 'title'}>
       <button
-        ref={nameRef}
+        ref={props.nameRef}
         type="button"
         className={css.name}
-        aria-label={`${props.label}：${shown}`}
+        aria-label={`${props.label}：${props.text}`}
         data-testid={props.testId}
         onPointerOverCapture={(event) =>
           tipWhenCut(
             event.currentTarget,
             event.currentTarget.querySelector<HTMLElement>('[data-swap-now]'),
-            shown,
+            props.text,
           )
         }
-        onClick={() => setEditing(true)}
+        onClick={props.onEdit}
       >
-        <SwapText text={shown} lead />
+        <SwapText text={props.text} lead />
       </button>
       <button
         type="button"
@@ -91,7 +115,7 @@ export function TitleEdit(props: {
         aria-label={props.label}
         data-wl-tip={props.label}
         data-testid={`${props.testId}-rename`}
-        onClick={() => setEditing(true)}
+        onClick={props.onEdit}
       >
         <Icon name="pencil" size={13} />
       </button>

@@ -1,29 +1,8 @@
 /**
- * dsh-workflow-lite — 工作流中心「发现」页（`HubDiscover.tsx`）：来源行上的标记，右栏的地址行与列表。
+ * dsh-workflow-lite — 「发现」页右栏看一个来源（`SourcePane.tsx`）：地址行、说明、来源里的工作流、导入中。
  *
  * 动效只动 transform / opacity。
  */
-
-/* ── 左栏一行的标记 ─────────────────────────────────────── */
-
-/* 有更新的来源：行尾一个蓝点。 */
-.dot {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--wl-accent);
-}
-
-.meta {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* ── 右栏 ──────────────────────────────────────────────── */
 
 .sub {
   display: flex;
@@ -74,13 +53,6 @@
   background: var(--wl-fill);
   color: var(--wl-text-2);
   font-size: var(--wl-fs-meta);
-}
-
-:global([data-look="swiss"]) .addBox {
-  border-width: 0 0 1px;
-  border-color: var(--wl-line-strong);
-  border-radius: 0;
-  background: transparent;
 }
 
 :global([data-look="swiss"]) .applying {

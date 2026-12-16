@@ -12,11 +12,11 @@
  *
  * 链接（`text/uri-list`）宿主不管，照样在这里收：拖着的时候只看得到类型，放下才取得到内容。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/useImportReceiver
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/useImportReceiver
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { canReceive, type Incoming, incomingFrom } from '../../model/incoming.ts'
+import { canReceive, type Incoming, incomingFrom } from '../../../model/incoming.ts'
 
 /** 交进来的一样东西；`seq` 每次加一（同一个再拖一次也算新的）。 */
 export interface Received {

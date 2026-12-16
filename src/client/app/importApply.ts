@@ -9,16 +9,20 @@
 
 import type { PackImportPreview } from '../../shared/pack.ts'
 import type { T } from '../i18n.ts'
-import { applyRequest, type ImportChoice } from '../model/pack.ts'
+import { applyRequest, type ImportChoice, type PackScope } from '../model/pack.ts'
 import type { WorkflowLiteRpc } from '../rpc.ts'
 
-export interface ImportApplyDeps {
-  t: T
-  rpc: WorkflowLiteRpc
-  scope: { cwd?: string; session?: string }
+/** 导入落在哪：站在哪个会话、哪个工作区，编辑页正开着哪张、怎么把它的改动写下去。 */
+export interface ImportPlace {
+  scope: PackScope
   /** 编辑页正开着的那张。 */
   current: string | null
   flush(): Promise<boolean>
+}
+
+export interface ImportApplyDeps extends ImportPlace {
+  t: T
+  rpc: WorkflowLiteRpc
 }
 
 export interface ImportApplied {

@@ -9,13 +9,8 @@ import type { WorkflowLiteEndpoint } from '../../shared/wire.ts'
 import { stageEntry } from '../remote/fetchers.ts'
 import { checkOrigins, listOrigins, relinkOrigin, unlinkOrigin } from '../remote/origins.ts'
 import { probeMirrors } from '../remote/probe.ts'
-import {
-  addSource,
-  listSources,
-  readLink,
-  refreshSources,
-  removeSource,
-} from '../remote/sources.ts'
+import { readLink } from '../remote/read.ts'
+import { addSource, listSources, refreshSources, removeSource } from '../remote/sources.ts'
 import { applyUpdate, previewUpdate } from '../remote/update.ts'
 import { readScope, remoteDeps } from './featureDeps.ts'
 import {

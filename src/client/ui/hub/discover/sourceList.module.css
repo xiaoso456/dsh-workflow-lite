@@ -1,0 +1,22 @@
+/**
+ * dsh-workflow-lite — 「发现」页左栏（`SourceList.tsx`）：来源一行上的标记。
+ *
+ * 动效只动 transform / opacity。
+ */
+
+/* 有更新的来源：行尾一个蓝点。 */
+.dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--wl-accent);
+}
+
+.meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

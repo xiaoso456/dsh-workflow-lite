@@ -42,6 +42,7 @@ import {
   shouldMountSecondary,
   slotPhaseOf,
 } from '../../model/hubSwitch.ts'
+import type { PackScope } from '../../model/pack.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
@@ -52,15 +53,15 @@ import ui from '../kit/ui.module.css'
 import { FadeMark } from '../motion/marks.tsx'
 import { tabDirection } from '../motion/paneTransition.ts'
 import { REDUCED } from '../motion/shared.ts'
-import { HubDiscover } from './HubDiscover.tsx'
+import { HubDiscover } from './discover/HubDiscover.tsx'
 import { HubMemories } from './HubMemories.tsx'
 import { HubSettings, type SettingsJump } from './HubSettings.tsx'
 import { HubStorage } from './HubStorage.tsx'
 import css from './hubDialog.module.css'
 import { HubSlot } from './hubSlot.tsx'
+import { UpdateDialog, type UpdateDone } from './remote/UpdateDialog.tsx'
 import { HubRuns } from './runs/HubRuns.tsx'
 import { HubTriggers } from './triggers/HubTriggers.tsx'
-import { UpdateDialog, type UpdateDone } from './UpdateDialog.tsx'
 import { HubWorkflows } from './workflows/HubWorkflows.tsx'
 
 const PAGES: readonly HubPage[] = [
@@ -132,7 +133,7 @@ export function HubDialog(props: {
   workflows: {
     current: string | null
     /** 导入导出盘点 skill 时站在哪个会话、哪个工作区。 */
-    scope: { cwd?: string; session?: string }
+    scope: PackScope
     flush(): Promise<boolean>
     onReload(): void
     onOpen(name: string): void

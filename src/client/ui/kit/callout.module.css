@@ -1,0 +1,81 @@
+/**
+ * dsh-workflow-lite — 提醒条（`Callout.tsx`）：图标、一段话，可带一个按钮和 ✕；按语气换底色和字色。
+ *
+ * 动效只动 transform / opacity。
+ */
+
+.callout {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 8px 12px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  line-height: 1.55;
+}
+
+.callout > svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.calloutText {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* 文字后面的按钮：压进一行字的高度里，和文字居中。 */
+.calloutAction {
+  display: flex;
+  flex: none;
+  margin: -3px 0;
+}
+
+/* 右上角的 ✕：跟着提醒的颜色走，平时淡一点，悬停时垫一层底。 */
+.calloutClose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin: 0 -6px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: transparent;
+  color: inherit;
+  opacity: 0.7;
+  cursor: pointer;
+  transition:
+    opacity 120ms linear,
+    background-color 120ms linear;
+}
+
+.calloutClose:hover {
+  background: color-mix(in srgb, currentColor 14%, transparent);
+  opacity: 1;
+}
+
+.calloutClose:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+  opacity: 1;
+}
+
+.callout[data-tone="warn"] {
+  background: var(--wl-warn-soft);
+  color: var(--wl-warn);
+}
+
+.callout[data-tone="error"] {
+  background: var(--wl-danger-soft);
+  color: var(--wl-danger);
+}
+
+.callout[data-tone="ok"] {
+  background: var(--wl-ok-soft);
+  color: var(--wl-ok);
+}

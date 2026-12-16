@@ -9,19 +9,19 @@
  *   本机文件、下载链接、源清单、仓库；
  * - {@link ReadSteps}：读的过程按步骤列出来。
  *
- * @module @xiaoso/dsh-workflow-lite/client/ui/hub/ImportEntry
+ * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/ImportEntry
  */
 
 import { useRef } from 'react'
-import { PACK_SUFFIX } from '../../../shared/pack.ts'
-import type { LinkKind } from '../../../shared/remoteLink.ts'
-import type { LocaleKey, T } from '../../i18n.ts'
-import { formatBytes } from '../../model/fileKind.ts'
-import { type Incoming, incomingFrom, linkHint } from '../../model/incoming.ts'
-import { cx } from '../kit/cx.ts'
-import { Icon, type IconName } from '../kit/Icon.tsx'
-import ui from '../kit/ui.module.css'
-import hub from './hub.module.css'
+import { PACK_SUFFIX } from '../../../../shared/pack.ts'
+import type { LinkKind } from '../../../../shared/remoteLink.ts'
+import type { LocaleKey, T } from '../../../i18n.ts'
+import { formatBytes } from '../../../model/fileKind.ts'
+import { type Incoming, incomingFrom, linkHint } from '../../../model/incoming.ts'
+import { cx } from '../../kit/cx.ts'
+import { Icon, type IconName } from '../../kit/Icon.tsx'
+import ui from '../../kit/ui.module.css'
+import hub from '../hub.module.css'
 import css from './importEntry.module.css'
 
 const KIND_ICON: Record<LinkKind, IconName> = {

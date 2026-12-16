@@ -43,10 +43,17 @@ function options(deps: RemoteDeps, kind: 'any' | 'index', etag?: string): Downlo
   }
 }
 
+/** 取到的一份清单；`base` 是解析里面相对路径的基准（跟随跳转之后的地址）。 */
+export interface FetchedIndex {
+  index: SourceIndex
+  base: string
+  trace: FetchTrace
+}
+
 /** 取回来的东西：包（字节）或清单（解析好的）。 */
 export type Fetched =
   | { kind: 'package'; bytes: Uint8Array; trace: FetchTrace; etag?: string }
-  | { kind: 'index'; index: SourceIndex; base: string; trace: FetchTrace }
+  | ({ kind: 'index' } & FetchedIndex)
   /** 带 ETag 问的，服务器说没变。 */
   | { kind: 'same'; trace: FetchTrace }
 
@@ -77,10 +84,7 @@ export async function fetchAny(
 }
 
 /** 取一份清单（取回来不是清单就是错）。 */
-export async function fetchIndex(
-  deps: RemoteDeps,
-  url: string,
-): Promise<Outcome<{ index: SourceIndex; base: string; trace: FetchTrace }>> {
+export async function fetchIndex(deps: RemoteDeps, url: string): Promise<Outcome<FetchedIndex>> {
   const got = await download(url, options(deps, 'index'))
   if (!got.ok) return got
   if (!got.result.changed) return fail('io_error', '服务器没给内容')

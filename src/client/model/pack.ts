@@ -26,6 +26,12 @@ import type { T } from '../i18n.ts'
 import { importPlan } from './importPlan.ts'
 import { permissionName, presetName } from './sessionChoice.ts'
 
+/** 导入导出时站在哪个会话、哪个工作区（盘点 skill、装到哪）。 */
+export interface PackScope {
+  cwd?: string
+  session?: string
+}
+
 /** 导出默认带哪些版本：和现在一样的那版；没有就最新的那版。 */
 export function defaultVersions(list: readonly VersionEntry[]): number[] {
   const usable = list.filter((entry) => entry.invalid !== true)
@@ -326,7 +332,7 @@ export function importSummary(preview: PackImportPreview, choice: ImportChoice):
 export function applyRequest(
   preview: PackImportPreview,
   choice: ImportChoice,
-  scope: { cwd?: string; session?: string },
+  scope: PackScope,
 ): PackApplyRequest {
   return {
     token: preview.token,

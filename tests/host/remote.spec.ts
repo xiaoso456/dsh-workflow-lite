@@ -19,10 +19,10 @@ import {
   unlinkOrigin,
 } from '../../src/host/remote/origins.ts'
 import { probeMirrors } from '../../src/host/remote/probe.ts'
+import { readLink } from '../../src/host/remote/read.ts'
 import {
   addSource,
   listSources,
-  readLink,
   refreshSources,
   removeSource,
 } from '../../src/host/remote/sources.ts'
