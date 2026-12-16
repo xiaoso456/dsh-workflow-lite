@@ -20,12 +20,10 @@
       "label": "v0.9~0.10",
       "zh": {
         "title": "画布展示",
-        "tag": "Beta",
         "lines": ["看板、日志、表格", "逐轮回看、对比"]
       },
       "en": {
         "title": "Canvas view",
-        "tag": "Beta",
         "lines": ["Boards, logs, tables", "Replay every round"]
       }
     },
@@ -67,11 +65,13 @@
     {
       "version": "0.14.0",
       "zh": {
-        "title": "链接导入",
+        "title": "来源与更新",
+        "tag": "Beta",
         "lines": ["粘贴链接就能导入", "作者发新版可更新"]
       },
       "en": {
-        "title": "Import by link",
+        "title": "Sources",
+        "tag": "Beta",
         "lines": ["Paste a link to import", "Take new versions"]
       }
     }

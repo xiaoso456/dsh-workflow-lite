@@ -7,6 +7,10 @@ sidebar:
 
 A source is a source index (`wflite.json`) that lists a set of workflows. The **Discover** page lists the added sources on the left and the workflows in the selected source on the right.
 
+:::note[Beta]
+Sources and updates are in beta: mostly stable, with details still being polished.
+:::
+
 ![The Discover page: sources on the left, the workflows in this source on the right](../../../../assets/shots/en/discover-source.webp)
 
 ## Add a source

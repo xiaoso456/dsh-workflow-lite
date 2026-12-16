@@ -70,7 +70,7 @@ A condition on an edge is just a sentence, judged by the model at run time, with
 
 ### Follow long tasks
 
-Turn on **Record run state** in **Workflow settings** and progress shows on the canvas as it happens; runs open in **View** mode, showing just the flow, progress and outputs. With canvas display (beta), dashboards, logs and tables update during the run, and every round of a loop can be reviewed and compared. Run records are managed in the **Workflow hub**, opened from the top-left corner of the canvas.
+Turn on **Record run state** in **Workflow settings** and progress shows on the canvas as it happens; runs open in **View** mode, showing just the flow, progress and outputs. With canvas display, dashboards, logs and tables update during the run, and every round of a loop can be reviewed and compared. Run records are managed in the **Workflow hub**, opened from the top-left corner of the canvas.
 
 ## Usage
 
@@ -95,11 +95,11 @@ Describe the flow in one sentence in the conversation (see the use cases above f
 | Run settings | When steps go to subagents or an agent team, pick the preset, model and reasoning effort for each step right in the step; turn on **Pause** to stop after a step and wait for your confirmation |
 | Model co-editing | The model can create and edit workflows directly, and the canvas updates live; it can also change session settings, save versions, import and export, and check trigger records; issues found in **Checks** can be handed to the model to fix in one click |
 | Run state | Progress appears on the canvas as it happens; read each step's summary, adjust its state, and the model is notified |
-| Canvas display (beta) | Dashboards, images, documents, logs, tables and folders show right on the canvas and update during a run; review and compare each round of a loop |
+| Canvas display | Dashboards, images, documents, logs, tables and folders show right on the canvas and update during a run; review and compare each round of a loop |
 | File preview | Open a run's resources in place: Markdown, HTML pages (make one a dashboard updated every round to follow a loop's output), images; browse folders in a two-pane view |
 | Versions | Save versions with notes, compare differences, switch back at any time |
 | Import / export | Pack a workflow and the versions you pick into one `.wflite.zip`, optionally with the files and Skills it uses; before importing, see where each item will go |
-| Import from links & updates | Paste a link to a workflow package, a source index or a GitHub / Gitee repository to import it; manage sources on the **Discover** page and take new versions when the author publishes them; **Publish to folder** to host your own source, and use a download mirror when GitHub is slow |
+| Sources & updates (beta) | Paste a link to a workflow package, a source index or a GitHub / Gitee repository to import it; manage sources on the **Discover** page and take new versions when the author publishes them; **Publish to folder** to host your own source, and use a download mirror when GitHub is slow |
 | Export as a Skill | Compile one version into a skill (SKILL.md, a task description per step, plus the files and Skills you pack) that works without the plugin; download a zip or install it straight into `~/.agents/skills` |
 | Memory | A workflow keeps what worked and its pitfalls as a skill and follows it on the next run; manage and version it on the **Memory** page, and export it with a workflow pack |
 | Triggers (experimental) | Run a workflow automatically on a schedule, when a check command succeeds, when a long-running program prints a `::trigger::` line, on an HTTP request, or after another workflow finishes; the model can set one up and test it for you |
@@ -119,7 +119,7 @@ Paths written as `{assets}/…` by earlier versions still work and become `{work
 
 ## Experimental features
 
-These features are still being tried out, and their behavior and data formats may change. **Canvas display** in the feature table above is in beta: mostly stable, with details still being polished.
+These features are still being tried out, and their behavior and data formats may change. **Sources & updates** in the feature table above is in beta: mostly stable, with details still being polished.
 
 ### Triggers
 

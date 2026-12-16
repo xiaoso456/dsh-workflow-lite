@@ -7,6 +7,10 @@ sidebar:
 
 A workflow that remembers its source gets an extra **Source** card on the right of the **Workflows** page, where new versions from the author can be taken. Updates work version by version: the source's versions are added to [Versions](/dsh-workflow-lite/en/manage/versions/) as they are, and you pick which one to use; no content is compared or merged.
 
+:::note[Beta]
+Sources and updates are in beta: mostly stable, with details still being polished.
+:::
+
 ![The update dialog: versions after the update, which version to use, and what lies outside versions](../../../../assets/shots/en/update-dialog.webp)
 
 ## The Source card

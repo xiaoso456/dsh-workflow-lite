@@ -8,10 +8,6 @@ sidebar:
 
 With **Show on the canvas** turned on, a resource card becomes a display area: files written by steps appear on the canvas after a run and switch to the latest content whenever they change. Dashboards, reports, screenshots and logs no longer have to be opened one by one.
 
-:::caution[Experimental feature]
-The behavior and settings of canvas display may change later.
-:::
-
 ![Several kinds of display cards on one canvas: Markdown, table, log, web dashboard, image, image wall](../../../../assets/shots/en/display-collage.webp)
 
 ## Supported content

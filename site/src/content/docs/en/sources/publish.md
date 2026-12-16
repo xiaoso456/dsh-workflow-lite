@@ -7,6 +7,10 @@ sidebar:
 
 When exporting a workflow, choose **Publish to folder** and the plugin writes the workflow package and the source index `wflite.json` into the same folder. Put the folder online, and others can add its address to import, and later take the new versions you publish.
 
+:::note[Beta]
+Sources and updates are in beta: mostly stable, with details still being polished.
+:::
+
 ![Delivery: download, or publish to folder](../../../../assets/shots/en/pack-publish.webp)
 
 ## Publish

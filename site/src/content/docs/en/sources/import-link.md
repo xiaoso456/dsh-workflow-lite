@@ -7,6 +7,10 @@ sidebar:
 
 On the **Discover** page of the **Workflow hub**, click **+** next to the search box to open **Add a source or workflow** on the right. Pasting links, choosing files and dropping things in all happen here.
 
+:::note[Beta]
+Sources and updates are in beta: mostly stable, with details still being polished.
+:::
+
 ![Add a source or workflow: one input box, with the four kinds of things it can read below](../../../../assets/shots/en/discover-add.webp)
 
 ## What can be read

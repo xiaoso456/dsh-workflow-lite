@@ -393,6 +393,7 @@
             "icon": "link",
             "tone": "blue",
             "title": "从链接导入",
+            "tag": "Beta",
             "text": "包、源清单、仓库链接都能读"
           },
           {
@@ -422,6 +423,7 @@
             "icon": "link",
             "tone": "blue",
             "title": "Import by link",
+            "tag": "Beta",
             "text": "Packages, indexes, GitHub repos"
           },
           {
