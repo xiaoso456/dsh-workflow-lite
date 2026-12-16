@@ -112,7 +112,7 @@ export interface NodesInput {
   agents: HostAgentsResponse | null
   files: Map<string, ResourceInfo>
   /** 节点对象缓存（传 ref 本身：读写的是调用那一刻的 `.current`）。 */
-  cache: React.MutableRefObject<NodeCache>
+  cache: React.RefObject<NodeCache>
   /** 量出来的卡片尺寸（见 `useCardSizes`）：带回给 React Flow，重建节点对象时就不用重新量。 */
   sizes: SizeTable
 }

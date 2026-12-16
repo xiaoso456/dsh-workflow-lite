@@ -20,7 +20,7 @@ import type { AddRequest } from '../../canvas/Canvas.tsx'
 export interface StepEditInput {
   t: T
   host: HostAccess
-  rootRef: React.RefObject<HTMLDivElement>
+  rootRef: React.RefObject<HTMLDivElement | null>
   wf: Workflow
   state: Workflow['state']
   focusCanvas(): void

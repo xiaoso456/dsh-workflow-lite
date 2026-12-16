@@ -16,8 +16,8 @@ export interface PanelLinkInput {
   wf: Workflow
   state: Workflow['state']
   flow: ReturnType<typeof useReactFlow>
-  rootRef: React.RefObject<HTMLDivElement>
-  insetsRef: React.MutableRefObject<{ left: number; right: number }>
+  rootRef: React.RefObject<HTMLDivElement | null>
+  insetsRef: React.RefObject<{ left: number; right: number }>
   setFocus: React.Dispatch<React.SetStateAction<LibraryFocus | null>>
   addStep(source: StepSource, position: Point, from?: string): Promise<void>
 }

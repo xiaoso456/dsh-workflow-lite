@@ -16,7 +16,7 @@ import { type SwitchQuestion, useSwitchConfirm } from '../../trigger/SwitchConfi
 
 export interface CardSwitch<A extends HTMLElement> {
   /** 挂到点的那个按钮上（确认卡浮在它旁边）。 */
-  anchorRef: React.RefObject<A>
+  anchorRef: React.RefObject<A | null>
   /** 确认卡开着。 */
   asking: boolean
   /** 开关：关着的打开，开着的关掉（还有排着的先问）。 */

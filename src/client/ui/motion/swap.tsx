@@ -220,7 +220,11 @@ export const EDIT_VIEW = 1
  * 来回切时标题栏原地不动，只有下面的内容按先后方向换（见 {@link swapIn}）。
  * 只放 Web Animation（transform / opacity），不重新挂载，焦点、输入都留着。
  */
-export function useSwap<E extends HTMLElement>(key: string, at: number, view = 0): RefObject<E> {
+export function useSwap<E extends HTMLElement>(
+  key: string,
+  at: number,
+  view = 0,
+): RefObject<E | null> {
   const resident = useInspectorResident()
   const open = useInspectorActive()
   const ref = useRef<E>(null)
@@ -347,5 +351,5 @@ export function useSwap<E extends HTMLElement>(key: string, at: number, view = 0
       swapIn(panel, snap, at, view, was.key === key)
     }
   }, [key, at, view, resident, open])
-  return ref as RefObject<E>
+  return ref as RefObject<E | null>
 }

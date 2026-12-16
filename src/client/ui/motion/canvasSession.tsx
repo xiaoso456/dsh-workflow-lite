@@ -298,7 +298,7 @@ export function keepFrozenCanvas<
  * 避免跨模式切工作流时旧槽位退场卸载、导致 `isSwitching()` 长时间保持 `true`。
  */
 export function CanvasSlot(props: {
-  slotRef: React.RefObject<HTMLDivElement>
+  slotRef: React.RefObject<HTMLDivElement | null>
   className: string
   exiting: boolean
   children: React.ReactNode

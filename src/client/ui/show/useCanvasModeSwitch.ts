@@ -49,11 +49,11 @@ export interface UseCanvasModeSwitchOptions {
 }
 
 export interface CanvasModeSwitch {
-  editSlotRef: React.RefObject<HTMLDivElement>
-  showSlotRef: React.RefObject<HTMLDivElement>
-  showFit: React.MutableRefObject<(() => void) | null>
+  editSlotRef: React.RefObject<HTMLDivElement | null>
+  showSlotRef: React.RefObject<HTMLDivElement | null>
+  showFit: React.RefObject<(() => void) | null>
   /** 复用仍在 DOM 里的展示画布时，通知其按本次飞行时长重长连线（接展示画布的 `enterRef`）。 */
-  showEnter: React.MutableRefObject<((flyMs: number) => void) | null>
+  showEnter: React.RefObject<((flyMs: number) => void) | null>
   showLegend: readonly ShowLegendKey[] | undefined
   setShowLegend: React.Dispatch<React.SetStateAction<readonly ShowLegendKey[] | undefined>>
   edit: CanvasSlots['edit']

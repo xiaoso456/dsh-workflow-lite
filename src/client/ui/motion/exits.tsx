@@ -78,7 +78,7 @@ function leave(node: HTMLElement, parent: Node, exit: Exit, inner: boolean): voi
 export function useExit<E extends HTMLElement>(
   exit: Exit,
   options: { inner?: boolean; skipOnSwap?: boolean } = {},
-): RefObject<E> {
+): RefObject<E | null> {
   const ref = useRef<E>(null)
   const inner = options.inner === true
   const skipOnSwap = options.skipOnSwap === true
@@ -90,7 +90,7 @@ export function useExit<E extends HTMLElement>(
       if (node !== null && parent !== null) leave(node, parent, exit, inner)
     }
   }, [exit, inner, skipOnSwap])
-  return ref as RefObject<E>
+  return ref as RefObject<E | null>
 }
 
 /**
@@ -789,7 +789,7 @@ function cssMs(value: string, fallback: number): number {
  * 线本来就没伸出来（缩到 0）、开了「减少动态效果」、找不到视图根时什么也不放。
  * 返回要挂到 `.lineField` 外层的 ref。
  */
-export function useLineExit(): RefObject<HTMLSpanElement> {
+export function useLineExit(): RefObject<HTMLSpanElement | null> {
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const field = ref.current

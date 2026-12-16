@@ -252,7 +252,7 @@ export function RootGroup(props: {
   root: string
   /** 说明里拼接示例用的产出（图里第一个产出文件；没有就是 `plan.md`）。 */
   sample: string
-  inputRef: React.RefObject<HTMLInputElement>
+  inputRef: React.RefObject<HTMLInputElement | null>
   onChange(root: string): void
 }): React.JSX.Element {
   const { t } = props

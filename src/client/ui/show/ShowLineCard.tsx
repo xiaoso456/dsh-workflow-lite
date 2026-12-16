@@ -39,7 +39,7 @@ export interface ShowLineCardProps {
   /** 从哪个点长出来、缩回哪个点（线的锚点，相对展示画布）。 */
   origin: SeatOrigin
   /** 卡片本身（和步骤的短卡共用同一个引用，点卡片内部不算点空白）。 */
-  cardRef: React.RefObject<HTMLDivElement>
+  cardRef: React.RefObject<HTMLDivElement | null>
   /** 正在收起（退场动画放着）：不接指针。 */
   leaving: boolean
 }

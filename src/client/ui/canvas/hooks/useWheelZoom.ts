@@ -32,7 +32,7 @@ export function publishZoom(target: Element | null, zoom: number): void {
 export const CLICK_SLOP = 4
 
 export interface WheelZoomInput {
-  wrapRef: React.RefObject<HTMLDivElement>
+  wrapRef: React.RefObject<HTMLDivElement | null>
   flow: ReactFlowInstance<FlowNode, FlowEdge>
   /** 滑向的视口再过一道（比如落到整像素）。目标仍按未处理的算，只有交给过渡的那份是处理后的。 */
   settle?: (viewport: Viewport) => Viewport

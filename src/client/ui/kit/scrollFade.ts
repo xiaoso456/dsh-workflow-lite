@@ -11,7 +11,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/scrollFade
  */
 
-import { type MutableRefObject, type Ref, useCallback, useRef } from 'react'
+import { type Ref, type RefObject, useCallback, useRef } from 'react'
 
 /** 渐隐最多盖多长（原来写在 `animation-range` 里的 24px）。 */
 const FADE = 24
@@ -29,7 +29,7 @@ function paint(element: HTMLElement): void {
 function assignRef<E>(ref: Ref<E> | undefined, value: E | null): void {
   if (ref === undefined || ref === null) return
   if (typeof ref === 'function') ref(value)
-  else (ref as MutableRefObject<E | null>).current = value
+  else (ref as RefObject<E | null>).current = value
 }
 
 /**

@@ -129,7 +129,7 @@ export function OpenButton(props: { t: T; onOpen(): void }): React.JSX.Element {
 }
 
 /** `ref` 里面还有没有读到的占位（`aria-busy`）：读法各异（文件、文件夹、表格、Skill），只认这一个记号。 */
-function useBusy(ref: React.RefObject<HTMLElement>): boolean {
+function useBusy(ref: React.RefObject<HTMLElement | null>): boolean {
   const [busy, setBusy] = useState(false)
   useLayoutEffect(() => {
     const root = ref.current

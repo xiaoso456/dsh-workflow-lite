@@ -15,10 +15,10 @@ import type { FlowNode } from '../types.ts'
 
 export interface NodeChangesInput {
   /** 当前最新文档：卡片首次量出尺寸时与标称尺寸对照，一致就不必触发整图重算走线。 */
-  docRef: React.MutableRefObject<WorkflowDocument>
+  docRef: React.RefObject<WorkflowDocument>
   /** 量出来的卡片尺寸（见 `useCardSizes`）：这里记下 React Flow 报上来的。 */
   sizes: Map<string, Size>
-  draggingRef: React.MutableRefObject<Record<string, Point>>
+  draggingRef: React.RefObject<Record<string, Point>>
   setSized: React.Dispatch<React.SetStateAction<number>>
   setDragging: React.Dispatch<React.SetStateAction<Record<string, Point>>>
   /** 量过的卡又变了大小：卡片这时歪着的话，摆正后再量一次连接点（见 `useSteadyHandles`）。 */

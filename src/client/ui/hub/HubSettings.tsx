@@ -260,7 +260,7 @@ export function HubSettings(props: {
 
 function Group(props: {
   title: string
-  sectionRef?: React.RefObject<HTMLElement>
+  sectionRef?: React.RefObject<HTMLElement | null>
   children: React.ReactNode
 }): React.JSX.Element {
   return (

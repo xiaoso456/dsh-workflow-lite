@@ -4,15 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/kit/useFloat
  */
 
-import {
-  type MutableRefObject,
-  type RefObject,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react'
+import { type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ModalHost } from './Modal.tsx'
 
@@ -66,8 +58,8 @@ export function useFloat<A extends HTMLElement>(options: {
   state: FloatState
   setState: (next: FloatState | ((current: FloatState) => FloatState)) => void
   /** 可写：要和别的 ref 一起挂到同一个元素上时，在回调 ref 里自己填。 */
-  anchorRef: MutableRefObject<A | null>
-  panelRef: RefObject<HTMLDivElement>
+  anchorRef: RefObject<A | null>
+  panelRef: RefObject<HTMLDivElement | null>
   /** 取消还没生效的悬停开 / 关。 */
   cancel: () => void
   /** 悬停触发：挂到触发器上。 */

@@ -16,7 +16,7 @@ import { AUTO_FIT, fitPadding, useCanvasGeometry } from './useCanvasGeometry.ts'
 const PLACE_MAX_MS = 1500
 export interface ViewportRestoreInput {
   flow: ReactFlowInstance<FlowNode, FlowEdge>
-  docRef: React.MutableRefObject<WorkflowDocument>
+  docRef: React.RefObject<WorkflowDocument>
   props: Pick<CanvasProps, 'insets' | 'onSettled' | 'loadKey'>
   viewKey: string | undefined
   initialViewport?: Viewport | null | undefined

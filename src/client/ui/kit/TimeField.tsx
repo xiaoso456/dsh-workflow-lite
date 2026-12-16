@@ -199,7 +199,7 @@ function Segment(props: {
   max: number
   dir: 'up' | 'down'
   typing: boolean
-  segRef: React.MutableRefObject<HTMLSpanElement | null>
+  segRef: React.RefObject<HTMLSpanElement | null>
   testId: string
   onStep(toward: 1 | -1, wheel: boolean): void
   onKey(event: React.KeyboardEvent<HTMLSpanElement>): void

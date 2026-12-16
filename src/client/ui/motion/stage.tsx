@@ -48,7 +48,7 @@ export function useStage(
     delayMs?: number
   } = {},
 ): {
-  wrap: RefObject<HTMLDivElement>
+  wrap: RefObject<HTMLDivElement | null>
   body: { current: HTMLElement | null }
   leave(dir: StageDir): void
   enter(dir: StageDir): void
@@ -335,7 +335,7 @@ function SlidePane(props: {
       className={css.slide}
       data-state={layer.state}
       aria-hidden={layer.state === 'shown' ? undefined : true}
-      {...(layer.state === 'shown' ? {} : { inert: '' })}
+      inert={layer.state !== 'shown'}
     >
       {props.children}
     </div>

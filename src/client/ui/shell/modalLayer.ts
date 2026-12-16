@@ -36,7 +36,7 @@ const MIRRORED = ['data-light-theme', 'data-dark-theme', 'data-look'] as const
  * @param rootClass - 视图根的类（主题变量、通用规则都写在它上面）加上这一层自己的定位类。
  */
 export function useModalLayer(
-  rootRef: RefObject<HTMLElement>,
+  rootRef: RefObject<HTMLElement | null>,
   rootClass: string,
 ): ModalLayer | null {
   const [layer, setLayer] = useState<ModalLayer | null>(null)

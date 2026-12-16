@@ -129,7 +129,7 @@ export interface ShowCardProps {
   /** 指针往哪去（展示画布记着）：往预览去的路上不换预览。 */
   aim: Aim
   /** 卡片本身（量高度，卡片太高时往上挪）。 */
-  cardRef: React.RefObject<HTMLDivElement>
+  cardRef: React.RefObject<HTMLDivElement | null>
   /** 正在收起（退场动画放着）：不接指针。 */
   leaving: boolean
   /** 打开某个资源的某一项（查看框）。 */

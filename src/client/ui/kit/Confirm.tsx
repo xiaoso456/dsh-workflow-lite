@@ -45,7 +45,7 @@ export interface ConfirmOptions {
 }
 
 export function useConfirm<A extends HTMLElement>(): {
-  anchorRef: React.RefObject<A>
+  anchorRef: React.RefObject<A | null>
   open: boolean
   show(): void
   hide(): void

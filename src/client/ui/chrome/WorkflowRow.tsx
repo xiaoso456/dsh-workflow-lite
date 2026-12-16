@@ -41,7 +41,7 @@ export interface WorkflowRowProps {
   /** 这一行的确认卡开着：按钮保持显示。 */
   busy: boolean
   /** 删除按钮的 ref：确认卡挂在它上面（只有确认卡指着这一行时才给）。 */
-  deleteRef: React.RefObject<HTMLButtonElement> | undefined
+  deleteRef: React.RefObject<HTMLButtonElement | null> | undefined
   onOpen(event: React.MouseEvent): void
   /** 按下就去开：手快连点时第二下常常等不到 click（那一行的 DOM 正在换）。 */
   onPress?(event: React.PointerEvent): void

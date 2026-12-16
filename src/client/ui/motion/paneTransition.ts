@@ -1,4 +1,4 @@
-import { type MutableRefObject, useRef } from 'react'
+import { type RefObject, useRef } from 'react'
 import { flushSync } from 'react-dom'
 import { REDUCED } from './shared.ts'
 
@@ -13,7 +13,7 @@ export function tabDirection<T>(tabs: readonly T[], current: T, next: T): Direct
 }
 
 export function usePaneTransition(mode: 'pane' | 'text' = 'pane'): {
-  scope: MutableRefObject<HTMLDivElement | null>
+  scope: RefObject<HTMLDivElement | null>
   change(update: () => void, direction?: Direction | null): void
 } {
   const scope = useRef<HTMLDivElement | null>(null)

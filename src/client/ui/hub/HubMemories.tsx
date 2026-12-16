@@ -461,7 +461,7 @@ function deleteText(t: T, entry: MemoryEntry): string {
 }
 
 function MemoryDetail(props: {
-  detailRef: RefObject<HTMLDivElement>
+  detailRef: RefObject<HTMLDivElement | null>
   t: T
   rpc: WorkflowLiteRpc
   store: MemoryStore

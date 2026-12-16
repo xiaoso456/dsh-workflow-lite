@@ -19,8 +19,8 @@ import { GAP } from './geometry.ts'
 
 export interface ViewportInput {
   flow: ReturnType<typeof useReactFlow>
-  rootRef: React.RefObject<HTMLDivElement>
-  insetsRef: React.MutableRefObject<{ left: number; right: number }>
+  rootRef: React.RefObject<HTMLDivElement | null>
+  insetsRef: React.RefObject<{ left: number; right: number }>
   state: Workflow['state']
   analysis: Workflow['analysis']
   wf: Workflow
@@ -29,7 +29,7 @@ export interface ViewportInput {
   /** 编辑模式里步骤库占掉的左边距（见 useSidePanels）。 */
   editLeft: number
   /** 当前的图（异步排版回来时据此判断图是不是已经变了）。 */
-  docRef: React.MutableRefObject<Workflow['state']['doc']>
+  docRef: React.RefObject<Workflow['state']['doc']>
 }
 
 export function useViewport({

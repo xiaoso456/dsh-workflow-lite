@@ -395,7 +395,7 @@ interface SwitcherMenuProps {
   seenTimes: ReadonlyMap<string, number> | null
   shownWorkflow: string | null
   shownRun: string | null
-  thumbRef: React.RefObject<ListThumbHandle>
+  thumbRef: React.RefObject<ListThumbHandle | null>
   press(event: React.PointerEvent): void
   consumePress(event: React.MouseEvent): boolean
   choose(event: React.MouseEvent): void

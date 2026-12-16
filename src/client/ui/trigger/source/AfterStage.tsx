@@ -371,7 +371,7 @@ function WorkflowPicker(props: {
 interface EnableState {
   busy: string | null
   problems: ReadonlyMap<string, string>
-  anchorFor(name: string): React.RefObject<HTMLButtonElement> | undefined
+  anchorFor(name: string): React.RefObject<HTMLButtonElement | null> | undefined
   onAsk(name: string): void
 }
 

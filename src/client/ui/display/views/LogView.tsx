@@ -153,7 +153,7 @@ export function LogFlow(props: {
  * （没翻上去是 `null`，不显示「回到最新」）；`jump` 滚回底下、接着跟。
  */
 function useFollowAway(
-  clip: React.RefObject<HTMLDivElement>,
+  clip: React.RefObject<HTMLDivElement | null>,
   tail: boolean,
   interactive: boolean,
   win: LineWindow,

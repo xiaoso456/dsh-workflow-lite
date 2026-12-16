@@ -1,4 +1,4 @@
-import { type MutableRefObject, useLayoutEffect, useRef } from 'react'
+import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { ghostClone } from '../../kit/ghost.ts'
 import { slideFrom, slideOffset } from '../../motion/flip.ts'
 import { REDUCED } from '../../motion/shared.ts'
@@ -61,10 +61,7 @@ function staysApart(first: TagMove, second: TagMove): boolean {
  * `ready = false`：这一次排出来的样子还不作数（标签刚换、放得下几个还没重量）——不量、不动，
  * 等重量完那一次再拿上一次真正排好的样子比，新标签才从对的地方长出来、后面的从原处滑开。
  */
-export function useTagMotion(
-  layout: string,
-  ready = true,
-): MutableRefObject<HTMLDivElement | null> {
+export function useTagMotion(layout: string, ready = true): RefObject<HTMLDivElement | null> {
   const ref = useRef<HTMLDivElement | null>(null)
   const previous = useRef<Map<string, TagSpot> | null>(null)
   const arrivals = useRef(new WeakMap<HTMLElement, Animation>())

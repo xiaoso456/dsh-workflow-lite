@@ -11,7 +11,7 @@ import { themeLook, themeStyle } from '../../../model/themes.ts'
 
 export interface ViewThemeInput {
   /** 视图根（取它算出来的字体）。 */
-  rootRef: React.RefObject<HTMLDivElement>
+  rootRef: React.RefObject<HTMLDivElement | null>
 }
 
 export function useViewTheme({ rootRef }: ViewThemeInput) {

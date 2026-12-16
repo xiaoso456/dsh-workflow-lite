@@ -4,7 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/display/views/follow
  */
 
-import { type MutableRefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { isCanvasMoving, whenStill } from '../../motion/canvasMoving.ts'
 import { type CanvasSession, useCanvasSession } from '../../motion/canvasSession.tsx'
 import css from '../display.module.css'
@@ -14,7 +14,7 @@ export const WRAP_LINES = 1000
 
 interface OverflowEntry {
   element: HTMLDivElement
-  pin: MutableRefObject<boolean>
+  pin: RefObject<boolean>
   session: CanvasSession
   update: (next: { x: boolean; y: boolean }) => void
 }
@@ -135,7 +135,7 @@ const overflowBatcher = (() => {
  */
 export function useOverflow(
   pin: boolean,
-): [React.RefObject<HTMLDivElement>, { x: boolean; y: boolean }] {
+): [React.RefObject<HTMLDivElement | null>, { x: boolean; y: boolean }] {
   const session = useCanvasSession()
   const clip = useRef<HTMLDivElement>(null)
   const [over, setOver] = useState({ x: false, y: false })
@@ -160,7 +160,7 @@ export function useOverflow(
  * 没进交互时由 {@link useOverflow} 的 `pin` 拉到底（它量尺寸时顺手拉），这里不再读尺寸：挂上时读会逼浏览器提前算样式、排版。
  */
 export function useFollow(
-  clip: React.RefObject<HTMLDivElement>,
+  clip: React.RefObject<HTMLDivElement | null>,
   follow: boolean,
   interactive: boolean,
   content: unknown,

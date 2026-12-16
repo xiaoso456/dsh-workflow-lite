@@ -93,7 +93,7 @@ export interface RoutesInput {
   sized: number
   /** 量出来的卡片尺寸（见 `useCardSizes`）。 */
   sizes: SizeTable
-  routeBase: React.MutableRefObject<RouteBase | null>
+  routeBase: React.RefObject<RouteBase | null>
 }
 
 /**

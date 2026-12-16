@@ -38,7 +38,7 @@ const seenBodies = new Set<string>()
 const SEEN_LIMIT = 2000
 
 /** 第一次进视野（且画布停着）才为真，之后一直为真：挂上了就不再摘。`key` 看过的一挂上就为真。 */
-function useSeen<E extends Element>(key: string): [React.RefObject<E>, boolean] {
+function useSeen<E extends Element>(key: string): [React.RefObject<E | null>, boolean] {
   const ref = useRef<E>(null)
   const [visible, setVisible] = useState(false)
   const [seen, setSeen] = useState(() => seenBodies.has(key))

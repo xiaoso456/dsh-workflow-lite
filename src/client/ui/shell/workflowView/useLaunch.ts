@@ -32,7 +32,7 @@ export interface LaunchInput {
   runs: Runs
   openRun(id: string): void
   /** 本会话上一次见到的当前实例（执行后先记下，免得把自己建的实例当成「新实例」提示）。 */
-  seenCurrent: React.MutableRefObject<string | undefined | null>
+  seenCurrent: React.RefObject<string | undefined | null>
 }
 
 export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchInput): {
@@ -45,7 +45,7 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
   startRun(target: string | null, answers?: Record<string, InputAnswer>): Promise<void>
   asking: { target: string | null } | null
   setAsking: React.Dispatch<React.SetStateAction<{ target: string | null } | null>>
-  lastAnswers: React.MutableRefObject<Map<string, Record<string, InputAnswer>>>
+  lastAnswers: React.RefObject<Map<string, Record<string, InputAnswer>>>
   launch(target: string | null): void
 } {
   const { state } = wf

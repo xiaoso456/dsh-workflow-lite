@@ -243,11 +243,7 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
       {inRun && <span ref={props.slotRefs.right} style={{ display: 'contents' }} />}
 
       {ready && !inRun && (
-        <div
-          className={css.right}
-          data-busy={loading || undefined}
-          {...(loading ? { inert: '' } : {})}
-        >
+        <div className={css.right} data-busy={loading || undefined} inert={loading}>
           <ToolsPill
             showing={showing}
             issues={

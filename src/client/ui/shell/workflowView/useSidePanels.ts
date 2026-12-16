@@ -33,7 +33,7 @@ export function useSidePanels({
   focus: LibraryFocus | null
   setFocus: React.Dispatch<React.SetStateAction<LibraryFocus | null>>
   insets: { left: number; right: number }
-  insetsRef: React.MutableRefObject<{ left: number; right: number }>
+  insetsRef: React.RefObject<{ left: number; right: number }>
   /** 编辑模式里步骤库占掉的左边距（展示模式里也按编辑时算：从展示切回编辑时据此摆视口）。 */
   editLeft: number
 } {

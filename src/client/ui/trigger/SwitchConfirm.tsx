@@ -34,7 +34,7 @@ export interface SwitchQuestions {
 export type SwitchQuestion = keyof SwitchQuestions
 
 export interface SwitchConfirm<A extends HTMLElement> {
-  anchorRef: React.RefObject<A>
+  anchorRef: React.RefObject<A | null>
   open: boolean
   ask(question: SwitchQuestion): void
   hide(): void

@@ -21,6 +21,7 @@ import {
   mouseMove,
   pressKey,
   screenshot,
+  settleAnimations,
 } from './lib/canvas-harness.mjs'
 import { openPage, waitFor } from './lib/cdp-session.mjs'
 import { rpc } from './lib/web-session.mjs'
@@ -211,8 +212,8 @@ try {
   )
   check(
     (await session.evaluate(
-      `${q('[data-step="impl"] [aria-label="写了 1 个文件"]')}?.textContent.trim()`,
-    )) === '1',
+      `${q('[data-step="impl"] [data-testid="wl-show-files-cat"]')}?.getAttribute('aria-label')`,
+    )) === '写了 1 个文件，展示里没画出来',
     '只看流程：「实现改动」上标着写了 1 个文件',
   )
   await session.evaluate(click('[data-testid="wl-show-type-input"]'))
@@ -257,6 +258,8 @@ try {
   await mouseClick(session, fix)
   await waitFor(session, exists('wl-show-card'))
   check(await session.evaluate(`${q(card)}.textContent.includes('review.md')`), '短卡列出读的文件')
+  // 短卡从一个点长出来：停稳了再量小签的位置。
+  await settleAnimations(session, { quiet: true })
   await mouseMove(session, await inCard('review.md'))
   await waitFor(session, exists('wl-show-preview'))
   await screenshot(session, `show-03-card-${theme}.png`)
@@ -295,7 +298,7 @@ try {
   await waitFor(session, `${q(lineCard)} === null`)
   pass('点线上的牌子弹短卡写条件和交接，再点收起，Esc 收起')
 
-  // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），短卡列出这一项和谁读。
+  // 停靠条：悬停亮出用它的步骤和虚线（虚线画在所有块上面），短卡讲这一项和谁读。
   // 上一步的左右键把视口挪走了：F 看全图，等它停下再量位置。
   await pressKey(session, 'f')
   await sleep(700)
@@ -318,12 +321,12 @@ try {
   // 拆开的一条只讲这一项（属于哪个资源组），不列谁读。
   check(cardText.includes('属于'), `拆开的一条写明属于哪个资源组：${cardText}`)
   check((await session.evaluate(`${q(spec)}.dataset.peek`)) === 'true', '短卡开着的停靠条标成选中')
-  await mouseMove(session, await inCard('spec.md'))
-  await waitFor(session, exists('wl-show-preview'))
+  // 拆开的一条：预览直接接在卡片底部，不用再指。
+  await waitFor(session, `${q(`${card} [data-testid="wl-show-preview"]`)} !== null`)
   await screenshot(session, `show-03b-dock-card-${theme}.png`)
-  await mouseClick(session, { x: 4, y: 4 })
+  await pressKey(session, 'Escape')
   await waitFor(session, `${q(card)} === null`)
-  pass('停靠条：悬停亮出用它的步骤，点一下弹短卡列出这一项和谁读，指那一项弹预览；点空白收起')
+  pass('停靠条：悬停亮出用它的步骤，点一下弹短卡讲这一项和谁读，预览接在底部；Esc 收起')
 
   await session.evaluate(click('[data-testid="wl-canvas-mode-edit"]'))
   await waitFor(session, exists('wl-canvas'))

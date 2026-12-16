@@ -41,7 +41,7 @@ const SETTLE_MS = 140
 export function RunFileBody(props: {
   t: T
   run: NonNullable<DisplayEnv['run']>
-  frame: React.ComponentProps<'div'> & { ref: React.RefObject<HTMLDivElement> }
+  frame: React.ComponentProps<'div'> & { ref: React.RefObject<HTMLDivElement | null> }
   seen: boolean
   node: string
   item: ResourceItem

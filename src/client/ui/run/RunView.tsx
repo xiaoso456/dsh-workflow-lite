@@ -124,7 +124,7 @@ export interface RunViewProps {
   /** 共用顶栏（`TopBar`）留给实例视图填的位置。 */
   slots: TopSlots
   /** 把「重新读这个实例」交给顶栏下拉里的「从磁盘重新加载」。 */
-  reloadRef: React.MutableRefObject<(() => void) | null>
+  reloadRef: React.RefObject<(() => void) | null>
   /** 用系统程序打开产出文件；宿主没有桌面能力时不给。 */
   desktop?: Desktop
   /** 记忆库（记忆卡上显示它的名称）；还没读回来是 `null`。 */
@@ -535,7 +535,7 @@ export function RunView(props: RunViewProps): React.JSX.Element {
         className={frame.canvas}
         ref={canvasRef}
         data-hidden={held === null || undefined}
-        {...(swap.busy ? { inert: '' } : {})}
+        inert={swap.busy}
       >
         <HoldWhile hold={swap.busy}>
           {held !== null && modeSwitch.show.mounted && (

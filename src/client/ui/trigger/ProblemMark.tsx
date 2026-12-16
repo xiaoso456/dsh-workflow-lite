@@ -30,7 +30,7 @@ export function ProblemMark(props: {
   /** 图标按钮的 `data-testid`；小卡是 `${testId}-panel`，小卡里的按钮是 `${testId}-fix`。 */
   testId: string
   /** 先问一句再做（去打开「记录运行状态」、视为已结束）时确认卡浮在哪：给了就挂在这枚图标上。 */
-  anchorRef?: React.RefObject<HTMLButtonElement>
+  anchorRef?: React.RefObject<HTMLButtonElement | null>
   className?: string
   /** 变了就把小卡钉开（开关打不开时由外面递一下；0 = 不动）。 */
   pin?: number

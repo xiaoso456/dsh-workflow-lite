@@ -10,8 +10,8 @@
  */
 
 import {
-  type MutableRefObject,
   memo,
+  type RefObject,
   useCallback,
   useEffect,
   useId,
@@ -115,7 +115,7 @@ export interface ShowSceneProps {
   /** 大图放大时只挂视口附近的块与线；`null` 表示全挂。 */
   cullRegion?: Viewbox | null | undefined
   /** 画布开始拖动时由外面清空悬停态，避免拖行中触发悬停重渲染。 */
-  clearHoverRef?: MutableRefObject<(() => void) | null> | undefined
+  clearHoverRef?: RefObject<(() => void) | null> | undefined
   onStep(id: string, anchor: HTMLElement): void
   /** 点停靠条：直接弹它的短卡。 */
   onDock(id: string): void

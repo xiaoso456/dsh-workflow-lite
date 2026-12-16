@@ -12,7 +12,7 @@ import { DND_MIME, decodeStepSource, type StepSource } from '../../../model/libr
 import type { FlowEdge, FlowNode } from '../types.ts'
 
 export interface StepDropInput {
-  wrapRef: React.RefObject<HTMLDivElement>
+  wrapRef: React.RefObject<HTMLDivElement | null>
   flow: ReactFlowInstance<FlowNode, FlowEdge>
   onDropSource(source: StepSource, flow: Point): void
 }

@@ -24,9 +24,9 @@ interface Point {
 
 export interface MapPan {
   /** 框（量宽高、接指针）。 */
-  box: React.RefObject<HTMLDivElement>
+  box: React.RefObject<HTMLDivElement | null>
   /** 挪动的那一层（transform 写在它上面）。 */
-  stage: React.RefObject<HTMLDivElement>
+  stage: React.RefObject<HTMLDivElement | null>
   handlers: {
     onPointerDown(event: React.PointerEvent<HTMLDivElement>): void
     onPointerMove(event: React.PointerEvent<HTMLDivElement>): void

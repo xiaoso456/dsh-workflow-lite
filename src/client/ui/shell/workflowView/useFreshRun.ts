@@ -29,7 +29,7 @@ export interface FreshRunInput {
 export function useFreshRun({ runs, runId, setRunId, pick, workflows, quiet }: FreshRunInput): {
   freshRun: string | null
   setFreshRun: React.Dispatch<React.SetStateAction<string | null>>
-  seenCurrent: React.MutableRefObject<string | undefined | null>
+  seenCurrent: React.RefObject<string | undefined | null>
   /** 打开 tab 时该看的已经定下来了。 */
   restored: boolean
 } {

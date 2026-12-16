@@ -21,8 +21,8 @@ import {
   ViewportPortal,
 } from '@xyflow/react'
 import {
-  type MutableRefObject,
   memo,
+  type RefObject,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -163,7 +163,7 @@ export interface ShowCanvasProps {
   /** 双击空白：回编辑模式。 */
   onExit(): void
   /** 「看全图」交给外面（缩放条、F 键）。 */
-  fitRef: MutableRefObject<(() => void) | null>
+  fitRef: RefObject<(() => void) | null>
   /** 这张图上有哪几种线、小脸（左下角图例只写这些）；图变了才报。 */
   onLegend?: ((keys: readonly ShowLegendKey[]) => void) | undefined
   /** 这一份图摆进视口之后（和编辑画布的同名回调一样，外面据此结束「正在打开」）。 */
@@ -174,7 +174,7 @@ export interface ShowCanvasProps {
    * 复用仍在 DOM 里的展示画布（从编辑中途切回展示）时，交给外面的连线重长句柄：
    * 传入本次展示卡片滑入的时长，线先收住并在卡片快到位时重新长出，长完再报 `onEntered`。
    */
-  enterRef?: MutableRefObject<((flyMs: number) => void) | null> | undefined
+  enterRef?: RefObject<((flyMs: number) => void) | null> | undefined
   /** 外层容器尺寸（编辑切过来时直接给出，首帧就能算折行布局和初始视口）。 */
   initialSize?: { width: number; height: number } | null | undefined
   /** 首次摆好并准备露面时回调（通知模式切换控制器揭开旧编辑画布）。 */
@@ -935,7 +935,7 @@ function useViewSize(
   initialSize?: { width: number; height: number } | null,
 ): {
   view: ShowView | null
-  sizeRef: React.MutableRefObject<{ width: number; height: number } | null>
+  sizeRef: React.RefObject<{ width: number; height: number } | null>
 } {
   const rawRef = useRef<{ width: number; height: number } | null>(initialSize ?? null)
   const [view, setView] = useState<ShowView | null>(() => viewFromSize(initialSize, insets))

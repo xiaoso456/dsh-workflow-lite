@@ -114,12 +114,7 @@ export function ModePill(props: ShowControlsProps & { t: T }): React.JSX.Element
           </button>
         )
       })}
-      <span
-        className={css.pickSeat}
-        data-on={showing}
-        aria-hidden={!showing}
-        {...(showing ? {} : { inert: '' })}
-      >
+      <span className={css.pickSeat} data-on={showing} aria-hidden={!showing} inert={!showing}>
         <span className={ui.divider} />
         <ShowPicker t={t} pick={props.pick} onPick={props.onPick} active={showing} layer={pill} />
       </span>

@@ -115,7 +115,7 @@ function CanvasLayer(props: {
       ref={ref}
       className={frame.canvas}
       data-hidden={props.hidden || undefined}
-      {...(props.busy ? { inert: '' } : {})}
+      inert={props.busy}
     >
       {props.children}
     </div>

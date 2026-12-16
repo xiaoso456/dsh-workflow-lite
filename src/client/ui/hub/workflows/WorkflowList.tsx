@@ -134,7 +134,7 @@ interface TagActions {
   doomed: string | null
   /** 确认卡开着。 */
   confirming: boolean
-  anchor: React.RefObject<HTMLButtonElement>
+  anchor: React.RefObject<HTMLButtonElement | null>
   onRename(tag: string): void
   onCommit(from: string, to: string): Promise<boolean>
   onCancel(): void

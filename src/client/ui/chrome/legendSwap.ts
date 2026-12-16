@@ -74,7 +74,7 @@ interface Settled {
 /**
  * `key` 是图例这一版的样子（哪种模式、有哪几种）；返回的 ref 挂到图例的座位上（它的父元素是定位的缩放条）。
  */
-export function useLegendSwap(key: string): RefObject<HTMLSpanElement> {
+export function useLegendSwap(key: string): RefObject<HTMLSpanElement | null> {
   const slot = useRef<HTMLSpanElement>(null)
   /**
    * 上一版落定时的样子（位置 + 要收起的影子）。换版式时直接拿它当起点，

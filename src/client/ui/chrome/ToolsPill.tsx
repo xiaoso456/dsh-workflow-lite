@@ -37,19 +37,14 @@ export function ToolsPill(props: {
       data-testid={props.testId}
       data-gone={gone}
       aria-hidden={gone}
-      {...(gone ? { inert: '' } : {})}
+      inert={gone}
     >
       <span
         className={cx(css.surface, css.toolsSurface)}
         data-glide-surface=""
         aria-hidden="true"
       />
-      <div
-        className={css.toolsBody}
-        data-folded={folded}
-        aria-hidden={folded}
-        {...(folded ? { inert: '' } : {})}
-      >
+      <div className={css.toolsBody} data-folded={folded} aria-hidden={folded} inert={folded}>
         {props.children}
         {props.issues !== null && <span className={ui.divider} />}
       </div>

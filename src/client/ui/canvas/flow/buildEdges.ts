@@ -51,7 +51,7 @@ export interface EdgesInput {
   t: T
   run: RunDecor | undefined
   /** 连线对象缓存（传 ref 本身：读写的是调用那一刻的 `.current`）。 */
-  edgeCache: React.MutableRefObject<EdgeCache>
+  edgeCache: React.RefObject<EdgeCache>
 }
 
 export function buildEdges({
