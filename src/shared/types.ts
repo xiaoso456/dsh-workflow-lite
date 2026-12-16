@@ -568,7 +568,7 @@ export interface NodeData {
    */
   output?: string | false | OutputSpec[]
   /**
-   * 端口声明（具名输入输出口契约；方案 A 节点级边不记录端口，具名数据绑定由独立绑定文档承载）。
+   * 端口声明（具名输入输出口契约；具体连线映射由 `NodeData.bindings` 承载）。
    */
   ports?: NodePorts
   /**

@@ -20,7 +20,7 @@ function doc(partial: Partial<WorkflowDocument> = {}): WorkflowDocument {
   return { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 }, ...partial }
 }
 
-describe('fork 具名端口绑定的编辑与持久化 (卡 F3)', () => {
+describe('具名端口绑定的编辑与持久化', () => {
   describe('数据模型与持久化保真 (readNodeData / writeDocument / DATA_KEYS)', () => {
     it('DATA_KEYS 数组中包含 "bindings"', () => {
       expect(DATA_KEYS).toContain('bindings')

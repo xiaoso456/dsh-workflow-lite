@@ -6,7 +6,7 @@ import { StepPortsField } from '../src/client/ui/editor/Inspector.tsx'
 import { linkAllowedByPorts, portTypesCompatible } from '../src/shared/linkRules.ts'
 import type { NodeData, NodePorts } from '../src/shared/types.ts'
 
-describe('linkRules specification (卡 F2: 端口兼容连线规则 + 显示)', () => {
+describe('linkRules specification (端口兼容连线规则 + 显示)', () => {
   describe('portTypesCompatible 纯函数规则', () => {
     describe('类型相等', () => {
       it('完全相同类型返回 true', () => {

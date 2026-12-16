@@ -14,7 +14,7 @@ function doc(partial: Partial<WorkflowDocument> = {}): WorkflowDocument {
   return { nodes: [], edges: [], viewport: { x: 0, y: 0, zoom: 1 }, ...partial }
 }
 
-describe('ports specification (卡 F1: 端口声明模型 + 校验问题码)', () => {
+describe('ports specification (端口声明模型 + 校验问题码)', () => {
   describe('readNodeData 保真', () => {
     it('完整保留 ports.inputs 与 ports.outputs 的所有声明字段', () => {
       const raw = {
