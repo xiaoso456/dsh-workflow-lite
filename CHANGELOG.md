@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.14.0] - 2026-12-16
 
 这一版的重点是从链接导入与更新：粘贴一个链接就能导入别人发布的工作流，工作流中心新增「发现」页集中管理来源，作者发了新版本时按版本接收更新。升级不需要做任何事。
 
