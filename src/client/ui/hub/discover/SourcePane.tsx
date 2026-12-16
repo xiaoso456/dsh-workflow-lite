@@ -3,7 +3,8 @@
  *
  * - 标题：来源名、地址（经镜像读的带签）、读于何时；「检查」重新读，「移除来源」浮出确认卡；
  * - 读不到时一条提醒（GitHub 的地址没连通再跟一条镜像建议），下面照样列上次读到的；
- * - 来源里的工作流能搜，每条「导入」（取包后原地出导入预览，记住来源默认勾着）、「查看更新」、「已导入」。
+ * - 来源里的工作流能搜，每条「导入」（取包后原地出导入预览，记住来源默认勾着）、「查看更新」、「已导入」；
+ *   预览时标题右边换成「返回来源」，回到这张清单（和底部「取消」一样，暂存删掉）。
  *
  * 外面按来源换一个新的（`key`），换来源、离开时取着的、预览着的暂存都删掉（{@link useImportSession}）。
  * 顶上那句结果（加好了来源、导入完、更新完）由外面管，这一栏导入完交出去。
@@ -128,44 +129,59 @@ export function SourcePane(props: {
           </p>
         </div>
         <div className={hub.headActions}>
-          <button
-            type="button"
-            className={cx(ui.btn, ui.small)}
-            disabled={props.refreshing !== null}
-            data-wl-tip={t('disc.checkTip')}
-            data-testid="wl-disc-check"
-            onClick={() => void props.onRefresh()}
-          >
-            {props.refreshing === '*' || props.refreshing === source.url ? (
-              <span className={hub.spinner} />
-            ) : (
-              <Icon name="reload" size={13} />
-            )}
-            {t('disc.check')}
-          </button>
-          <button
-            ref={removeConfirm.anchorRef}
-            type="button"
-            className={cx(ui.btn, ui.icon, ui.small, ui.dangerQuiet)}
-            aria-label={t('disc.remove')}
-            aria-expanded={removeConfirm.open}
-            data-wl-tip={removeConfirm.open ? undefined : t('disc.remove')}
-            data-testid="wl-disc-remove"
-            onClick={removeConfirm.toggle}
-          >
-            <Icon name="trash" size={14} />
-          </button>
-          {removeConfirm.render({
-            t,
-            title: t('disc.removeTitle').replace('{name}', name),
-            desc: t('disc.removeDesc'),
-            confirmText: t('disc.remove'),
-            testId: 'wl-disc-remove-confirm',
-            onConfirm: () => {
-              leaveImport()
-              props.onRemove()
-            },
-          })}
+          {importing !== null ? (
+            <button
+              type="button"
+              className={cx(ui.btn, ui.small)}
+              disabled={applying}
+              data-testid="wl-disc-import-back"
+              onClick={leaveImport}
+            >
+              <Icon name="chevronLeft" size={14} />
+              {t('disc.backToSource')}
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                className={cx(ui.btn, ui.small)}
+                disabled={props.refreshing !== null}
+                data-wl-tip={t('disc.checkTip')}
+                data-testid="wl-disc-check"
+                onClick={() => void props.onRefresh()}
+              >
+                {props.refreshing === '*' || props.refreshing === source.url ? (
+                  <span className={hub.spinner} />
+                ) : (
+                  <Icon name="reload" size={13} />
+                )}
+                {t('disc.check')}
+              </button>
+              <button
+                ref={removeConfirm.anchorRef}
+                type="button"
+                className={cx(ui.btn, ui.icon, ui.small, ui.dangerQuiet)}
+                aria-label={t('disc.remove')}
+                aria-expanded={removeConfirm.open}
+                data-wl-tip={removeConfirm.open ? undefined : t('disc.remove')}
+                data-testid="wl-disc-remove"
+                onClick={removeConfirm.toggle}
+              >
+                <Icon name="trash" size={14} />
+              </button>
+              {removeConfirm.render({
+                t,
+                title: t('disc.removeTitle').replace('{name}', name),
+                desc: t('disc.removeDesc'),
+                confirmText: t('disc.remove'),
+                testId: 'wl-disc-remove-confirm',
+                onConfirm: () => {
+                  leaveImport()
+                  props.onRemove()
+                },
+              })}
+            </>
+          )}
         </div>
       </header>
       {source.description !== '' && importing === null && (

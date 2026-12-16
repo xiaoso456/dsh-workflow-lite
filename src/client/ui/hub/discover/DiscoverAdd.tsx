@@ -268,7 +268,7 @@ export function DiscoverAdd(props: {
             }}
           >
             <Icon name="chevronLeft" size={14} />
-            {t('disc.addBack')}
+            {t('disc.backToSource')}
           </button>
         )}
       </EntryHead>
