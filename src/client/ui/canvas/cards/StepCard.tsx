@@ -7,6 +7,7 @@
 import { Handle, type NodeProps, Position } from '@xyflow/react'
 import { memo, useRef } from 'react'
 import type { ResourceRole } from '../../../../shared/resources.ts'
+import type { NodePorts, PortBindings } from '../../../../shared/types.ts'
 import { STEP_SPOTS } from '../../../model/route.ts'
 import face from '../../faces/card.module.css'
 import { RunChip } from '../../faces/RunChip.tsx'
@@ -72,6 +73,91 @@ function ExecutorMark(props: { tip: string | null; idle: boolean }): React.JSX.E
     >
       <Icon name="bot" size={12} />
     </span>
+  )
+}
+
+export interface StepCardPortsProps {
+  ports?: NodePorts
+  bindings?: PortBindings
+}
+
+/**
+ * 步骤卡片上的端口区块（画布节点内紧凑展示）。
+ * 声明了 ports 的步骤在摘要下方展示输入/输出端口（名称、类型、必填标记、具名绑定来源）；
+ * 未声明 ports 或端口清单为空的老节点返回 null，不渲染任何东西。
+ */
+export function StepCardPorts({ ports, bindings }: StepCardPortsProps): React.JSX.Element | null {
+  if (!ports) return null
+  const inputs = ports.inputs ?? []
+  const outputs = ports.outputs ?? []
+  if (inputs.length === 0 && outputs.length === 0) return null
+  return (
+    <div className={css.cardPorts} data-testid="wl-step-card-ports">
+      {inputs.length > 0 && (
+        <div className={css.portGroup}>
+          <span className={css.portHeading}>输入</span>
+          {inputs.map((port) => {
+            const binding = bindings?.[port.name]
+            return (
+              <div
+                key={`in-${port.name}`}
+                className={css.portRow}
+                data-testid="wl-card-port-in"
+                title={port.description}
+              >
+                <span className={css.portName}>
+                  <span>
+                    {port.name}
+                    {port.required && (
+                      <span className={css.portReq} data-testid="wl-port-req" title="必填">
+                        *
+                      </span>
+                    )}
+                  </span>
+                  {binding && (
+                    <span
+                      className={css.portBound}
+                      data-testid="wl-port-bound"
+                      title={`来自 ${binding.node}.${binding.port}`}
+                    >
+                      {`← ${binding.node}.${binding.port}`}
+                    </span>
+                  )}
+                </span>
+                <span className={css.portType} data-testid="wl-port-type">
+                  {port.type}
+                </span>
+              </div>
+            )
+          })}
+        </div>
+      )}
+      {outputs.length > 0 && (
+        <div className={cx(css.portGroup, inputs.length > 0 && css.portGroupOut)}>
+          <span className={css.portHeading}>输出</span>
+          {outputs.map((port) => (
+            <div
+              key={`out-${port.name}`}
+              className={css.portRow}
+              data-testid="wl-card-port-out"
+              title={port.description}
+            >
+              <span className={css.portName}>
+                {port.name}
+                {port.required && (
+                  <span className={css.portReq} data-testid="wl-port-req" title="必填">
+                    *
+                  </span>
+                )}
+              </span>
+              <span className={css.portType} data-testid="wl-port-type">
+                {port.type}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -170,6 +256,7 @@ export const StepCard = memo(function StepCard(props: NodeProps<StepFlowNode>): 
       ) : (
         <p className={face.body}>{data.excerpt}</p>
       )}
+      <StepCardPorts ports={data.ports} bindings={data.bindings} />
       <PauseMark tip={data.pause} />
       <ExecutorMark tip={data.executor} idle={data.executorIdle} />
       <Handle

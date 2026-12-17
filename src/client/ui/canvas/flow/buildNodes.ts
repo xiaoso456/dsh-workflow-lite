@@ -343,7 +343,7 @@ export function buildNodes({
       const memoryText = memoryOn ? texts.memOff : texts.memOn
       const pause = node.data.pauseAfter === true ? texts.pauseText : null
       const executor = executorTip(t, agents, node.data, executorIdle)
-      signature = `${selected}|${tone}|${note}|${texts.addText}|${texts.fileText}|${role}|${dim}|${used.join(',')}|${memoryOn}|${memoryText}|${memoryToggle}|${pause}|${executor}|${executorIdle}|${stepRun === null ? '' : `${stepRun.status}/${stepRun.round}/${stepRun.edited}/${stepRun.label}/${stepRun.mark}`}`
+      signature = `${selected}|${tone}|${note}|${texts.addText}|${texts.fileText}|${role}|${dim}|${used.join(',')}|${memoryOn}|${memoryText}|${memoryToggle}|${pause}|${executor}|${executorIdle}|${stepRun === null ? '' : `${stepRun.status}/${stepRun.round}/${stepRun.edited}/${stepRun.label}/${stepRun.mark}`}|${JSON.stringify({ ports: node.data.ports ?? null, bindings: node.data.bindings ?? null })}`
       build = () => ({
         id: node.id,
         type: 'wfNode',
@@ -376,6 +376,8 @@ export function buildNodes({
           executorIdle,
           run: stepRun,
           onRunStatus,
+          ports: node.data.ports,
+          bindings: node.data.bindings,
         },
       })
     }

@@ -6,7 +6,7 @@
 
 import { MarkerType } from '@xyflow/react'
 import { edgeWhen, type GraphAnalysis } from '../../../../shared/graph.ts'
-import { idKey, isInput, isResource } from '../../../../shared/model.ts'
+import { idKey, isInput, isResource, isStep } from '../../../../shared/model.ts'
 import { edgeKind, nodeIndex, resolveHandoff, resourceTitle } from '../../../../shared/resources.ts'
 import type { WorkflowDocument } from '../../../../shared/types.ts'
 import type { T } from '../../../i18n.ts'
@@ -170,6 +170,18 @@ export function buildEdges({
     const mode = whenKind(when)
     const back = analysis.backEdges.has(edge.id)
     const handoff = resolveHandoff(edge.data?.handoff)
+    // 具名绑定数：目标步骤声明的输入绑定里，源节点正是这条流程线起点的条数。
+    // 只有承载绑定的流程线会画成虚线并挂绑定计数牌（见 LinkLine）。
+    const targetNode = index.get(idKey(edge.target))
+    const bindingCount =
+      targetNode !== undefined && isStep(targetNode) && targetNode.data.bindings !== undefined
+        ? Object.values(targetNode.data.bindings).filter(
+            (binding) =>
+              binding !== undefined &&
+              binding !== null &&
+              idKey(binding.node) === idKey(edge.source),
+          ).length
+        : 0
     // 线色只看条件：选中 / 悬停时描粗、加光晕，不换色——一条线从头到尾就是那一个颜色。
     const color = WHEN_COLOR[mode]
     list.push(
@@ -194,6 +206,7 @@ export function buildEdges({
           when: mode,
           back,
           text: when === 'pass' ? texts.pass : when === 'fail' ? texts.fail : (when ?? ''),
+          bindingCount,
           handoff:
             !handoff.result || handoff.note !== undefined
               ? {

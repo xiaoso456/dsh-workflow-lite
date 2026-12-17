@@ -14,3 +14,22 @@
   align-items: center;
   pointer-events: none;
 }
+
+/* 具名绑定计数牌：和条件牌、交接标记同列叠在线的中点，跟线色走。 */
+.bindingBadge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 5px;
+  border: 1px solid var(--wl-chip, currentcolor);
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-panel);
+  color: var(--wl-chip, currentcolor);
+  font-family: var(--wl-mono, monospace);
+  font-size: var(--wl-fs-micro, 10px);
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}

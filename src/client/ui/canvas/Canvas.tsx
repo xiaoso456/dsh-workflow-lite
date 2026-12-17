@@ -48,7 +48,6 @@ import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import { useStable } from '../../app/useStable.ts'
 import { rememberViewport } from '../../app/viewport.ts'
 import type { T } from '../../i18n.ts'
-import { linkAllowed } from '../../model/connect.ts'
 import { sameRouting } from '../../model/docShape.ts'
 import { type Edit, type FocusFile, freeFilePath, type Selection } from '../../model/editor.ts'
 import { NODE_H, NODE_W, nextTo, RES_H } from '../../model/layout.ts'
@@ -81,6 +80,7 @@ import { buildEdges } from './flow/buildEdges.ts'
 import { buildNodes, type NodeCache } from './flow/buildNodes.ts'
 import { buildRoutes, type RouteBase } from './flow/buildRoutes.ts'
 import { buildTexts } from './flow/buildTexts.ts'
+import { canvasLinkAllowed } from './flow/linkRules.ts'
 import { resolveTargetViewport, useCardSizes } from './hooks/useCanvasGeometry.ts'
 import { useConnectionDrag } from './hooks/useConnectionDrag.ts'
 import { useMounted } from './hooks/useCulling.ts'
@@ -619,8 +619,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): React.JSX.Elemen
                 proOptions={{ hideAttribution: true }}
                 onNodesChange={onNodesChange}
                 // 两头的连接点分工要对得上（见 model/connect.ts）：不连自己、资源不连资源、
-                // 步骤右边只连步骤、步骤底边只连资源、资源只连步骤。
-                isValidConnection={(connection) => linkAllowed(docRef.current, connection)}
+                // 步骤右边只连步骤、步骤底边只连资源、资源只连步骤；步骤之间还要满足端口类型兼容（见 flow/linkRules.ts）。
+                isValidConnection={(connection) => canvasLinkAllowed(docRef.current, connection)}
                 onConnect={(connection) => {
                   onEdit({ type: 'connect', source: connection.source, target: connection.target })
                 }}

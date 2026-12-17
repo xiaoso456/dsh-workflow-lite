@@ -9,8 +9,9 @@ import { useMemo, useRef } from 'react'
 import type { ResourceInfo } from '../../../../shared/resources.ts'
 import type { WorkflowDocument } from '../../../../shared/types.ts'
 import type { T } from '../../../i18n.ts'
-import { type CardKind, dragKindOf, previewLink } from '../../../model/connect.ts'
+import { type CardKind, dragKindOf } from '../../../model/connect.ts'
 import { cardKindOf } from '../cards/cardParts.ts'
+import { canvasPreviewLink } from '../flow/linkRules.ts'
 import { type DragContext, dragColor, PREVIEW_COLOR } from '../lines/ConnectionLine.tsx'
 import { linkOf } from '../lines/route.ts'
 
@@ -41,7 +42,8 @@ export function useConnectionDrag({ doc, t, hoveredFile, streakMode, files }: Co
       : '',
   )
   const dragInfo = useMemo<DragContext>(
-    () => ({ preview: (link) => previewLink(doc, link), t }),
+    // 预览同样走端口兼容规则：端口类型不兼容的目标不会给出连线预览色（松手也连不上）。
+    () => ({ preview: (link) => canvasPreviewLink(doc, link), t }),
     [doc, t],
   )
   const drag = useMemo(() => {
@@ -60,7 +62,10 @@ export function useConnectionDrag({ doc, t, hoveredFile, streakMode, files }: Co
     const kind = dragKindOf(fromCard, fromHandle)
     const preview =
       valid && toNode !== null
-        ? previewLink(doc, linkOf(fromNode, { id: fromHandle, type: fromType }, toNode, toHandle))
+        ? canvasPreviewLink(
+            doc,
+            linkOf(fromNode, { id: fromHandle, type: fromType }, toNode, toHandle),
+          )
         : null
     return { kind, color: preview === null ? dragColor(kind) : PREVIEW_COLOR[preview.kind] }
   }, [dragKey, doc])
