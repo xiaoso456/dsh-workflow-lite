@@ -5,7 +5,7 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
-## [Unreleased]
+## [0.15.0] - 2026-12-17
 
 这一版在 DSH 左侧边栏加了「工作流」入口，不进会话也能打开工作流。升级不需要做任何事。
 
