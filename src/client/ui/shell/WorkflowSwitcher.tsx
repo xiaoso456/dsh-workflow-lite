@@ -575,7 +575,7 @@ const SwitcherMenu = memo(
             />
             {grouped && shownRuns.length > 0 && (
               <p className={cx(ui.menuTitle, css.groupTitle)} data-testid="wl-run-head">
-                {t('run.thisSession')}
+                {t(props.runs.scope === 'all' ? 'run.allSessions' : 'run.thisSession')}
                 <span className={css.groupCount}>{matchedRuns.length}</span>
               </p>
             )}
@@ -598,7 +598,9 @@ const SwitcherMenu = memo(
                   choose(event)
                   openRun(item.id)
                 }}
-                onBind={() => void props.runs.bind(item.id)}
+                {...(props.runs.scope === 'session'
+                  ? { onBind: () => void props.runs.bind(item.id) }
+                  : {})}
               />
             ))}
             {foldable && (

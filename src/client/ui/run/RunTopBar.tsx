@@ -289,7 +289,8 @@ export function RunMenuRow(props: {
   onOpen(event: React.MouseEvent): void
   /** 按下就去开：手快连点时第二下常常等不到 click（那一行的 DOM 正在换）。 */
   onPress?(event: React.PointerEvent): void
-  onBind(): void
+  /** 设为本会话的当前实例；不绑会话（侧边栏页面）时不给，行尾也就没有这个按钮。 */
+  onBind?(): void
 }): React.JSX.Element {
   const { t, item } = props
   const name = (
@@ -332,7 +333,7 @@ export function RunMenuRow(props: {
           </>
         )}
       </button>
-      {!props.current && (
+      {!props.current && props.onBind !== undefined && (
         <span className={top.rowActions}>
           <button
             type="button"

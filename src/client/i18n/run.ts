@@ -11,6 +11,7 @@ export const zh = {
   // ── 运行状态面板 ────────────────────────────────────────────
   'run.kind': '实例',
   'run.thisSession': '本会话的实例',
+  'run.allSessions': '全部实例',
   'run.workflows': '工作流',
   'run.showAll': '显示全部 {n} 个',
   'run.showLess': '收起',
@@ -141,6 +142,7 @@ export const en: Record<keyof typeof zh, string> = {
   // ── 运行状态面板 ────────────────────────────────────────────
   'run.kind': 'Instance',
   'run.thisSession': 'Instances in this session',
+  'run.allSessions': 'All instances',
   'run.workflows': 'Workflows',
   'run.showAll': 'Show all {n}',
   'run.showLess': 'Show less',
