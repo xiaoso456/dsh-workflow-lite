@@ -22,6 +22,23 @@ If the workflow has [user inputs](/dsh-workflow-lite/en/materials/inputs/), fill
 
 ![A running instance: steps light up by status](../../../../assets/shots/en/run-graph.webp)
 
+## Open from the sidebar
+
+**Workflow** in the DSH left sidebar opens the same workflow view without entering a session first.
+
+![Workflow in the sidebar](../../../../assets/shots/en/sidebar-entry.webp)
+
+Running from here needs a workspace:
+
+1. Click the arrow next to **Run** and pick a recently used workspace under **Workspace** at the top, or choose **Other folder…** to pick any folder on this machine.
+2. Click **New session** to run in a new session in that workspace, or pick an existing session of that workspace below.
+
+![Run on the sidebar page: pick a workspace first](../../../../assets/shots/en/sidebar-launch.webp)
+
+The workspace is remembered per workflow in this browser, so later a click on **Run** starts a new session there; until one is picked, clicking **Run** opens the choice first. The workflow dropdown lists **All instances**.
+
+The sidebar row can be turned off; see [Plugin settings](/dsh-workflow-lite/en/settings/plugin/).
+
 ## Preview the plan
 
 Click **Preview plan** on the toolbar to see the plan before running. It changes nothing and does not start a run.
@@ -39,10 +56,10 @@ Switch between **Preview** and **Source**, or click **Download**.
 
 | Message | What to do |
 |---|---|
-| Cannot reach a session here, so it cannot run | This page is not connected to a session. |
-| Open a session first | There is no session available yet. |
+| Sessions are not reachable from here | This page is not connected to a session. |
+| Pick a workspace to run in | No workspace has been picked yet on the sidebar page; see [Open from the sidebar](#open-from-the-sidebar). |
 | Resolve the conflict at the top first | The file was changed elsewhere; choose which copy to keep. |
-| Fix the errors in Checks first | The **Checks** panel has errors. |
+| Fix the errors in the check first | The **Checks** panel has errors. |
 | The graph is not saved yet | Wait for the save to finish. |
 
 For the execution mode and other settings, see [Workflow settings](/dsh-workflow-lite/en/settings/workflow/).

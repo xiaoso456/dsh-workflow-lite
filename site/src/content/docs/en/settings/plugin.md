@@ -1,13 +1,13 @@
 ---
 title: Plugin settings and themes
-description: Appearance, storage, canvas and model settings on the Settings page of the workflow hub.
+description: Appearance, entry, storage, canvas and model settings on the Settings page of the workflow hub.
 sidebar:
   order: 2
 ---
 
-Plugin settings apply to all workflows. Open **Workflow hub** → **Settings**: the top part is **Appearance** (color themes and the look of display cards), and the rest is split into five groups, **Storage**, **Canvas**, **Model**, **Triggers** and **Import and updates**.
+Plugin settings apply to all workflows. Open **Workflow hub** → **Settings**: the top part is **Appearance** (color themes and the look of display cards), and the rest is split into six groups, **Entry**, **Storage**, **Canvas**, **Model**, **Triggers** and **Import and updates**.
 
-![The Settings page: appearance and plugin settings](../../../../assets/shots/en/hub-settings.webp)
+![The Settings page: entry, storage, canvas and other plugin settings](../../../../assets/shots/en/hub-settings.webp)
 
 ## Use
 
@@ -21,6 +21,7 @@ For settings marked **After restart**, restart DSH after saving.
 
 | Group | Setting | Default | Effect |
 |---|---|---|---|
+| Entry | Show in the sidebar | On | Adds a **Workflow** row to the DSH left sidebar, so workflows open outside a session too; see [Open from the sidebar](/dsh-workflow-lite/en/running/run/#open-from-the-sidebar). |
 | Storage | Data folder | `~/.dsh/workflow-lite` | Where workflows, versions and instance records are kept. Takes effect after restart. |
 | Canvas | Max steps per workflow | 400 steps | Beyond this the canvas stops auto-arranging and the workflow cannot run. |
 | Canvas | Autosave delay | 400 ms | How long the canvas waits after you stop before writing to disk. |
@@ -31,6 +32,10 @@ For settings marked **After restart**, restart DSH after saving.
 | Triggers | Default shell | Automatic on Windows, System default elsewhere | Used by [scheduled checks](/dsh-workflow-lite/en/trigger/check/) and [watches](/dsh-workflow-lite/en/trigger/listen/) that follow the default. Windows picks the first available shell in this order, Git Bash, PowerShell 7, Windows PowerShell, then cmd. An installed shell can also be selected manually. |
 | Triggers | Recent output kept | 300 lines | How many lines of output each trigger that runs a command keeps (20 to 5000); older lines are dropped, and lines over 2000 characters are cut. |
 | Import and updates | Download mirror | Off | Downloads packages and source indexes from GitHub through a mirror: gh-proxy.com, gh-proxy.org, jsDelivr, or a custom prefix; when the mirror fails, the original address is tried once more. |
+
+**Show in the sidebar** can also be switched on the DSH **Plugins** page: open **Workflow Lite** and use the switch under **Workflow settings** in its details; it saves on click.
+
+![Workflow settings in the plugin details](../../../../assets/shots/en/plugin-detail.webp)
 
 **Listening** at the bottom of the **Triggers** group shows whether HTTP triggers are being received right now and on which address; when the port cannot be opened (for example it is taken), the reason is shown there. After you change the listen address or port and save, it updates within a few seconds.
 

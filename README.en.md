@@ -48,7 +48,7 @@ dsh web
 2. Enter `@xiaoso/dsh-workflow-lite` and click **Install**.
 3. Restart DeepSeek Harness.
 
-Once installed, a **Workflow** tab appears at the top of the session page.
+Once installed, a **Workflow** tab appears at the top of the session page, and a **Workflow** row appears in the DSH left sidebar, so workflows open without entering a session.
 
 ## Use cases
 

@@ -19,7 +19,7 @@ It appears on the canvas at the same time. When the flow has a loop with metrics
 
 ## Edit by hand
 
-1. Open the **Workflows** tab and create a new workflow.
+1. Open the **Workflow** tab and create a new workflow.
 2. Drag steps from the step library on the left onto the canvas, fill in the prompts, and join them with connections.
 3. Click **Run**.
 

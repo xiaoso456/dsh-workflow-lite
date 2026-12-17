@@ -267,6 +267,8 @@ async function maskLocal(session) {
       [/[A-Za-z]:[\\\\/][^\\s"'<>]*?docs-data/g, '~/.dsh/workflow-lite'],
       [/(~\\/projects\\/shop)(\\\\[^\\s]*)/g, (_, root, rest) => root + rest.replace(/\\\\/g, '/')],
       [${JSON.stringify(t('会话已不在', 'Session no longer exists'))}, '${t('新建会话', 'New session')}'],
+      // 夹具会话的标题是固定的中文：换成示例工作区里像样的一个会话名（英文界面也不留中文）。
+      [${JSON.stringify(SHOTS_SESSION_TITLE)}, ${JSON.stringify(t('结账页改版', 'Checkout redesign'))}],
       // 工作区只写文件夹名的地方（下拉里的「shop（当前工作区）」）。
       [/\\bdocs-ws\\b/g, 'shop'],
     ]
@@ -275,6 +277,12 @@ async function maskLocal(session) {
       let text = node.nodeValue
       for (const [pattern, to] of rules) text = text.replace(pattern, to)
       if (text !== node.nodeValue) node.nodeValue = text
+    }
+    // 输入框里的值（设置页的数据目录）不是文字节点：只改显示出来的值，不发输入事件，存着的设置不动。
+    for (const field of document.querySelectorAll('input, textarea')) {
+      let text = field.value
+      for (const [pattern, to] of rules) text = text.replace(pattern, to)
+      if (text !== field.value) field.value = text
     }
   })()`)
 }
@@ -2209,6 +2217,15 @@ async function main(session) {
       }
       await session.evaluate(clickTestId(`wl-hub-${page}`))
       await sleep(1200)
+      // 设置页：外观另有一张（theme-picker），这张从插件设置的第一组拍起，各组都看得到。
+      const scrollTo = (selector) =>
+        session.evaluate(
+          `document.querySelector('${selector}')?.closest('section')?.scrollIntoView({ block: 'start' })`,
+        )
+      if (name === 'hub-settings') {
+        await scrollTo('[data-testid="wl-cfg-sidebarEntry"]')
+        await sleep(600)
+      }
       await snap(
         session,
         name,
@@ -2216,6 +2233,13 @@ async function main(session) {
           rectOf('[data-testid="wl-hub"]', 0, name === 'hub-settings' ? 780 : 560),
         ),
       )
+      if (name === 'hub-settings') {
+        // 拍外观那张之前滚回顶上。
+        await session.evaluate(
+          `document.querySelector('[data-testid="wl-theme"]')?.scrollIntoView({ block: 'start' })`,
+        )
+        await sleep(400)
+      }
     })
   }
   // 外观：配色与展示外观；再把画布换成亮色拍一张。
@@ -2243,6 +2267,109 @@ async function main(session) {
     )
     await session.evaluate(
       `document.querySelector('[data-workflow-lite-view]').style.colorScheme = ''`,
+    )
+  })
+  await sidebarShots(session)
+}
+
+const SIDEBAR_SHOTS = ['sidebar-entry', 'sidebar-launch', 'plugin-detail']
+
+/** 宿主侧边栏（不在工作流视图里）名字恰好是 label 的那一行。 */
+const sidebarRow = (label) =>
+  `[...document.querySelectorAll('nav button, nav a, aside button, aside a')].find((el) => el.closest('[data-workflow-lite-view]') === null && ((el.getAttribute('aria-label') || '').trim() === ${JSON.stringify(label)} || (el.textContent || '').trim() === ${JSON.stringify(label)}))`
+
+/** 宿主的「预览版说明」盖在页面上时点掉（没有就什么都不做）。 */
+const dismissNotice = () =>
+  `[...document.querySelectorAll('button')].find((el) => el.textContent.trim() === ${JSON.stringify(t('继续', 'Continue'))})?.click()`
+
+/**
+ * 会话之外的入口：DSH 左侧边栏的「工作流」一行、侧边栏页面「执行」里的「工作区」、插件详情里的开关。
+ * 侧边栏页面按工作流记执行的工作区：先在浏览器里记好，下拉一打开就是选好的样子。
+ */
+async function sidebarShots(session) {
+  if (!SIDEBAR_SHOTS.some(wants)) return
+  await session.evaluate(`(() => {
+    const now = Date.now()
+    localStorage.setItem('workflow-lite.sessionPick', JSON.stringify({ ...JSON.parse(localStorage.getItem('workflow-lite.sessionPick') ?? '{}'), ':page': { workflow: ${JSON.stringify(NAME)}, at: now } }))
+    localStorage.setItem('workflow-lite.runWorkspace', JSON.stringify({ ${JSON.stringify(NAME)}: { path: ${JSON.stringify(WORKSPACE)}, at: now } }))
+  })()`)
+  await session.evaluate(dismissNotice())
+  await session.evaluate(`${sidebarRow(t('工作流', 'Workflow'))}?.click()`)
+  await waitFor(
+    session,
+    `document.querySelector('[data-workflow-lite-view]:not([data-session]) [data-testid="wl-run-more"]') !== null`,
+    { timeoutMs: 20_000 },
+  )
+  await sleep(1500)
+  // 前面为了给画布腾地方收起了宿主侧边栏：展开，名字才看得见。
+  await session.evaluate(
+    `(document.querySelector('[data-sidebar-opener]') ?? document.querySelector('[data-sidebar-toggle]'))?.click()`,
+  )
+  await sleep(1200)
+  await mouseMove(session, { x: 900, y: 600 })
+  await sleep(300)
+
+  await step('sidebar-entry', async () => {
+    // 侧边栏最上面一段：从「新会话」到「更多」，宽度取整条侧边栏。
+    const box = await session.evaluate(`(() => {
+      const row = ${sidebarRow(t('工作流', 'Workflow'))}
+      const bar = row.closest('aside, nav')
+      const b = bar.getBoundingClientRect()
+      const r = row.getBoundingClientRect()
+      return { x: b.left, y: b.top, width: b.width, height: Math.min(r.bottom - b.top + 52, b.height) }
+    })()`)
+    await snap(session, 'sidebar-entry', box)
+  })
+
+  await step('sidebar-launch', async () => {
+    await session.evaluate(clickTestId('wl-run-more'))
+    await waitFor(session, has('wl-run-workspace'))
+    await sleep(800)
+    await mouseMove(session, { x: 640, y: 700 })
+    await sleep(300)
+    const box = await session.evaluate(`(() => {
+      // 顶栏右边整组（工具条 + 预览 / 执行）连同下拉：左边不切半个按钮。
+      const pill = document.querySelector('[data-testid="wl-launch"]').parentElement.getBoundingClientRect()
+      const pop = document.querySelector('[data-testid="wl-run-workspace"]').closest('[role="dialog"]').getBoundingClientRect()
+      const left = Math.min(pill.left, pop.left) - 12
+      const top = pill.top - 8
+      const right = Math.max(pill.right, pop.right) + 12
+      const bottom = pop.bottom + 12
+      return { x: left, y: top, width: right - left, height: bottom - top }
+    })()`)
+    await snap(session, 'sidebar-launch', box)
+    await pressEscape(session)
+    await sleep(500)
+  })
+
+  await step('plugin-detail', async () => {
+    // 详情页的设置一栏占满主区的宽：窗口收窄些，开关和说明靠得近、字也不至于缩得太小。
+    await metrics(session, 980, 780)
+    await sleep(600)
+    await session.evaluate(`${sidebarRow(t('插件', 'Plugins'))}?.click()`)
+    await sleep(1500)
+    // 插件页的卡片读得慢，「预览版说明」可能这时才盖上来：边点掉边等卡片出来。
+    const card = `[...document.querySelectorAll('button, a, [role="button"]')].find((el) => (el.textContent || '').includes(${JSON.stringify(t('轻量工作流', 'Workflow Lite'))}))`
+    await waitFor(session, `(${dismissNotice()}, ${card} !== undefined)`, { timeoutMs: 20_000 })
+    await sleep(800)
+    await session.evaluate(`${card}.click()`)
+    // 开关那一行读到设置才出来。
+    await waitFor(session, has('wl-plugin-detail-sidebarEntry'), { timeoutMs: 15_000 })
+    // 上面的说明里有图，读完才定高：等图都到了再把设置一栏滚到中间，滚完再等一下排版落定。
+    await waitFor(session, `[...document.images].every((img) => img.complete)`, {
+      timeoutMs: 15_000,
+    }).catch(() => {})
+    await sleep(800)
+    for (let i = 0; i < 2; i += 1) {
+      await session.evaluate(
+        `document.querySelector('[data-testid="wl-plugin-detail"]').scrollIntoView({ block: 'center' })`,
+      )
+      await sleep(800)
+    }
+    await snap(
+      session,
+      'plugin-detail',
+      await session.evaluate(rectOf('[data-testid="wl-plugin-detail"]', 8)),
     )
   })
 }
