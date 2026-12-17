@@ -18,9 +18,6 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import z from '@deepseek-ai/schemastery'
 import { OUTPUT_LINES } from '../shared/wire/config.ts'
 
-/** 插件在 profile 里的那一行的 id（`cordis.patch.yml` 的 `insert.id`）。 */
-export const WORKFLOW_LITE_ROW_ID = 'workflow-lite'
-
 /** 解析后的活配置。 */
 export interface WorkflowLiteSettings {
   /** 数据根目录。`workflows/`、`templates/` 与 `.dispatch/` 都在它下面。 */

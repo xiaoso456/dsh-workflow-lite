@@ -89,7 +89,7 @@ export function apply(ctx: ClientContext): void {
         // 会话页的 tab 拿得到当前会话：工作流实例按会话归属（打开 tab 时默认显示本会话的当前实例）。
         inject: (sessionId): WorkflowViewInjected => ({
           rpc,
-          sessionId: String(sessionId),
+          place: { kind: 'session', session: String(sessionId) },
           sessions,
           desktop,
         }),

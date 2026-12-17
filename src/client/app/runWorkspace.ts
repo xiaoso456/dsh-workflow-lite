@@ -11,6 +11,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { folderName } from '../model/hostPath.ts'
 import { type SessionRow, sameDir } from './sessions.ts'
+import type { ViewPlace } from './viewPlace.ts'
 
 /** 能选的一个工作区。 */
 export interface WorkspaceChoice {
@@ -88,17 +89,20 @@ export interface RunWorkspace {
   cwd: string | undefined
   /** 由人选（侧边栏页面）；`false` = 本会话的工作区，不能换。 */
   choosable: boolean
+  /** 要人选、这张工作流还没选过：先选了才能新建会话。 */
+  unchosen: boolean
   choices: WorkspaceChoice[]
   choose(path: string): void
 }
 
 export function useRunWorkspace(input: {
-  session: string | undefined
+  place: ViewPlace
   rows: readonly SessionRow[]
   workflow: string | null
 }): RunWorkspace {
-  const { session, rows, workflow } = input
-  const choosable = session === undefined
+  const { place, rows, workflow } = input
+  const choosable = place.kind === 'page'
+  const session = place.kind === 'session' ? place.session : undefined
   /** 本页里刚选的（工作流 → 路径）：记进浏览器的同时先用上，不用等重读。 */
   const [picked, setPicked] = useState<Readonly<Record<string, string>>>({})
   const choices = useMemo(() => (choosable ? workspaceChoices(rows) : []), [choosable, rows])
@@ -115,5 +119,5 @@ export function useRunWorkspace(input: {
     },
     [choosable, workflow],
   )
-  return { cwd, choosable, choices, choose }
+  return { cwd, choosable, unchosen: choosable && cwd === undefined, choices, choose }
 }

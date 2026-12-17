@@ -12,6 +12,7 @@
  * @module @xiaoso/dsh-workflow-lite/host/pluginConfig
  */
 
+import { CONFIG_ROW_ID } from '../shared/identity.ts'
 import { isMirrorSetting, mirrorPrefix } from '../shared/remoteLink.ts'
 import { isListenHost } from '../shared/triggerHttp.ts'
 import {
@@ -21,7 +22,6 @@ import {
   type PluginConfigValues,
   type PluginConfigView,
 } from '../shared/wire/config.ts'
-import { WORKFLOW_LITE_ROW_ID } from './config.ts'
 import { familyOf } from './triggers/shells.ts'
 
 /** 用到的那一小截设置服务（`@deepseek-ai/dsh-settings` 的 `SettingsForms`）。 */
@@ -116,7 +116,7 @@ export async function writePluginConfig(
 
 /** 本插件那一行：id 对得上就是它；否则找字段正好是这几项的唯一一行。 */
 function ownRow(rows: readonly SettingsRow[]): SettingsRow | undefined {
-  const named = rows.find((row) => row.ns === WORKFLOW_LITE_ROW_ID)
+  const named = rows.find((row) => row.ns === CONFIG_ROW_ID)
   if (named !== undefined) return named
   const shaped = rows.filter((row) => {
     const value = asRecord(row.value)

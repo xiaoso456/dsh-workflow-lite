@@ -16,9 +16,11 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
+import { CONFIG_ROW_ID, PACKAGE_NAME } from '../shared/identity.ts'
 import type { Desktop } from './app/desktop.ts'
 import type { SessionBridge } from './app/sessions.ts'
 import { entryFromForm, type SidebarEntry } from './app/sidebarEntry.ts'
+import { PAGE_PLACE } from './app/viewPlace.ts'
 import { en, NS, zh } from './i18n.ts'
 import type { WorkflowLiteRpc } from './rpc.ts'
 import {
@@ -30,12 +32,6 @@ import { WorkflowView, type WorkflowViewInjected } from './ui/shell/WorkflowView
 
 /** 侧边栏那一行和它打开的主区页面共用的 id。 */
 const PANEL_ID = 'workflow-lite' as MainPanelId
-
-/** 插件页按包名找详情下的设置。 */
-const PACKAGE = '@xiaoso/dsh-workflow-lite'
-
-/** 插件设置在 profile 里那一行的 id（`cordis.patch.yml` 的 `insert.id`）。 */
-const CONFIG_ROW = 'workflow-lite'
 
 export interface HostEntryDeps {
   rpc: WorkflowLiteRpc
@@ -58,7 +54,7 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
     .then((view) => entry.set(view.values.sidebarEntry))
     .catch(() => {})
   ctx.inject(['configForms'], (sub) => {
-    const form = sub.configForms.get<unknown>(CONFIG_ROW)
+    const form = sub.configForms.get<unknown>(CONFIG_ROW_ID)
     const sync = (): void => {
       const value = entryFromForm(form.getSnapshot())
       if (value !== undefined) entry.set(value)
@@ -75,7 +71,7 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
         name: 'main',
         key: PANEL_ID,
         locale: NS,
-        inject: (): WorkflowViewInjected => ({ rpc, sessions, desktop }),
+        inject: (): WorkflowViewInjected => ({ rpc, place: PAGE_PLACE, sessions, desktop }),
       },
       WorkflowView,
     ),
@@ -114,7 +110,7 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
     ctx.slots.register(
       {
         name: 'plugins.bundle.config',
-        key: PACKAGE,
+        key: PACKAGE_NAME,
         locale: NS,
         inject: (): PluginDetailInjected => ({ rpc, entry }),
       },

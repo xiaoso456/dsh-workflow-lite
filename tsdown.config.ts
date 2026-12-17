@@ -12,6 +12,7 @@
  * compiled with lightningcss into a hashed class map plus an injected
  * `<style data-plugin-css>` tag so HMR can find and remove it.
  */
+import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { basename, dirname, resolve } from 'node:path'
@@ -21,7 +22,7 @@ import { defineConfig } from 'tsdown'
 const require_ = createRequire(import.meta.url)
 
 /** Package name — the loader module-table id and the style-tag owner stamp. */
-const ID = '@xiaoso/dsh-workflow-lite'
+const ID = (JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as { name: string }).name
 
 /** Platform modules the frozen loader table answers; every other import inlines. */
 const CLIENT_EXTERNALS = [

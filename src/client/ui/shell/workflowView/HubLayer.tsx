@@ -4,26 +4,22 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/workflowView/HubLayer
  */
 
-import type { HostAccess } from '../../../app/host.ts'
-import type { SessionRow } from '../../../app/sessions.ts'
 import type { Runs } from '../../../app/useRuns.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
 import type { T } from '../../../i18n.ts'
 import type { WorkflowLiteRpc } from '../../../rpc.ts'
 import { HubDialog, type HubFocus } from '../../hub/HubDialog.tsx'
+import type { Where } from './useWhere.ts'
 
 export function HubLayer({
   t,
   rpc,
-  host,
-  session,
-  sessionRows,
+  where,
   sessionsReady,
   runs,
   openRun,
   openSession,
   wf,
-  sessionCwd,
   hubFocus,
   onClose,
   openTemplate,
@@ -31,9 +27,7 @@ export function HubLayer({
 }: {
   t: T
   rpc: WorkflowLiteRpc
-  host: HostAccess
-  session: string | undefined
-  sessionRows: readonly SessionRow[]
+  where: Where
   sessionsReady: boolean
   runs: Runs
   /** 打开实例；给了 `node` 就选中那一步。 */
@@ -41,7 +35,6 @@ export function HubLayer({
   /** 跳到一个会话；跳不了回 `false`。 */
   openSession(id: string): boolean
   wf: Workflow
-  sessionCwd: string | undefined
   /** 打开时停在哪。 */
   hubFocus: HubFocus | null
   onClose(): void
@@ -49,6 +42,8 @@ export function HubLayer({
   /** 打开一个工作流、选中里面的一张卡片。 */
   openCard(workflow: string, node: string): void
 }): React.JSX.Element {
+  const { session, sessionRows, host } = where
+  const cwd = where.workspace.cwd
   const { state } = wf
   return (
     <HubDialog
@@ -66,8 +61,8 @@ export function HubLayer({
       workflows={{
         current: state.name,
         scope: {
-          ...(sessionCwd === undefined ? {} : { cwd: sessionCwd }),
-          ...(session === undefined ? {} : { session: session }),
+          ...(cwd === undefined ? {} : { cwd }),
+          ...(session === undefined ? {} : { session }),
         },
         flush: wf.flush,
         onReload: wf.reload,

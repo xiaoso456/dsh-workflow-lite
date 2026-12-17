@@ -11,7 +11,6 @@ import { resolveSessionChoice } from '../../../../shared/sessionChoice.ts'
 import { launchMissing } from '../../../../shared/trigger.ts'
 import type { TriggerData } from '../../../../shared/types.ts'
 import { agentCatalog } from '../../../app/agents.ts'
-import type { SessionRow } from '../../../app/sessions.ts'
 import { createShellAccess } from '../../../app/shells.ts'
 import { useTriggers } from '../../../app/useTriggers.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
@@ -30,16 +29,13 @@ import {
   type TriggerEnv,
   workflowChoices,
 } from '../../trigger/triggerEnv.ts'
+import type { Where } from './useWhere.ts'
 
 export interface TriggerSceneInput {
   t: T
   rpc: WorkflowLiteRpc
   wf: Workflow
-  /** 这个视图所在的会话。 */
-  session: string | undefined
-  sessionRows: readonly SessionRow[]
-  /** 这个会话的工作区。 */
-  sessionCwd: string | undefined
+  where: Where
   select(selection: Selection): void
   openRun(id: string): void
   /** 跳到一个会话；跳不了回 `false`。 */
@@ -51,19 +47,9 @@ export interface TriggerSceneInput {
 }
 
 export function useTriggerScene(input: TriggerSceneInput): TriggerEnv {
-  const {
-    t,
-    rpc,
-    wf,
-    session,
-    sessionRows,
-    sessionCwd,
-    select,
-    openRun,
-    openSession,
-    openInHub,
-    openSettings,
-  } = input
+  const { t, rpc, wf, where, select, openRun, openSession, openInHub, openSettings } = input
+  const { session, sessionRows } = where
+  const workspaceCwd = where.workspace.cwd
   const { state } = wf
   // 图里一张触发卡片都没有就不问状态。
   const active = useMemo(() => state.doc?.nodes.some(isTrigger) === true, [state.doc])
@@ -71,8 +57,8 @@ export function useTriggerScene(input: TriggerSceneInput): TriggerEnv {
   const shells = useMemo(() => createShellAccess(rpc), [rpc])
 
   const workspaces = useMemo(
-    () => knownWorkspaces(sessionRows, sessionCwd),
-    [sessionRows, sessionCwd],
+    () => knownWorkspaces(sessionRows, workspaceCwd),
+    [sessionRows, workspaceCwd],
   )
   const sessions = useMemo(() => sessionChoices(sessionRows), [sessionRows])
   const catalog = wf.catalog
@@ -165,7 +151,7 @@ export function useTriggerScene(input: TriggerSceneInput): TriggerEnv {
     () => ({
       triggers,
       workflow: state.name ?? '',
-      here: { session, cwd: sessionCwd },
+      here: { session, cwd: workspaceCwd },
       workspaces,
       shells,
       sessions,
@@ -192,7 +178,7 @@ export function useTriggerScene(input: TriggerSceneInput): TriggerEnv {
       enableRunState,
       triggers,
       session,
-      sessionCwd,
+      workspaceCwd,
       workspaces,
       shells,
       sessions,

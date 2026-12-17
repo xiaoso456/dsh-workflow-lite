@@ -1,0 +1,18 @@
+/* 侧边栏页面「执行」选择最上面的「工作区」一行：名字在左、下拉占满剩下的宽。 */
+.row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 2px 10px;
+}
+
+.label {
+  flex: none;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+}
+
+.select {
+  flex: 1 1 auto;
+  min-width: 0;
+}

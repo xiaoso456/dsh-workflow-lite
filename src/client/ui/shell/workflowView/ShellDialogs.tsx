@@ -15,8 +15,6 @@ import type {
 } from '../../../../shared/types.ts'
 import { addOrigin } from '../../../app/addStep.ts'
 import type { Desktop } from '../../../app/desktop.ts'
-import type { HostAccess } from '../../../app/host.ts'
-import type { SessionRow } from '../../../app/sessions.ts'
 import { runFolderSource } from '../../../app/useBrowse.ts'
 import type { useMemoryPick } from '../../../app/useMemoryPick.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
@@ -35,14 +33,14 @@ import { TextDialog } from '../../files/TextDialog.tsx'
 import { MemoryPicker } from '../../resources/MemoryPicker.tsx'
 import { VersionsDialog } from '../../versions/VersionsDialog.tsx'
 import type { LatestOpen } from './useCanvasDisplay.ts'
+import type { Where } from './useWhere.ts'
 
 export function ShellDialogs({
   t,
   rpc,
   desktop,
-  session,
+  where,
   wf,
-  host,
   memoryPick,
   textView,
   setTextView,
@@ -59,20 +57,17 @@ export function ShellDialogs({
   asking,
   setAsking,
   lastAnswers,
-  sessionRows,
   startRun,
   planOpen,
   setPlanOpen,
-  sessionCwd,
   locate,
   focusCanvas,
 }: {
   t: T
   rpc: WorkflowLiteRpc
   desktop: Desktop | undefined
-  session: string | undefined
+  where: Where
   wf: Workflow
-  host: HostAccess
   memoryPick: ReturnType<typeof useMemoryPick>
   textView: ResourceItem | null
   setTextView(value: null): void
@@ -91,14 +86,13 @@ export function ShellDialogs({
   asking: { target: string | null } | null
   setAsking(value: null): void
   lastAnswers: { current: Map<string, Record<string, InputAnswer>> }
-  sessionRows: readonly SessionRow[]
   startRun(target: string | null, answers?: Record<string, InputAnswer>): Promise<void>
   planOpen: boolean
   setPlanOpen(open: boolean): void
-  sessionCwd: string | undefined
   locate(nodeId: string): void
   focusCanvas(): void
 }): React.JSX.Element {
+  const { session, sessionRows, host } = where
   const { state } = wf
   const doc = state.doc
   return (
@@ -223,7 +217,7 @@ export function ShellDialogs({
         <PlanDialog
           t={t}
           name={state.name}
-          build={(full) => wf.buildPlan(full, sessionCwd)}
+          build={(full) => wf.buildPlan(full, where.workspace.cwd)}
           onLocate={locate}
           onClose={() => {
             setPlanOpen(false)

@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 「检查」里的「交给模型修」：先把改动存下去，在本工作区新建一个会话，把检查出的问题发过去，跳过去看它改。
+ * dsh-workflow-lite — 「检查」里的「交给模型修」：先把改动存下去，在执行的工作区新建一个会话，把检查出的问题发过去，跳过去看它改。
  *
  * 发的是一句普通的用户消息，带上清单里算进徽标的每一条；模型改完用工具的 `check` 再查一遍。
  * 新建的会话只起个标题，不带工作流设置里的预设、模型（那是给执行用的，这里是改图）。
@@ -17,27 +17,28 @@ import type { LocaleKey, T } from '../../../i18n.ts'
 import { fixPrompt } from '../../../model/issueList.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
 import type { IssueFix } from '../../chrome/Issues.tsx'
+import type { Where } from './useWhere.ts'
 
 export function useFixWithModel(input: {
   t: T
   rpc: WorkflowLiteRpc
   wf: Workflow
-  /** 这个 tab 所在的会话（新会话建在它的工作区里）；侧边栏页面里没有。 */
-  session: string | undefined
   sessions: SessionBridge | undefined
-  /** 新会话建在哪个工作区（侧边栏页面里是「执行」选的，没选过是 `undefined`）。 */
-  cwd: string | undefined
+  /** 新会话建在哪（侧边栏页面里是「执行」选的工作区）。 */
+  where: Where
   /** 能在同一工作区新建会话。 */
   canCreate: boolean
   /** 「检查」里列的全部问题（图本身的 + 这台机器才有的）。 */
   problems: readonly ValidationProblem[]
 }): IssueFix {
-  const { t, rpc, wf, session: here, sessions, cwd, canCreate, problems } = input
+  const { t, rpc, wf, sessions, where, canCreate, problems } = input
+  const here = where.session
+  const { cwd, unchosen } = where.workspace
   const [busy, setBusy] = useState(false)
   const blocked: LocaleKey | null =
     sessions === undefined || !sessions.available() || !canCreate
       ? 'issues.fixUnreachable'
-      : here === undefined && cwd === undefined
+      : unchosen
         ? 'issues.fixNoWorkspace'
         : wf.conflict !== null
           ? 'issues.fixConflict'

@@ -10,6 +10,7 @@ import {
 import { dirname, extname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { PACKAGE_NAME } from '../src/shared/identity.ts'
 
 // Supported DSH line: every 0.3.x build (rc / beta / final), nothing past 0.4.
 // DSH checks peers with `includePrerelease`, so `^` would also admit 0.4 previews.
@@ -20,6 +21,12 @@ const BADGE = 'DeepSeek%20Harness-0.3.x-'
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('package.json')) as Record<string, Record<string, string>>
 const isDsh = (name: string) => name === '@deepseek-ai/dsh' || name.startsWith('@deepseek-ai/dsh-')
+
+describe('package identity', () => {
+  it('names the package the same way in code as in package.json', () => {
+    expect((pkg as unknown as { name: string }).name).toBe(PACKAGE_NAME)
+  })
+})
 
 describe('DSH version pinning', () => {
   it('declares one shared range for every DSH peer', () => {

@@ -1,12 +1,14 @@
 /**
  * dsh-workflow-lite — 每个会话上次在「工作流」tab 里看的是什么：哪张工作流、在不在看某个实例。记在本机浏览器里。
- * DSH 左侧边栏打开的页面没有会话（`session` 是 `undefined`），单独记一份。
+ * DSH 左侧边栏打开的页面不绑会话，单独记一份。
  *
  * 同一个会话再进这个 tab 时先按它恢复（见 `useFreshRun`、`useWorkflow` 的 `prefer`）；记着的实例、工作流
  * 已经不在了（删掉、改了名）就照没记过的来。只记最近用过的若干个会话；记坏了、存不下也当没记过。
  *
  * @module @xiaoso/dsh-workflow-lite/client/app/sessionPick
  */
+
+import type { ViewPlace } from './viewPlace.ts'
 
 const KEY = 'workflow-lite.sessionPick'
 
@@ -47,9 +49,12 @@ function read(): Record<string, Stored> {
 const text = (value: unknown): string | undefined =>
   typeof value === 'string' && value !== '' ? value : undefined
 
-/** 这个会话上次看的；没记过是 `null`。 */
-export function readSessionPick(session: string | undefined): SessionPick | null {
-  const stored = read()[session ?? PAGE]
+/** 按视图挂在哪记：会话页 tab 按会话，侧边栏页面一份。 */
+const keyOf = (place: ViewPlace): string => (place.kind === 'session' ? place.session : PAGE)
+
+/** 这里上次看的；没记过是 `null`。 */
+export function readSessionPick(place: ViewPlace): SessionPick | null {
+  const stored = read()[keyOf(place)]
   if (stored === undefined) return null
   const workflow = text(stored.workflow)
   const run = text(stored.run)
@@ -59,9 +64,9 @@ export function readSessionPick(session: string | undefined): SessionPick | null
   }
 }
 
-/** 记下这个会话现在看的。 */
-export function writeSessionPick(session: string | undefined, pick: SessionPick): void {
-  const key = session ?? PAGE
+/** 记下这里现在看的。 */
+export function writeSessionPick(place: ViewPlace, pick: SessionPick): void {
+  const key = keyOf(place)
   try {
     const all = read()
     const before = all[key]

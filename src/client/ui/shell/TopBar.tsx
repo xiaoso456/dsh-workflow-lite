@@ -50,15 +50,7 @@ export interface TopBarProps {
   /** 「执行」那一半要的东西。 */
   launch: Pick<
     LaunchProps,
-    | 'blocked'
-    | 'starting'
-    | 'session'
-    | 'rows'
-    | 'canCreate'
-    | 'newChoice'
-    | 'agents'
-    | 'onRun'
-    | 'workspace'
+    'blocked' | 'starting' | 'where' | 'canCreate' | 'newChoice' | 'agents' | 'onRun'
   >
   onSettings(): void
   /** 打开这张工作流的版本。 */
@@ -342,14 +334,12 @@ export function TopBar(props: TopBarProps): React.JSX.Element {
             empty={view.doc === null || view.doc.nodes.length === 0}
             blocked={props.launch.blocked}
             starting={props.launch.starting}
-            session={props.launch.session}
-            rows={props.launch.rows}
+            where={props.launch.where}
             canCreate={props.launch.canCreate}
             newChoice={props.launch.newChoice}
             agents={props.launch.agents}
             onPreview={props.onPreview}
             onRun={props.launch.onRun}
-            {...(props.launch.workspace === undefined ? {} : { workspace: props.launch.workspace })}
           />
         </div>
       )}

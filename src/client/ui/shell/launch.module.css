@@ -185,22 +185,3 @@
     transition: none;
   }
 }
-
-/* 侧边栏页面：最上面一行「工作区」，名字在左、下拉占满剩下的宽。 */
-.where {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 0 2px 10px;
-}
-
-.whereLabel {
-  flex: none;
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-meta);
-}
-
-.whereSelect {
-  flex: 1 1 auto;
-  min-width: 0;
-}

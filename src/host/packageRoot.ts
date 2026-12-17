@@ -10,8 +10,8 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { PACKAGE_NAME } from '../shared/identity.ts'
 
-const PACKAGE_NAME = '@xiaoso/dsh-workflow-lite'
 /** 最多往上找几层。 */
 const MAX_DEPTH = 6
 

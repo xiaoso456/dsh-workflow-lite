@@ -7,8 +7,8 @@
  * 执行 = 用模板现在的样子建一个实例，往那个会话发一句话，然后跳过去看它跑。
  * 工作流设了新建会话用的模型、预设时，「新建会话」下面一行写出来，搜索框下面说一句：挑现成的会话时不换它的。
  *
- * 在 DSH 左侧边栏打开的页面里没有会话：选择的最上面多一行「工作区」，新建会话建在那里、下面只列那里的会话；
- * 这张工作流还没选过工作区时，点「▶ 执行」先打开选择，不替人猜。「其他文件夹…」在主机上另选一个文件夹。
+ * 在 DSH 左侧边栏打开的页面里没有会话：选择的最上面多一行「工作区」（见 `LaunchWorkspace`），新建会话建在那里、
+ * 下面只列那里的会话；这张工作流还没选过工作区时，点「▶ 执行」先打开选择，不替人猜。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/Launch
  */
@@ -18,9 +18,7 @@ import { hasSessionChoice } from '../../../shared/sessionChoice.ts'
 import type { SessionChoice } from '../../../shared/types.ts'
 import type { HostAgentsResponse } from '../../../shared/wire/host.ts'
 import { useAgentCatalog } from '../../app/agents.ts'
-import type { HostAccess } from '../../app/host.ts'
-import type { WorkspaceChoice } from '../../app/runWorkspace.ts'
-import { pickable, type SessionRow, sameDir } from '../../app/sessions.ts'
+import { pickable } from '../../app/sessions.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { folderName } from '../../model/hostPath.ts'
 import { choiceSummary } from '../../model/sessionChoice.ts'
@@ -29,11 +27,11 @@ import shared from '../chrome/topbar.module.css'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { Popover } from '../kit/Popover.tsx'
-import { Select, type SelectOption } from '../kit/Select.tsx'
 import ui from '../kit/ui.module.css'
 import { SwapIcon } from '../motion/swapText.tsx'
-import { HostPicker } from '../resources/HostPicker.tsx'
+import { WorkspaceFolderPicker, WorkspaceRow } from './LaunchWorkspace.tsx'
 import css from './launch.module.css'
+import type { Where } from './workflowView/useWhere.ts'
 
 export interface LaunchProps {
   t: T
@@ -43,9 +41,8 @@ export interface LaunchProps {
   blocked: LocaleKey | null
   /** 正在建实例 / 发消息。 */
   starting: boolean
-  /** 这个 tab 所在的会话。 */
-  session: string | undefined
-  rows: readonly SessionRow[]
+  /** 在哪执行：绑着的会话、会话列表、工作区。 */
+  where: Where
   /** 能在同一工作区新建会话（缺省的执行方式）；不能时主按钮退回本会话。 */
   canCreate: boolean
   /** 新建会话时用的预设、模型（画布上这张工作流的设置）；没设是空的。 */
@@ -55,24 +52,15 @@ export interface LaunchProps {
   onPreview(): void
   /** `null` = 新建会话执行。 */
   onRun(session: string | null): void
-  /** 侧边栏页面：在哪个工作区执行由人选（会话里不给，就是本会话的工作区）。 */
-  workspace?: LaunchWorkspace
 }
-
-export interface LaunchWorkspace {
-  /** 选的工作区；这张工作流还没选过是 `undefined`。 */
-  value: string | undefined
-  choices: readonly WorkspaceChoice[]
-  onChange(path: string): void
-  /** 「其他文件夹…」翻主机目录用。 */
-  host: HostAccess
-}
-
-/** 「其他文件夹…」那一项的值（路径不会以冒号开头）。 */
-const PICK = ':pick'
 
 export function Launch(props: LaunchProps): React.JSX.Element {
   const { t } = props
+  const { session, sessionRows, workspace, host } = props.where
+  /** 侧边栏页面：工作区由人选。 */
+  const choosing = workspace.choosable
+  /** 侧边栏页面里这张工作流还没选过工作区。 */
+  const needWorkspace = workspace.unchosen
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const close = (): void => {
@@ -81,12 +69,9 @@ export function Launch(props: LaunchProps): React.JSX.Element {
   }
   /** 正在主机上挑「其他文件夹」。 */
   const [picking, setPicking] = useState(false)
-  const where = props.workspace
-  /** 侧边栏页面里这张工作流还没选过工作区。 */
-  const needWorkspace = where !== undefined && where.value === undefined
   const choices = useMemo(
-    () => (needWorkspace ? [] : pickable(props.rows, props.session, where?.value)),
-    [needWorkspace, props.rows, props.session, where?.value],
+    () => (needWorkspace ? [] : pickable(sessionRows, session, workspace.cwd)),
+    [needWorkspace, sessionRows, session, workspace.cwd],
   )
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase()
@@ -97,10 +82,10 @@ export function Launch(props: LaunchProps): React.JSX.Element {
   const runTip =
     props.blocked !== null
       ? t(props.blocked)
-      : where !== undefined
-        ? where.value === undefined
+      : choosing
+        ? workspace.cwd === undefined
           ? t('launch.pickWorkspace')
-          : t('launch.runIn').replace('{name}', folderName(where.value))
+          : t('launch.runIn').replace('{name}', folderName(workspace.cwd))
         : props.canCreate
           ? t('launch.runNew')
           : t('launch.runHere')
@@ -148,7 +133,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
                 if (runDisabled) return
                 if (needWorkspace) setOpen(true)
                 else if (props.canCreate) run(null)
-                else if (props.session !== undefined) run(props.session)
+                else if (session !== undefined) run(session)
               }}
             >
               <SwapIcon name={props.starting ? 'reload' : 'play'} size={13} />
@@ -174,28 +159,15 @@ export function Launch(props: LaunchProps): React.JSX.Element {
           </div>
         }
       >
-        {where !== undefined && (
-          <div className={css.where}>
-            <span className={css.whereLabel}>{t('launch.workspace')}</span>
-            <Select<string>
-              t={t}
-              search
-              className={css.whereSelect}
-              label={t('launch.workspace')}
-              value={where.value ?? ''}
-              placeholder={t('launch.workspaceNone')}
-              options={workspaceOptions(t, where)}
-              testId="wl-run-workspace"
-              onChange={(value) => {
-                if (value !== PICK) {
-                  where.onChange(value)
-                  return
-                }
-                close()
-                setPicking(true)
-              }}
-            />
-          </div>
+        {choosing && (
+          <WorkspaceRow
+            t={t}
+            workspace={workspace}
+            onOther={() => {
+              close()
+              setPicking(true)
+            }}
+          />
         )}
         {props.canCreate && (
           <button
@@ -222,8 +194,8 @@ export function Launch(props: LaunchProps): React.JSX.Element {
           <input
             className={ui.menuSearchInput}
             value={query}
-            placeholder={t(where === undefined ? 'launch.search' : 'launch.searchIn')}
-            aria-label={t(where === undefined ? 'launch.search' : 'launch.searchIn')}
+            placeholder={t(choosing ? 'launch.searchIn' : 'launch.search')}
+            aria-label={t(choosing ? 'launch.searchIn' : 'launch.search')}
             disabled={needWorkspace}
             data-testid="wl-run-search"
             // biome-ignore lint/a11y/noAutofocus: 打开就是为了找一个会话
@@ -238,9 +210,9 @@ export function Launch(props: LaunchProps): React.JSX.Element {
               {t(
                 needWorkspace
                   ? 'launch.workspaceFirst'
-                  : where === undefined
-                    ? 'launch.none'
-                    : 'launch.noneIn',
+                  : choosing
+                    ? 'launch.noneIn'
+                    : 'launch.none',
               )}
             </p>
           )}
@@ -249,7 +221,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
               key={row.id}
               type="button"
               role="option"
-              aria-selected={row.id === props.session}
+              aria-selected={row.id === session}
               className={ui.menuItem}
               data-value={row.id}
               data-testid="wl-run-session"
@@ -258,7 +230,7 @@ export function Launch(props: LaunchProps): React.JSX.Element {
               <span className={css.sessionDot} data-running={row.running} />
               <span className={ui.menuLabel}>{row.title}</span>
               <span className={ui.menuMeta}>
-                {row.id === props.session
+                {row.id === session
                   ? t('launch.here')
                   : row.running
                     ? t('launch.running')
@@ -268,18 +240,13 @@ export function Launch(props: LaunchProps): React.JSX.Element {
           ))}
         </div>
       </Popover>
-      {picking && where !== undefined && (
-        <HostPicker
+      {picking && (
+        <WorkspaceFolderPicker
           t={t}
-          host={where.host}
-          mode="folder"
-          single
-          {...(where.value === undefined ? {} : { start: where.value })}
-          onPick={(paths) => {
+          host={host}
+          workspace={workspace}
+          onPicked={() => {
             setPicking(false)
-            const path = paths[0]
-            if (path === undefined) return
-            where.onChange(path)
             setOpen(true)
           }}
           onClose={() => setPicking(false)}
@@ -287,21 +254,4 @@ export function Launch(props: LaunchProps): React.JSX.Element {
       )}
     </div>
   )
-}
-
-/** 「工作区」下拉的项：最近有动静的工作区（名字 + 路径 + 时间）；另选过的文件夹不在其中时排最前；末尾是「其他文件夹…」。 */
-function workspaceOptions(t: T, where: LaunchWorkspace): SelectOption<string>[] {
-  const value = where.value
-  // 记着的路径和会话里的写法（大小写、斜杠）可能不一样：认作同一个文件夹时用记着的那个写法，选中项才对得上。
-  const options: SelectOption<string>[] = where.choices.map((choice) => ({
-    value: sameDir(choice.path, value) && value !== undefined ? value : choice.path,
-    label: choice.name,
-    desc: choice.path,
-    meta: shortTime(choice.updatedAt),
-  }))
-  if (value !== undefined && !options.some((option) => option.value === value)) {
-    options.unshift({ value, label: folderName(value), desc: value })
-  }
-  options.push({ value: PICK, label: t('launch.workspaceOther') })
-  return options
 }

@@ -25,12 +25,7 @@ import type {} from '@deepseek-ai/dsh-settings'
 import type {} from '@deepseek-ai/dsh-tools'
 import { registerAuthoringSkill } from './host/authoringSkill.ts'
 import { registerBoardSkill } from './host/boardSkill.ts'
-import {
-  CONFIG_KEYS,
-  Config,
-  WORKFLOW_LITE_ROW_ID,
-  type WorkflowLiteSettings,
-} from './host/config.ts'
+import { CONFIG_KEYS, Config, type WorkflowLiteSettings } from './host/config.ts'
 import { DispatchService } from './host/executors/dispatch.ts'
 import { createExecutorPort } from './host/executors/subagents.ts'
 import type { SkillLister } from './host/hostFs.ts'
@@ -54,11 +49,12 @@ import { TriggerService } from './host/triggers/service.ts'
 import { createSessionPort } from './host/triggers/sessions.ts'
 import { TriggerStore } from './host/triggers/store.ts'
 import { pluginVersion } from './host/version.ts'
+import { CONFIG_ROW_ID } from './shared/identity.ts'
 import type { WorkflowDocument } from './shared/types.ts'
 import { validateDocument } from './shared/validate.ts'
 
 /** Host 插件名（也是 profile patch 那行的 id）。 */
-export const name = WORKFLOW_LITE_ROW_ID
+export const name = CONFIG_ROW_ID
 
 /** 插件的配置声明——Cordis 从入口模块的命名空间上读它。 */
 export { Config }
