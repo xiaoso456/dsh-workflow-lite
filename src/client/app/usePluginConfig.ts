@@ -30,6 +30,7 @@ export interface ConfigDraft {
   /** 以 KB 计。 */
   maxResultBytes: string
   installSkill: boolean
+  sidebarEntry: boolean
   triggerPort: string
   triggerHost: string
   /** 程序的完整路径；空串 = 系统默认。 */
@@ -57,6 +58,9 @@ export interface PluginConfigState {
   discard(): void
   save(): Promise<void>
 }
+
+/** 开关类的几项。 */
+export type BooleanKey = 'installSkill' | 'sidebarEntry'
 
 export type NumberKey =
   | 'maxNodes'
@@ -106,6 +110,7 @@ export function toDraft(values: PluginConfigValues): ConfigDraft {
     saveDebounceMs: String(values.saveDebounceMs),
     maxResultBytes: String(Math.round(values.maxResultBytes / 1024)),
     installSkill: values.installSkill,
+    sidebarEntry: values.sidebarEntry,
     triggerPort: String(values.triggerPort),
     triggerHost: values.triggerHost,
     triggerShell: values.triggerShell,
@@ -128,6 +133,7 @@ export function fromDraft(
   const values: PluginConfigValues = {
     ...saved,
     installSkill: draft.installSkill,
+    sidebarEntry: draft.sidebarEntry,
     triggerShell: draft.triggerShell,
   }
   const dataDir = draft.dataDir.trim()
@@ -303,4 +309,5 @@ export const LABEL = {
   triggerShell: 'cfg.triggerShell',
   triggerOutputLines: 'cfg.triggerOutputLines',
   downloadMirror: 'cfg.downloadMirror',
+  sidebarEntry: 'cfg.sidebarEntry',
 } as const satisfies Record<PluginConfigKey, LocaleKey>

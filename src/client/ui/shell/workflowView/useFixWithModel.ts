@@ -22,10 +22,10 @@ export function useFixWithModel(input: {
   t: T
   rpc: WorkflowLiteRpc
   wf: Workflow
-  /** 这个 tab 所在的会话（新会话建在它的工作区里）。 */
+  /** 这个 tab 所在的会话（新会话建在它的工作区里）；侧边栏页面里没有。 */
   session: string | undefined
   sessions: SessionBridge | undefined
-  /** 本会话的工作区。 */
+  /** 新会话建在哪个工作区（侧边栏页面里是「执行」选的，没选过是 `undefined`）。 */
   cwd: string | undefined
   /** 能在同一工作区新建会话。 */
   canCreate: boolean
@@ -37,12 +37,14 @@ export function useFixWithModel(input: {
   const blocked: LocaleKey | null =
     sessions === undefined || !sessions.available() || !canCreate
       ? 'issues.fixUnreachable'
-      : wf.conflict !== null
-        ? 'issues.fixConflict'
-        : null
+      : here === undefined && cwd === undefined
+        ? 'issues.fixNoWorkspace'
+        : wf.conflict !== null
+          ? 'issues.fixConflict'
+          : null
   const name = wf.state.name
   const onFix = useCallback((): void => {
-    if (sessions === undefined || here === undefined || name === null) return
+    if (sessions === undefined || name === null) return
     setBusy(true)
     void (async () => {
       try {

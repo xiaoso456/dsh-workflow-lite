@@ -99,10 +99,10 @@ export interface SessionBridge {
   /** 能不能新建会话。 */
   canCreate(): boolean
   /**
-   * 在 `from` 所在的工作区新建一个会话（拿不到工作区就按 `cwd` 建），回新会话的 id。
+   * 在 `from` 所在的工作区新建一个会话（没有 `from`、拿不到工作区就按 `cwd` 建），回新会话的 id。
    * `preset` 是新会话用的 agent 预设；不给用 DSH 的默认。
    */
-  create(from: string, cwd: string | undefined, preset?: string): Promise<string>
+  create(from: string | undefined, cwd: string | undefined, preset?: string): Promise<string>
   /** 跳到一个会话（宿主没有导航能力时什么也不做，回 `false`）。 */
   open(session: string): boolean
 }
@@ -177,7 +177,7 @@ export function createSessionBridge(): SessionBridge & {
       if (current === null) throw new Error('会话服务没有就绪')
       const items = workspaces?.list.getSnapshot().items ?? []
       const workspace =
-        items.find((item) => item.sessionIds.includes(from)) ??
+        (from === undefined ? undefined : items.find((item) => item.sessionIds.includes(from))) ??
         items.find((item) => sameDir(item.path, cwd))
       const agent = preset === undefined ? {} : { agentPreset: preset }
       if (workspace !== undefined)
@@ -282,16 +282,24 @@ export function sameDir(a: string | undefined, b: string | undefined): boolean {
   return norm(a).toLowerCase() === norm(b).toLowerCase()
 }
 
-/** 能选的会话：本会话在最前，其余是同一工作区里说过话的主会话，新的在前。 */
-export function pickable(rows: readonly SessionRow[], session: string | undefined): SessionRow[] {
+/**
+ * 能选的会话：本会话在最前，其余是同一工作区里说过话的主会话，新的在前。
+ * 给了 `cwd`（没有本会话时选的工作区）就只列那个工作区里的。
+ */
+export function pickable(
+  rows: readonly SessionRow[],
+  session: string | undefined,
+  cwd?: string,
+): SessionRow[] {
   const self = rows.find((row) => row.id === session)
+  const where = cwd ?? self?.cwd
   const others = rows
     .filter(
       (row) =>
         row.id !== session &&
         !row.subagent &&
         !row.blank &&
-        (self?.cwd === undefined || sameDir(row.cwd, self.cwd)),
+        (where === undefined || sameDir(row.cwd, where)),
     )
     .sort((a, b) => b.updatedAt - a.updatedAt)
   return self === undefined ? others : [self, ...others]

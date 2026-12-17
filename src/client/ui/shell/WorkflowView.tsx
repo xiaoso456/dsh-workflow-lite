@@ -8,7 +8,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/WorkflowView
  */
 
-import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { ReactFlowProvider, useReactFlow } from '@xyflow/react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
@@ -85,7 +85,7 @@ const LAYER_CLASS = cx(css.root, css.layer)
 /** 客户端入口注入的业务面。 */
 export interface WorkflowViewInjected {
   rpc: WorkflowLiteRpc
-  /** 这个 tab 所在的会话。 */
+  /** 这个 tab 所在的会话；DSH 左侧边栏打开的页面没有。 */
   sessionId?: string
   /** 会话列表与发消息（「执行」用）；宿主缺相应服务时不给。 */
   sessions?: SessionBridge
@@ -93,10 +93,8 @@ export interface WorkflowViewInjected {
   desktop?: Desktop
 }
 
-/** 槽位给这个组件的完整 props。 */
-export type WorkflowViewProps = PropsRuntime<'conversation.view'> &
-  PropsLocale<typeof NS> &
-  WorkflowViewInjected
+/** 槽位给这个组件的 props（会话页的 tab 和侧边栏页面都只用到这些）。 */
+export type WorkflowViewProps = PropsLocale<typeof NS> & WorkflowViewInjected
 
 /** 模板编辑的画布层：切工作流时点不了（上面盖着幕布，见 useCanvasSwitch）；内容没来先透明；卸载时立刻收掉遗留盖层。 */
 function CanvasLayer(props: {
@@ -260,6 +258,7 @@ function Shell(props: {
     sessionRows,
     starting,
     launchBlocked,
+    workspace,
     sessionCwd,
     host,
     canCreate,
@@ -780,6 +779,16 @@ function Shell(props: {
                     newChoice,
                     agents,
                     onRun: launch,
+                    ...(workspace.choosable
+                      ? {
+                          workspace: {
+                            value: workspace.cwd,
+                            choices: workspace.choices,
+                            onChange: workspace.choose,
+                            host,
+                          },
+                        }
+                      : {}),
                   }}
                   hostProblems={hostProblems}
                   fixIssues={fixIssues}

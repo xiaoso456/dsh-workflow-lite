@@ -84,9 +84,11 @@ export function useRuns(rpc: WorkflowLiteRpc, session: string | undefined): Runs
   const [loaded, setLoaded] = useState(false)
 
   // 轮询、改完后的刷新、切换列表里的刷新会叠在一起：排成一条队，旧的回来晚了也盖不掉新的。
+  // 没有会话（侧边栏页面）列全部实例。
   const lister = useRefresher(
     {
-      fetch: (session: string) => rpc.call('run/list', { session }),
+      fetch: (session: string | undefined) =>
+        rpc.call('run/list', session === undefined ? {} : { session }),
       apply: (result) => {
         setList(result.instances)
         setCurrent(result.current)
@@ -99,10 +101,6 @@ export function useRuns(rpc: WorkflowLiteRpc, session: string | undefined): Runs
     [rpc, session],
   )
   const refresh = useCallback(async (): Promise<void> => {
-    if (session === undefined) {
-      setLoaded(true)
-      return
-    }
     await lister.run(session)
   }, [lister, session])
 

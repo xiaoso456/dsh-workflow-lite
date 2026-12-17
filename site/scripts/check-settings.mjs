@@ -23,6 +23,7 @@ const LABEL_KEY = {
   triggerShell: 'cfg.triggerShell',
   triggerOutputLines: 'cfg.triggerOutputLines',
   downloadMirror: 'cfg.downloadMirror',
+  sidebarEntry: 'cfg.sidebarEntry',
 }
 
 const PAGE = '../src/content/docs/settings/plugin.md'

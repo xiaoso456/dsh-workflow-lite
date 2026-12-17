@@ -40,6 +40,12 @@ export const zh = {
   'theme.umberDesc': '带一点暖褐的深色底、琥珀橙强调色',
 
   // ── 插件设置 ────────────────────────────────────────────────
+  'cfg.groupEntry': '入口',
+  'cfg.sidebarEntry': '在侧边栏显示入口',
+  'cfg.sidebarEntryDesc': 'DSH 左侧边栏里放一行「工作流」，不在会话里也能打开工作流。',
+  'cfg.detailTitle': '工作流设置',
+  'cfg.detailMore': '其他设置在「工作流中心 → 设置」里。',
+  'cfg.detailSaving': '正在保存',
   'cfg.groupStorage': '存储',
   'cfg.groupCanvas': '画布',
   'cfg.groupModel': '模型',
@@ -152,6 +158,13 @@ export const en: Record<keyof typeof zh, string> = {
   'theme.umberDesc': 'Dark base with a hint of brown and an amber accent',
 
   // ── 插件设置 ────────────────────────────────────────────────
+  'cfg.groupEntry': 'Entry',
+  'cfg.sidebarEntry': 'Show in the sidebar',
+  'cfg.sidebarEntryDesc':
+    'Adds a Workflow row to the DSH left sidebar, so workflows open outside a session too.',
+  'cfg.detailTitle': 'Workflow settings',
+  'cfg.detailMore': 'Other settings are in Workflow hub → Settings.',
+  'cfg.detailSaving': 'Saving',
   'cfg.groupStorage': 'Storage',
   'cfg.groupCanvas': 'Canvas',
   'cfg.groupModel': 'Model',

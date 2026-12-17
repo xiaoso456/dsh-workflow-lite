@@ -54,6 +54,8 @@ export function Select<V extends string>(props: {
   search?: boolean
   /** 名字后面的灰字不用等宽字（缺省等宽：多是路径）。 */
   proseDesc?: boolean
+  /** `value` 不是哪一项时触发块上写的灰字（还没选）。 */
+  placeholder?: string
 }): React.JSX.Element {
   const { t } = props
   const [open, setOpen] = useState(false)
@@ -110,7 +112,7 @@ export function Select<V extends string>(props: {
             }}
           >
             <span className={css.value}>
-              {current?.label ?? ''}
+              {current?.label ?? <span className={css.placeholder}>{props.placeholder ?? ''}</span>}
               {valueDesc !== undefined && valueDesc !== '' && (
                 <span className={css.valueDesc} data-prose={props.proseDesc === true || undefined}>
                   {valueDesc}

@@ -18,6 +18,7 @@ export const PLUGIN_CONFIG_KEYS = [
   'triggerShell',
   'triggerOutputLines',
   'downloadMirror',
+  'sidebarEntry',
 ] as const
 export type PluginConfigKey = (typeof PLUGIN_CONFIG_KEYS)[number]
 
@@ -36,6 +37,8 @@ export interface PluginConfigValues {
   triggerOutputLines: number
   /** 下载镜像：空串 = 不用；`jsdelivr`；或一个地址前缀（见 `shared/remoteLink.ts`）。 */
   downloadMirror: string
+  /** DSH 左侧边栏里有没有「工作流」这一行（插件详情页也能改）。 */
+  sidebarEntry: boolean
 }
 
 /** 最近的输出每张卡片留几行：能填的范围和缺省。 */

@@ -42,6 +42,16 @@ describe('sessions', () => {
     ).toEqual(['self', 'a'])
   })
 
+  it('pickable 给了工作区：只列那个工作区里的（没有本会话时）', () => {
+    const rows = [
+      row('a', { updatedAt: 1 }),
+      row('b', { updatedAt: 3, cwd: 'd:/code/app/' }),
+      row('c', { cwd: 'D:/code/other', updatedAt: 9 }),
+    ]
+    expect(pickable(rows, undefined, 'D:/code/app').map((item) => item.id)).toEqual(['b', 'a'])
+    expect(pickable(rows, undefined).map((item) => item.id)).toEqual(['c', 'b', 'a'])
+  })
+
   it('createSessionBridge 优先按工作区建会话，无工作区信息时按 cwd 建并转发打开', async () => {
     const created: { workspaceId?: string; cwd?: string }[] = []
     const list = { ids: [], byId: {} }
@@ -83,7 +93,13 @@ describe('sessions', () => {
     expect(bridge.canCreate()).toBe(true)
     expect(await bridge.create('self', 'D:\\code\\app')).toBe('new-session')
     expect(await bridge.create('orphan', 'd:/code/app/')).toBe('new-session')
-    expect(created).toEqual([{ workspaceId: 'w-app' }, { workspaceId: 'w-app' }])
+    // 侧边栏页面没有会话：按选的文件夹找工作区。
+    expect(await bridge.create(undefined, 'D:/code/app')).toBe('new-session')
+    expect(created).toEqual([
+      { workspaceId: 'w-app' },
+      { workspaceId: 'w-app' },
+      { workspaceId: 'w-app' },
+    ])
     expect(bridge.open('new-session')).toBe(true)
     expect(opened).toEqual(['new-session'])
 

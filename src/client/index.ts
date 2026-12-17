@@ -3,6 +3,7 @@
  *
  * 把工作流视图挂到会话页的 tab 上（`conversation.view` 槽位），并接上共享 Connection 的
  * `/api` 通道。UI 文案走本插件的 locale 词典（`workflow-lite`）。
+ * 会话页之外还有 DSH 左侧边栏的「工作流」页面和插件详情里的设置（见 `hostEntries.ts`）。
  *
  * tab 的显示名用 **thunk**：槽位每次读取时重新求值，所以切语言不用重新注册。
  *
@@ -23,6 +24,8 @@ import {
   type UiWorkspaceService,
   type WorkspacesService,
 } from './app/sessions.ts'
+import { createSidebarEntry } from './app/sidebarEntry.ts'
+import { registerHostEntries } from './hostEntries.ts'
 import { en, NS, zh } from './i18n.ts'
 import { createWorkflowLiteRpc, requireRpcCarrier } from './rpc.ts'
 import { WorkflowView, type WorkflowViewInjected } from './ui/shell/WorkflowView.tsx'
@@ -71,6 +74,8 @@ export function apply(ctx: ClientContext): void {
     desktop.attach(remote.desktopFiles)
     sub.effect(() => () => desktop.detach(), 'workflow-lite: desktop bridge')
   })
+
+  registerHostEntries(ctx, { rpc, sessions, desktop, entry: createSidebarEntry() })
 
   ctx.slots.inject('conversation.view', () =>
     ctx.slots.register(

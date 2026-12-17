@@ -92,6 +92,7 @@ export const zh = {
   'issues.fixTip': '新建一个会话，把这些问题发过去让模型改图',
   'issues.fixUnreachable': '这里建不了新会话，交不了模型',
   'issues.fixConflict': '先处理顶部的冲突',
+  'issues.fixNoWorkspace': '先在「执行」里选一个工作区',
   'issues.fixFailed': '没能交给模型',
   'issues.fixPrompt': '工作流「{name}」检查出下面这些问题，帮我改掉，改完用 check 再查一遍：',
   'issues.fixTitle': '修图',
@@ -194,6 +195,7 @@ export const en: Record<keyof typeof zh, string> = {
   'issues.fixTip': 'Start a new session and send these issues for the model to fix',
   'issues.fixUnreachable': 'Cannot start a new session from here',
   'issues.fixConflict': 'Resolve the conflict at the top first',
+  'issues.fixNoWorkspace': 'Pick a workspace under Run first',
   'issues.fixFailed': 'Could not hand off to the model',
   'issues.fixPrompt':
     'Workflow “{name}” has the issues below. Please fix them, then run check again:',

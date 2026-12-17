@@ -22,6 +22,9 @@ describe('sessionPick', () => {
     expect(readSessionPick('s2')).toEqual({ workflow: '巡检' })
     expect(readSessionPick('s3')).toBeNull()
     expect(readSessionPick(undefined)).toBeNull()
+    writeSessionPick(undefined, { workflow: '周报' })
+    expect(readSessionPick(undefined)).toEqual({ workflow: '周报' })
+    expect(readSessionPick('s1')).toEqual({ workflow: '日报', run: 'r1' })
 
     writeSessionPick('s1', { workflow: '日报' })
     expect(readSessionPick('s1')).toEqual({ workflow: '日报' })

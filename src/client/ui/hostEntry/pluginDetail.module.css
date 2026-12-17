@@ -1,0 +1,70 @@
+/*
+ * DSH「插件」页本插件详情里的设置（PluginDetailSettings.tsx）。
+ * 排在宿主的页面里：字号、线色、文字色都取宿主的 `--dsw-*`，和官方插件的设置一个样子。
+ */
+
+.root {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.status {
+  max-width: 320px;
+  margin-inline-start: auto;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 0.9em;
+}
+
+.status[data-tone="error"] {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding-block: 12px;
+  border-block: 0.5px solid var(--dsw-alias-border-l1);
+}
+
+.text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 4px;
+  min-width: 0;
+}
+
+.label {
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.desc,
+.more {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 0.9em;
+}
+
+.control {
+  display: inline-flex;
+  flex: none;
+}
+
+.more {
+  margin: 0;
+}

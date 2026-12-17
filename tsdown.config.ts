@@ -33,6 +33,7 @@ const CLIENT_EXTERNALS = [
   '@deepseek-ai/dsh-client-connection',
   '@deepseek-ai/dsh-client-locale',
   '@deepseek-ai/dsh-client-ui-primitives',
+  '@deepseek-ai/dsh-client-ui-primitives/client',
   '@deepseek-ai/dsh-client-ui-slots',
   '@deepseek-ai/dsh-workspace',
 ]

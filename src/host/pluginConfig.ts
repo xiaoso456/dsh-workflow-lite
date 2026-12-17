@@ -131,6 +131,8 @@ function checkValue(key: PluginConfigKey, value: unknown): string | null {
       return typeof value === 'string' && value.trim() !== '' ? null : '数据目录不能为空'
     case 'installSkill':
       return typeof value === 'boolean' ? null : 'installSkill 要是开或关'
+    case 'sidebarEntry':
+      return typeof value === 'boolean' ? null : 'sidebarEntry 要是开或关'
     case 'maxNodes':
       return isInt(value, 1) ? null : '步骤数上限至少是 1'
     case 'saveDebounceMs':

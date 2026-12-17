@@ -121,7 +121,12 @@
   width: 320px;
 }
 
-/* 新建会话：缺省的去处，图标用主色点一下。 */
+/* 新建会话：缺省的去处，图标用主色点一下；和下面的搜索框之间留一点空（不画分隔线，搜索框自带底色）。 */
+.picker .newSession {
+  margin-bottom: 4px;
+}
+
+/* 新建会话的图标。 */
 .picker .newSession svg {
   flex: none;
   color: var(--wl-accent-text);
@@ -179,4 +184,23 @@
   .run .runMore svg {
     transition: none;
   }
+}
+
+/* 侧边栏页面：最上面一行「工作区」，名字在左、下拉占满剩下的宽。 */
+.where {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 0 2px 10px;
+}
+
+.whereLabel {
+  flex: none;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+}
+
+.whereSelect {
+  flex: 1 1 auto;
+  min-width: 0;
 }

@@ -1,6 +1,8 @@
 /**
  * dsh-workflow-lite — 「执行」：会话与工作区、主机访问、先存盘再建实例再发话、执行前的提问。
  *
+ * 在会话里执行默认在本工作区新建会话；在侧边栏打开的页面里没有会话，工作区由人选（见 `app/runWorkspace.ts`）。
+ *
  * @module @xiaoso/dsh-workflow-lite/client/ui/shell/workflowView/useLaunch
  */
 
@@ -12,6 +14,7 @@ import type { InputAnswer } from '../../../../shared/types.ts'
 import { openChosenSession } from '../../../app/agents.ts'
 import type { Desktop } from '../../../app/desktop.ts'
 import { createHostAccess, type HostAccess } from '../../../app/host.ts'
+import { type RunWorkspace, useRunWorkspace } from '../../../app/runWorkspace.ts'
 import { type SessionBridge, type SessionRow, useSessionRows } from '../../../app/sessions.ts'
 import type { Runs } from '../../../app/useRuns.ts'
 import type { Workflow } from '../../../app/useWorkflow.ts'
@@ -39,6 +42,9 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
   sessionRows: readonly SessionRow[]
   starting: boolean
   launchBlocked: LocaleKey | null
+  /** 在哪个工作区执行（会话里是本会话的，侧边栏页面里是选的）。 */
+  workspace: RunWorkspace
+  /** 同 `workspace.cwd`。 */
   sessionCwd: string | undefined
   host: HostAccess
   canCreate: boolean
@@ -55,15 +61,18 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
   const launchBlocked: LocaleKey | null =
     props.sessions === undefined || !props.sessions.available()
       ? 'launch.noBridge'
-      : props.session === undefined
-        ? 'launch.noSession'
-        : wf.conflict !== null
-          ? 'launch.conflict'
-          : state.problems.some((p) => p.level === 'save' || p.level === 'compile')
-            ? 'launch.fixFirst'
-            : null
-  /** 本会话的工作区（新建会话建在这里；预览计划也按它写工作区路径）。 */
-  const sessionCwd = sessionRows.find((row) => row.id === props.session)?.cwd
+      : wf.conflict !== null
+        ? 'launch.conflict'
+        : state.problems.some((p) => p.level === 'save' || p.level === 'compile')
+          ? 'launch.fixFirst'
+          : null
+  const workspace = useRunWorkspace({
+    session: props.session,
+    rows: sessionRows,
+    workflow: state.name,
+  })
+  /** 在哪个工作区（新建会话建在这里；预览计划也按它写工作区路径）。 */
+  const sessionCwd = workspace.cwd
   /** 给资源选文件、文件夹、Skill 时看主机（相对路径按本会话的工作区）。 */
   const host = useMemo(
     () =>
@@ -74,7 +83,7 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
       }),
     [props.rpc, sessionCwd, props.session, props.desktop],
   )
-  const canCreate = props.sessions?.canCreate() === true && props.session !== undefined
+  const canCreate = props.sessions?.canCreate() === true
   /**
    * 执行：先把没存的改动存下去（实例拿磁盘上的那份做快照），要新建会话就先建好，建实例，
    * 再往目标会话发那句话，然后跳过去看它跑。发不出去就把刚建的实例删掉，不留一个没人认领的实例。
@@ -88,9 +97,10 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
     async (target: string | null, answers?: Record<string, InputAnswer>): Promise<void> => {
       const name = state.name
       const bridge = props.sessions
-      if (name === null || bridge === undefined || props.session === undefined) return
+      if (name === null || bridge === undefined) return
       setStarting(true)
       try {
+        if (target === null && sessionCwd === undefined) throw new Error(t('launch.pickWorkspace'))
         if (!(await wf.flush())) throw new Error(t('launch.unsaved'))
         const here = props.session
         const opened =
@@ -179,6 +189,7 @@ export function useLaunch({ props, t, wf, runs, openRun, seenCurrent }: LaunchIn
     sessionRows,
     starting,
     launchBlocked,
+    workspace,
     sessionCwd,
     host,
     canCreate,
