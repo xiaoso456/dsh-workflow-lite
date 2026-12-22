@@ -10,7 +10,8 @@
  * (`window.__ModuleLoader__.load({id, factory})`), React and the client platform
  * modules left external, `@xyflow/react` + `elkjs` bundled in. CSS Modules are
  * compiled with lightningcss into a hashed class map plus an injected
- * `<style data-plugin-css>` tag so HMR can find and remove it.
+ * `<style data-plugin-css>` tag, one per file; a re-executed bundle (the host
+ * swaps rebuilt or upgraded plugins into open pages) rewrites the tag in place.
  */
 import { readFileSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -122,12 +123,16 @@ export default defineConfig([
           return [
             `const css = ${JSON.stringify(code.toString())};`,
             `const tagId = ${JSON.stringify(`${ID}/${basename(fileId)}`)};`,
-            'if (typeof document !== \'undefined\' && document.querySelector(\'style[data-plugin-css=\' + JSON.stringify(tagId) + \']\') === null) {',
-            '  const tag = document.createElement(\'style\');',
-            `  tag.dataset.plugin = ${JSON.stringify(ID)};`,
-            '  tag.dataset.pluginCss = tagId;',
-            '  tag.textContent = css;',
-            '  document.head.appendChild(tag);',
+            'if (typeof document !== \'undefined\') {',
+            '  let tag = document.querySelector(\'style[data-plugin-css=\' + JSON.stringify(tagId) + \']\');',
+            '  if (tag === null) {',
+            '    tag = document.createElement(\'style\');',
+            `    tag.dataset.plugin = ${JSON.stringify(ID)};`,
+            '    tag.dataset.pluginCss = tagId;',
+            '    document.head.appendChild(tag);',
+            '  }',
+            // 页面不刷新就换上新构建、新版本时标签已经在了：内容照新的写，不能跳过。
+            '  if (tag.textContent !== css) tag.textContent = css;',
             '}',
             `export default ${JSON.stringify(classMap)};`,
           ].join('\n')
