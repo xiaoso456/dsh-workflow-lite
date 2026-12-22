@@ -7,6 +7,8 @@
  * - 本机文件：一块块传到主机暂存 → 主机解开、校验 → 导入预览 → 确认 → 落盘；
  * - 读的过程按步骤列出来（连接、下载多大、经哪个镜像、校验）；导入完一句结果，可到「工作流」页看它。
  *
+ * 还没读东西时，能读的东西下面有一行「制作自己的来源」（{@link MakeOffer}）。
+ *
  * 拖到「发现」页上、在页面上粘贴的文件或链接由外面交进来（`incoming`），一进来就开始读。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/DiscoverAdd
@@ -28,6 +30,7 @@ import { unreachableUrl, type WorkflowLiteRpc } from '../../../rpc.ts'
 import { Callout } from '../../kit/Callout.tsx'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
+import { useScrollFade } from '../../kit/scrollFade.ts'
 import ui from '../../kit/ui.module.css'
 import { Presence } from '../../motion/exits.tsx'
 import hub from '../hub.module.css'
@@ -38,6 +41,7 @@ import { ReadFailureNotice } from '../remote/ReadFailureNotice.tsx'
 import css from './discoverAdd.module.css'
 import { EntryHead, ImportEntry, ReadableKinds, type ReadStep, ReadSteps } from './ImportEntry.tsx'
 import entryCss from './importEntry.module.css'
+import { MakeOffer } from './maker/MakeOffer.tsx'
 
 type Phase =
   | { kind: 'pick' }
@@ -91,6 +95,8 @@ export function DiscoverAdd(props: {
   addSource(url: string): Promise<SourceView>
   /** 「返回」：一个来源都没有时没有（这一栏就是这一页的全部）。 */
   onBack: (() => void) | null
+  /** 「制作自己的来源」：打开制作页。 */
+  onMake(): void
   /** 加好了来源：外面选中它。 */
   onSourceAdded(source: SourceView): void
   /** 导入完了；`reload` = 编辑页正开着它，要按磁盘重新加载。 */
@@ -251,6 +257,7 @@ export function DiscoverAdd(props: {
   }
 
   const busy = phase.kind === 'busy'
+  const pickFade = useScrollFade()
   return (
     <div
       className={cx(hub.wfDetail, hub.paneIn, pack.page, entryCss.page)}
@@ -306,16 +313,11 @@ export function DiscoverAdd(props: {
             testId="wl-disc-add-done"
             closeLabel={t('common.close')}
             onClose={() => setDone(null)}
-            action={
-              <button
-                type="button"
-                className={cx(ui.btn, ui.small, ui.soft)}
-                data-testid="wl-disc-add-show"
-                onClick={() => props.onShow(done.name)}
-              >
-                {t('disc.showImported')}
-              </button>
-            }
+            action={{
+              label: t('disc.showImported'),
+              testId: 'wl-disc-add-show',
+              onClick: () => props.onShow(done.name),
+            }}
           >
             {done.text}
           </Callout>
@@ -324,7 +326,10 @@ export function DiscoverAdd(props: {
       {phase.kind === 'busy' ? (
         <ReadSteps steps={phase.steps} />
       ) : phase.kind === 'pick' ? (
-        <ReadableKinds t={t} title={t('imp.canRead')} over={props.over} testId="wl-disc-kinds" />
+        <div ref={pickFade} className={cx(entryCss.pick, ui.scrollFade)}>
+          <ReadableKinds t={t} title={t('imp.canRead')} over={props.over} testId="wl-disc-kinds" />
+          <MakeOffer t={t} onStart={props.onMake} />
+        </div>
       ) : (
         <>
           {phase.trace !== null && <TraceLine t={t} trace={phase.trace} />}

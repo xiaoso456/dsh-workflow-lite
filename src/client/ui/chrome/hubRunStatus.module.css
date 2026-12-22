@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 实例行里的状态小标与改状态的菜单（`HubRunStatus.tsx`）。
  */
 
-/* 能改的状态小标：小标本身是按钮，右边一个小箭头；悬停、菜单开着时底下渐显一层。 */
+/* 能改的状态小标：小标本身是按钮，右边一个小箭头；悬停、菜单开着时箭头变色（所在的那一条已经有底色，不再垫一层）。 */
 .statusButton {
   position: relative;
   display: inline-flex;
@@ -24,25 +24,9 @@
     color 120ms linear;
 }
 
-.statusButton::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  border-radius: inherit;
-  background: var(--wl-fill-strong);
-  content: "";
-  opacity: 0;
-  transition: opacity 140ms linear;
-}
-
 .statusButton:hover,
 .statusButton[aria-expanded="true"] {
-  color: var(--wl-text-2);
-}
-
-.statusButton:hover::before,
-.statusButton[aria-expanded="true"]::before {
-  opacity: 1;
+  color: var(--wl-accent-text);
 }
 
 .statusButton:active {
@@ -205,7 +189,6 @@ input.statusNote {
     animation: none;
   }
 
-  .statusButton::before,
   .statusButton,
   .statusCaret {
     transition: none;

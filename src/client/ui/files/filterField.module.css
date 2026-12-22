@@ -89,9 +89,9 @@
   cursor: pointer;
 }
 
+/* 框自己有底色：里面的按钮悬停只换颜色。 */
 .clearFilter:hover {
-  background: var(--wl-hover);
-  color: var(--wl-text);
+  color: var(--wl-accent-text);
 }
 
 .clearFilter:focus-visible {
@@ -115,8 +115,7 @@
 }
 
 .flag:hover {
-  background: var(--wl-hover);
-  color: var(--wl-text);
+  color: var(--wl-accent-text);
 }
 
 .flag[aria-pressed="true"] {

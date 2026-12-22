@@ -12,18 +12,11 @@ import { randomBytes } from 'node:crypto'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import type { PackPublishRequest, PackPublishResponse } from '../../shared/pack.ts'
-import {
-  emptySourceIndex,
-  readSourceIndex,
-  SOURCE_FILE,
-  type SourceIndex,
-  sourceText,
-  upsertEntry,
-} from '../../shared/source.ts'
-import { readFileText, writeFileAtomic } from '../store/atomic.ts'
+import { emptySourceIndex, SOURCE_FILE, upsertEntry } from '../../shared/source.ts'
 import { pathKind } from '../store/paths.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
 import { buildPack, isAbsolutePath, type PackDeps } from './exporter.ts'
+import { readSourceFile, writeSourceFile } from './sourceFile.ts'
 import { sha256 } from './tree.ts'
 
 /** 文件夹在网上的地址：http(s)，末尾补 `/`；空的回 `null`，不像地址回 `undefined`。 */
@@ -52,26 +45,11 @@ export async function publishPack(
   const id = deps.repository.workflowByName(request.name)?.id
   if (id === undefined) return fail('not_found', `工作流 ${request.name} 不存在`)
 
-  // 先读清单：读不出来就不动（别把作者手改过的清单覆盖掉）。
-  const indexFile = join(folder, SOURCE_FILE)
-  const existing = await readFileText(indexFile)
-  let index: SourceIndex
-  let created = false
-  if (existing === null) {
-    index = emptySourceIndex(request.sourceName?.trim() || basename(folder))
-    created = true
-  } else {
-    let raw: unknown
-    try {
-      raw = JSON.parse(existing.replace(/^﻿/u, ''))
-    } catch {
-      return fail('invalid_args', `文件夹里的 ${SOURCE_FILE} 不是合法的 JSON，先修好或挪走它`)
-    }
-    const read = readSourceIndex(raw)
-    if (!read.ok) return fail('invalid_args', `文件夹里的 ${SOURCE_FILE}：${read.message}`)
-    index = read.index
-    if (index.name === '' && request.sourceName?.trim()) index.name = request.sourceName.trim()
-  }
+  const existing = await readSourceFile(folder)
+  if (!existing.ok) return existing
+  const created = existing.result === null
+  const index = existing.result ?? emptySourceIndex(request.sourceName?.trim() || basename(folder))
+  if (index.name === '' && request.sourceName?.trim()) index.name = request.sourceName.trim()
 
   const built = await buildPack(deps, {
     ...request,
@@ -102,11 +80,8 @@ export async function publishPack(
     sha256: sha256(zip),
     bytes: zip.length,
   })
-  try {
-    await writeFileAtomic(indexFile, sourceText(next))
-  } catch (error) {
-    return fail('io_error', `写清单失败：${error instanceof Error ? error.message : String(error)}`)
-  }
+  const written = await writeSourceFile(folder, next)
+  if (!written.ok) return written
   return ok({
     folder,
     file: fileName,

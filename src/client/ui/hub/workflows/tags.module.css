@@ -177,6 +177,11 @@
   flex: none;
 }
 
+/* 不在这里换颜色：名字不能点。 */
+.tagName[data-still] {
+  cursor: default;
+}
+
 .tagName:focus-visible {
   outline: 2px solid var(--wl-accent);
   outline-offset: -2px;

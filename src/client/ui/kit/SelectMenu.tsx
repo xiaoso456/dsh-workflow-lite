@@ -3,7 +3,7 @@
  * 展示卡的各轮产出菜单（{@link HistoryBar}）与别处点开挑一项的按钮（命令模板）共用，长得、用起来都一样。
  *
  * - 带搜索框时焦点落在框里，打字即筛，命中的字高亮（支持空格多词：名字、说明、分组、右侧元信息与补充词都搜）；
- *   下键进列表，Enter 选第一个命中的。
+ *   下键进列表，Enter 选第一个命中的（不能选的跳过）。
  * - 选项可以带一行说明（名字下面一行灰字）或右侧元信息（如时间）。
  * - 有 `value` 是单选（选中项带底色和钩）；有 `checked` 是多选（勾着的带底色和钩，点一下勾上 / 去掉，菜单不收）；
  *   都没有是一列动作（点了就做，不记哪个选过）。
@@ -41,6 +41,8 @@ export interface MenuOption<V extends string> {
   valueDesc?: string
   /** 额外参与搜索、但不直接展示的文字（如判定词「通过 / 打回」）。 */
   searchText?: string
+  /** 不能选（灰着，点了没反应）；为什么不能选写在 `meta` 里。选完就变灰的那项还接得住焦点，键盘、Esc 照常。 */
+  disabled?: boolean
   /** 没在搜索时显示在项上面的一小行提示（如省略旧版说明）。 */
   before?: React.ReactNode
   /** 这一项按钮自己的样式类名与附加 `data-*` 属性。 */
@@ -143,7 +145,7 @@ export function SelectMenu<V extends string>(props: {
             onKeyDown={(event) => {
               if (event.key !== 'Enter') return
               event.preventDefault()
-              const first = shown[0]
+              const first = shown.find((option) => option.disabled !== true)
               if (first !== undefined) props.onPick(first.value)
               else make()
             }}
@@ -184,12 +186,13 @@ export function SelectMenu<V extends string>(props: {
                   option.desc !== undefined && css.twoLine,
                   option.itemClassName,
                 )}
+                aria-disabled={option.disabled}
                 data-active={(radio || checked !== undefined) && on}
                 {...option.itemAttrs}
                 data-testid={testIdOf(option.value)}
                 onPointerEnter={onHover === undefined ? undefined : () => onHover(option.value)}
                 onFocus={onHover === undefined ? undefined : () => onHover(option.value)}
-                onClick={() => props.onPick(option.value)}
+                onClick={option.disabled === true ? undefined : () => props.onPick(option.value)}
               >
                 {option.lead}
                 <span className={css.text}>

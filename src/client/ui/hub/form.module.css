@@ -1,0 +1,38 @@
+/**
+ * dsh-workflow-lite — 工作流中心右栏里的表单：名称在上、输入框在下、再下面一句说明（Skill 信息、制作自己的来源）。
+ */
+
+.form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.label {
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  font-weight: 500;
+}
+
+.fieldWarn {
+  color: var(--wl-warn);
+  font-size: var(--wl-fs-micro);
+  overflow-wrap: anywhere;
+}
+
+.fieldHint {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+}
+
+.fieldArea {
+  resize: vertical;
+}

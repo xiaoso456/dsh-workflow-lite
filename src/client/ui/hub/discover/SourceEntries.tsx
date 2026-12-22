@@ -199,7 +199,7 @@ function EntryButton(
   return (
     <button
       type="button"
-      className={cx(ui.btn, ui.small, css.button)}
+      className={cx(ui.btn, ui.small, ui.inRow, css.button)}
       disabled={onShow === undefined}
       data-wl-tip={onShow === undefined ? undefined : t('src.showTip')}
       data-testid={`wl-src-imported-${entry.id}`}

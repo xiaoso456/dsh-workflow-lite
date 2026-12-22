@@ -6,7 +6,7 @@
  * - 右栏点一个标签开它的小菜单（{@link TagChip}）：换颜色（对所有工作流上的这个标签都生效）、从这个工作流去掉。
  *   ✕ 平时不占位，悬停（或键盘移进来、菜单开着）时标签变宽、✕ 淡入，点了直接去掉；
  *   变宽只靠 transform（底面 `useGlide` 展开，后面的标签 `useRowSlide` 滑开），宽度不逐帧变。
- *   末尾「+ 标签」开 {@link TagPicker}。
+ *   末尾「+ 标签」开 {@link TagPicker}。不给 `onColor`（不在这里换颜色）时标签没有小菜单，只有 ✕。
  * - 右栏那一排和名字同一行，放不下的后面几个收成「+N」（`tagFit.ts`），点它整排展开折行、再点收起。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/workflows/Tags
@@ -15,7 +15,6 @@
 import { useCallback, useLayoutEffect, useState } from 'react'
 import { type TagColor, tagColorOf } from '../../../../shared/tags.ts'
 import type { T } from '../../../i18n.ts'
-import type { TagUse } from '../../../model/workflowList.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { TintChip } from '../../kit/TintChip.tsx'
@@ -24,7 +23,7 @@ import { FLOAT_EXIT_MS, useFloat } from '../../kit/useFloat.tsx'
 import { useGlide, useRowSlide } from '../../motion/exits.tsx'
 import { ColorSwatches } from '../../panel/ColorSwatches.tsx'
 import { type TagColors, tagStyle } from './TagMark.tsx'
-import { TagPicker, toggleTag } from './TagPicker.tsx'
+import { type TagChoice, TagPicker, toggleTag } from './TagPicker.tsx'
 import { useTagFit } from './tagFit.ts'
 import { useTagMotion } from './tagMotion.ts'
 import css from './tags.module.css'
@@ -74,14 +73,17 @@ export function RowTagDots(props: {
 
 export function TagRow(props: {
   t: T
+  /** 这一排是谁的：换了就重来（展开收起、菜单都归零）。 */
   name: string
+  /** 「+ 标签」给读屏念的名字；不给就用 `name`。 */
+  label?: string
   tags: readonly string[]
-  catalog: readonly TagUse[]
+  catalog: readonly TagChoice[]
   colors: TagColors
   onChange(next: string[]): void
-  onColor(tag: string, color: TagColor): void
+  onColor?(tag: string, color: TagColor): void
 }): React.JSX.Element {
-  const { t, tags } = props
+  const { t, tags, onColor } = props
   // 标签自己的进场、退场、换位在 tagMotion 里；这里只管名字变宽变窄时被挤动的那一下。
   const slide = useRowSlide(undefined, false, true)
   const fit = useTagFit(tags.join('\n'), tags.length, slide)
@@ -114,7 +116,7 @@ export function TagRow(props: {
           workflow={props.name}
           hidden={!open && index >= fit.shown}
           color={tagColorOf(props.colors, tag)}
-          onColor={(color) => props.onColor(tag, color)}
+          {...(onColor === undefined ? {} : { onColor: (color: TagColor) => onColor(tag, color) })}
           onRemove={() => props.onChange(toggleTag(tags, tag))}
         />
       ))}
@@ -138,7 +140,7 @@ export function TagRow(props: {
         catalog={props.catalog}
         colors={props.colors}
         value={tags}
-        label={`${t('hub.addTagTip')}：${props.name}`}
+        label={`${t('hub.addTagTip')}：${props.label ?? props.name}`}
         testId="wl-hub-wf-tag-add"
         onChange={props.onChange}
       />
@@ -155,10 +157,10 @@ function TagChip(props: {
   /** 一行放不下、收在「+N」里：挪出排版藏起来（不卸掉，宽度照样量得到）。 */
   hidden: boolean
   color: TagColor
-  onColor(color: TagColor): void
+  onColor?(color: TagColor): void
   onRemove(): void
 }): React.JSX.Element {
-  const { t, tag } = props
+  const { t, tag, onColor } = props
   const menu = useFloat<HTMLButtonElement>({
     openMs: 0,
     closeMs: 0,
@@ -173,6 +175,12 @@ function TagChip(props: {
   useLayoutEffect(() => close('off'), [close, props.workflow])
   const glide = useGlide(0)
   const remove = t('hub.tagRemove').replace('{tag}', tag)
+  const name = (
+    <>
+      <Icon name="tag" size={12} />
+      <span className={css.tagText}>{tag}</span>
+    </>
+  )
   return (
     <span
       ref={glide}
@@ -185,20 +193,25 @@ function TagChip(props: {
       data-row-hidden={props.hidden}
     >
       <span className={css.tagSurface} data-glide-surface="" />
-      <button
-        ref={menu.anchorRef}
-        type="button"
-        className={css.tagName}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        data-wl-tip={open ? undefined : t('hub.tagMenuTip')}
-        data-testid="wl-hub-wf-tag-chip"
-        onClick={() => menu.setState(open ? 'off' : 'pinned')}
-        onKeyDown={menu.onKeyDown}
-      >
-        <Icon name="tag" size={12} />
-        <span className={css.tagText}>{tag}</span>
-      </button>
+      {onColor === undefined ? (
+        <span className={css.tagName} data-still="" data-testid="wl-hub-wf-tag-chip">
+          {name}
+        </span>
+      ) : (
+        <button
+          ref={menu.anchorRef}
+          type="button"
+          className={css.tagName}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          data-wl-tip={open ? undefined : t('hub.tagMenuTip')}
+          data-testid="wl-hub-wf-tag-chip"
+          onClick={() => menu.setState(open ? 'off' : 'pinned')}
+          onKeyDown={menu.onKeyDown}
+        >
+          {name}
+        </button>
+      )}
       <button
         type="button"
         className={css.tagRemove}
@@ -210,37 +223,38 @@ function TagChip(props: {
       >
         <Icon name="x" size={11} />
       </button>
-      {menu.render({
-        className: cx(ui.confirmPop, css.tagMenu),
-        role: 'dialog',
-        label: tag,
-        testId: 'wl-hub-wf-tag-menu',
-        children: (
-          <>
-            <p className={css.tagMenuHead}>{t('hub.tagColor')}</p>
-            <p className={css.tagMenuHint}>{t('hub.tagColorHint')}</p>
-            <ColorSwatches
-              t={t}
-              value={props.color}
-              testId="wl-hub-wf-tag-color"
-              onPick={props.onColor}
-            />
-            <div className={css.tagMenuSep} />
-            <button
-              type="button"
-              className={ui.menuItem}
-              data-testid="wl-hub-wf-tag-menu-remove"
-              onClick={() => {
-                menu.setState('off')
-                props.onRemove()
-              }}
-            >
-              <Icon name="x" size={14} />
-              <span className={ui.menuLabel}>{t('hub.tagRemoveHere')}</span>
-            </button>
-          </>
-        ),
-      })}
+      {onColor !== undefined &&
+        menu.render({
+          className: cx(ui.confirmPop, css.tagMenu),
+          role: 'dialog',
+          label: tag,
+          testId: 'wl-hub-wf-tag-menu',
+          children: (
+            <>
+              <p className={css.tagMenuHead}>{t('hub.tagColor')}</p>
+              <p className={css.tagMenuHint}>{t('hub.tagColorHint')}</p>
+              <ColorSwatches
+                t={t}
+                value={props.color}
+                testId="wl-hub-wf-tag-color"
+                onPick={onColor}
+              />
+              <div className={css.tagMenuSep} />
+              <button
+                type="button"
+                className={ui.menuItem}
+                data-testid="wl-hub-wf-tag-menu-remove"
+                onClick={() => {
+                  menu.setState('off')
+                  props.onRemove()
+                }}
+              >
+                <Icon name="x" size={14} />
+                <span className={ui.menuLabel}>{t('hub.tagRemoveHere')}</span>
+              </button>
+            </>
+          ),
+        })}
     </span>
   )
 }

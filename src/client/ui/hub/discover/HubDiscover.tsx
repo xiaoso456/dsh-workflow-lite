@@ -3,6 +3,7 @@
  *
  * - 左栏框外的「＋」在右栏打开「添加」（{@link DiscoverAdd}）：收来源和工作流的唯一入口，源清单加成来源、
  *   工作流包和本机文件原地导入；一个来源都没有时右栏就是它；把包或链接拖到、粘贴到这一页上也是交给它；
+ * - 「添加」里可以去「制作自己的来源」（{@link SourceMaker}）：编一份源清单存到本机文件夹；草稿留在这一页，切走再回来还在；
  * - 自带的官方来源也能移除。
  *
  * 每次打开工作流中心后第一次进这一页，联网把来源都读一遍（见 {@link useSources}）。
@@ -13,8 +14,10 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { SourceView } from '../../../../shared/wire/remote.ts'
+import type { HostAccess } from '../../../app/host.ts'
 import type { ImportPlace } from '../../../app/importApply.ts'
 import { useListView } from '../../../app/listView.ts'
+import { useSourceDraft } from '../../../app/useSourceDraft.ts'
 import { useSources } from '../../../app/useSources.ts'
 import type { T } from '../../../i18n.ts'
 import type { PackScope } from '../../../model/pack.ts'
@@ -34,13 +37,18 @@ import pack from '../pack.module.css'
 import type { UpdateDone } from '../remote/UpdateDialog.tsx'
 import { DiscoverAdd } from './DiscoverAdd.tsx'
 import { DropVeil, dropHost } from './DropVeil.tsx'
+import { SourceMaker } from './maker/SourceMaker.tsx'
 import { SourceList } from './SourceList.tsx'
 import { SourcePane } from './SourcePane.tsx'
 import { useImportReceiver } from './useImportReceiver.ts'
 
+/** 右栏：选中的来源、「添加」、「制作自己的来源」。 */
+type Pane = 'source' | 'add' | 'make'
+
 export function HubDiscover(props: {
   t: T
   rpc: WorkflowLiteRpc
+  host: HostAccess
   active: boolean
   scope: PackScope
   /** 编辑页正开着的那张。 */
@@ -63,8 +71,8 @@ export function HubDiscover(props: {
   noticeRef.current = props.onNotice
   const sources = useSources(rpc, props.active, (text) => noticeRef.current(text, 'error'))
   const [picked, setPicked] = useState<string | null>(null)
-  /** 右栏开着「添加」。 */
-  const [addOpen, setAddOpen] = useState(false)
+  const [pane, setPane] = useState<Pane>('source')
+  const making = useSourceDraft(rpc)
   /** 左栏的搜索（右栏另有一个搜这个来源里的工作流）。 */
   const [sideQuery, setSideQuery] = useState('')
   const [view, changeView] = useListView(SOURCE_VIEW)
@@ -77,12 +85,13 @@ export function HubDiscover(props: {
     [list, sideQuery, view, t],
   )
   const selected = list === null ? undefined : shownSource(list, picked, arranged)
-  const showAdd = list !== null && (addOpen || selected === undefined)
+  const showMake = list !== null && pane === 'make'
+  const showAdd = list !== null && !showMake && (pane === 'add' || selected === undefined)
   // 把包或链接拖到、粘贴到这一页上：打开「添加」交进去（宿主那层「拖动到此处即可添加」不弹，见 useImportReceiver）。
-  const receiver = useImportReceiver(props.active, () => setAddOpen(true))
+  const receiver = useImportReceiver(props.active, () => setPane('add'))
 
   const pick = (url: string): void => {
-    setAddOpen(false)
+    setPane('source')
     if (url === selected?.url) return
     setPicked(url)
     setNotice(null)
@@ -129,8 +138,8 @@ export function HubDiscover(props: {
         onQuery={setSideQuery}
         view={view}
         onView={onView}
-        selected={showAdd ? null : (selected?.url ?? null)}
-        adding={showAdd}
+        selected={showAdd || showMake ? null : (selected?.url ?? null)}
+        adding={showAdd || showMake}
         onAdd={() => receiver.receive(null)}
         onPick={pick}
       />
@@ -141,6 +150,15 @@ export function HubDiscover(props: {
           </span>
           <p className={hub.emptyTitle}>{t('disc.loading')}</p>
         </div>
+      ) : showMake ? (
+        <SourceMaker
+          t={t}
+          rpc={rpc}
+          host={props.host}
+          making={making}
+          onBack={() => setPane('add')}
+          onNotice={props.onNotice}
+        />
       ) : showAdd || selected === undefined ? (
         <DiscoverAdd
           t={t}
@@ -154,9 +172,10 @@ export function HubDiscover(props: {
               ? null
               : () => {
                   receiver.clear()
-                  setAddOpen(false)
+                  setPane('source')
                 }
           }
+          onMake={() => setPane('make')}
           onSourceAdded={(source) => {
             receiver.clear()
             added(source)

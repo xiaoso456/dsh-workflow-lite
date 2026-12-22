@@ -399,6 +399,7 @@ export function HubDialog(props: {
       <HubDiscover
         t={t}
         rpc={props.rpc}
+        host={props.host}
         active={discoverActive}
         scope={props.workflows.scope}
         current={props.workflows.current}
@@ -414,6 +415,7 @@ export function HubDialog(props: {
     [
       t,
       props.rpc,
+      props.host,
       discoverActive,
       props.workflows.scope,
       props.workflows.current,

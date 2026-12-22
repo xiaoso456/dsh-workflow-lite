@@ -191,6 +191,10 @@ export function HostPicker(props: {
   /** 选文件夹、还没勾任何一个：右下角的主按钮就是「选当前文件夹」。 */
   const here = mode === 'folder' && picked.length === 0
   const title = mode === 'file' ? t('pick.fileTitle') : t('pick.folderTitle')
+  const sub =
+    props.single === true
+      ? t(mode === 'file' ? 'pick.oneFileSub' : 'pick.oneFolderSub')
+      : t(mode === 'file' ? 'pick.fileSub' : 'pick.folderSub')
   return (
     <Modal label={title} testId="wl-picker" className={picker.sheet} onDismiss={props.onClose}>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: Alt+↑ 是整个选择框的快捷键 */}
@@ -209,9 +213,7 @@ export function HostPicker(props: {
           </span>
           <div className={overlay.sheetTitles}>
             <p className={overlay.sheetTitle}>{title}</p>
-            <p className={overlay.sheetSub}>
-              {mode === 'file' ? t('pick.fileSub') : t('pick.folderSub')}
-            </p>
+            <p className={overlay.sheetSub}>{sub}</p>
           </div>
           <button
             type="button"

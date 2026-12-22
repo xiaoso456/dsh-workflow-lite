@@ -120,6 +120,8 @@ export const zh = {
   'pick.fileTitle': '选择文件',
   'pick.folderTitle': '选择文件夹',
   'pick.fileSub': '点文件选上，可以一次选好几个；双击一个文件直接添加',
+  'pick.oneFileSub': '点文件选上，双击直接用它',
+  'pick.oneFolderSub': '点文件夹进去，再点右下角「选当前文件夹」；勾右边的圆圈也行',
   'pick.folderSub':
     '点文件夹进去，点右边的圆圈可以一次选好几个；什么都不勾，右下角就是「选当前文件夹」',
   'pick.up': '上一级',
@@ -318,6 +320,9 @@ export const en: Record<keyof typeof zh, string> = {
   'pick.folderTitle': 'Choose folders',
   'pick.fileSub':
     'Click files to select them, several at once; double-click a file to add it right away',
+  'pick.oneFileSub': 'Click a file to select it, or double-click to use it',
+  'pick.oneFolderSub':
+    'Open a folder, then click “This folder” at the bottom right; or tick the circle on its right',
   'pick.folderSub':
     'Click a folder to open it, click its circle to select several at once; with nothing ticked, the button at the bottom right picks “This folder”',
   'pick.up': 'Up',

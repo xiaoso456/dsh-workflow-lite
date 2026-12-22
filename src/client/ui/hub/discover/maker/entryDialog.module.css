@@ -1,0 +1,41 @@
+/**
+ * dsh-workflow-lite — 制作来源时填一条工作流的模态框（`EntryDialog.tsx`）：框本身用通用的 `overlay.sheet*`，这里只有表单的排布。
+ */
+
+div.body {
+  gap: 14px;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+}
+
+.labelRow {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  height: 18px;
+}
+
+.problem {
+  min-width: 0;
+  margin-left: auto;
+}
+
+/* 「?」里的示例：一行一个。 */
+.examples code {
+  flex-basis: 100%;
+}
+
+.optional {
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-weight: 400;
+}
+
+.tagLine {
+  display: flex;
+  min-width: 0;
+}

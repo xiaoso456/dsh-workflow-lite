@@ -182,6 +182,21 @@
   opacity: 1;
 }
 
+/*
+ * 放在已经有底色的东西里（悬停的列表行、带色的小签）的按钮：不再叠一层底，停在上面、开着浮层时只换颜色。
+ * 缺省变成强调色；和 .dangerQuiet 一起用时变红。
+ */
+.inRow {
+  --btn-hover: transparent;
+  --btn-hover-text: var(--wl-accent-text);
+
+  color: var(--wl-text-3);
+}
+
+.inRow[aria-expanded="true"]:not(.dangerQuiet) {
+  color: var(--wl-accent-text);
+}
+
 .dangerSolid {
   background: var(--wl-danger);
   color: var(--wl-accent-on);
@@ -617,6 +632,17 @@ label:hover > .checkbox > .checkInput:not(:disabled) + .check {
 .menuItem:disabled {
   opacity: 0.4;
   pointer-events: none;
+}
+
+/* 不能选但还接得住焦点的项（SelectMenu）：没有悬停底色，按下不缩。 */
+.menuItem[aria-disabled="true"] {
+  scale: none;
+  cursor: default;
+  opacity: 0.4;
+}
+
+.menuItem[aria-disabled="true"]::before {
+  display: none;
 }
 
 /* 选中的底色画在 ::after 上、渐显渐隐（换选中时旧的淡出、新的淡入），不是 background 瞬切。 */

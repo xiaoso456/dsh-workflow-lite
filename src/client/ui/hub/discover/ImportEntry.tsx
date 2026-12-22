@@ -82,7 +82,7 @@ export function ImportEntry(props: {
             <span className={css.chipSize}>{formatBytes(props.file.size)}</span>
             <button
               type="button"
-              className={cx(ui.btn, ui.icon, ui.small, css.clear)}
+              className={cx(ui.btn, ui.icon, ui.small, ui.inRow, css.clear)}
               aria-label={t('imp.clear')}
               data-wl-tip={t('imp.clear')}
               disabled={props.busy}

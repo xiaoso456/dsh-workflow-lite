@@ -6,7 +6,7 @@
  * 这里只放**名字与形状**，host 与 client 两边都 import 它，避免两处各写一套字面量。
  *
  * 本文件留通道名、端点名表与把各组串起来的调用映射；各端点的请求 / 返回形状按组放在 `wire/`：
- * `graph`（`graph/*`）、`plan`、`memory`、`host`、`run`、`trigger`、`config`，与 `host/rpc/` 的分组一一对应；
+ * `graph`（`graph/*`）、`plan`、`memory`、`host`、`run`、`trigger`、`config`、`source`，与 `host/rpc/` 的分组一一对应；
  * `pack/*` 的形状在 `pack.ts` 与 `skillPack.ts`，`remote/*` 的在 `wire/remote.ts`；各组共用的 `WireWarning` 在 `wire/common.ts`。
  *
  * @module @xiaoso/dsh-workflow-lite/shared/wire
@@ -162,6 +162,12 @@ import type {
   RunStorageRequest,
   StorageStats,
 } from './wire/run.ts'
+import type {
+  SourceFolderView,
+  SourceOpenRequest,
+  SourceSaveRequest,
+  SourceSaveResponse,
+} from './wire/source.ts'
 import type {
   FireRecord,
   ShellChoice,
@@ -321,6 +327,8 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'remote/update',
   'remote/updateApply',
   'remote/probeMirrors',
+  'source/open',
+  'source/save',
 ] as const
 
 export type WorkflowLiteEndpoint = (typeof WORKFLOW_LITE_ENDPOINTS)[number]
@@ -469,4 +477,6 @@ export interface WorkflowLiteRpcMap {
   'remote/update': { args: RemoteUpdateRequest; result: UpdatePreview }
   'remote/updateApply': { args: RemoteUpdateApplyRequest; result: RemoteUpdateApplyResponse }
   'remote/probeMirrors': { args: RemoteProbeRequest; result: RemoteProbeResponse }
+  'source/open': { args: SourceOpenRequest; result: SourceFolderView }
+  'source/save': { args: SourceSaveRequest; result: SourceSaveResponse }
 }

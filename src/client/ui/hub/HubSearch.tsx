@@ -106,7 +106,7 @@ export function HubSearch(props: {
       </label>
       <button
         type="button"
-        className={cx(ui.btn, ui.icon, ui.small, hub.searchClear)}
+        className={cx(ui.btn, ui.icon, ui.small, ui.inRow, hub.searchClear)}
         data-on={value !== ''}
         aria-label={t('hub.clearSearch')}
         onClick={() => props.onChange('')}

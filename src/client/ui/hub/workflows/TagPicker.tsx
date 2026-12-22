@@ -10,7 +10,6 @@
 
 import { normalizeTag, sameTag, tagColorOf } from '../../../../shared/tags.ts'
 import type { T } from '../../../i18n.ts'
-import type { TagUse } from '../../../model/workflowList.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { SelectMenu } from '../../kit/SelectMenu.tsx'
@@ -29,10 +28,16 @@ export function toggleTag(value: readonly string[], tag: string): string[] {
     : [...value, tag]
 }
 
+/** 能挑的一个标签；给了 `count`（本机几个工作流在用）就写在右边。 */
+export interface TagChoice {
+  tag: string
+  count?: number
+}
+
 export function TagPicker(props: {
   t: T
   /** 全部工作流上打过的标签。 */
-  catalog: readonly TagUse[]
+  catalog: readonly TagChoice[]
   /** 挑过颜色的标签。 */
   colors: TagColors
   /** 这个工作流打了的。 */
@@ -87,12 +92,15 @@ export function TagPicker(props: {
           <SelectMenu<string>
             open={open}
             label={t('hub.tags')}
-            options={tags.map((tag) => ({
-              value: tag,
-              label: tag,
-              lead: <TagMark color={tagColorOf(props.colors, tag)} />,
-              count: props.catalog.find((use) => sameTag(use.tag, tag))?.count ?? 0,
-            }))}
+            options={tags.map((tag) => {
+              const count = props.catalog.find((use) => sameTag(use.tag, tag))?.count
+              return {
+                value: tag,
+                label: tag,
+                lead: <TagMark color={tagColorOf(props.colors, tag)} />,
+                ...(count === undefined ? {} : { count }),
+              }
+            })}
             checked={checked}
             searchable
             t={t}

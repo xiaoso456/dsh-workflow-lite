@@ -27,14 +27,26 @@
   min-width: 0;
 }
 
-/* 文字后面的按钮：压进一行字的高度里，和文字居中。 */
+/* 文字后面的按钮：同色的粗体字，悬停出下划线。 */
 .calloutAction {
-  display: flex;
   flex: none;
-  margin: -3px 0;
+  margin: 0 4px 0 8px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(4px * var(--wl-round, 1));
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-underline-offset: 3px;
+  cursor: pointer;
 }
 
-/* 右上角的 ✕：跟着提醒的颜色走，平时淡一点，悬停时垫一层底。 */
+.calloutAction:hover {
+  text-decoration: underline;
+}
+
+/* 右上角的 ✕：平时淡一点，悬停时变清楚。 */
 .calloutClose {
   display: grid;
   flex: none;
@@ -47,21 +59,19 @@
   border-radius: calc(6px * var(--wl-round, 1));
   background: transparent;
   color: inherit;
-  opacity: 0.7;
+  opacity: 0.6;
   cursor: pointer;
-  transition:
-    opacity 120ms linear,
-    background-color 120ms linear;
+  transition: opacity 120ms linear;
 }
 
 .calloutClose:hover {
-  background: color-mix(in srgb, currentColor 14%, transparent);
   opacity: 1;
 }
 
+.calloutAction:focus-visible,
 .calloutClose:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: 1px;
+  outline-offset: 2px;
   opacity: 1;
 }
 

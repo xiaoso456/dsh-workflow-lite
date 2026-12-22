@@ -11,6 +11,20 @@
   padding: 20px 24px;
 }
 
+/* 还没读东西时长条下面那一块：窗口矮放不下就自己滚，滚动条在整栏的右内边距里。 */
+.pick {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 0;
+  margin: 0 -24px;
+  padding: 1px calc(24px - var(--wl-scrollbar, 10px)) 20px 24px;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
 /* 标题下那句说明：比别处的元信息稍大一号。 */
 .headSub {
   font-size: calc(var(--wl-fs-meta) + 0.5px);
@@ -152,7 +166,6 @@
 .clear {
   width: 20px;
   height: 20px;
-  color: inherit;
 }
 
 .hidden {

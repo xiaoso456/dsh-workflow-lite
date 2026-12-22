@@ -77,7 +77,7 @@ export function VersionRow(props: {
         <button
           ref={restore.anchorRef}
           type="button"
-          className={cx(ui.btn, ui.small, v.switch)}
+          className={cx(ui.btn, ui.small, ui.inRow, v.switch)}
           aria-label={t('ver.restore')}
           aria-expanded={restore.open}
           disabled={versions.busy}

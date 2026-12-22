@@ -22,6 +22,7 @@ import * as hub from './i18n/hub.ts'
 import * as inputs from './i18n/inputs.ts'
 import * as inspector from './i18n/inspector.ts'
 import * as library from './i18n/library.ts'
+import * as making from './i18n/making.ts'
 import * as memory from './i18n/memory.ts'
 import * as output from './i18n/output.ts'
 import * as pack from './i18n/pack.ts'
@@ -56,6 +57,7 @@ export const zh = {
   ...config.zh,
   ...pack.zh,
   ...remote.zh,
+  ...making.zh,
   ...plan.zh,
   ...memory.zh,
   ...inputs.zh,
@@ -96,6 +98,7 @@ export const en: Record<LocaleKey, string> = {
   ...config.en,
   ...pack.en,
   ...remote.en,
+  ...making.en,
   ...plan.en,
   ...memory.en,
   ...inputs.en,

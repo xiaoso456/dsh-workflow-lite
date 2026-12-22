@@ -61,9 +61,18 @@
   scrollbar-width: thin;
 }
 
-.preview {
+/*
+ * 导入预览：剩下的高都给它，中间的清单自己滚，按钮条钉在最底下。
+ * 清单和按钮条往外伸到栏边，这一块（会裁掉伸出去的）先占到栏边，再把边距补回来。
+ */
+div.preview {
+  display: flex;
   flex: 1 1 auto;
+  flex-direction: column;
+  gap: 14px;
   min-height: 0;
+  margin: 0 -16px -18px;
+  padding: 0 16px;
 }
 
 .applying {

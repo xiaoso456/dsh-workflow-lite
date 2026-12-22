@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from 'react'
 import type { Desktop, DesktopApp } from '../../app/desktop.ts'
+import { useHasDesktop } from '../../app/useHasDesktop.ts'
 import type { T } from '../../i18n.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
@@ -34,23 +35,9 @@ type Apps =
 
 export function OpenWith(props: OpenWithProps): React.JSX.Element | null {
   const { t, desktop, path } = props
-  const [hasDesktop, setHasDesktop] = useState(false)
+  const hasDesktop = useHasDesktop(desktop)
   const [open, setOpen] = useState(false)
   const [apps, setApps] = useState<Apps>({ state: 'loading' })
-
-  useEffect(() => {
-    let alive = true
-    if (desktop === undefined) {
-      setHasDesktop(false)
-      return
-    }
-    void desktop.available().then((value) => {
-      if (alive) setHasDesktop(value)
-    })
-    return () => {
-      alive = false
-    }
-  }, [desktop])
 
   // 菜单打开时问系统；同类文件查过的先直接摆出来，后台再核对一遍（可能刚装了新的程序），换了才更新。
   useEffect(() => {

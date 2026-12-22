@@ -152,11 +152,9 @@ button.save {
   font-weight: 500;
 }
 
-/* 行尾的「切换」：不加底色的强调字，和旁边两枚图标一样高。 */
-.switch {
-  --btn-hover-text: var(--wl-accent-text);
-
-  color: var(--wl-accent-text);
+/* 行尾的「切换」：和旁边两枚图标一样高，悬停也只换字色（样子在 ui.module.css 的 .inRow），平时比图标深一档。 */
+button.switch:not(:hover, [aria-expanded="true"]) {
+  color: var(--wl-text-2);
 }
 
 .action {

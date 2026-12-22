@@ -16,15 +16,13 @@
   background: transparent;
   color: var(--wl-text-2);
   cursor: pointer;
-  transition:
-    background-color 120ms linear,
-    color 120ms linear;
+  transition: color 120ms linear;
 }
 
+/* 多半挂在搜索框里，框已经有底色：只换图标的颜色。 */
 .button:hover,
 .button[aria-expanded="true"] {
-  background: var(--wl-hover);
-  color: var(--wl-text);
+  color: var(--wl-accent-text);
 }
 
 .button:focus-visible {

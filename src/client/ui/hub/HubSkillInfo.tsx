@@ -39,6 +39,7 @@ import { TextArea } from '../kit/TextArea.tsx'
 import ui from '../kit/ui.module.css'
 import { Staged } from '../motion/stage.tsx'
 import resource from '../resources/resource.module.css'
+import form from './form.module.css'
 import hub from './hub.module.css'
 import css from './hubSkillInfo.module.css'
 import { PackRow } from './PackRow.tsx'
@@ -243,9 +244,9 @@ export function HubSkillInfo(props: {
             ))
           )}
 
-          <div className={css.form} data-testid="wl-skill-meta-form">
-            <div className={css.field}>
-              <label className={css.label} htmlFor={`${id}-name`}>
+          <div className={form.form} data-testid="wl-skill-meta-form">
+            <div className={form.field}>
+              <label className={form.label} htmlFor={`${id}-name`}>
                 {t('skillExport.name')}
               </label>
               <input
@@ -262,7 +263,7 @@ export function HubSkillInfo(props: {
               {nameError !== null ? (
                 <span className={pack.fieldError}>{nameError}</span>
               ) : existing !== undefined ? (
-                <span className={css.fieldWarn} data-testid="wl-skill-name-taken">
+                <span className={form.fieldWarn} data-testid="wl-skill-name-taken">
                   {existing.path === undefined
                     ? t('skillExport.nameTakenBuiltin').replace('{name}', meta.name)
                     : t('skillExport.nameTaken')
@@ -270,16 +271,16 @@ export function HubSkillInfo(props: {
                         .replace('{where}', existing.path)}
                 </span>
               ) : (
-                <span className={css.fieldHint}>{t('skillExport.nameHint')}</span>
+                <span className={form.fieldHint}>{t('skillExport.nameHint')}</span>
               )}
             </div>
-            <div className={css.field}>
-              <label className={css.label} htmlFor={`${id}-desc`}>
+            <div className={form.field}>
+              <label className={form.label} htmlFor={`${id}-desc`}>
                 {t('skillExport.description')}
               </label>
               <TextArea
                 id={`${id}-desc`}
-                className={cx(ui.textarea, css.fieldArea)}
+                className={cx(ui.textarea, form.fieldArea)}
                 value={meta.description}
                 maxLength={SKILL_TEXT_MAX}
                 rows={3}
@@ -290,16 +291,16 @@ export function HubSkillInfo(props: {
               {descError !== null ? (
                 <span className={pack.fieldError}>{descError}</span>
               ) : (
-                <span className={css.fieldHint}>{t('skillExport.descHint')}</span>
+                <span className={form.fieldHint}>{t('skillExport.descHint')}</span>
               )}
             </div>
-            <div className={css.field}>
-              <label className={css.label} htmlFor={`${id}-when`}>
+            <div className={form.field}>
+              <label className={form.label} htmlFor={`${id}-when`}>
                 {t('skillExport.whenToUse')}
               </label>
               <TextArea
                 id={`${id}-when`}
-                className={cx(ui.textarea, css.fieldArea)}
+                className={cx(ui.textarea, form.fieldArea)}
                 value={meta.whenToUse ?? ''}
                 maxLength={SKILL_TEXT_MAX}
                 rows={2}
