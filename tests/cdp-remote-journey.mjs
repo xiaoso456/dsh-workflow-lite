@@ -1,8 +1,8 @@
 /**
  * 从无到有走一遍「发布 → 发现 → 导入 → 更新 → 维护来源」：两个一次性实例，一个当作者、一个当使用者，结论以 RPC / 磁盘为准。
  *
- * - 作者：工作流带一个 skill、一条记忆、资料目录里一份模板；在界面上「导出 → 导出方式 → 发布到文件夹」，
- *   两张工作流发到同一个文件夹（第二次只更新清单里那一条）；本机 HTTP 服务把这个文件夹当成网上的地址；
+ * - 作者：工作流带一个 skill、一条记忆、资料目录里一份模板；经 `pack/publish`
+ *   把两张工作流发到同一个文件夹（第二次只更新清单里那一条）；本机 HTTP 服务把这个文件夹当成网上的地址；
  * - 使用者：「发现」里添加来源、导入（装 skill 要勾确认，记忆、模板跟着落）；从链接读清单、在清单里导入第二张；
  *   改名之后来源还跟着；画布开着它时作者发了新版，重新打开工作流中心自动查到更新，按选择处理 skill、撞了的模板，
  *   切过去后画布重新加载；换地址到读不到的、再换回来；作者从清单里撤掉一条后显示「来源里没有这一条了」；
@@ -51,7 +51,6 @@ const exists = (testId) => `document.querySelector('[data-testid="${testId}"]') 
 const gone = (testId) => `document.querySelector('[data-testid="${testId}"]') === null`
 const clickId = (testId) =>
   `(() => { const el = document.querySelector('[data-testid="${testId}"]'); if (el === null) return false; el.click(); return true; })()`
-const textOf = (testId) => `document.querySelector('[data-testid="${testId}"]')?.textContent ?? ''`
 const checked = (testId) =>
   `document.querySelector('[data-testid="${testId}"]')?.getAttribute('aria-checked') === 'true'`
 const enabled = (testId) =>
@@ -220,60 +219,27 @@ try {
     '第一版',
   )
 
-  /** 作者在界面上把一张工作流发布到 PUB。 */
-  async function publishFromUi(name, { first }) {
-    const page = authorPage
-    if (await page.evaluate(gone('wl-hub'))) {
-      await click(page, 'wl-hub-open')
-      await waitFor(page, exists('wl-hub-workflows'))
-    }
-    await click(page, 'wl-hub-workflows')
-    await waitFor(page, `document.querySelector(${JSON.stringify(hubRow(name))}) !== null`)
-    await page.evaluate(`document.querySelector(${JSON.stringify(hubRow(name))}).click()`)
-    await waitFor(
-      page,
-      `${JSON.stringify(name)} === document.querySelector('[data-testid="wl-hub-wf-title"]')?.textContent`,
-    )
-    await click(page, 'wl-hub-wf-export')
-    await waitFor(page, exists('wl-pack-next'))
-    await click(page, 'wl-pack-next')
-    await waitFor(page, exists('wl-pack-do-export'), { timeoutMs: 30_000 })
-    await click(page, 'wl-pack-do-export')
-    await waitFor(page, exists('wl-pack-way-folder'), { timeoutMs: 30_000 })
-    await click(page, 'wl-pack-way-folder')
-    await waitFor(page, exists('wl-pack-publish-pick'))
-    await click(page, 'wl-pack-publish-pick')
-    // 先等第一次列目录回来：列回来时会收起地址框（点早了刚打开的地址框又被收掉）。
-    await waitFor(page, enabled('wl-picker-here'), { timeoutMs: 20_000 })
-    await click(page, 'wl-picker-type')
-    await waitFor(page, exists('wl-picker-address'))
-    await setReactInput(page, '[data-testid="wl-picker-address"]', PUB)
-    await page.evaluate(
-      `document.querySelector('[data-testid="wl-picker-address"]').form.requestSubmit()`,
-    )
-    await waitFor(page, enabled('wl-picker-here'), { timeoutMs: 20_000 })
-    await sleep(300)
-    await click(page, 'wl-picker-here')
-    await waitFor(page, gone('wl-picker-here'))
-    const folder = (await page.evaluate(textOf('wl-pack-publish-folder'))).replace(/\\/gu, '/')
-    check(
-      folder.toLowerCase() === PUB.replace(/\\/gu, '/').toLowerCase(),
-      `挑的文件夹应是 PUB，实得 ${folder}`,
-    )
-    await setReactInput(page, '[data-testid="wl-pack-publish-url"]', BASE)
-    await waitFor(page, enabled('wl-pack-do-publish'))
-    if (first) await screenshot(page, SHOT('author-publish'))
-    await click(page, 'wl-pack-do-publish')
-    await waitFor(page, exists('wl-pack-notice'), { timeoutMs: 30_000 })
-    return page.evaluate(textOf('wl-pack-notice'))
+  /** 作者把一张工作流的当前版发布到 PUB，能打包的都带上。 */
+  async function publish(name) {
+    const { versions } = await rpc('graph/versions', { name })
+    const picked = versions.filter((version) => version.current).map((version) => version.n)
+    check(picked.length === 1, `「${name}」应有一个当前版：${JSON.stringify(versions)}`)
+    const scan = await rpc('pack/scan', { name, versions: picked })
+    return rpc('pack/publish', {
+      name,
+      versions: picked,
+      pack: scan.items.filter((item) => item.state === 'pack').map((item) => item.key),
+      folder: PUB,
+      baseUrl: BASE,
+    })
   }
 
-  const firstNotice = await publishFromUi(WEEKLY, { first: true })
-  check(firstNotice.includes('新建了 wflite.json'), `第一次发布应新建清单，实得 ${firstNotice}`)
-  const secondNotice = await publishFromUi(MEETING, { first: false })
+  const first = await publish(WEEKLY)
+  check(first.created, `第一次发布应新建清单，实得 ${JSON.stringify(first)}`)
+  const second = await publish(MEETING)
   check(
-    !secondNotice.includes('新建了') && secondNotice.includes('共 2 个工作流'),
-    `第二次发布应只往清单里加一条，实得 ${secondNotice}`,
+    !second.created && second.entries === 2,
+    `第二次发布应只往清单里加一条，实得 ${JSON.stringify(second)}`,
   )
   const index = JSON.parse(await readFile(join(PUB, 'wflite.json'), 'utf8'))
   const entryOf = (name) => index.workflows.find((entry) => entry.name === name)
@@ -281,7 +247,7 @@ try {
     entryOf(WEEKLY) !== undefined && entryOf(MEETING) !== undefined,
     `清单里应有两条：${JSON.stringify(index)}`,
   )
-  pass('作者在界面上把两张工作流发布到同一个文件夹：第一次新建清单，第二次只加一条')
+  pass('作者把两张工作流发布到同一个文件夹：第一次新建清单，第二次只加一条')
 
   // ── 使用者：发现、导入第一张（装 skill 要确认，记忆、模板跟着落） ──
   use(reader)
@@ -397,8 +363,11 @@ try {
   )
   await writeFile(join(assetsDir(author.data, WEEKLY), 'template.md'), '# 周报模板 v2')
   await authorSave(WEEKLY, weeklyDoc('写本周周报 v2：加上风险'), '第二版')
-  const thirdNotice = await publishFromUi(WEEKLY, { first: false })
-  check(thirdNotice.includes('共 2 个工作流'), `再发一版应只更新那一条，实得 ${thirdNotice}`)
+  const third = await publish(WEEKLY)
+  check(
+    !third.created && third.entries === 2 && third.version === 2,
+    `再发一版应只更新那一条，实得 ${JSON.stringify(third)}`,
+  )
   pass('作者改了写法、skill、模板，存成第二版后再发布一次')
   use(reader)
   await writeFile(join(assetsDir(reader.data, RENAMED), 'template.md'), '# 我自己的模板')

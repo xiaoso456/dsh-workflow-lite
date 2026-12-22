@@ -15,7 +15,7 @@ import { ExportCategory } from './ExportCategory.tsx'
 import css from './hubExport.module.css'
 import { PackRow } from './PackRow.tsx'
 
-/** 「工作流设置」：只管工作流自己写的模型、Agent 预设、运行权限（步骤、触发卡片的各自一类）。 */
+/** 「工作流设置」：只管工作流自己写的模型、Agent 预设、运行权限（步骤、触发卡片的各自一类）；一项都没写就不摆出来。 */
 export function ChoiceCategory(props: {
   t: T
   catalog: HostAgentsResponse | null
@@ -28,17 +28,15 @@ export function ChoiceCategory(props: {
   const [open, setOpen] = useState(true)
   const parts = choiceParts(spots)
   const kept = parts.filter((part) => keep[part]).map((part) => t(`pack.choicePart.${part}`))
-  const empty = parts.length === 0
   const stats =
     kept.length === 0
-      ? t(empty ? 'pack.catEmpty' : 'pack.choiceStatsNone')
+      ? t('pack.choiceStatsNone')
       : t('pack.choiceStats').replace('{list}', kept.join('、'))
   return (
     <ExportCategory
       icon="cube"
       title={t('pack.choice')}
       stats={stats}
-      empty={empty}
       expanded={open}
       onExpand={setOpen}
       testId="wl-pack-cat-choice"

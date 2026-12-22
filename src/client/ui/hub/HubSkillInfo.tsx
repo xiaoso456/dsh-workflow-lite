@@ -1,6 +1,7 @@
 /**
  * dsh-workflow-lite — 导出成 skill 的第三步「Skill 信息」：SKILL.md 头部（名称、描述、使用时机）、
  * 要提醒的事、整个包的预览（左边文件树、右边预览，同实例里看文件夹），底下「装到本机」「下载 zip」。
+ * 不画框：几项直接往下排，要导出的那一份在最下面，隔一条线。
  *
  * 进来先让主机按选好的版本和打包项编一遍（`pack/skillPreview`）：有编译级问题就只列问题、导不出来；
  * 正文和头部分开，头部按填的字现拼，改名字不用再编。同名 skill 已经在 `~/.agents/skills` 里时，
@@ -9,7 +10,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubSkillInfo
  */
 
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import {
   checkSkillMeta,
   SKILL_NAME_MAX,
@@ -40,7 +41,7 @@ import { Staged } from '../motion/stage.tsx'
 import resource from '../resources/resource.module.css'
 import hub from './hub.module.css'
 import css from './hubSkillInfo.module.css'
-import { PackRow, PackSection } from './PackRow.tsx'
+import { PackRow } from './PackRow.tsx'
 import pack from './pack.module.css'
 
 /** 头部填的字（上一步、下一步来回切时留着）。 */
@@ -84,6 +85,7 @@ export function HubSkillInfo(props: {
   const { t, rpc, name, version, draft } = props
   const [preview, setPreview] = useState<SkillPreviewResponse | null>(null)
   const [viewing, setViewing] = useState(false)
+  const id = useId()
   const confirm = useConfirm<HTMLButtonElement>()
   const scrollFade = useScrollFade()
   const packKey = props.pack.join('\n')
@@ -241,21 +243,22 @@ export function HubSkillInfo(props: {
             ))
           )}
 
-          <PackSection title={t('skillExport.sectionMeta')} testId="wl-skill-meta-form">
-            <div className={pack.field}>
-              <label className={pack.fieldRow}>
-                <span className={hub.wfSub}>{t('skillExport.name')}</span>
-                <input
-                  className={ui.input}
-                  value={meta.name}
-                  maxLength={SKILL_NAME_MAX}
-                  spellCheck={false}
-                  placeholder="my-workflow"
-                  aria-invalid={nameError !== null}
-                  data-testid="wl-skill-name"
-                  onChange={(event) => set({ name: event.currentTarget.value.trim() })}
-                />
+          <div className={css.form} data-testid="wl-skill-meta-form">
+            <div className={css.field}>
+              <label className={css.label} htmlFor={`${id}-name`}>
+                {t('skillExport.name')}
               </label>
+              <input
+                id={`${id}-name`}
+                className={ui.input}
+                value={meta.name}
+                maxLength={SKILL_NAME_MAX}
+                spellCheck={false}
+                placeholder="my-workflow"
+                aria-invalid={nameError !== null}
+                data-testid="wl-skill-name"
+                onChange={(event) => set({ name: event.currentTarget.value.trim() })}
+              />
               {nameError !== null ? (
                 <span className={pack.fieldError}>{nameError}</span>
               ) : existing !== undefined ? (
@@ -270,9 +273,12 @@ export function HubSkillInfo(props: {
                 <span className={css.fieldHint}>{t('skillExport.nameHint')}</span>
               )}
             </div>
-            <div className={pack.field}>
-              <span className={hub.wfSub}>{t('skillExport.description')}</span>
+            <div className={css.field}>
+              <label className={css.label} htmlFor={`${id}-desc`}>
+                {t('skillExport.description')}
+              </label>
               <TextArea
+                id={`${id}-desc`}
                 className={cx(ui.textarea, css.fieldArea)}
                 value={meta.description}
                 maxLength={SKILL_TEXT_MAX}
@@ -287,9 +293,12 @@ export function HubSkillInfo(props: {
                 <span className={css.fieldHint}>{t('skillExport.descHint')}</span>
               )}
             </div>
-            <div className={pack.field}>
-              <span className={hub.wfSub}>{t('skillExport.whenToUse')}</span>
+            <div className={css.field}>
+              <label className={css.label} htmlFor={`${id}-when`}>
+                {t('skillExport.whenToUse')}
+              </label>
               <TextArea
+                id={`${id}-when`}
                 className={cx(ui.textarea, css.fieldArea)}
                 value={meta.whenToUse ?? ''}
                 maxLength={SKILL_TEXT_MAX}
@@ -300,11 +309,11 @@ export function HubSkillInfo(props: {
               />
               {whenError !== null && <span className={pack.fieldError}>{whenError}</span>}
             </div>
-          </PackSection>
+          </div>
 
           {!blocked && (
-            <PackSection title={t('skillExport.sectionContent')} testId="wl-skill-content">
-              {/* 和前两步清单里的行同一个样子：图标块、名字、下面一行灰字，右端一个按钮。 */}
+            <div className={css.content} data-testid="wl-skill-content">
+              {/* 和清单里的行同一个样子：图标块、名字、下面一行灰字，右端一个按钮。 */}
               <PackRow
                 icon="sparkle"
                 tone="accent"
@@ -323,7 +332,7 @@ export function HubSkillInfo(props: {
                   </button>
                 }
               />
-            </PackSection>
+            </div>
           )}
         </div>
         <div className={pack.foot}>

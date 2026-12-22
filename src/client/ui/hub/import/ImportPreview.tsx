@@ -121,7 +121,6 @@ export function ImportPreview(props: {
 
         {preview.assets.length > 0 && (
           <PackSection
-            flat
             title={t('pack.sectionAssets')}
             note={
               <>
@@ -169,7 +168,6 @@ export function ImportPreview(props: {
 
         {preview.skills.length > 0 && (
           <PackSection
-            flat
             title={t('pack.sectionSkills')}
             note={
               <>
@@ -270,7 +268,7 @@ export function ImportPreview(props: {
         )}
 
         {preview.memories.length > 0 && (
-          <PackSection flat title={t('pack.sectionMemories')} testId="wl-pack-memories">
+          <PackSection title={t('pack.sectionMemories')} testId="wl-pack-memories">
             {preview.memories.map((memory) => {
               const action = memoryActionOf(choice, memory)
               return (
@@ -335,7 +333,7 @@ export function ImportPreview(props: {
         )}
 
         {preview.external.length > 0 && (
-          <PackSection flat title={t('pack.sectionExternal')} testId="wl-pack-external">
+          <PackSection title={t('pack.sectionExternal')} testId="wl-pack-external">
             {preview.external.map((entry) => (
               <PackRow
                 key={`${entry.kind}\n${entry.value}`}
@@ -454,7 +452,6 @@ function ImportTriggers(props: {
   const rows = importTriggerRows(triggers, enable, props.replacing)
   return (
     <PackSection
-      flat
       title={t('pack.sectionTriggers')}
       note={t('pack.trg.cards')
         .replace('{n}', String(triggers.cards.length))

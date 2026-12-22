@@ -1,27 +1,27 @@
 /**
  * dsh-workflow-lite — 工作流中心「工作流」页右栏：导出一个工作流。
  *
- * 三步：① 选版本（{@link ExportVersions}：只导出存成了版本的内容；现在的内容没存成版本就提醒一句，不自动存）；
- * ② 资源清单：按资源种类分类（Skill、文件、文件夹、网址、自定义、资料目录）。能打包的几类在分类标题右端
- * 各有一个开关，开着才列出逐项的勾选（能打包的缺省勾上）和其余各项不打包的原因；资料目录总是整个带上。
- * 工作流的会话设置放在清单最前，触发卡片及各自的会话设置在末尾（见 `ExportTriggers.tsx`）；
- * ③ 导出方式（{@link PackDelivery}）：发布地址，下载或发布到文件夹。
+ * 两步：① 选版本（{@link ExportVersions}：只导出存成了版本的内容；现在的内容没存成版本就提醒一句，不自动存）；
+ * ② 资源清单：用到的按资源种类分类（Skill、文件、文件夹、记忆、MCP）。能打包的几类在分类标题右端
+ * 各有一个开关，开着才列出逐项的勾选（能打包的缺省勾上）和其余各项不打包的原因；没用到的几类只在最后一行报个名字。
+ * 工作流的会话设置放在清单最前，触发卡片及各自的会话设置在末尾（见 `ExportTriggers.tsx`）。
+ * 点「导出」主机打好 zip，前端一块块取回来交给浏览器下载。
  *
  * 顶上可以换成「导出成 Skill」（见 `shared/skillPack.ts`）：版本只能选一个，资源清单照旧勾（触发卡片、触发脚本不带，提醒一句），
- * 最后一步换成「Skill 信息」（{@link HubSkillInfo}）填 SKILL.md 头部，再下载 zip 或直接装到本机。
+ * 多一步「Skill 信息」（{@link HubSkillInfo}）填 SKILL.md 头部，再下载 zip 或直接装到本机。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/HubExport
  */
 
 import { type ComponentProps, useCallback, useEffect, useState } from 'react'
 import { memoryTitle } from '../../../shared/memoryLib.ts'
-import type { PackExportRequest, PackScanItem, PackScanResponse } from '../../../shared/pack.ts'
+import type { PackScanItem, PackScanResponse } from '../../../shared/pack.ts'
 import { workflowRelative } from '../../../shared/pathVars.ts'
 import { type ChoiceKeep, DEFAULT_CHOICE_KEEP } from '../../../shared/sessionChoice.ts'
 import { SKILL_PATHS, suggestSkillName } from '../../../shared/skillPack.ts'
 import type { VersionEntry } from '../../../shared/types.ts'
 import { agentCatalog, useAgentCatalog } from '../../app/agents.ts'
-import type { HostAccess } from '../../app/host.ts'
+import { downloadPack, saveFile } from '../../app/packTransfer.ts'
 import type { LocaleKey, T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
 import {
@@ -32,16 +32,21 @@ import {
   effectivePack,
   isSwitchable,
   leftAbsolute,
-  PACK_CATEGORIES,
   type PackCategory,
   type PackScope,
   type PackSwitch,
   type PackSwitches,
   packedBytes,
-  shownCategories,
+  splitCategories,
   usesMcp,
 } from '../../model/pack.ts'
-import { packSteps, type StepPick, stepRequest, workflowSpots } from '../../model/packChoices.ts'
+import {
+  choiceParts,
+  packSteps,
+  type StepPick,
+  stepRequest,
+  workflowSpots,
+} from '../../model/packChoices.ts'
 import {
   defaultTriggerPick,
   packsAnySecrets,
@@ -71,7 +76,6 @@ import { ExportVersions } from './ExportVersions.tsx'
 import { HubSkillInfo, type SkillDraft } from './HubSkillInfo.tsx'
 import hub from './hub.module.css'
 import css from './hubExport.module.css'
-import { type DeliveryDraft, EMPTY_DELIVERY, PackDelivery } from './PackDelivery.tsx'
 import { PackRow } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { WorkflowHead } from './workflows/WorkflowHead.tsx'
@@ -85,8 +89,6 @@ export function HubExport(props: {
   rpc: WorkflowLiteRpc
   name: string
   scope: PackScope
-  /** 「发布到文件夹」挑文件夹用；不给就只能下载。 */
-  host?: HostAccess | undefined
   onBack(): void
   /** 导出完了：回版本页，带一句结果。 */
   onDone(text: string): void
@@ -120,8 +122,6 @@ export function HubExport(props: {
   const [error, setError] = useState<string | null>(null)
   /** 打包 / 下载中的那句进度；`null` = 没在忙。 */
   const [busy, setBusy] = useState<string | null>(null)
-  /** 发布地址（写进包里，导入的人之后能检查更新）；空着不写。 */
-  const [delivery, setDelivery] = useState<DeliveryDraft>(EMPTY_DELIVERY)
 
   useEffect(() => {
     let live = true
@@ -196,16 +196,38 @@ export function HubExport(props: {
     setScan(null)
   }
 
-  /** 前两步定下的那份导出请求（下载、发布共用）。 */
-  const exportRequest = (): PackExportRequest => ({
-    name,
-    versions: [...picked],
-    pack: [...effective],
-    choice,
-    ...(scan === null ? {} : stepRequest(packSteps(scan.choices), steps)),
-    ...(scan === null || triggers === null ? {} : triggerRequest(scan, triggers)),
-    ...props.scope,
-  })
+  /** 打成工作流包，交给浏览器下载。 */
+  const exportPack = async (): Promise<void> => {
+    setError(null)
+    setBusy(t('pack.packing'))
+    try {
+      const out = await rpc.call('pack/export', {
+        name,
+        versions: [...picked],
+        pack: [...effective],
+        choice,
+        ...(scan === null ? {} : stepRequest(packSteps(scan.choices), steps)),
+        ...(scan === null || triggers === null ? {} : triggerRequest(scan, triggers)),
+        ...props.scope,
+      })
+      const bytes = await downloadPack(rpc, out.token, out.bytes, (done, size) =>
+        setBusy(
+          t('pack.downloading')
+            .replace('{done}', formatBytes(done))
+            .replace('{total}', formatBytes(size)),
+        ),
+      )
+      saveFile(bytes, out.fileName)
+      props.onDone(
+        t('pack.exported')
+          .replace('{file}', out.fileName)
+          .replace('{size}', formatBytes(out.bytes)),
+      )
+    } catch (caught) {
+      setError(errorMessage(caught))
+      setBusy(null)
+    }
+  }
 
   const usable = (list ?? []).filter((entry) => entry.invalid !== true)
   const unsaved = list !== null && list.length > 0 && !list.some((entry) => entry.current)
@@ -307,11 +329,15 @@ export function HubExport(props: {
               testId: 'wl-pack-step-resources',
               disabled: busy !== null || picked.size === 0,
             },
-            {
-              label: t(skill ? 'skillExport.step' : 'pack.stepDeliver'),
-              testId: skill ? 'wl-pack-step-skill' : 'wl-pack-step-deliver',
-              disabled: busy !== null || !canOpenLast,
-            },
+            ...(skill
+              ? [
+                  {
+                    label: t('skillExport.step'),
+                    testId: 'wl-pack-step-skill',
+                    disabled: busy !== null || !canOpenLast,
+                  },
+                ]
+              : []),
           ]}
           at={step}
           onPick={moveTo}
@@ -406,19 +432,6 @@ export function HubExport(props: {
             onPrev={() => setStep(1)}
             onDone={props.onDone}
           />
-        ) : step === 2 && !skill && scan !== null && triggers !== null ? (
-          <PackDelivery
-            t={t}
-            rpc={rpc}
-            request={exportRequest()}
-            host={props.host}
-            draft={delivery}
-            onDraft={setDelivery}
-            onBusy={setBusy}
-            onError={setError}
-            onPrev={() => setStep(1)}
-            onDone={props.onDone}
-          />
         ) : scan === null || triggers === null ? (
           <div className={pack.busy}>
             <span className={hub.spinner} />
@@ -450,7 +463,7 @@ export function HubExport(props: {
               setPacked(next)
             }}
             onPrev={() => moveTo(0)}
-            onNext={() => moveTo(2)}
+            onNext={() => (skill ? moveTo(2) : void exportPack())}
           />
         )}
       </Staged>
@@ -470,7 +483,7 @@ function sizeOf(t: T, item: PackScanItem): string | null {
     : `${t('pack.files').replace('{n}', String(files))} · ${formatBytes(item.bytes)}`
 }
 
-/** 第二步：资源清单。按资源种类分类，每类可以展开收起；能打包的几类在标题右端各有一个打包开关。 */
+/** 第二步：资源清单。用到的按资源种类分类，每类可以展开收起；能打包的几类在标题右端各有一个打包开关。 */
 function Resources(props: {
   t: T
   scan: PackScanResponse
@@ -495,6 +508,7 @@ function Resources(props: {
   onToggle(key: string, on: boolean): void
   onSwitch(kind: PackSwitch, on: boolean): void
   onPrev(): void
+  /** 导出成 skill 是下一步，工作流包就是导出。 */
   onNext(): void
 }): React.JSX.Element {
   const { t, scan, packed, effective, total, switches, multi, skill } = props
@@ -503,21 +517,23 @@ function Resources(props: {
   const catalog = useAgentCatalog(!skill && scan.choices.length > 0 ? readCatalog : undefined)
   const workflowChoices = workflowSpots(scan.choices)
   const stepChoices = packSteps(scan.choices)
+  const { used: usedKinds, unused } = splitCategories(scan)
+  const hasChoice = !skill && choiceParts(workflowChoices).length > 0
+  const hasSteps = !skill && stepChoices.length > 0
+  const hasTriggers = !skill && scan.triggers.length > 0
+  /** 一样外部的东西都没用到：只留一句话，不再列没用到哪几类。 */
+  const nothing = usedKinds.length === 0 && !hasChoice && !hasSteps && !hasTriggers
+  const unusedNames = [
+    ...(skill || hasChoice ? [] : [t('pack.choice')]),
+    ...unused.map((kind) => categoryTitle(t, kind)),
+  ]
   // 展开、收起：下面的分类滑到新位置，像版本列表那样。
   const listRef = useResizeFlip()
   const scrollFade = useScrollFade()
   const over = total > scan.limit
   const left = leftAbsolute(scan, effective)
-  /** 展开着的分类：缺省有东西的都展开；和开关无关。 */
-  const [expanded, setExpanded] = useState<ReadonlySet<PackCategory>>(
-    () =>
-      new Set([
-        ...PACK_CATEGORIES.filter(
-          (kind) =>
-            categoryItems(scan, kind).packable.length + categoryItems(scan, kind).others.length > 0,
-        ),
-      ]),
-  )
+  /** 展开着的分类：缺省都展开；和开关无关。 */
+  const [expanded, setExpanded] = useState<ReadonlySet<PackCategory>>(() => new Set(usedKinds))
   const expand = (key: PackCategory, open: boolean): void => {
     const next = new Set(expanded)
     if (open) next.add(key)
@@ -606,12 +622,7 @@ function Resources(props: {
 
   return (
     <>
-      {(skill || scan.triggers.length === 0) &&
-        PACK_CATEGORIES.every(
-          (kind) =>
-            categoryItems(scan, kind).packable.length + categoryItems(scan, kind).others.length ===
-            0,
-        ) && <Callout>{t('pack.nothing')}</Callout>}
+      {nothing && <Callout>{t('pack.nothing')}</Callout>}
       {skill && scan.triggers.length > 0 && (
         <Callout tone="warn" testId="wl-pack-skill-triggers">
           {t('skillExport.noTriggers')}
@@ -624,7 +635,7 @@ function Resources(props: {
       )}
       <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
         <div ref={listRef} className={pack.cats}>
-          {!skill && (
+          {hasChoice && (
             <ChoiceCategory
               t={t}
               catalog={catalog}
@@ -633,7 +644,7 @@ function Resources(props: {
               onKeep={props.onChoice}
             />
           )}
-          {!skill && stepChoices.length > 0 && (
+          {hasSteps && (
             <StepCategory
               t={t}
               catalog={catalog}
@@ -642,7 +653,7 @@ function Resources(props: {
               onPick={props.onSteps}
             />
           )}
-          {shownCategories(scan).map((kind) => {
+          {usedKinds.map((kind) => {
             const { packable, others } = categoryItems(scan, kind)
             const count = packable.length + others.length
             const on = isSwitchable(kind) && switches[kind]
@@ -651,19 +662,16 @@ function Resources(props: {
               <ExportCategory
                 key={kind}
                 icon={kind === 'memory' ? 'memory' : KIND_ICON[kind]}
-                title={t(kind === 'memory' ? 'mem.title' : KIND_LABEL[kind])}
+                title={categoryTitle(t, kind)}
                 stats={
-                  count === 0
-                    ? t('pack.catEmpty')
-                    : packable.length === 0
-                      ? t('pack.catCount').replace('{n}', String(count))
-                      : on
-                        ? t('pack.catPicked')
-                            .replace('{n}', String(count))
-                            .replace('{m}', String(picked))
-                        : t('pack.catNone').replace('{n}', String(count))
+                  packable.length === 0
+                    ? t('pack.catCount').replace('{n}', String(count))
+                    : on
+                      ? t('pack.catPicked')
+                          .replace('{n}', String(count))
+                          .replace('{m}', String(picked))
+                      : t('pack.catNone').replace('{n}', String(count))
                 }
-                empty={count === 0}
                 expanded={expanded.has(kind)}
                 onExpand={(open) => expand(kind, open)}
                 {...(isSwitchable(kind)
@@ -682,7 +690,7 @@ function Resources(props: {
               </ExportCategory>
             )
           })}
-          {!skill && scan.triggers.length > 0 && (
+          {hasTriggers && (
             <TriggerCategory
               t={t}
               scan={scan}
@@ -691,6 +699,11 @@ function Resources(props: {
               multi={multi}
               onPick={props.onTrigger}
             />
+          )}
+          {!nothing && unusedNames.length > 0 && (
+            <p className={css.unused} data-testid="wl-pack-unused">
+              {t('pack.unused').replace('{list}', unusedNames.join(t('pack.listJoin')))}
+            </p>
           )}
         </div>
       </div>
@@ -721,12 +734,25 @@ function Resources(props: {
           data-testid="wl-pack-do-export"
           onClick={props.onNext}
         >
-          {t('pack.next')}
-          <Icon name="chevronRight" size={14} />
+          {skill ? (
+            <>
+              {t('pack.next')}
+              <Icon name="chevronRight" size={14} />
+            </>
+          ) : (
+            <>
+              <Icon name="download" size={14} />
+              {t('pack.doExport')}
+            </>
+          )}
         </button>
       </div>
     </>
   )
+}
+
+function categoryTitle(t: T, kind: PackCategory): string {
+  return t(kind === 'memory' ? 'mem.title' : KIND_LABEL[kind])
 }
 
 /** 路径当标题：文件名在前，目录按最后两级分段，供单行布局优先保留末尾。 */

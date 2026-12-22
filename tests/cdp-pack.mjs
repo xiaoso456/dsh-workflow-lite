@@ -443,10 +443,8 @@ async function run(session) {
     `导出：外部资源清单（文件${skill === undefined ? '' : ` + skill ${skill}`}，分类展开收起、开关独立）`,
   )
 
-  // 3) 导出：下一步「导出方式」缺省是下载，下载下来，回到版本页带一句结果。
+  // 3) 导出：资源清单底下直接下载，回到版本页带一句结果。
   await session.evaluate(clickTestId('wl-pack-do-export'))
-  await waitFor(session, exists('wl-pack-download'), { timeoutMs: 30_000 })
-  await session.evaluate(clickTestId('wl-pack-download'))
   await waitFor(session, exists('wl-pack-notice'), { timeoutMs: 30_000 })
   const zip = await waitDownload()
   check((await stat(zip)).size > 0, '下载的包不该是空的')
@@ -750,7 +748,7 @@ async function run(session) {
   check((await rpc('graph/versions', { name: NAME })).versions.length === 2, '不该多出版本')
   pass('导入：重复的版本不再存')
 
-  // v1 用绝对路径，导入的 v2 用工作流目录。同一个文件在清单里只有 v1 可以单独勾选。
+  // v1 用绝对路径，导入的 v2 用工作流目录：「文件」一类只有 v1 列出来；v2 也用到了文件，不能说「没有用到」。
   await session.evaluate(clickTestId('wl-hub-wf-export'))
   for (const version of [1, 2]) {
     await waitFor(session, exists('wl-pack-ver-2'))
@@ -761,11 +759,16 @@ async function run(session) {
       if (checked !== (n === version)) await session.evaluate(clickTestId(`wl-pack-ver-${n}`))
     }
     await session.evaluate(clickTestId('wl-pack-step-resources'))
-    await waitFor(session, exists('wl-pack-cat-file'))
+    await waitFor(session, exists('wl-pack-do-export'))
     check(
       (await session.evaluate(`document.querySelector(${JSON.stringify(fileItem)}) !== null`)) ===
         (version === 1),
       `资源清单应按 v${version} 重新扫描`,
+    )
+    const unused = await session.evaluate(textOf('wl-pack-unused'))
+    check(
+      unused.includes('文件夹') && !/文件(?!夹)/u.test(unused),
+      `没有用到的几类里不该有「文件」：${unused}`,
     )
     await session.evaluate(clickTestId('wl-pack-step-versions'))
   }

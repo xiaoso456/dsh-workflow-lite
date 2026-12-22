@@ -1352,39 +1352,6 @@ async function main(session) {
     }
     await sleep(800)
     await snap(session, 'skill-export', await session.evaluate(rectOf(hub, 0, 700)))
-    await pressEscape(session)
-    await sleep(500)
-  })
-  // 导出第三步「导出方式」：选「发布到文件夹」，填上文件夹的网址。
-  await step('pack-publish', async () => {
-    const hub = '[data-testid="wl-hub"]'
-    // 只拍这一张时前面「版本」那张没跑：先存一版才能导出（已经存过、内容一样时主机不再存）。
-    await rpc('graph/versionSave', { name: NAME, note: t('第一版', 'First version') }).catch(
-      () => {},
-    )
-    await session.evaluate(clickTestId('wl-export-open'))
-    // 上一张停在「导出成 Skill」的最后一步：换回工作流包、从第一步走。
-    await waitFor(session, has('wl-pack-kind-pack'))
-    await session.evaluate(clickTestId('wl-pack-kind-pack'))
-    await sleep(800)
-    await session.evaluate(clickTestId('wl-pack-step-versions'))
-    await waitFor(session, has('wl-pack-next'))
-    await sleep(800)
-    await session.evaluate(clickTestId('wl-pack-next'))
-    await waitFor(session, has('wl-pack-do-export'), { timeoutMs: 20_000 })
-    await sleep(800)
-    await session.evaluate(clickTestId('wl-pack-do-export'))
-    await waitFor(session, has('wl-pack-way-folder'), { timeoutMs: 20_000 })
-    await session.evaluate(clickTestId('wl-pack-way-folder'))
-    await waitFor(session, has('wl-pack-publish-url'))
-    await setReactInput(
-      session,
-      '[data-testid="wl-pack-publish-url"]',
-      'https://example.com/flows/',
-    )
-    await sleep(800)
-    await mouseMove(session, { x: 8, y: 8 })
-    await snap(session, 'pack-publish', await session.evaluate(rectOf(hub, 0, 640)))
     // 回到版本页再关：不然「工作流」页下次打开还停在导出上，后面「工作流」页那张就拍错了。
     await session.evaluate(clickTestId('wl-pack-back'))
     await sleep(600)

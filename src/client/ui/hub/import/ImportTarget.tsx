@@ -104,7 +104,7 @@ export function ImportTarget(props: {
   )
   if (!preview.exists) {
     return (
-      <PackSection flat title={t('pack.sectionName')} testId="wl-pack-target">
+      <PackSection title={t('pack.sectionName')} testId="wl-pack-target">
         <div className={css.target}>{newPane}</div>
       </PackSection>
     )
@@ -174,7 +174,6 @@ export function ImportTarget(props: {
   )
   return (
     <PackSection
-      flat
       title={t('pack.sectionName')}
       note={
         <>

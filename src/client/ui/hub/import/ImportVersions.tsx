@@ -46,7 +46,6 @@ export function ImportVersions(props: {
     .replace('{time}', shortTime(preview.exportedAt))
   return (
     <PackSection
-      flat
       title={t('pack.versionsIn')}
       note={`${t('pack.versionCount').replace('{n}', String(total))} · ${meta}`}
       end={

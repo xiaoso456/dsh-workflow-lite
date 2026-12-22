@@ -103,7 +103,6 @@ export function StepCategory(props: {
       stats={t(kept > 0 ? 'pack.catPicked' : 'pack.catNone')
         .replace('{n}', String(steps.length))
         .replace('{m}', String(kept))}
-      empty={false}
       expanded={open}
       onExpand={setOpen}
       testId="wl-pack-cat-steps"

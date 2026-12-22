@@ -192,7 +192,6 @@ export function TriggerCategory(props: {
       stats={t(enabled ? 'pack.catPicked' : 'pack.catNone')
         .replace('{n}', String(scan.triggers.length))
         .replace('{m}', String(kept))}
-      empty={false}
       expanded={open}
       onExpand={setOpen}
       switch={{

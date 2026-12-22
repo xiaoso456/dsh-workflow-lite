@@ -77,9 +77,23 @@ export type PackCategory = ResourceKind | 'memory'
 /** 导出清单按这几类分类展示（呈现顺序）。 */
 export const PACK_CATEGORIES: readonly PackCategory[] = ['skill', 'file', 'folder', 'memory', 'mcp']
 
-/** 要列出来的分类：MCP 打不进包，只在用到时列出来提醒；其余的没东西也列（写「没有」）。 */
-export function shownCategories(scan: PackScanResponse): PackCategory[] {
-  return PACK_CATEGORIES.filter((kind) => kind !== 'mcp' || usesMcp(scan))
+/**
+ * 这几个版本用到了哪几类外部资源：用到的逐项列出来，一项都没有的只报个名字。
+ * 只用到产出、资料目录里的那一类两边都不算：没有要勾的，说「没用到」又不对。MCP 打不进包，没用到就不提。
+ */
+export function splitCategories(scan: PackScanResponse): {
+  used: PackCategory[]
+  unused: PackCategory[]
+} {
+  const used = PACK_CATEGORIES.filter((kind) => {
+    const { packable, others } = categoryItems(scan, kind)
+    return packable.length + others.length > 0
+  })
+  const present = new Set(scan.items.map(categoryOf))
+  return {
+    used,
+    unused: PACK_CATEGORIES.filter((kind) => kind !== 'mcp' && !present.has(kind)),
+  }
 }
 
 /** 这几个版本用到了 MCP 服务（配在 DSH 里，不随包带走）。 */

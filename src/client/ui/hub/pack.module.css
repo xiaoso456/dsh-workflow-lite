@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 工作流中心「工作流」页右栏的导出、「发现」页右栏的添加与导入预览。
  *
- * 和版本列表同一块地方：标题栏下面是步骤指示，再下面一节一节的清单（圆角框 + 行间细线，同 hub 的 .box），
+ * 和版本列表同一块地方：标题栏下面是步骤指示，再下面一节一节的清单，不画框，
  * 底下一条贴底的操作栏。动效只动 transform / opacity。
  *
  * 这里是导出、导入、skill 说明几个组件共用的部分；只有某一个组件用的在它旁边的
@@ -22,14 +22,6 @@
   flex: none;
   flex-direction: column;
   gap: 8px;
-}
-
-/* 标题栏是吸顶的、上下各收进 6px（见 packRow.module.css 的 .sectionHead），说明要让开这一截，不然被它的底色盖住。 */
-.sectionHint {
-  margin: 6px 2px 0;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
-  line-height: 1.55;
 }
 
 .sectionLink {
@@ -68,23 +60,18 @@
   cursor: default;
 }
 
-.row + .row {
-  border-top: 1px solid var(--wl-line);
-}
-
 /*
- * 紧凑的一行（导出清单）：没有框、没有分隔线；最左一格 24px，和上面分类标题的图标上下对齐，
+ * 紧凑的一行（导出清单）：最左一格 24px，和上面分类标题的图标上下对齐，
  * 里面是勾选框，不能勾的放一个状态图标占位，名字因此都从同一条竖线起。
- * 右边往外伸 6px（伸进 .scroll 的内边距），右端控件和文字统一留边。
+ * 左右各往外伸 6px（伸进 .scroll 的内边距）铺悬停底色，右端控件和文字统一留边。
  */
 .row[data-compact="true"] {
   grid-template-columns: 24px minmax(0, 1fr) auto;
   gap: 0 8px;
   min-height: 34px;
-  margin-right: -6px;
-  padding: 4px 6px 4px 0;
+  margin-inline: -6px;
+  padding: 4px 6px;
   padding-inline-end: var(--wl-pack-end-padding, 6px);
-  border-top: 0;
   border-radius: calc(8px * var(--wl-round, 1));
 }
 
@@ -96,11 +83,11 @@
   background: var(--wl-fill);
 }
 
-/* 分类下面的清单：缩进到分类图标那一列。 */
+/* 分类下面的清单：勾选框和分类图标在同一列。 */
 .catBody {
   display: flex;
   flex-direction: column;
-  padding: 0 0 6px 22px;
+  padding-bottom: 6px;
 }
 
 /* 展开：各行依次从左边浮出来（和版本列表展开的变化一样），下面的分类同时滑下去。 */
@@ -163,7 +150,7 @@ div.page {
 
 /* 几个分类排成一列：展开、收起时下面的分类滑到新位置（useResizeFlip），所以每个分类要有不透明的底。 */
 .cats {
-  --wl-pack-end-padding: 10px;
+  --wl-pack-end-padding: 14px;
 
   display: flex;
   flex-direction: column;
@@ -222,7 +209,7 @@ div.page {
 }
 
 /*
- * 不画框的一节（PackSection 的 `flat`，导入预览用）：行没有分隔线，内容比标题往里缩 10px，
+ * 一节里的几行（PackSection，导入预览用）：不画框、没有分隔线，内容比标题往里缩 10px，
  * 能勾的行悬停铺一层淡底（淡底和标题左边齐）。
  */
 .flat {
@@ -235,7 +222,6 @@ div.page {
   min-height: 40px;
   margin-inline: 0;
   padding: 6px 10px;
-  border-top: 0;
   border-radius: calc(8px * var(--wl-round, 1));
 }
 
@@ -259,30 +245,19 @@ div.page {
 }
 
 /*
- * 标题栏吸顶、上下各收进 6px，排第一的一节不滚也算「贴住了」，会亮出标题下那道线（有框时被框的上边盖住）；
+ * 标题栏吸顶、上下各收进 6px，排第一的一节不滚也算「贴住了」，会亮出标题下那道线；
  * 往下让 6px，滚动之后才贴住。
  */
 .scroll > .section:first-child:has(> .flat) {
   padding-top: 6px;
 }
 
-/* 中间这块底下 14px 压在操作栏下面（给滚动渐隐留的）：不画框时最后一节没有框的下边撑开，再留一截，别贴着操作栏的线。 */
+/* 中间这块底下 14px 压在操作栏下面（给滚动渐隐留的）：最后一节再留一截，别贴着操作栏的线。 */
 .scroll:has(> .section > .flat) {
   padding-bottom: 30px;
 }
 
 /* ── 名字与方式 ───────────────────────────────────────────── */
-
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px;
-}
-
-.field + .field {
-  border-top: 1px solid var(--wl-line);
-}
 
 .fieldRow {
   display: flex;

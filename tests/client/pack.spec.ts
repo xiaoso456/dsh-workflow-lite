@@ -15,6 +15,7 @@ import {
   skillAction,
   skillChoices,
   skillDestination,
+  splitCategories,
   toBase64,
 } from '../../src/client/model/pack.ts'
 import { choicePlaces } from '../../src/client/model/packChoices.ts'
@@ -165,6 +166,31 @@ describe('导出', () => {
     expect([...defaultPacked(withMemory)]).toEqual(['a', 'b', 's', 'mem'])
     expect(packedBytes(withMemory, new Set(['mem']))).toBe(1020)
     expect(leftAbsolute(withMemory, new Set(['a', 'b']))).toBe(1)
+  })
+})
+
+describe('splitCategories', () => {
+  const kinds = (items: PackScanItem[]) => splitCategories({ ...scan, items })
+
+  it('用到的按固定顺序列出，没用到的只报名字；打不进包但用到了的也算用到', () => {
+    expect(
+      kinds([item('x', 'missing', { kind: 'folder' }), item('s', 'pack', { kind: 'skill' })]),
+    ).toEqual({ used: ['skill', 'folder'], unused: ['file', 'memory'] })
+  })
+
+  it('只有资料目录里的文件、产出：不列，也不说没用到', () => {
+    expect(kinds([item('x', 'assets'), item('o', 'output', { kind: 'folder' })])).toEqual({
+      used: [],
+      unused: ['skill', 'memory'],
+    })
+  })
+
+  it('MCP 用到才列，没用到不报名字', () => {
+    expect(kinds([]).unused).toEqual(['skill', 'file', 'folder', 'memory'])
+    expect(kinds([item('m', 'host', { kind: 'mcp' })])).toEqual({
+      used: ['mcp'],
+      unused: ['skill', 'file', 'folder', 'memory'],
+    })
   })
 })
 

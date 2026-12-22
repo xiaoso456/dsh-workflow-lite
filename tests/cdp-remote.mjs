@@ -1,5 +1,5 @@
 /**
- * 从链接导入、来源（「发现」页）、记住来源后的检查与更新、导出的「导出方式」：真浏览器里走一遍，结论以 RPC / 磁盘为准。
+ * 从链接导入、来源（「发现」页）、记住来源后的检查与更新、导出成一个文件：真浏览器里走一遍，结论以 RPC / 磁盘为准。
  *
  * 自备一次性实例（shots 环境）和一个本机 HTTP 服务：
  * - `/` 当「网上的文件夹」：作者那边用一份单独的仓库「发布到文件夹」，浏览器这边从这个地址发现、导入，作者再发版后检查、更新；
@@ -48,8 +48,6 @@ const clickId = (testId) => click(`[data-testid="${testId}"]`)
 const textOf = (testId) => `document.querySelector('[data-testid="${testId}"]')?.textContent ?? ''`
 const checked = (testId) =>
   `document.querySelector('[data-testid="${testId}"]')?.getAttribute('aria-checked') === 'true'`
-const disabled = (testId) =>
-  `document.querySelector('[data-testid="${testId}"]')?.disabled === true`
 const enabled = (testId) =>
   `document.querySelector('[data-testid="${testId}"]')?.disabled === false`
 
@@ -390,45 +388,17 @@ try {
   await session.evaluate(clickId('wl-hub-workflows'))
   await waitFor(session, exists('wl-hub-wf-export'))
 
-  // ── 导出：最后一步「导出方式」——发布地址、下载或发布到文件夹 ──
+  // ── 导出：选版本、资源清单两步，直接下载一个文件 ──
   await session.evaluate(clickId('wl-hub-wf-export'))
   await waitFor(session, exists('wl-pack-next'))
   await session.evaluate(clickId('wl-pack-next'))
   await waitFor(session, exists('wl-pack-do-export'), { timeoutMs: 20_000 })
   check(
-    (await session.evaluate(textOf('wl-pack-do-export'))).includes('下一步'),
-    '资源清单底下应是「下一步」',
+    (await session.evaluate(textOf('wl-pack-do-export'))).trim() === '导出',
+    '资源清单底下应是「导出」',
   )
-  check(await session.evaluate(gone('wl-pack-publish')), '资源清单里不该再有发布那一节')
+  await screenshot(session, SHOT('export-resources'))
   await session.evaluate(clickId('wl-pack-do-export'))
-  await waitFor(session, exists('wl-pack-publish'), { timeoutMs: 20_000 })
-  check(await session.evaluate(checked('wl-pack-way-download')), '缺省应是「下载」')
-  await setReactInput(session, '[data-testid="wl-pack-source"]', 'ftp://bad')
-  await waitFor(session, disabled('wl-pack-download'))
-  await setReactInput(session, '[data-testid="wl-pack-source"]', INDEX)
-  await waitFor(session, enabled('wl-pack-download'))
-  pass('导出第三步「导出方式」：发布地址不对时不让导出')
-  await session.evaluate(clickId('wl-pack-way-folder'))
-  await waitFor(session, exists('wl-pack-publish-pick'))
-  check(await session.evaluate(disabled('wl-pack-do-publish')), '没挑文件夹时不让发布')
-  pass('选「发布到文件夹」：出文件夹和网址两行，没挑文件夹不让发布')
-  await screenshot(session, SHOT('export-folder'))
-  await session.evaluate(clickId('wl-pack-step-resources'))
-  await waitFor(session, exists('wl-pack-do-export'))
-  await session.evaluate(clickId('wl-pack-do-export'))
-  await waitFor(session, exists('wl-pack-way-folder'))
-  check(
-    (await session.evaluate(checked('wl-pack-way-folder'))) &&
-      (await session.evaluate(
-        `document.querySelector('[data-testid="wl-pack-source"]')?.value === ${JSON.stringify(INDEX)}`,
-      )),
-    '回上一步再回来，填的东西应还在',
-  )
-  pass('回资源清单再回来，导出方式和发布地址都还在')
-  await session.evaluate(clickId('wl-pack-way-download'))
-  await waitFor(session, exists('wl-pack-download'))
-  await screenshot(session, SHOT('export-download'))
-  await session.evaluate(clickId('wl-pack-download'))
   await waitFor(session, exists('wl-pack-notice'), { timeoutMs: 30_000 })
   const exported = await session.evaluate(textOf('wl-pack-notice'))
   check(exported.includes('.wflite.zip'), `应说导出了，实得 ${exported}`)

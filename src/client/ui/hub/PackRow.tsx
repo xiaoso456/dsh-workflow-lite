@@ -10,7 +10,6 @@ import { cx } from '../kit/cx.ts'
 import { Icon, type IconName } from '../kit/Icon.tsx'
 import { Checkbox } from '../motion/marks.tsx'
 import { SwapText } from '../motion/swapText.tsx'
-import hub from './hub.module.css'
 import pack from './pack.module.css'
 import css from './packRow.module.css'
 
@@ -161,18 +160,14 @@ export function PackRow(props: {
 }
 
 /**
- * 一节：标题、旁注、可选的右端控件，下面一个圆角框；`flat` 不画框，内容直接铺在面板上（导入预览）。
+ * 一节：标题、旁注、可选的右端控件，下面的内容直接铺在面板上，不画框。
  */
 export function PackSection(props: {
   title: string
   note?: React.ReactNode
-  hint?: string
   /** 标题行最右边放的控件（比如一个小分段）。 */
   end?: React.ReactNode
   children: React.ReactNode
-  box?: boolean
-  /** 不画框、行间不画线：分节只靠标题和留白分开，能勾的行悬停铺一层淡底。 */
-  flat?: boolean
   testId?: string
   className?: string
 }): React.JSX.Element {
@@ -186,12 +181,7 @@ export function PackSection(props: {
         {props.end !== undefined && <span className={css.sectionEnd}>{props.end}</span>}
         <span className={css.sectionRule} aria-hidden="true" />
       </div>
-      {props.hint !== undefined && <p className={pack.sectionHint}>{props.hint}</p>}
-      {props.box === false ? (
-        props.children
-      ) : (
-        <div className={props.flat === true ? pack.flat : hub.box}>{props.children}</div>
-      )}
+      <div className={pack.flat}>{props.children}</div>
     </section>
   )
 }

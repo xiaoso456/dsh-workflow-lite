@@ -23,7 +23,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { normalizeName } from '../../../../shared/naming.ts'
 import { normalizeTags, sameTag, type TagColor } from '../../../../shared/tags.ts'
 import type { WorkflowEntry } from '../../../../shared/types.ts'
-import type { HostAccess } from '../../../app/host.ts'
 import { hubCache, putHubSnapshot } from '../../../app/hubCache.ts'
 import { useListView } from '../../../app/listView.ts'
 import { useHubPick } from '../../../app/useHubPick.ts'
@@ -90,8 +89,6 @@ export function HubWorkflows(props: {
   startExport?: boolean
   /** 别的页要选中的一张（「发现」页点了「已导入」；`seq` 变了算新的一次）。 */
   reveal?: { name: string; seq: number } | null
-  /** 导出页「发布到文件夹」挑文件夹用。 */
-  host?: HostAccess
   /** 打开更新对话框。 */
   onUpdate(workflow: string): void
   /** 到「发现」页（一张工作流都没有时的「去发现」）。 */
@@ -497,7 +494,6 @@ export function HubWorkflows(props: {
                 rpc={rpc}
                 name={selected.name}
                 scope={props.scope}
-                host={props.host}
                 onBack={() => returnToVersions(null)}
                 onDone={returnToVersions}
               />

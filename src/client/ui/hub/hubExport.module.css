@@ -79,7 +79,7 @@
   transition: opacity 120ms linear;
 }
 
-.catToggle:hover:not(:disabled)::before {
+.catToggle:hover::before {
   opacity: 1;
 }
 
@@ -88,16 +88,11 @@
   outline-offset: 0;
 }
 
-.catToggle:disabled {
-  cursor: default;
-}
-
 .catLabel {
   display: flex;
   gap: 8px;
   align-items: center;
   min-width: 0;
-  padding-inline-start: 22px;
 }
 
 .catChevron {
@@ -136,10 +131,6 @@
   white-space: nowrap;
 }
 
-.catToggle:disabled .catTitle {
-  color: var(--wl-text-3);
-}
-
 .catStats {
   min-width: 0;
   overflow: hidden;
@@ -154,6 +145,18 @@
   z-index: 1;
   grid-column: 2;
   grid-row: 1;
+}
+
+/* 没用到的几类：清单末尾一行灰字，隔一条线。 */
+.unused {
+  flex: none;
+  margin: 4px 0 0;
+  /* 底下留一截：滚到底时别贴着操作栏的线。 */
+  padding-block: 10px 14px;
+  border-top: 1px solid var(--wl-line);
+  background: var(--wl-panel);
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
 }
 
 /* 可展开的一行（触发卡片、步骤）下面挂的勾选。 */

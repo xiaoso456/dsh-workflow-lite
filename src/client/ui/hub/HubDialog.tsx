@@ -306,7 +306,6 @@ export function HubDialog(props: {
         start={props.focus?.kind === 'workflow' ? props.focus.name : undefined}
         startExport={props.focus?.kind === 'export'}
         reveal={reveal}
-        host={props.host}
         onUpdate={openUpdate}
         onDiscover={openDiscover}
         updated={updated}

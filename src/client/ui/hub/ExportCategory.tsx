@@ -11,15 +11,11 @@ import { Presence } from '../motion/exits.tsx'
 import css from './hubExport.module.css'
 import pack from './pack.module.css'
 
-/**
- * 点击标题或最右的箭头展开 / 收起清单，箭头左边的打包开关单独操作。
- * 这类一项都没有时也照样摆出来，写「无」，不能展开。
- */
+/** 点击标题或最右的箭头展开 / 收起清单，箭头左边的打包开关单独操作。 */
 export function ExportCategory(props: {
   icon: IconName
   title: string
   stats: string
-  empty: boolean
   expanded: boolean
   onExpand(open: boolean): void
   /** 不给 = 这类没有可打包的说法（网址、自定义、资料目录），不放开关。 */
@@ -27,8 +23,7 @@ export function ExportCategory(props: {
   children: React.ReactNode
   testId: string
 }): React.JSX.Element {
-  const open = props.expanded && !props.empty
-  const lit = props.switch === undefined ? !props.empty : props.switch.on
+  const open = props.expanded
   return (
     <section className={css.category} data-testid={props.testId}>
       <div className={css.catHead}>
@@ -36,22 +31,19 @@ export function ExportCategory(props: {
           type="button"
           className={css.catToggle}
           aria-expanded={open}
-          disabled={props.empty}
           data-testid={`${props.testId}-toggle`}
           onClick={() => props.onExpand(!props.expanded)}
         >
           <span className={css.catLabel}>
-            <span className={css.catIcon} data-on={lit}>
+            <span className={css.catIcon} data-on={props.switch?.on ?? true}>
               <Icon name={props.icon} size={14} />
             </span>
             <span className={css.catTitle}>{props.title}</span>
             <span className={css.catStats}>{props.stats}</span>
           </span>
-          {!props.empty && (
-            <span className={css.catChevron} data-opened={open} aria-hidden="true">
-              <Icon name="chevronRight" size={14} />
-            </span>
-          )}
+          <span className={css.catChevron} data-opened={open} aria-hidden="true">
+            <Icon name="chevronRight" size={14} />
+          </span>
         </button>
         {props.switch !== undefined && (
           <button

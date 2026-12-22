@@ -2,6 +2,36 @@
  * dsh-workflow-lite — skill 说明对话框里的字段（`HubSkillInfo.tsx`）。
  */
 
+.form {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.label {
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  font-weight: 500;
+}
+
+/* 要导出的那一份：和上面的表单隔一条线，行里的图标、按钮和表单左右对齐。 */
+.content {
+  flex: none;
+  padding: 6px 0 14px;
+  border-top: 1px solid var(--wl-line);
+}
+
+div.content > * {
+  padding-inline: 0;
+}
+
 .fieldWarn {
   color: var(--wl-warn);
   font-size: var(--wl-fs-micro);
