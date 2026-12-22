@@ -13,6 +13,8 @@
   --tl-row: 32px;
   /* 隔了一天，两行之间多空这么一点。 */
   --tl-day: 3px;
+  /* 底色上下各收进这么多：展开着的一行和悬停的下一行挨着时，两块不连成一片。 */
+  --tl-inset: 2px;
 
   position: relative;
   display: flex;
@@ -38,7 +40,7 @@
 /* 悬停、展开时的底色：只铺竖线右边那一块，展开的内容也在里面。 */
 .item::before {
   position: absolute;
-  inset: var(--lead) 0 0 calc(var(--tl-when) + var(--tl-rail));
+  inset: calc(var(--lead) + var(--tl-inset)) 0 var(--tl-inset) calc(var(--tl-when) + var(--tl-rail));
   z-index: -1;
   border-radius: calc(8px * var(--wl-round, 1));
   background: var(--wl-hover);
@@ -52,6 +54,11 @@
 .item:has(:focus-visible)::before,
 .item[data-held="true"]::before {
   opacity: 1;
+}
+
+/* 按下去当下就深一档，不等松手。 */
+.item:has(> button:active)::before {
+  background: linear-gradient(var(--wl-hover), var(--wl-hover)), var(--wl-hover);
 }
 
 .rail {

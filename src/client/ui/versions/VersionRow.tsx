@@ -23,6 +23,7 @@ import { EditActions } from '../kit/EditActions.tsx'
 import { Icon } from '../kit/Icon.tsx'
 import { Segmented } from '../kit/Segmented.tsx'
 import ui from '../kit/ui.module.css'
+import type { Approach } from '../kit/useApproach.ts'
 import { Presence, useLineExit } from '../motion/exits.tsx'
 import { TimelineCells, TimelineItem, VersionNote } from './VersionTimeline.tsx'
 import v from './versions.module.css'
@@ -41,6 +42,16 @@ export type RowEntry = Pick<
   | 'upstream'
 >
 
+/** 展开的那块由外面管着开合：内容要现读，读好了（`ready`）才撑开。 */
+export interface RowDetail {
+  open: boolean
+  ready: boolean
+  content: React.ReactNode
+  onToggle(): void
+  /** 快要点这一行时提前读内容。 */
+  approach: Approach['handlers']
+}
+
 export function VersionRow(props: {
   t: T
   entry: RowEntry
@@ -52,7 +63,7 @@ export function VersionRow(props: {
   /** 行尾那一格（几个步骤 / 几个文件）。 */
   meta: string
   /** 点这一行展开的那块；不给就看 `onView`。 */
-  detail?: React.ReactNode
+  detail?: RowDetail
   /** 点这一行打开这一版看（记忆：看那一版的文件）。 */
   onView?: () => void
   /** 切换确认卡上补的一句。 */
@@ -61,14 +72,14 @@ export function VersionRow(props: {
   testPrefix?: string
 }): React.JSX.Element {
   const { t, entry, when, versions } = props
-  const [open, setOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const restore = useConfirm<HTMLButtonElement>()
   const remove = useConfirm<HTMLButtonElement>()
   const [switches, setSwitches] = useState<VersionSwitches>('keep')
   const switchedOn = entry.switchedOn ?? 0
   const testId = `${props.testPrefix ?? 'wl-ver'}-${entry.n}`
-  const view = props.detail === undefined ? props.onView : undefined
+  const { detail } = props
+  const open = detail?.open === true
   const broken = entry.invalid === true
 
   const actions = (
@@ -87,14 +98,14 @@ export function VersionRow(props: {
           {t('ver.restoreConfirm')}
         </button>
       )}
-      {view !== undefined && !broken && (
+      {props.onView !== undefined && !broken && (
         <button
           type="button"
           className={v.action}
           data-wl-tip={t('ver.view')}
           aria-label={t('ver.view')}
           data-testid={`${testId}-view`}
-          onClick={view}
+          onClick={props.onView}
         >
           <Icon name="eye" size={14} />
         </button>
@@ -130,6 +141,7 @@ export function VersionRow(props: {
 
   return (
     <TimelineItem
+      {...detail?.approach}
       when={when}
       current={entry.current}
       held={open || restore.open || remove.open}
@@ -153,10 +165,10 @@ export function VersionRow(props: {
         <button
           type="button"
           className={v.main}
-          aria-expanded={view === undefined ? open : undefined}
-          disabled={view !== undefined && broken}
+          aria-expanded={detail?.open}
+          disabled={detail === undefined && broken}
           data-testid={`${testId}-toggle`}
-          onClick={() => (view === undefined ? setOpen((value) => !value) : view())}
+          onClick={detail?.onToggle ?? props.onView}
         >
           <TimelineCells when={when} n={entry.n} end={broken ? '' : props.meta}>
             <VersionNote t={t} entry={entry} upstreamTestId={`${testId}-upstream`} />
@@ -206,7 +218,11 @@ export function VersionRow(props: {
         disabled: versions.busy,
         onConfirm: () => void versions.remove(entry.n),
       })}
-      {props.detail !== undefined && <Presence show={open && !editing}>{props.detail}</Presence>}
+      {detail !== undefined && (
+        <Presence show={open && !editing} ready={detail.ready} className={v.detail}>
+          {detail.content}
+        </Presence>
+      )}
     </TimelineItem>
   )
 }

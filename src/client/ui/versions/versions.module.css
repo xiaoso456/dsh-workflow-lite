@@ -199,9 +199,15 @@ button.switch:not(:hover, [aria-expanded="true"]) {
 
 /*
  * ── 展开：切到这一版会变什么 ───────────────────────────────
- * 底色是整行的那一块（versionTimeline.module.css 的 .item::before），跟着高度长；这里只动里面的字：
- * 标题淡出来、各条变化依次浮出。左边和说明的字对齐。
+ * 底色是整行的那一块（versionTimeline.module.css 的 .item::before），跟着高度长。里面的字不另外放动画：
+ * 跟着高度一起露出来，点下去就看得到。左边和说明的字对齐。
  */
+
+/* 点下去当下就动：第一帧走得最多、后面收住；一块常有一两百像素高，头一帧也不超过两成。 */
+.detail {
+  --presence-ms: 220ms;
+  --presence-ease: cubic-bezier(0.25, 0.55, 0.35, 1);
+}
 
 .diff {
   padding: 1px 14px 10px calc(var(--tl-when) + var(--tl-rail) + var(--tl-n) + 8px);
@@ -210,20 +216,8 @@ button.switch:not(:hover, [aria-expanded="true"]) {
   line-height: 1.55;
 }
 
-.diff > :not(.diffList) {
-  animation: diffIn 220ms var(--wl-ease) backwards;
-}
-
-@keyframes diffIn {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
-
-/* 「正在比较」：比得慢才出现（VersionDiff 的 SLOW_MS），和标题一样淡进来。 */
-.diffLoading {
-  display: block;
+.diff[data-error="true"] {
+  color: var(--wl-danger);
 }
 
 .diffTitle {
@@ -245,15 +239,6 @@ button.switch:not(:hover, [aria-expanded="true"]) {
   display: flex;
   gap: 8px;
   align-items: flex-start;
-  animation: lineIn 240ms var(--wl-ease) backwards;
-  animation-delay: calc(min(var(--i, 0), 12) * 24ms + 60ms);
-}
-
-@keyframes lineIn {
-  from {
-    opacity: 0;
-    transform: translateX(-6px);
-  }
 }
 
 /* 加 / 改 / 删：一小块带色的图标，和第一行字居中。 */
@@ -330,10 +315,7 @@ button.switch:not(:hover, [aria-expanded="true"]) {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .action,
-  .diff > *,
-  .diffLine {
+  .action {
     transition: none;
-    animation: none;
   }
 }

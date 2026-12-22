@@ -8,9 +8,10 @@
   grid-template-rows: 0fr;
   opacity: 0;
   pointer-events: none;
+  /* 高的内容可以放慢一点、换条曲线（--presence-ms 不超过 300ms：PRESENCE_MS 的兜底按 260ms 留的余量）。 */
   transition:
-    grid-template-rows 260ms var(--wl-ease),
-    opacity 260ms var(--wl-ease);
+    grid-template-rows var(--presence-ms, 260ms) var(--presence-ease, var(--wl-ease)),
+    opacity var(--presence-ms, 260ms) var(--presence-ease, var(--wl-ease));
 }
 
 .presence[data-opened="true"] {

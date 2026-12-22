@@ -12,11 +12,13 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MemoryVersionEntry } from '../../../shared/memoryLib.ts'
+import type { VersionEntry } from '../../../shared/types.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import type { MemoryStore } from '../../app/memories.ts'
 import type { ReadSignal } from '../../app/readCache.ts'
 import { useMemoryVersions } from '../../app/useMemoryVersions.ts'
-import { useVersions, type VersionNotice } from '../../app/useVersions.ts'
+import { useVersionDiff } from '../../app/useVersionDiff.ts'
+import { useVersions, type VersionNotice, type Versions } from '../../app/useVersions.ts'
 import type { T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
 import { changeCounts, type TimelineWhen, timelineWhens } from '../../model/versionTimeline.ts'
@@ -28,6 +30,7 @@ import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
 import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
+import { useApproach } from '../kit/useApproach.ts'
 import { ExitSeat, Presence } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
 import { Checkbox } from '../motion/marks.tsx'
@@ -89,17 +92,46 @@ export function VersionList(props: {
         )
       }
       row={(entry, when, currentN) => (
-        <VersionRow
+        <WorkflowVersionRow
           key={entry.n}
           t={t}
           entry={entry}
           when={when}
           versions={versions}
           currentN={currentN}
-          meta={t('ver.stepsShort').replace('{n}', String(entry.nodeCount))}
-          detail={<VersionDiff t={t} entry={entry} versions={versions} />}
         />
       )}
+    />
+  )
+}
+
+/** 工作流的一版：点开看切到它会变什么。 */
+function WorkflowVersionRow(props: {
+  t: T
+  entry: VersionEntry
+  when: TimelineWhen
+  versions: Versions
+  currentN: number | null
+}): React.JSX.Element {
+  const { t, entry, versions } = props
+  const [open, setOpen] = useState(false)
+  const approach = useApproach()
+  const diff = useVersionDiff(entry, versions, open || approach.near)
+  return (
+    <VersionRow
+      t={t}
+      entry={entry}
+      when={props.when}
+      versions={versions}
+      currentN={props.currentN}
+      meta={t('ver.stepsShort').replace('{n}', String(entry.nodeCount))}
+      detail={{
+        open,
+        ready: diff !== undefined || entry.invalid === true,
+        content: <VersionDiff t={t} entry={entry} diff={diff} />,
+        onToggle: () => setOpen((value) => !value),
+        approach: approach.handlers,
+      }}
     />
   )
 }

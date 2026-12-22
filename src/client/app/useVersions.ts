@@ -56,7 +56,7 @@ export interface Versions extends VersionActions<VersionEntry> {
   unsaved: VersionChanges | undefined
   /** `memories` = 连同这张引用的记忆一起存一版。 */
   save(note: string, memories?: boolean): Promise<boolean>
-  diff(n: number): Promise<VersionDiff | null>
+  diff(n: number): Promise<VersionDiff>
 }
 
 /** 读一次拿回来的：全部版本（新的在前）；工作流的另带没存的改动。 */
@@ -291,20 +291,15 @@ export function useVersions(options: {
         return t('ver.deleted').replace('{n}', String(n))
       }),
     diff: async (n) => {
-      try {
-        const [version, current] = await Promise.all([
-          outer.current.rpc.call('graph/versionLoad', { name, n }),
-          outer.current.rpc.call('graph/load', { name }),
-        ])
-        return {
-          changes: graphChanges(current.document, version.document),
-          settings: !sameSettings(current.document.settings, version.document.settings),
-          base: current.document,
-          next: version.document,
-        }
-      } catch (error) {
-        say('error', errorMessage(error))
-        return null
+      const [version, current] = await Promise.all([
+        outer.current.rpc.call('graph/versionLoad', { name, n }),
+        outer.current.rpc.call('graph/load', { name }),
+      ])
+      return {
+        changes: graphChanges(current.document, version.document),
+        settings: !sameSettings(current.document.settings, version.document.settings),
+        base: current.document,
+        next: version.document,
       }
     },
   }
