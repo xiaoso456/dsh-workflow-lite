@@ -125,6 +125,7 @@ import type {
   RemoteRelinkRequest,
   RemoteSourceRefreshRequest,
   RemoteSourceRequest,
+  RemoteSourceSaveRequest,
   RemoteSourcesResponse,
   RemoteStaged,
   RemoteUpdateApplyRequest,
@@ -162,12 +163,6 @@ import type {
   RunStorageRequest,
   StorageStats,
 } from './wire/run.ts'
-import type {
-  SourceFolderView,
-  SourceOpenRequest,
-  SourceSaveRequest,
-  SourceSaveResponse,
-} from './wire/source.ts'
 import type {
   FireRecord,
   ShellChoice,
@@ -318,6 +313,7 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'remote/entry',
   'remote/sources',
   'remote/sourceAdd',
+  'remote/sourceSave',
   'remote/sourceRemove',
   'remote/sourceRefresh',
   'remote/origins',
@@ -327,8 +323,6 @@ export const WORKFLOW_LITE_ENDPOINTS = [
   'remote/update',
   'remote/updateApply',
   'remote/probeMirrors',
-  'source/open',
-  'source/save',
 ] as const
 
 export type WorkflowLiteEndpoint = (typeof WORKFLOW_LITE_ENDPOINTS)[number]
@@ -468,6 +462,7 @@ export interface WorkflowLiteRpcMap {
   'remote/entry': { args: RemoteEntryRequest; result: RemoteStaged }
   'remote/sources': { args: Record<string, never>; result: RemoteSourcesResponse }
   'remote/sourceAdd': { args: RemoteSourceRequest; result: SourceView }
+  'remote/sourceSave': { args: RemoteSourceSaveRequest; result: SourceView }
   'remote/sourceRemove': { args: RemoteSourceRequest; result: { removed: true } }
   'remote/sourceRefresh': { args: RemoteSourceRefreshRequest; result: RemoteSourcesResponse }
   'remote/origins': { args: Record<string, never>; result: RemoteOriginsResponse }
@@ -477,6 +472,4 @@ export interface WorkflowLiteRpcMap {
   'remote/update': { args: RemoteUpdateRequest; result: UpdatePreview }
   'remote/updateApply': { args: RemoteUpdateApplyRequest; result: RemoteUpdateApplyResponse }
   'remote/probeMirrors': { args: RemoteProbeRequest; result: RemoteProbeResponse }
-  'source/open': { args: SourceOpenRequest; result: SourceFolderView }
-  'source/save': { args: SourceSaveRequest; result: SourceSaveResponse }
 }

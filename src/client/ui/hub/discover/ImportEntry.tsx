@@ -177,7 +177,7 @@ export function ImportEntry(props: {
         <input
           ref={fileRef}
           type="file"
-          accept={`${PACK_SUFFIX},.zip,application/zip`}
+          accept={`${PACK_SUFFIX},.zip,application/zip,.json,application/json`}
           className={css.hidden}
           data-testid="wl-pack-file"
           onChange={(event) => {

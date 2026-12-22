@@ -34,10 +34,12 @@ export function TitleEdit(props: {
   label: string
   /** 名字 `${testId}`、铅笔 `${testId}-rename`、输入框 `${testId}-input`。 */
   testId: string
+  /** 挂上就在改名（刚新建的，名字是代填的）。 */
+  startEditing?: boolean
   /** 提交新名字（已去掉首尾空白）；回 `false` = 没成，留在输入框里。 */
   onCommit(value: string): Promise<boolean>
 }): React.JSX.Element {
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useState(props.startEditing === true)
   // 名字换了（换了一项）：改到一半的收起来。不按项重挂整个标题——名字要原地滚着换（SwapText）。
   const [named, setNamed] = useState(props.value)
   if (props.value !== named) {

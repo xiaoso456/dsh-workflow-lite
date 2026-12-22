@@ -5,7 +5,7 @@
  */
 
 import type { PackSkillAction, PackSkillPreview } from '../pack.ts'
-import type { SourceEntry } from '../source.ts'
+import type { SourceEntry, SourceIndex } from '../source.ts'
 
 /**
  * 这一次和镜像的关系（没开镜像、地址套不上镜像时不给）：
@@ -25,10 +25,13 @@ export interface FetchTrace {
 
 /** 清单里的一条，加上本机的情况。 */
 export interface SourceEntryView extends SourceEntry {
-  /** 解析成完整地址的包地址；解析不出来是 `null`。 */
+  /** 解析成完整地址的包地址（自己做的来源里，相对路径照原样）；解析不出来是 `null`。 */
   href: string | null
-  /** 本机已经从这条导入过的工作流（按身份找，改了名也认得）。 */
-  local?: { workflow: string; received: number | null }
+  /**
+   * 本机已经从这条导入过的工作流（按身份找，改了名也认得）。
+   * `own` = 自己做的来源里，这条列的就是本机的那张，不是导入来的。
+   */
+  local?: { workflow: string; received: number | null; own?: true }
 }
 
 /** 上次读远端的情况（来源和导入后记住的来源都记）。 */
@@ -46,7 +49,10 @@ export interface ReadStatus {
 
 /** 一个来源（加过的，或刚读到的清单）。 */
 export interface SourceView extends ReadStatus {
+  /** 清单的网址；自己做的来源是它在本机的编号（只当键用，给人看的是 `file`）。 */
   url: string
+  /** 自己做的来源才有：它的 `wflite.json`（完整路径，分隔符 `/`）。 */
+  file?: string
   name: string
   description: string
   entries: SourceEntryView[]
@@ -85,6 +91,12 @@ export interface RemoteSourcesResponse {
 
 export interface RemoteSourceRequest {
   url: string
+}
+
+/** `remote/sourceSave`：存一个自己做的来源；不给 `url` 是新的一个。 */
+export interface RemoteSourceSaveRequest {
+  url?: string
+  index: SourceIndex
 }
 
 /** `remote/sourceRefresh`：重读一个来源；不给 `url` 重读全部。 */

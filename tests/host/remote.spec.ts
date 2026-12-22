@@ -1,6 +1,6 @@
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { access, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import type { SkillViewer } from '../../src/host/hostFs.ts'
@@ -25,10 +25,12 @@ import {
   listSources,
   refreshSources,
   removeSource,
+  saveSource,
 } from '../../src/host/remote/sources.ts'
 import { applyUpdate, previewUpdate } from '../../src/host/remote/update.ts'
 import type { Outcome } from '../../src/host/store/repoResult.ts'
 import { createRepository, type Repository } from '../../src/host/store/repository.ts'
+import { emptySourceIndex, type SourceEntry, type SourceIndex } from '../../src/shared/source.ts'
 import { NODE_TYPE, type WorkflowDocument } from '../../src/shared/types.ts'
 
 let root = ''
@@ -529,5 +531,161 @@ describe('记下上次和镜像的关系', () => {
     })
     const direct = expectOk(await checkOrigins(remoteVia(to, served(true), '')))
     expect(direct[0]?.mirror).toBeUndefined()
+  })
+})
+
+describe('自己做的来源', () => {
+  const entry = (id: string, patch: Partial<SourceEntry> = {}): SourceEntry => ({
+    id,
+    name: `流程 ${id}`,
+    description: '',
+    tags: [],
+    version: 1,
+    updatedAt: '2026-12-22T08:00:00.000Z',
+    url: `${id}.wflite.zip`,
+    ...patch,
+  })
+  const index = (...workflows: SourceEntry[]): SourceIndex => ({
+    ...emptySourceIndex('我的来源'),
+    workflows,
+  })
+  const here = (file: string): Promise<boolean> =>
+    access(file).then(
+      () => true,
+      () => false,
+    )
+
+  async function maker(now = () => 1000): Promise<{ me: Side; deps: RemoteDeps }> {
+    const me = await side('me')
+    return {
+      me,
+      deps: { pack: me.deps, fetch: refused, mirror: () => '', now, builtins: [] },
+    }
+  }
+  const save = async (deps: RemoteDeps, url: string | undefined, raw: unknown) => {
+    const source = expectOk(await saveSource(deps, url, raw))
+    if (source.file === undefined) throw new Error('自己做的来源应带文件路径')
+    return { ...source, file: source.file }
+  }
+
+  it('存好就在来源列表里，文件原样；再做一个是另一个，互不影响', async () => {
+    const { deps } = await maker()
+    const first = await save(deps, undefined, index(entry('a')))
+    const second = await save(deps, undefined, { ...index(entry('b')), name: '另一个' })
+    expect(first.url).not.toBe(second.url)
+    expect((await listSources(deps)).map((source) => source.name)).toEqual(['我的来源', '另一个'])
+    expect(JSON.parse(await readFile(first.file, 'utf8'))).toEqual(index(entry('a')))
+  })
+
+  it('改的是那一个；手改过文件，重读就跟上', async () => {
+    const { deps } = await maker()
+    const made = await save(deps, undefined, index(entry('a')))
+    await save(deps, made.url, { ...index(entry('a'), entry('b')), name: '改了名' })
+    let list = await listSources(deps)
+    expect(list).toHaveLength(1)
+    expect(list[0]).toMatchObject({ name: '改了名', url: made.url })
+    await writeFile(made.file, JSON.stringify(index(entry('c'))))
+    list = await refreshSources(deps, made.url)
+    expect(list[0]?.entries.map((item) => item.id)).toEqual(['c'])
+  })
+
+  it('没填好的整份不写；手改坏的不覆盖；不是自己做的、移除过的不能存', async () => {
+    const { deps } = await maker()
+    expect((await saveSource(deps, undefined, index(entry('a', { url: '' })))).ok).toBe(false)
+    expect(await listSources(deps)).toEqual([])
+    const made = await save(deps, undefined, index(entry('a')))
+    await writeFile(made.file, '{ 手改坏了')
+    expect((await saveSource(deps, made.url, index(entry('b')))).ok).toBe(false)
+    expect(await readFile(made.file, 'utf8')).toBe('{ 手改坏了')
+    expect((await refreshSources(deps))[0]?.error).toContain('wflite.json')
+    for (const url of [
+      'https://a.example/wflite.json',
+      'local:../../etc',
+      'local:0123456789abcdef',
+    ])
+      expect((await saveSource(deps, url, index())).ok).toBe(false)
+  })
+
+  it('移除时删掉清单；文件夹里还放着别的就留着文件夹', async () => {
+    const { deps } = await maker()
+    const empty = await save(deps, undefined, index(entry('a')))
+    const kept = await save(deps, undefined, index(entry('b')))
+    const pack = join(dirname(kept.file), 'b.wflite.zip')
+    await writeFile(pack, 'x')
+    await removeSource(deps, empty.url)
+    await removeSource(deps, kept.url)
+    expect(await listSources(deps)).toEqual([])
+    expect(await here(dirname(empty.file))).toBe(false)
+    expect(await here(kept.file)).toBe(false)
+    expect(await here(pack)).toBe(true)
+  })
+
+  it('列的是本机的工作流就认出来；包从它的文件夹里取，不许跑到外面', async () => {
+    const { me, deps } = await maker()
+    expectOk(await me.repository.create('review'))
+    await saveVersion(me.repository, 'review', '第一版')
+    const own = me.repository.workflowByName('review')?.id ?? ''
+    const url = '评审 1%25.wflite.zip'
+    const made = await save(
+      deps,
+      undefined,
+      index(entry(own, { url }), entry('x', { url: '../x.zip' })),
+    )
+    expect(made.entries[0]).toMatchObject({
+      href: url,
+      local: { workflow: 'review', received: 1, own: true },
+    })
+    expect(made.entries[1]?.local).toBeUndefined()
+
+    const missing = await stageEntry(deps, made.url, own)
+    expect(missing.ok ? '' : missing.error.message).toContain('评审 1%.wflite.zip')
+    expect((await stageEntry(deps, made.url, 'x')).ok).toBe(false)
+
+    const pub = join(root, 'pub')
+    await mkdir(pub, { recursive: true })
+    const published = expectOk(
+      await publishPack(me.deps, { name: 'review', versions: [1], pack: [], folder: pub }),
+    )
+    const file = JSON.parse(await readFile(join(pub, 'wflite.json'), 'utf8')).workflows[0].url
+    expect(published.entries).toBe(1)
+    await copyFile(
+      join(pub, decodeURIComponent(file)),
+      join(dirname(made.file), '评审 1%.wflite.zip'),
+    )
+    const staged = expectOk(await stageEntry(deps, made.url, own))
+    expect(expectOk(await inspectPack(me.deps, { token: staged.token })).origin).toMatchObject({
+      url: made.url,
+      entry: own,
+    })
+  })
+
+  it('重读到一半时存过、移除过的，不被先读到的盖回去', async () => {
+    let clock = 1000
+    let release = (): void => {}
+    const gate = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { deps } = await maker(() => clock)
+    const slow: RemoteDeps = {
+      ...deps,
+      builtins: [BUILTIN],
+      fetch: async () => {
+        await gate
+        return new Response('missing', { status: 404 })
+      },
+    }
+    const kept = await save(slow, undefined, index(entry('a')))
+    const dropped = await save(slow, undefined, index(entry('b')))
+    clock = 2000
+    const reading = refreshSources(slow)
+    // 让两份清单都读完，只剩慢的那个。
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    clock = 3000
+    await save(slow, kept.url, { ...index(entry('a')), name: '刚存的' })
+    await removeSource(slow, dropped.url)
+    release()
+    expect((await reading).filter((source) => source.builtin !== true)).toMatchObject([
+      { name: '刚存的' },
+    ])
   })
 })

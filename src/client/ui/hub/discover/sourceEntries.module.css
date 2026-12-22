@@ -69,6 +69,9 @@
   margin-left: -10px;
   padding: 6px 0 6px 10px;
   isolation: isolate;
+}
+
+.entry[data-enter] {
   animation: entryIn 320ms var(--wl-ease) backwards;
 }
 
@@ -107,11 +110,11 @@
 }
 
 /* 悬停时行有了底色，灰的图标底跟着深一档，不然看不见。 */
-.entry:hover > .mark {
+.entry:hover .mark {
   background: var(--wl-fill-strong);
 }
 
-.entry > .mark[data-local="true"] {
+.entry .mark[data-local="true"] {
   background: var(--wl-accent-soft);
   color: var(--wl-accent-text);
 }
@@ -123,14 +126,9 @@
   min-width: 0;
 }
 
-.name,
-.desc {
-  min-width: 0;
-  margin: 0;
-}
-
 .name {
   display: flex;
+  min-width: 0;
   gap: 6px;
   align-items: center;
   overflow: hidden;
@@ -164,11 +162,14 @@
   content: "";
 }
 
-/* 点了就按它搜。 */
+/* 是按钮的点了就按它搜；看着和不能点的一样。 */
+.tag {
+  font-weight: 500;
+}
+
 button.tag {
   border: 0;
   font-family: inherit;
-  font-weight: 500;
   cursor: pointer;
   transition: color 120ms linear;
 }
@@ -183,6 +184,7 @@ button.tag:focus-visible {
 }
 
 .desc {
+  min-width: 0;
   overflow: hidden;
   color: var(--wl-text-3);
   font-size: var(--wl-fs-meta);
@@ -255,7 +257,7 @@ button.tag:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entry {
+  .entry[data-enter] {
     animation: none;
   }
 

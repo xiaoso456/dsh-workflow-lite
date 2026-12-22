@@ -21,7 +21,9 @@ import {
   SOURCE_SORTS,
   type SourceGroupBy,
   type SourceGroupKey,
+  type SourceKind,
   type SourceListView,
+  type SourcePlace,
   type SourceShow,
   type SourceSortBy,
 } from '../../../model/sourceList.ts'
@@ -122,6 +124,7 @@ export function SourceList(props: {
 }
 
 const GROUP: Record<SourceGroupBy, { label: LocaleKey; icon: IconName }> = {
+  place: { label: 'disc.group.place', icon: 'globe' },
   kind: { label: 'disc.group.kind', icon: 'compass' },
   none: { label: 'hub.group.none', icon: 'overview' },
 }
@@ -182,12 +185,18 @@ function sourceSections(
   ]
 }
 
-/** 分组标题：按类型是自带 / 我添加的；不分组时没有标题。 */
+/** 每一组的标题：按位置是本地 / 远程，按类型是自带 / 我添加的。 */
+const BUCKET: Record<SourcePlace | SourceKind, LocaleKey> = {
+  local: 'disc.bucket.local',
+  remote: 'disc.bucket.remote',
+  builtin: 'disc.bucket.builtin',
+  added: 'disc.bucket.added',
+}
+
+/** 分组标题；不分组时没有。 */
 function sourceGroupFace(t: T, group: ListGroup<SourceView, SourceGroupKey>): GroupFace {
-  if (group.by === 'kind') {
-    return { label: t(group.key === 'builtin' ? 'disc.bucket.builtin' : 'disc.bucket.added') }
-  }
-  return { label: '' }
+  if (group.by === 'none') return { label: '' }
+  return { label: t(BUCKET[group.key as SourcePlace | SourceKind]) }
 }
 
 /**
@@ -260,7 +269,7 @@ function SourceRow(props: {
           String(source.entries.length)
         )
       }
-      tip={`${name} · ${source.url}`}
+      tip={`${name} · ${source.file ?? source.url}`}
       onPick={props.onPick}
     />
   )

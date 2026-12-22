@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 「添加来源或工作流」那一栏下面的一行：自己做一个来源，点「开始制作」打开制作页。
+ * dsh-workflow-lite — 「添加来源或工作流」那一栏下面的一行：自己做一个来源，点「开始制作」就多出一个空的来源。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/maker/MakeOffer
  */
@@ -9,7 +9,7 @@ import { cx } from '../../../kit/cx.ts'
 import { Icon } from '../../../kit/Icon.tsx'
 import ui from '../../../kit/ui.module.css'
 import hub from '../../hub.module.css'
-import css from './sourceMaker.module.css'
+import css from './made.module.css'
 
 export function MakeOffer(props: { t: T; onStart(): void }): React.JSX.Element {
   const { t } = props

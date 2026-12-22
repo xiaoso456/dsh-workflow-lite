@@ -1,8 +1,8 @@
 /**
- * dsh-workflow-lite — 工作流中心「发现」页左栏怎么排：不分组 / 按类型（自带、我添加的）分组，名称 / 最近读到 / 工作流数排序，
- * 全部 / 有更新 / 读不到筛选（{@link ListSpec}）。纯计算，不碰界面。
+ * dsh-workflow-lite — 工作流中心「发现」页左栏怎么排：按位置（本地、远程）/ 按类型（自带、我添加的）/ 不分组，
+ * 名称 / 最近读到 / 工作流数排序，全部 / 有更新 / 读不到筛选（{@link ListSpec}）。纯计算，不碰界面。
  *
- * 默认按名称：来源每次进页面都会重读一遍，按最近读到排的话检查一次顺序就跳一次。
+ * 默认按位置分组、按名称排：来源每次进页面都会重读一遍，按最近读到排的话检查一次顺序就跳一次。
  * 右栏看哪个来源也在这里定（{@link shownSource}）。
  *
  * @module @xiaoso/dsh-workflow-lite/client/model/sourceList
@@ -20,13 +20,13 @@ import {
 import { matchesWords, searchWords } from './search.ts'
 import { sourceTitle, sourceUpdates } from './sources.ts'
 
-export type SourceGroupBy = 'kind' | 'none'
+export type SourceGroupBy = 'place' | 'kind' | 'none'
 export type SourceSortBy = 'name' | 'recent' | 'count'
 export type SourceShow = 'all' | 'updates' | 'broken'
 /** 分组时的组键（不分组没有组键）。 */
 export type SourceGroupKey = Exclude<SourceGroupBy, 'none'>
 
-export const SOURCE_GROUPS: readonly SourceGroupBy[] = ['kind', 'none']
+export const SOURCE_GROUPS: readonly SourceGroupBy[] = ['place', 'kind', 'none']
 export const SOURCE_SORTS: readonly SourceSortBy[] = ['name', 'recent', 'count']
 export const SOURCE_SHOWS: readonly SourceShow[] = ['all', 'updates', 'broken']
 
@@ -38,9 +38,12 @@ export interface SourceListView {
 
 export const SOURCE_VIEW: StoredView<SourceListView> = {
   key: 'workflow-lite.hubDiscover',
-  defaults: { group: 'none', sort: 'name', show: 'all' },
+  defaults: { group: 'place', sort: 'name', show: 'all' },
   choices: { group: SOURCE_GROUPS, sort: SOURCE_SORTS, show: SOURCE_SHOWS },
 }
+
+/** 按位置分的两组：清单文件在本机（自己做的），还是从网址读。 */
+export type SourcePlace = 'local' | 'remote'
 
 /** 按类型分的两组。 */
 export type SourceKind = 'builtin' | 'added'
@@ -49,7 +52,7 @@ export type SourceKind = 'builtin' | 'added'
 export function sourceSearchText(source: SourceView, unnamed: string): string[] {
   return [
     sourceTitle(source, unnamed),
-    source.url,
+    source.file ?? source.url,
     source.description,
     ...source.entries.flatMap((entry) => [entry.name, entry.description, ...entry.tags]),
   ]
@@ -70,9 +73,11 @@ export const SOURCE_LIST: ListSpec<SourceView, SourceGroupKey, SourceSortBy, Sou
     count: (a, b) => b.entries.length - a.entries.length || byName(a, b),
   },
   keys: {
+    place: (source) => [source.file === undefined ? 'remote' : 'local'],
     kind: (source) => [source.builtin === true ? 'builtin' : 'added'],
   },
   order: {
+    place: fixedOrder(['local', 'remote']),
     kind: fixedOrder(['builtin', 'added']),
   },
 }

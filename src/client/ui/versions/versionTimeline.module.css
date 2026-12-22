@@ -56,11 +56,6 @@
   opacity: 1;
 }
 
-/* 按下去当下就深一档，不等松手。 */
-.item:has(> button:active)::before {
-  background: linear-gradient(var(--wl-hover), var(--wl-hover)), var(--wl-hover);
-}
-
 .rail {
   position: absolute;
   top: 0;

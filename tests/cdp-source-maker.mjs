@@ -2,18 +2,17 @@
  * 「制作自己的来源」：真浏览器里走一遍，结论以磁盘上的 `wflite.json` 为准。
  * 页面上的点击一律用真鼠标（移过去、按下、松开）：`el.click()` 会跳过按下那一刻的样子，点不中也测不出来。
  *
- * 自备一次性实例；主目录也换成一次性的（缺省存到主目录下的 my-workflows），不碰本机真正的那个。
+ * 自备一次性实例（来源存在它的数据目录里）。
  * 要一个带 DevTools 端口的 Chrome（`node tests/lib/cdp-chrome-launch.mjs 9222`）；改了代码先 `pnpm run build`。
  *
  * usage: node --experimental-strip-types tests/cdp-source-maker.mjs
  */
 
-import { access, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { BUILTIN_SOURCES } from '../src/host/remote/store.ts'
-import { SOURCE_KIND } from '../src/shared/source.ts'
-import { saveGraph } from './lib/big-canvas.mjs'
+import { saveGraph, sleep } from './lib/big-canvas.mjs'
 import {
   bootToCanvas,
   mouseClick,
@@ -28,9 +27,7 @@ import { installShotsCookie, SHOTS_SESSION_TITLE, startShotsEnv } from './suppor
 
 const HERE = fileURLToPath(new URL('.', import.meta.url))
 const SCRATCH = join(HERE, 'runs', 'cdp-source-maker')
-const USER_HOME = join(SCRATCH, 'user')
-const MINE = join(USER_HOME, 'my-workflows', 'wflite.json')
-const OTHER = join(SCRATCH, 'other')
+const SOURCES = join(SCRATCH, 'data', 'sources')
 
 let step = 0
 function check(condition, message) {
@@ -63,32 +60,10 @@ function graph(prompt) {
   }
 }
 const readJson = async (file) => JSON.parse(await readFile(file, 'utf8'))
-const onDisk = (file) =>
-  access(file).then(
-    () => true,
-    () => false,
-  )
+/** 磁盘上有几个自己做的来源。 */
+const folders = () => readdir(SOURCES).catch(() => [])
 
 await rm(SCRATCH, { recursive: true, force: true })
-await mkdir(USER_HOME, { recursive: true })
-await mkdir(OTHER, { recursive: true })
-const OTHER_ENTRY = {
-  id: 'theirs',
-  name: '原来就有的',
-  description: '',
-  tags: [],
-  version: 4,
-  updatedAt: '2026-01-01T00:00:00.000Z',
-  url: 'https://example.com/theirs.wflite.zip',
-}
-await writeFile(
-  join(OTHER, 'wflite.json'),
-  JSON.stringify({ format: 1, kind: SOURCE_KIND, name: '另一份', workflows: [OTHER_ENTRY] }),
-)
-// 实例和这个进程的主目录都指到一次性的那个。
-process.env.USERPROFILE = USER_HOME
-process.env.HOME = USER_HOME
-
 const env = await startShotsEnv({
   dataDir: join(SCRATCH, 'data'),
   workspaceDir: join(SCRATCH, 'ws'),
@@ -110,7 +85,7 @@ async function pointOn(expression, at = { x: 0.5, y: 0.5 }) {
     const box = el.getBoundingClientRect()
     const point = { x: box.left + box.width * ${at.x}, y: box.top + box.height * ${at.y} }
     const top = document.elementFromPoint(point.x, point.y)
-    return { ...point, inside: el.contains(top), top: top?.dataset?.testid ?? top?.className ?? '' }
+    return { ...point, inside: el.contains(top), top: top?.closest('[data-testid]')?.dataset.testid ?? '' }
   })()`)
   check(hit.inside, `点不到 ${expression}：那一处是 ${hit.top}`)
   return { x: hit.x, y: hit.y }
@@ -126,19 +101,25 @@ const inEntry = (at, testId) => `${ENTRIES}[${at}]?.querySelector('[data-testid=
 const inDialog = (testId) => `${byId('wl-mk-dialog')}?.querySelector('[data-testid="${testId}"]')`
 const dialogGone = () => waitFor(session, gone('wl-mk-dialog'))
 
-/** 底栏点路径，在选文件夹的窗口里输入地址、用它。 */
-async function chooseFolder(folder, name) {
-  await tapId('wl-mk-folder')
-  // 等起始目录列出来：它一到就会把地址框换回面包屑。
-  await waitFor(session, enabled('wl-picker-here'))
-  await tapId('wl-picker-type')
-  await waitFor(session, exists('wl-picker-address'))
-  await setReactInput(session, input('wl-picker-address'), folder.replaceAll('\\', '/'))
-  await session.evaluate(`(${byId('wl-picker-address')}.form.requestSubmit(), true)`)
-  await waitFor(session, gone('wl-picker-address'))
-  if (name !== undefined) await shot(name)
-  await tapId('wl-picker-here')
-  await waitFor(session, gone('wl-picker'))
+/** 左栏里的来源（名字）。 */
+const SIDE = `[...document.querySelectorAll('[data-testid="wl-disc-source"]')]`
+const inSide = (name) => `${SIDE}.find((el) => el.textContent.includes(${JSON.stringify(name)}))`
+const titleIs = (testId, want) => waitFor(session, `${textOf(testId)} === ${JSON.stringify(want)}`)
+/** 在「添加」里新建一个：标题直接在改名。 */
+const NAMING = `document.activeElement?.dataset.testid === 'wl-disc-title-input'`
+async function start() {
+  await tapId('wl-disc-add-open')
+  await tapId('wl-mk-start')
+  await waitFor(session, NAMING)
+}
+/** 磁盘上等到它变成这样（改动当场写，不用保存）。 */
+async function onDisk(file, test, message) {
+  for (let tries = 0; tries < 60; tries += 1) {
+    const now = await readJson(file).catch(() => null)
+    if (now !== null && test(now)) return now
+    await sleep(50)
+  }
+  throw new Error(`FAIL: ${message}；实得 ${await readFile(file, 'utf8')}`)
 }
 
 try {
@@ -167,13 +148,50 @@ try {
   await waitFor(session, exists('wl-mk-start'))
   await shot('offer')
   await tapId('wl-mk-start')
-  await waitFor(session, `${textOf('wl-mk-folder')}.includes('my-workflows')`)
+  await waitFor(session, NAMING)
+  check((await session.evaluate(`${SIDE}.length`)) === 1, '左栏应当场多出这个来源')
   check(await session.evaluate(exists('wl-mk-empty')), '一条都没有时应有空状态')
-  check(!(await session.evaluate(enabled('wl-mk-save'))), '空清单不该能保存')
-  check(!(await session.evaluate(enabled('wl-mk-preview'))), '空清单没有可预览的')
-  check(!(await onDisk(MINE)), '打开这一页不该新建文件')
-  pass('「添加」里点「开始制作」打开制作页，缺省存到主目录下的 my-workflows')
+  const [made] = await folders()
+  const MINE = join(SOURCES, made, 'wflite.json')
+  check((await readJson(MINE)).name === '我的来源', '名字先代填')
+  await shot('naming')
+  await session.send('Input.insertText', { text: '团队工作流' })
+  await pressKey(session, 'Enter')
+  await titleIs('wl-disc-title', '团队工作流')
+  await onDisk(MINE, (now) => now.name === '团队工作流', '改的名字应当场写下')
+  await waitFor(session, `${inSide('团队工作流')} !== undefined`)
   await shot('empty')
+  pass('「开始制作」当场多出一个空的来源，标题直接在改名，回车就写进文件')
+
+  // ── 点一下标题、点铅笔都直接改；Esc 撤回 ──
+  for (const target of ['wl-disc-title', 'wl-disc-title-rename']) {
+    await tapId(target)
+    await waitFor(session, NAMING)
+    await session.send('Input.insertText', { text: '不要这个' })
+    await pressKey(session, 'Escape')
+    await titleIs('wl-disc-title', '团队工作流')
+  }
+  check(await session.evaluate(exists('wl-discover')), 'Esc 只退出改名')
+  pass('点标题、点铅笔一次就能改名，Esc 撤回')
+
+  // ── 说明：点了直接改 ──
+  const described = `${byId('wl-mk-desc')}.value`
+  await tapId('wl-mk-desc')
+  await session.send('Input.insertText', { text: '打错了' })
+  await pressKey(session, 'Escape')
+  check((await session.evaluate(described)) === '', 'Esc 应撤回打的字')
+  check(await session.evaluate(exists('wl-discover')), 'Esc 只退出说明')
+  await tapId('wl-mk-desc')
+  await session.send('Input.insertText', { text: '团队常用' })
+  await pressKey(session, 'Enter')
+  await onDisk(MINE, (now) => now.description === '团队常用', '回车应存下说明')
+  await tapId('wl-mk-desc')
+  await pressKey(session, 'End')
+  await session.send('Input.insertText', { text: '的两张' })
+  await tap(`document.querySelector('[data-testid="wl-mk-empty"]')`)
+  await onDisk(MINE, (now) => now.description === '团队常用的两张', '点别处应存下说明')
+  check((await session.evaluate(described)) === '团队常用的两张', '存下后照样显示')
+  pass('点说明直接改：回车、点别处存下，Esc 撤回')
 
   // ── 从本机选：点一个加一条，菜单留着，加过的灰着 ──
   await tapId('wl-mk-local')
@@ -187,20 +205,21 @@ try {
   await shot('local')
   await pressKey(session, 'Escape')
   await waitFor(session, gone('wl-mk-local-menu'))
-  check(await session.evaluate(exists('wl-mk-pane')), 'Esc 只收下拉，不关工作流中心')
-  check(await session.evaluate(enabled('wl-mk-save')), '从本机选的这条应已填好，能保存')
+  check(await session.evaluate(exists('wl-discover')), 'Esc 只收下拉，不关工作流中心')
+  await onDisk(MINE, (now) => now.workflows.length === 1, '加一条就写一条')
   pass('「从本机选」填好名称、版本、地址和标签，加过的、没版本的点不了')
 
   // ── 一行里点哪儿都打开编辑框：图标、说明、空白处、版本、铅笔 ──
   for (const [what, x, y] of [
-    ['图标', 0.03, 0.5],
+    ['图标', 0.05, 0.5],
     ['名称', 0.1, 0.3],
     ['说明', 0.12, 0.75],
     ['中间空白', 0.6, 0.5],
-    ['版本', 0.94, 0.5],
-    ['铅笔', 0.98, 0.5],
+    ['版本', 0.95, 0.5],
+    ['铅笔'],
   ]) {
-    await tap(inEntry(0, 'wl-mk-entry-open'), { x, y })
+    if (what === '铅笔') await tap(inEntry(0, 'wl-mk-entry-pencil'))
+    else await tap(inEntry(0, 'wl-mk-entry-open'), { x, y })
     await waitFor(session, exists('wl-mk-dialog'), { timeoutMs: 3_000 }).catch(() => {
       throw new Error(`FAIL: 点一行的「${what}」没有打开编辑框`)
     })
@@ -212,7 +231,7 @@ try {
     await pressKey(session, 'Escape')
     await dialogGone()
   }
-  check(await session.evaluate(exists('wl-mk-pane')), 'Esc 只收编辑框')
+  check(await session.evaluate(exists('wl-discover')), 'Esc 只收编辑框')
   pass('一行里点图标、名称、说明、空白、版本、铅笔都打开编辑框，Esc 收起')
 
   // 行悬停时自己有底色：停在铅笔、✕ 上只换图标的颜色，不再叠一层底。
@@ -313,20 +332,7 @@ try {
   await shot('list')
   pass('「手动填」在弹窗里填：没填好不能加，取消不留东西，标签从现有的里挑')
 
-  // ── 预览：要写下的全文 ──
-  await tapId('wl-mk-preview')
-  await waitFor(session, `${textOf('wl-viewer-body')}.includes('report.wflite.zip')`)
-  await shot('preview')
-  await pressKey(session, 'Escape')
-  await waitFor(session, gone('wl-mk-doc'))
-  check(!(await onDisk(MINE)), '预览不该写文件')
-  pass('「预览」给出成品 JSON，还没写文件')
-
-  // ── 保存 ──
-  await tapId('wl-mk-save')
-  await waitFor(session, exists('wl-mk-written'))
-  const saved = await readJson(MINE)
-  check(saved.workflows.length === 2, `应写下 2 条，实得 ${saved.workflows.length}`)
+  const saved = await onDisk(MINE, (now) => now.workflows.length === 2, '手动填的应当场写下')
   check(
     saved.workflows[0].id === mine.workflowId && saved.workflows[0].url === '代码审查.wflite.zip',
     '从本机选的应带上它的 id 和包的文件名',
@@ -338,59 +344,142 @@ try {
       saved.workflows[1].tags.join() === '常用',
     '手动填的应照填的写',
   )
-  await waitFor(session, `!(${enabled('wl-mk-save')})`)
-  pass('「保存」新建文件夹、写下 wflite.json，之后没有改动可存')
-  await shot('saved')
+  const pane = await session.evaluate(textOf('wl-discover'))
+  check(pane.includes(MINE.replaceAll('\\', '/')), '来源页应写着文件在哪')
+  check(pane.includes('本机已有') && !pane.includes('包地址不对'), '本机的那条应认出来')
 
-  // ── 改一条、去掉一条，草稿切走再回来还在 ──
+  // ── 预览：文件全文 ──
+  await tapId('wl-mk-preview')
+  await waitFor(session, `${textOf('wl-viewer-body')}.includes('report.wflite.zip')`)
+  await shot('preview')
+  await pressKey(session, 'Escape')
+  await waitFor(session, gone('wl-mk-doc'))
+  pass('写下的清单对得上，「预览」给出全文')
+
+  // ── 改一条：整页不闪，别的行每一帧都在原位 ──
+  await session.evaluate(`(() => {
+    const frames = (window.__stay = [])
+    window.__staying = true
+    const page = ${byId('wl-discover')}
+    const parts = {
+      title: ${byId('wl-disc-title')},
+      description: ${byId('wl-mk-desc')},
+      first: ${inEntry(0, 'wl-mk-entry-open')},
+      second: ${inEntry(1, 'wl-mk-entry-open')},
+    }
+    const tick = () => {
+      frames.push(Object.entries(parts).map(([key, el]) => {
+        let alpha = 1
+        for (let up = el; up !== null && up !== page.parentElement; up = up.parentElement)
+          alpha *= Number(getComputedStyle(up).opacity)
+        const box = el.getBoundingClientRect()
+        return [key, el.isConnected, Math.round(box.left), Math.round(box.top), alpha].join(' ')
+      }))
+      if (window.__staying) requestAnimationFrame(tick)
+    }
+    tick()
+  })()`)
   await tap(inEntry(1, 'wl-mk-entry-open'))
   await waitFor(session, exists('wl-mk-entry-desc'))
   await setReactInput(session, input('wl-mk-entry-desc'), '改过的说明')
   await tapId('wl-mk-dialog-done')
   await dialogGone()
+  await onDisk(MINE, (now) => now.workflows[1]?.description === '改过的说明', '「完成」应当场写下')
+  await sleep(500)
+  const stay = await session.evaluate('(window.__staying = false, window.__stay)')
+  const moved = [...new Set(stay.flat())]
+  check(moved.length === 4, `改一条时别的动了：${moved.join(' → ')}`)
+  pass('改一条点「完成」就写下，标题、说明、每一行都不动、不闪')
+
+  // ── ✕ 先问；搜着别的时新加的也看得见 ──
   await tap(inEntry(0, 'wl-mk-entry-remove'))
+  await waitFor(session, exists('wl-mk-entry-remove-confirm-pop'))
+  await shot('remove-entry')
+  await pressKey(session, 'Escape')
+  await waitFor(session, gone('wl-mk-entry-remove-confirm-pop'))
+  check((await readJson(MINE)).workflows.length === 2, '取消不该去掉')
+  await tap(inEntry(0, 'wl-mk-entry-remove'))
+  await tapId('wl-mk-entry-remove-confirm')
+  await onDisk(MINE, (now) => now.workflows.length === 1, '确认后应从文件里去掉')
   await waitFor(session, `${entryCount} === 1`)
-  check(!(await session.evaluate(exists('wl-mk-dialog'))), '点 ✕ 只去掉，不打开编辑框')
-  const status = await session.evaluate(textOf('wl-mk-status'))
-  check(status.includes('改了 1') && status.includes('去掉 1'), `应说改了什么，实得 ${status}`)
-  await tapId('wl-mk-back')
-  await tapId('wl-mk-start')
-  await waitFor(session, `${entryCount} === 1`)
-  check((await session.evaluate(textOf('wl-mk-status'))) === status, '回来时草稿应还在')
-  await tapId('wl-mk-save')
-  await waitFor(session, exists('wl-mk-written'))
-  const again = await readJson(MINE)
-  check(
-    again.workflows.length === 1 && again.workflows[0].description === '改过的说明',
-    '应写下改过的',
-  )
-  pass('改了什么写在底栏，切走再回来草稿还在，保存后磁盘跟着变')
+  await setReactInput(session, input('wl-disc-search'), '没有这个')
+  await waitFor(session, `${entryCount} === 0`)
+  await tapId('wl-mk-local')
+  await tapId('wl-mk-local-item-代码审查')
+  await waitFor(session, `${entryCount} === 2`)
+  await pressKey(session, 'Escape')
+  await waitFor(session, gone('wl-mk-local-menu'))
+  check((await folders()).length === 1, '改的是原来那个，不该多出一个')
+  pass('✕ 问过才去掉；搜着别的时新加的也看得见')
+  await shot('saved')
 
-  // ── 换到已有清单的文件夹：读进来接着改 ──
-  await chooseFolder(OTHER, 'folder')
-  await waitFor(session, exists('wl-mk-read-in'))
+  // ── 每次开始制作都是新的一份 ──
+  await start()
+  check((await session.evaluate(entryCount)) === 0, '新做的不该带着以前的内容')
+  check((await folders()).length === 2, '应是另一份')
+  await tap(inSide('团队工作流'))
+  await titleIs('wl-disc-title', '团队工作流')
+  await waitFor(session, `${entryCount} === 2`)
+  await tap(inSide('我的来源'))
+  await titleIs('wl-disc-title', '我的来源')
+  check(!(await session.evaluate(NAMING)), '再打开它不该又在改名')
+  await tapId('wl-disc-remove')
+  await tapId('wl-disc-remove-confirm')
+  await waitFor(session, `${SIDE}.length === 1`)
   check(
-    (await session.evaluate(`${ENTRIES}.map((el) => el.textContent).join()`)).includes(
-      '原来就有的',
-    ),
-    '应列出那份清单里的',
+    (await session.evaluate(`${byId('wl-discover')}.innerText`)).includes('本地'),
+    '左栏应按位置分组',
   )
-  await waitFor(session, gone('wl-picker'))
-  await shot('read-in')
-  const kept = await readJson(join(OTHER, 'wflite.json'))
-  check(kept.name === '另一份', '只是打开不该改它')
-  pass('换到已有清单的文件夹，读进来接着改')
+  pass('每次「开始制作」都是新的一份，原来的不动')
 
-  // ── 读不出来的清单：说原因，不给保存、不覆盖 ──
-  const broken = join(SCRATCH, 'broken')
-  await mkdir(broken, { recursive: true })
-  await writeFile(join(broken, 'wflite.json'), '{ 手改坏了')
-  await chooseFolder(broken)
-  await waitFor(session, `${textOf('wl-mk-problem')}.includes('wflite.json')`)
-  await waitFor(session, gone('wl-mk-read-in'))
-  check(!(await session.evaluate(enabled('wl-mk-save'))), '读不出来的清单不该能覆盖')
+  // ── 本机的 wflite.json 选进来，也是一个能改的来源 ──
+  const given = join(SCRATCH, 'wflite.json')
+  await writeFile(given, JSON.stringify({ ...saved, name: '别处拿来的' }))
+  await tapId('wl-disc-add-open')
+  await waitFor(session, `document.querySelector('[data-testid="wl-pack-file"]') !== null`)
+  const pickFile = async (file) => {
+    const { root } = await session.send('DOM.getDocument', {})
+    const { nodeId } = await session.send('DOM.querySelector', {
+      nodeId: root.nodeId,
+      selector: '[data-testid="wl-pack-file"]',
+    })
+    await session.send('DOM.setFileInputFiles', { nodeId, files: [file] })
+  }
+  const other = join(SCRATCH, 'other.json')
+  await writeFile(other, '{ "a": 1 }')
+  await pickFile(other)
+  await waitFor(session, `${textOf('wl-disc-add-error')}.includes('源清单')`)
+  await pickFile(given)
+  await titleIs('wl-disc-title', '别处拿来的')
+  check(await session.evaluate(exists('wl-disc-title-rename')), '选进来的应能改')
+  check((await folders()).length === 2, '应另存成一个')
+  pass('选本机的 wflite.json 也加成来源；别的 JSON 说不是')
+
+  // ── 手改坏了：说原因，存不进去、不覆盖 ──
+  await writeFile(MINE, '{ 手改坏了')
+  await tap(inSide('团队工作流'))
+  await titleIs('wl-disc-title', '团队工作流')
+  await tapId('wl-disc-title')
+  await waitFor(session, NAMING)
+  await session.send('Input.insertText', { text: '存不进去' })
+  await pressKey(session, 'Enter')
+  await waitFor(session, exists('wl-disc-broken'))
+  await sleep(300)
+  check((await readFile(MINE, 'utf8')) === '{ 手改坏了', '读不出来的文件不该覆盖')
+  check(await session.evaluate(NAMING), '没存成应留在改名')
   await shot('problem')
-  pass('读不出来的清单说出原因，不给保存')
+  await pressKey(session, 'Escape')
+  await titleIs('wl-disc-title', '团队工作流')
+  pass('清单手改坏了：说出原因，不覆盖')
+
+  // ── 移除：连文件一起删 ──
+  await tapId('wl-disc-remove')
+  await waitFor(session, `${textOf('wl-disc-remove-confirm-pop')}.includes('一起删掉')`)
+  await shot('remove')
+  await tapId('wl-disc-remove-confirm')
+  await waitFor(session, `${SIDE}.length === 1`)
+  check((await folders()).length === 1, '移除后文件应一起删掉')
+  pass('移除自己做的来源，连它的文件一起删')
   console.log(`通过 ${step} 项`)
 } catch (error) {
   if (session !== undefined) {

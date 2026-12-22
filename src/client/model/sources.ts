@@ -4,6 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/model/sources
  */
 
+import { madeSourceId } from '../../shared/source.ts'
 import type { SourceEntryView, SourceView } from '../../shared/wire/remote.ts'
 
 /** 清单里一条对本机：没导入过、导入过且已是最新、导入过且来源有更新。 */
@@ -33,10 +34,15 @@ export function sourceUpdates(source: Pick<SourceView, 'entries'>): number {
 export function sourceTitle(source: Pick<SourceView, 'name' | 'url'>, unnamed: string): string {
   if (source.name !== '') return source.name
   try {
-    return new URL(source.url).host
+    return new URL(source.url).host || unnamed
   } catch {
     return unnamed
   }
+}
+
+/** 来源的地址写给人看：自己做的没有网址，换成 `made` 这句话。 */
+export function addressText(url: string, made: string): string {
+  return madeSourceId(url) === null ? url : made
 }
 
 /** 地址的主机名（读取步骤里「连接 xxx」用）。 */

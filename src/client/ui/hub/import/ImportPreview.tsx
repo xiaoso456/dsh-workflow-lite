@@ -37,6 +37,7 @@ import {
   skillChoices,
   skillDestination,
 } from '../../../model/pack.ts'
+import { addressText } from '../../../model/sources.ts'
 import { useConfirm } from '../../kit/Confirm.tsx'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
@@ -371,7 +372,7 @@ export function ImportPreview(props: {
             <PackRow
               title={t('imp.remember')}
               meta={[
-                <code key="url">{origin.url}</code>,
+                <code key="url">{addressText(origin.url, t('src.made'))}</code>,
                 origin.from === 'manifest' ? t('imp.rememberManifest') : null,
               ]}
               checked={choice.remember}

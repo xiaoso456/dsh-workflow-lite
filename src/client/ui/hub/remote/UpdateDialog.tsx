@@ -25,7 +25,7 @@ import { type ReadFailure, readFailure } from '../../../app/readFailure.ts'
 import { useStaging } from '../../../app/staging.ts'
 import type { T } from '../../../i18n.ts'
 import { type PackScope, skillAction, skillPicks, writesSkills } from '../../../model/pack.ts'
-import { hostOf } from '../../../model/sources.ts'
+import { addressText, hostOf } from '../../../model/sources.ts'
 import { updateRows } from '../../../model/updateRows.ts'
 import type { WorkflowLiteRpc } from '../../../rpc.ts'
 import { Callout } from '../../kit/Callout.tsx'
@@ -166,7 +166,7 @@ export function UpdateDialog(props: {
             {preview === null || using === null
               ? t('upd.sub')
               : t('upd.subFrom')
-                  .replace('{source}', hostOf(preview.trace.url))
+                  .replace('{source}', hostOf(addressText(preview.trace.url, t('src.made'))))
                   .replace('{using}', using)}
           </p>
         </div>

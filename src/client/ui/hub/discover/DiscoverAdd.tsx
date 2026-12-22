@@ -4,7 +4,8 @@
  * - 链接：主机取回来自己认——是源清单（仓库地址按约定读根目录的清单）就加成来源，交给外面选中它，
  *   里面的工作流在来源那一栏挑着导入；是工作流包就暂存好，原地出导入预览（{@link ImportPreview}）；
  *   都不是就说读到了什么、能用的链接长什么样；
- * - 本机文件：一块块传到主机暂存 → 主机解开、校验 → 导入预览 → 确认 → 落盘；
+ * - 本机文件：工作流包一块块传到主机暂存 → 主机解开、校验 → 导入预览 → 确认 → 落盘；
+ *   源清单 `wflite.json` 存成自己的来源（能接着改），交给外面选中它；
  * - 读的过程按步骤列出来（连接、下载多大、经哪个镜像、校验）；导入完一句结果，可到「工作流」页看它。
  *
  * 还没读东西时，能读的东西下面有一行「制作自己的来源」（{@link MakeOffer}）。
@@ -16,6 +17,7 @@
 
 import { useEffect, useState } from 'react'
 import { parseLink } from '../../../../shared/remoteLink.ts'
+import { SOURCE_MAX_BYTES, type SourceIndex } from '../../../../shared/source.ts'
 import type { FetchTrace, SourceView } from '../../../../shared/wire/remote.ts'
 import type { ImportPlace } from '../../../app/importApply.ts'
 import { uploadPack } from '../../../app/packTransfer.ts'
@@ -59,9 +61,19 @@ interface Done {
   text: string
 }
 
-/** 本机文件只能是工作流包（看后缀；内容由主机再验）。 */
+/** 本机文件是工作流包（看后缀；内容由主机再验）。 */
 function looksLikePackage(file: File): boolean {
   return file.name.toLowerCase().endsWith('.zip')
+}
+
+/** 本机文件是一份 JSON 就读出来（是不是源清单由主机验）；不是回 `null`。 */
+async function readIndexFile(file: File): Promise<SourceIndex | null> {
+  if (!file.name.toLowerCase().endsWith('.json') || file.size > SOURCE_MAX_BYTES) return null
+  try {
+    return JSON.parse((await file.text()).replace(/^\uFEFF/u, '')) as SourceIndex
+  } catch {
+    return null
+  }
 }
 
 /** 下载那一步：连的是哪（经镜像时是镜像）、多大，后面跟经镜像的签。 */
@@ -93,9 +105,11 @@ export function DiscoverAdd(props: {
   over: boolean
   /** 加一个来源（读到的是源清单时）。 */
   addSource(url: string): Promise<SourceView>
+  /** 把本机的一份源清单存成自己的来源。 */
+  saveSource(index: SourceIndex): Promise<SourceView>
   /** 「返回」：一个来源都没有时没有（这一栏就是这一页的全部）。 */
   onBack: (() => void) | null
-  /** 「制作自己的来源」：打开制作页。 */
+  /** 「制作自己的来源」：新建一个空的。 */
   onMake(): void
   /** 加好了来源：外面选中它。 */
   onSourceAdded(source: SourceView): void
@@ -153,6 +167,17 @@ export function DiscoverAdd(props: {
     setFile(picked)
     setText('')
     if (!looksLikePackage(picked)) {
+      const index = await readIndexFile(picked)
+      if (!ticket.live()) return
+      if (index !== null) {
+        try {
+          const source = await props.saveSource(index)
+          if (ticket.live()) props.onSourceAdded(source)
+        } catch (caught) {
+          if (ticket.live()) fail(caught)
+        }
+        return
+      }
       setError({ text: t('imp.notPackage').replace('{name}', picked.name), shapes: false })
       setPhase({ kind: 'pick' })
       return

@@ -29,6 +29,7 @@
   flex: none;
   gap: 16px;
   align-items: center;
+  min-height: 32px;
 }
 
 .desc {
@@ -42,9 +43,11 @@
   white-space: nowrap;
 }
 
+/* 搜索框底下自带 4px（给菜单里的行留的），这里抵掉，和同一行的字、按钮对齐。 */
 .search {
   flex: none;
   width: 220px;
+  margin-bottom: -4px;
 }
 
 /*

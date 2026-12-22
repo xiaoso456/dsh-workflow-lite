@@ -79,6 +79,13 @@ export function isEntryId(value: unknown): value is string {
 
 const SHA256 = /^[a-f0-9]{64}$/u
 
+const MADE = /^local:([a-f0-9]{16})$/u
+
+/** 自己做的来源没有网址，用 `local:<id>` 当它的地址；回里面的 id，不是这种地址回 `null`。 */
+export function madeSourceId(address: string): string | null {
+  return MADE.exec(address)?.[1] ?? null
+}
+
 /** 看一眼像不像源清单（不管格式对不对）：分类取回的内容时用。 */
 export function looksLikeSource(raw: unknown): boolean {
   return isRecord(raw) && raw.kind === SOURCE_KIND

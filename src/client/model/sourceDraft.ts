@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 「制作自己的来源」里正在编辑的那份源清单：增、改、去掉工作流，和文件里原来的比改了什么，拼成要写下的清单。
+ * dsh-workflow-lite — 改自己做的来源：编辑框里正在填的那一条（{@link DraftEntry}），和清单上的几种改动（放进一条、去掉一条）。
  * 纯计算，不碰界面。
  *
  * 没动过的条目原样写回；改过的换上新的更新时间，地址或版本变了就不再带包的校验值和大小（说的是原来那个包）。
@@ -13,7 +13,9 @@ import {
   resolveEntryUrl,
   type SourceEntry,
   type SourceIndex,
+  upsertEntry,
 } from '../../shared/source.ts'
+import type { SourceView } from '../../shared/wire/remote.ts'
 
 export interface DraftEntry {
   id: string
@@ -22,25 +24,10 @@ export interface DraftEntry {
   url: string
   description: string
   tags: string[]
-  /** 文件里原来的那一条；这次新加的没有。 */
-  saved?: SourceEntry
-}
-
-export interface SourceDraft {
-  name: string
-  entries: DraftEntry[]
 }
 
 /** 要自己填的几项（版本从 1 起，不会空着）。 */
 export type RequiredField = 'name' | 'url'
-
-/** 相对文件里原来那份改了什么。 */
-export interface DraftChanges {
-  added: number
-  edited: number
-  removed: number
-  renamed: boolean
-}
 
 export function newEntryId(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(12))
@@ -70,7 +57,8 @@ export function localEntry(workflow: {
   }
 }
 
-function draftEntry(saved: SourceEntry): DraftEntry {
+/** 清单里的一条拿来改。 */
+export function draftEntry(saved: SourceEntry): DraftEntry {
   return {
     id: saved.id,
     name: saved.name,
@@ -78,31 +66,15 @@ function draftEntry(saved: SourceEntry): DraftEntry {
     url: saved.url,
     description: saved.description,
     tags: [...saved.tags],
-    saved,
   }
 }
 
-export function draftOf(index: SourceIndex): SourceDraft {
-  return { name: index.name, entries: index.workflows.map(draftEntry) }
-}
-
-/** 换到一个已有清单的文件夹：读它的，这边新加、还没存过的接在后面。 */
-export function openedDraft(index: SourceIndex, before: SourceDraft): SourceDraft {
-  const opened = draftOf(index)
-  const has = new Set(opened.entries.map((entry) => entry.id))
-  const fresh = before.entries.filter((entry) => entry.saved === undefined && !has.has(entry.id))
-  return { ...opened, entries: [...opened.entries, ...fresh] }
-}
-
-/** 写下之后：各条记成「文件里就是这样」，正在填的字不动。 */
-export function savedDraft(draft: SourceDraft, index: SourceIndex): SourceDraft {
-  const written = new Map(index.workflows.map((entry) => [entry.id, entry]))
+/** 来源现在的清单（「发现」里的那一项去掉只在本机有意义的几样）。 */
+export function indexOf(source: Pick<SourceView, 'name' | 'description' | 'entries'>): SourceIndex {
   return {
-    ...draft,
-    entries: draft.entries.map(({ saved: _, ...entry }) => {
-      const saved = written.get(entry.id)
-      return saved === undefined ? entry : { ...entry, saved }
-    }),
+    ...emptySourceIndex(source.name),
+    description: source.description,
+    workflows: source.entries.map(({ href: _href, local: _local, ...entry }) => entry),
   }
 }
 
@@ -145,64 +117,20 @@ export function sameDraft(a: DraftEntry, b: DraftEntry): boolean {
   )
 }
 
-function sameEntry(entry: DraftEntry, saved: SourceEntry): boolean {
-  return (
-    entry.name.trim() === saved.name &&
-    entry.version === saved.version &&
-    entry.url.trim() === saved.url &&
-    entry.description.trim() === saved.description &&
-    entry.tags.join('\n') === saved.tags.join('\n')
-  )
-}
-
-/** 和文件里那份比；`file` 是 `null`（还没有清单）时都算新加的。 */
-export function draftChanges(draft: SourceDraft, file: SourceIndex | null): DraftChanges {
-  const before = new Map((file?.workflows ?? []).map((entry) => [entry.id, entry]))
-  let added = 0
-  let edited = 0
-  for (const entry of draft.entries) {
-    const saved = before.get(entry.id)
-    if (saved === undefined) added += 1
-    else if (!sameEntry(entry, saved)) edited += 1
-    before.delete(entry.id)
-  }
-  return {
-    added,
-    edited,
-    removed: before.size,
-    renamed: file !== null && draft.name.trim() !== file.name,
-  }
-}
-
-export function isChanged(changes: DraftChanges): boolean {
-  return changes.added + changes.edited + changes.removed > 0 || changes.renamed
-}
-
-/** 拼成要写下的清单；`now` 是改过的条目的更新时间。 */
-export function draftIndex(draft: SourceDraft, file: SourceIndex | null, now: Date): SourceIndex {
-  const name = draft.name.trim()
-  return {
-    ...(file ?? emptySourceIndex(name)),
-    name,
-    workflows: draft.entries.map((entry) => writtenEntry(entry, now)),
-  }
-}
-
-function writtenEntry(entry: DraftEntry, now: Date): SourceEntry {
-  const { saved } = entry
-  if (saved !== undefined && sameEntry(entry, saved)) return saved
-  const url = entry.url.trim()
-  const { version } = entry
-  const samePack = saved !== undefined && saved.url === url && saved.version === version
-  return {
-    id: entry.id,
-    name: entry.name.trim(),
-    description: entry.description.trim(),
-    tags: entry.tags,
-    version,
+/** 放进清单：已有的（同一个 id）换掉，没有的接在后面；`now` 是改过的条目的更新时间。 */
+export function putEntry(index: SourceIndex, entry: DraftEntry, now: Date): SourceIndex {
+  const saved = index.workflows.find((item) => item.id === entry.id)
+  const tidy = tidyEntry(entry)
+  if (saved !== undefined && sameDraft(tidy, draftEntry(saved))) return index
+  const samePack = saved !== undefined && saved.url === tidy.url && saved.version === tidy.version
+  return upsertEntry(index, {
+    ...tidy,
     updatedAt: now.toISOString(),
-    url,
     ...(samePack && saved.sha256 !== undefined ? { sha256: saved.sha256 } : {}),
     ...(samePack && saved.bytes !== undefined ? { bytes: saved.bytes } : {}),
-  }
+  })
+}
+
+export function dropEntry(index: SourceIndex, id: string): SourceIndex {
+  return { ...index, workflows: index.workflows.filter((entry) => entry.id !== id) }
 }

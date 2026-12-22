@@ -2,6 +2,8 @@
  * dsh-workflow-lite — 「发现」页右栏看一个来源。
  *
  * - 标题：来源名、地址（经镜像读的带签）、读于何时；「检查」重新读，「移除来源」浮出确认卡；
+ *   自己做的来源就地能改：标题改名，下面的说明和清单见 {@link MadeBody}，每处改动当场存下；
+ *   地址写它的 `wflite.json` 在哪，「检查」换成「预览」「打开文件夹」；
  * - 读不到时一条提醒（GitHub 的地址没连通再跟一条镜像建议），下面照样列上次读到的；
  * - 来源里的工作流能搜，每条「导入」（取包后原地出导入预览，记住来源默认勾着）、「查看更新」、「已导入」；
  *   预览时标题右边换成「返回来源」，回到这张清单（和底部「取消」一样，暂存删掉）。
@@ -14,9 +16,12 @@
 
 import { useMemo, useState } from 'react'
 import type { SourceEntryView, SourceView } from '../../../../shared/wire/remote.ts'
+import type { HostAccess } from '../../../app/host.ts'
 import type { ImportPlace } from '../../../app/importApply.ts'
 import { type ReadFailure, readFailure } from '../../../app/readFailure.ts'
+import { useHasDesktop } from '../../../app/useHasDesktop.ts'
 import { type Inspected, useImportSession } from '../../../app/useImportSession.ts'
+import type { SourceEdit } from '../../../app/useMadeSources.ts'
 import type { T } from '../../../i18n.ts'
 import { canSuggestMirror } from '../../../model/mirror.ts'
 import { matchesWords, searchWords } from '../../../model/search.ts'
@@ -29,26 +34,37 @@ import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import { useScrollFade } from '../../kit/scrollFade.ts'
 import ui from '../../kit/ui.module.css'
-import { HubSearch } from '../HubSearch.tsx'
 import hub from '../hub.module.css'
 import { ImportPreview } from '../import/ImportPreview.tsx'
 import pack from '../pack.module.css'
 import { MirrorHint } from '../remote/MirrorHint.tsx'
 import { MirrorTag } from '../remote/MirrorTag.tsx'
 import { ReadFailureNotice } from '../remote/ReadFailureNotice.tsx'
+import { TitleEdit } from '../TitleEdit.tsx'
+import type { EntryActions } from './EntryButton.tsx'
+import { MadeBody } from './maker/MadeBody.tsx'
+import { MadePreview } from './maker/MadePreview.tsx'
 import { SourceEntries } from './SourceEntries.tsx'
 import { SourceMark } from './SourceMark.tsx'
+import { SourceSearch } from './SourceSearch.tsx'
 import css from './sourcePane.module.css'
 
 export function SourcePane(props: {
   t: T
   rpc: WorkflowLiteRpc
+  host: HostAccess
   source: SourceView
   place: ImportPlace
   /** 正在读的来源：`'*'` = 全部。 */
   refreshing: string | null
   onRefresh(): Promise<void>
+  /** 改一处并写下（只有自己做的能改）；没写成是 `false`（原因已经提示过）。 */
+  onEdit(change: SourceEdit): Promise<boolean>
+  /** 刚新建的：标题直接在改名。 */
+  naming: boolean
   onRemove(): void
+  /** 出错的一句提示（浮在底下）。 */
+  onError(text: string): void
   /** 顶上那句结果；`null` = 收掉。 */
   notice: string | null
   onNotice(text: string | null): void
@@ -69,8 +85,17 @@ export function SourcePane(props: {
   const [applying, setApplying] = useState(false)
   const [failure, setFailure] = useState<ReadFailure | null>(null)
   const removeConfirm = useConfirm<HTMLButtonElement>()
-  const scrollFade = useScrollFade()
   const name = sourceTitle(source, t('disc.unnamed'))
+  const { file } = source
+  const made = file !== undefined
+  const { desktop } = props.host
+  const hasDesktop = useHasDesktop(desktop)
+  const scrollFade = useScrollFade()
+  const reveal = (path: string): void => {
+    void desktop?.open(path, { reveal: true }).then((opened) => {
+      if (!opened) props.onError(t('file.openFailed'))
+    })
+  }
 
   const entries = useMemo(() => {
     const words = searchWords(query)
@@ -107,25 +132,49 @@ export function SourcePane(props: {
     setImporting(null)
   }
 
+  const actions: EntryActions = {
+    busy: entryBusy,
+    onImport: (entry) => void startImport(entry),
+    onCancel: cancelImport,
+    onUpdate: props.onUpdate,
+    onShow: props.onShow,
+  }
+
   return (
     <div className={cx(hub.wfDetail, hub.paneIn, hub.pinned)}>
       <header className={hub.wfHead}>
         <SourceMark source={source} size={17} className={hub.wfMark} />
         <div className={hub.wfHeadText}>
-          <p className={hub.wfTitle} data-testid="wl-disc-title">
-            {name}
-          </p>
+          {made ? (
+            <TitleEdit
+              t={t}
+              value={source.name}
+              display={name}
+              maxLength={200}
+              label={t('mk.rename')}
+              testId="wl-disc-title"
+              startEditing={props.naming}
+              // 清空了等于不改：来源总有名字。
+              onCommit={async (next) =>
+                next === '' || props.onEdit((index) => ({ ...index, name: next }))
+              }
+            />
+          ) : (
+            <p className={hub.wfTitle} data-testid="wl-disc-title">
+              {name}
+            </p>
+          )}
           <p className={cx(hub.wfSub, css.sub)}>
             <span
               className={css.url}
-              data-wl-tip={source.url}
+              data-wl-tip={file ?? source.url}
               data-wl-tip-overflow
               data-wl-tip-hold
             >
-              {source.url}
+              {file ?? source.url}
             </span>
             <MirrorTag t={t} mirror={source.mirror} testId="wl-disc-mirror-tag" />
-            {source.okAt !== undefined && (
+            {file === undefined && source.okAt !== undefined && (
               <span>{t('disc.checked').replace('{time}', shortTime(source.okAt))}</span>
             )}
           </p>
@@ -144,21 +193,37 @@ export function SourcePane(props: {
             </button>
           ) : (
             <>
-              <button
-                type="button"
-                className={cx(ui.btn, ui.small)}
-                disabled={props.refreshing !== null}
-                data-wl-tip={t('disc.checkTip')}
-                data-testid="wl-disc-check"
-                onClick={() => void props.onRefresh()}
-              >
-                {props.refreshing === '*' || props.refreshing === source.url ? (
-                  <span className={hub.spinner} />
-                ) : (
-                  <Icon name="reload" size={13} />
-                )}
-                {t('disc.check')}
-              </button>
+              {made && <MadePreview t={t} source={source} />}
+              {file !== undefined && hasDesktop && (
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.small)}
+                  data-wl-tip={t('mk.openFolderTip')}
+                  data-testid="wl-disc-folder"
+                  onClick={() => reveal(file)}
+                >
+                  <Icon name="folderOpen" size={14} />
+                  {t('mk.openFolder')}
+                </button>
+              )}
+              {/* 自己做的来源就在本机，读不出来（手改坏了）时才用得着重新读。 */}
+              {(file === undefined || source.error !== undefined) && (
+                <button
+                  type="button"
+                  className={cx(ui.btn, ui.small)}
+                  disabled={props.refreshing !== null}
+                  data-wl-tip={t('disc.checkTip')}
+                  data-testid="wl-disc-check"
+                  onClick={() => void props.onRefresh()}
+                >
+                  {props.refreshing === '*' || props.refreshing === source.url ? (
+                    <span className={hub.spinner} />
+                  ) : (
+                    <Icon name="reload" size={13} />
+                  )}
+                  {t('disc.check')}
+                </button>
+              )}
               <button
                 ref={removeConfirm.anchorRef}
                 type="button"
@@ -174,7 +239,7 @@ export function SourcePane(props: {
               {removeConfirm.render({
                 t,
                 title: t('disc.removeTitle').replace('{name}', name),
-                desc: t('disc.removeDesc'),
+                desc: t(file === undefined ? 'disc.removeDesc' : 'disc.removeMadeDesc'),
                 confirmText: t('disc.remove'),
                 testId: 'wl-disc-remove-confirm',
                 onConfirm: () => {
@@ -223,7 +288,19 @@ export function SourcePane(props: {
           {props.notice}
         </Callout>
       )}
-      {importing === null ? (
+      {importing === null && made ? (
+        <MadeBody
+          t={t}
+          rpc={rpc}
+          source={source}
+          entries={entries}
+          query={query}
+          onQuery={setQuery}
+          actions={actions}
+          onEdit={props.onEdit}
+          onError={props.onError}
+        />
+      ) : importing === null ? (
         <>
           {(source.description !== '' || source.entries.length > 0) && (
             <div className={css.tools}>
@@ -231,16 +308,7 @@ export function SourcePane(props: {
                 {source.description}
               </p>
               {source.entries.length > 0 && (
-                <div className={css.search}>
-                  <HubSearch
-                    t={t}
-                    value={query}
-                    placeholder={t('src.search')}
-                    testId="wl-disc-search"
-                    flush
-                    onChange={setQuery}
-                  />
-                </div>
+                <SourceSearch t={t} value={query} onChange={setQuery} />
               )}
             </div>
           )}
@@ -248,13 +316,9 @@ export function SourcePane(props: {
             <SourceEntries
               t={t}
               entries={entries}
-              busy={entryBusy}
               empty={source.entries.length === 0 ? t('disc.indexEmpty') : t('src.noMatch')}
-              onImport={(entry) => void startImport(entry)}
-              onCancel={cancelImport}
-              onUpdate={props.onUpdate}
-              onShow={props.onShow}
               onTag={setQuery}
+              {...actions}
             />
           </div>
         </>

@@ -25,6 +25,7 @@ import {
   MEMORIES_DIR,
   MEMORY_VERSIONS_DIR,
   PACK_DIR,
+  SOURCES_DIR,
   TEMPLATES_DIR,
   TMP_PREFIX,
   VERSIONS_DIR,
@@ -98,6 +99,11 @@ export function memoryFolder(dataDir: string, id: string): string {
 /** `<dataDir>/memory-versions/<id>/`：一条记忆的版本。 */
 export function memoryVersionsDir(dataDir: string, id: string): string {
   return join(dataDir, MEMORY_VERSIONS_DIR, id)
+}
+
+/** `<dataDir>/sources/`：自己做的来源，一个来源一个文件夹。 */
+export function sourcesDir(dataDir: string): string {
+  return join(dataDir, SOURCES_DIR)
 }
 
 /** `<dataDir>/workflows/<名>.json`。 */

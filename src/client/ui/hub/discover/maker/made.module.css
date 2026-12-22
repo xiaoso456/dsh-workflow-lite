@@ -1,0 +1,117 @@
+/**
+ * dsh-workflow-lite — 「制作自己的来源」：「添加」那一栏下面的入口（`MakeOffer.tsx`），
+ * 自己做的来源就地能改的几处：说明（`DescriptionEdit.tsx`）、加工作流的按钮（`MadeBody.tsx`、`LocalPicker.tsx`）、
+ * 清单（`MadeEntry.tsx`）。
+ *
+ * 动效只动 transform / opacity。
+ */
+
+/* ── 入口 ─────────────────────────────────────────────────── */
+
+.offer {
+  display: grid;
+  flex: none;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0 12px;
+  align-items: center;
+  margin-top: 6px;
+}
+
+.offerText {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.offerTitle,
+.offerDesc {
+  margin: 0;
+}
+
+.offerTitle {
+  font-weight: 600;
+}
+
+.offerDesc {
+  color: var(--wl-text-3);
+  font-size: calc(var(--wl-fs-meta) + 0.5px);
+  line-height: 1.6;
+}
+
+/* ── 说明 ─────────────────────────────────────────────────── */
+
+/* 输入框里面有 6px 内边距，往左伸出去，字就和上下的左边对齐。 */
+.description {
+  flex: 1 1 auto;
+  margin-left: -6px;
+}
+
+.description > input {
+  height: 24px;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  cursor: text;
+}
+
+.adders {
+  display: flex;
+  flex: none;
+  gap: 6px;
+}
+
+/* ── 清单 ─────────────────────────────────────────────────── */
+
+.list {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/*
+ * 一条：前三格（图标、名字、版本）是一颗按钮，点了改；后面是和加来的来源一样的那颗按钮，再是铅笔和 ✕。
+ * 底色不透明：去掉一条时下面的滑上来，像帘子一样盖着。
+ */
+div.item {
+  grid-template-columns: 28px minmax(0, 1fr) minmax(104px, max-content) 84px 54px;
+  background: var(--wl-panel);
+  scroll-margin: 10px 0 30px;
+}
+
+.main {
+  display: grid;
+  grid-column: 1 / 4;
+  grid-template-columns: subgrid;
+  align-items: center;
+  align-self: stretch;
+  margin: -6px 0 -6px -10px;
+  padding: 6px 0 6px 10px;
+  border: 0;
+  border-radius: calc(9px * var(--wl-round, 1));
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 占了大半行，一缩字就错位。 */
+.main:active {
+  scale: none;
+}
+
+.main:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+}
+
+.rowTools {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
+}
+
+/* 下拉：比确认卡的内边距小，列表贴边。 */
+div.picker {
+  padding: 6px;
+}

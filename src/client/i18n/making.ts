@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 「发现」页「制作自己的来源」的文案。
+ * dsh-workflow-lite — 「发现」页「制作自己的来源」和自己做的来源就地编辑的文案。
  *
  * @module @xiaoso/dsh-workflow-lite/client/i18n/making
  */
@@ -7,13 +7,12 @@
 /** 中文（默认）。 */
 export const zh = {
   'mk.title': '制作自己的来源',
-  'mk.sub': '把工作流包的地址列成一份 wflite.json，放到网上后别人就能添加。',
+  'mk.newName': '我的来源',
+  'mk.rename': '改名',
+  'mk.descLabel': '来源说明',
+  'mk.descPlaceholder': '写一句说明，别人添加后会看到',
   'mk.offer': '把工作流列成一份 wflite.json，放到网上，别人添加后就能导入和更新。',
   'mk.start': '开始制作',
-  'mk.back': '返回添加',
-  'mk.name': '来源名称',
-  'mk.namePlaceholder': '别人添加后看到的名字',
-  'mk.workflows': '工作流',
   'mk.fromLocal': '从本机选',
   'mk.byHand': '手动填',
   'mk.localSearch': '搜索工作流',
@@ -26,6 +25,8 @@ export const zh = {
   'mk.editEntry': '编辑工作流',
   'mk.entrySub': '写进 wflite.json 的一条',
   'mk.remove': '去掉',
+  'mk.removeTitle': '去掉「{name}」？',
+  'mk.removeDesc': '只从这个来源里去掉，本机的工作流和包都还在。',
   'mk.field.name': '名称',
   'mk.field.version': '版本',
   'mk.field.url': '地址',
@@ -47,35 +48,21 @@ export const zh = {
   'mk.urlExample.file': '名称.wflite.zip',
   'mk.urlExample.path': '文件夹/名称.wflite.zip',
   'mk.urlBad': '网址要以 http:// 或 https:// 开头',
-  'mk.missing': '{fields}还没填好',
-  'mk.saveTo': '保存到',
-  'mk.changeFolder': '换文件夹',
   'mk.preview': '预览',
   'mk.copy': '复制内容',
-  'mk.save': '保存',
-  'mk.needName': '先填来源名称',
-  'mk.unfinished': '{n} 个工作流还没填好',
-  'mk.allSaved': '都保存了',
-  'mk.added': '新加 {n} 个',
-  'mk.edited': '改了 {n} 个',
-  'mk.removed': '去掉 {n} 个',
-  'mk.renamed': '改了名称',
-  'mk.written': '已保存 wflite.json。把它和工作流包放到网上，再把 wflite.json 的网址发给别人。',
   'mk.openFolder': '打开文件夹',
-  'mk.readIn': '这个文件夹里已有 wflite.json，读进来了 {n} 个工作流。',
+  'mk.openFolderTip': '把 wflite.json 放到网上，别人就能用它的网址添加这个来源',
 } as const
 
 export const en: Record<keyof typeof zh, string> = {
   'mk.title': 'Make your own source',
-  'mk.sub':
-    'List workflow package addresses in a wflite.json; put it online and others can add it.',
+  'mk.newName': 'My source',
+  'mk.rename': 'Rename',
+  'mk.descLabel': 'Source description',
+  'mk.descPlaceholder': 'Describe it in a sentence; others see this after adding it',
   'mk.offer':
     'List your workflows in a wflite.json; once it is online, others can import and update them.',
   'mk.start': 'Get started',
-  'mk.back': 'Back to adding',
-  'mk.name': 'Source name',
-  'mk.namePlaceholder': 'What others see after adding it',
-  'mk.workflows': 'Workflows',
   'mk.fromLocal': 'Pick local',
   'mk.byHand': 'Fill in',
   'mk.localSearch': 'Search workflows',
@@ -89,6 +76,8 @@ export const en: Record<keyof typeof zh, string> = {
   'mk.editEntry': 'Edit workflow',
   'mk.entrySub': 'One entry in wflite.json',
   'mk.remove': 'Remove',
+  'mk.removeTitle': 'Remove “{name}”?',
+  'mk.removeDesc': 'It is only removed from this source; the local workflow and its package stay.',
   'mk.field.name': 'Name',
   'mk.field.version': 'Version',
   'mk.field.url': 'Address',
@@ -113,21 +102,8 @@ export const en: Record<keyof typeof zh, string> = {
   'mk.urlExample.file': 'name.wflite.zip',
   'mk.urlExample.path': 'folder/name.wflite.zip',
   'mk.urlBad': 'The URL must start with http:// or https://',
-  'mk.missing': 'Still needs: {fields}',
-  'mk.saveTo': 'Save to',
-  'mk.changeFolder': 'Change folder',
   'mk.preview': 'Preview',
   'mk.copy': 'Copy content',
-  'mk.save': 'Save',
-  'mk.needName': 'Name the source first',
-  'mk.unfinished': '{n} workflow(s) not filled in yet',
-  'mk.allSaved': 'All saved',
-  'mk.added': '{n} added',
-  'mk.edited': '{n} edited',
-  'mk.removed': '{n} removed',
-  'mk.renamed': 'renamed',
-  'mk.written':
-    'Saved wflite.json. Put it online with the packages, then share the address of wflite.json.',
   'mk.openFolder': 'Open folder',
-  'mk.readIn': 'This folder already has a wflite.json; loaded its {n} workflow(s).',
+  'mk.openFolderTip': 'Put wflite.json online and others can add this source by its URL',
 }

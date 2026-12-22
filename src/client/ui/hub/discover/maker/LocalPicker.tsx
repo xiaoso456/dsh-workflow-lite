@@ -17,7 +17,7 @@ import { Icon } from '../../../kit/Icon.tsx'
 import { SelectMenu } from '../../../kit/SelectMenu.tsx'
 import ui from '../../../kit/ui.module.css'
 import { FLOAT_EXIT_MS, useFloat } from '../../../kit/useFloat.tsx'
-import css from './sourceMaker.module.css'
+import css from './made.module.css'
 
 const MENU_W = 268
 const LIST_MAX = 232
@@ -26,9 +26,10 @@ export function LocalPicker(props: {
   t: T
   rpc: WorkflowLiteRpc
   workflows: readonly WorkflowEntry[]
-  entries: readonly DraftEntry[]
+  /** 清单里已经有的。 */
+  entries: readonly { id: string; name: string }[]
   className: string | undefined
-  onAdd(entry: DraftEntry): void
+  onAdd(entry: DraftEntry): Promise<unknown>
   onError(text: string): void
 }): React.JSX.Element {
   const { t, rpc } = props
@@ -41,13 +42,11 @@ export function LocalPicker(props: {
     initialFocus: 'input',
   })
   const open = menu.state !== 'off'
-  /** 正在读版本号的那个：连点两下不加两条。 */
+  /** 正在加的那个：连点两下不加两条。 */
   const reading = useRef<string | null>(null)
 
   const listed = (workflow: WorkflowEntry): boolean =>
-    props.entries.some(
-      (entry) => entry.id === workflow.workflowId || entry.name.trim() === workflow.name,
-    )
+    props.entries.some((entry) => entry.id === workflow.workflowId || entry.name === workflow.name)
 
   const pick = async (name: string): Promise<void> => {
     const workflow = props.workflows.find((item) => item.name === name)
@@ -57,7 +56,9 @@ export function LocalPicker(props: {
       const { versions } = await rpc.call('graph/versions', { name })
       const version = Math.max(...versions.map((item) => item.n))
       if (!Number.isFinite(version)) return
-      props.onAdd(localEntry({ id: workflow.workflowId, name, version, tags: workflow.tags ?? [] }))
+      await props.onAdd(
+        localEntry({ id: workflow.workflowId, name, version, tags: workflow.tags ?? [] }),
+      )
     } catch (caught) {
       props.onError(errorMessage(caught))
     } finally {

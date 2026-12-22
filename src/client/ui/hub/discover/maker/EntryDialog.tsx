@@ -1,7 +1,7 @@
 /**
- * dsh-workflow-lite — 制作来源时填一条工作流：模态框里的名称、版本、地址、说明、标签。
+ * dsh-workflow-lite — 自己做的来源里填一条工作流：模态框里的名称、版本、地址、说明、标签。
  *
- * 「添加」/「完成」时才一次交出去，交出去的总是填好的；填到一半点遮罩不关，Esc 和「取消」照常。
+ * 「添加」/「完成」时才一次交出去，交出去的总是填好的；没存成就留着接着改。填到一半点遮罩不关，Esc 和「取消」照常。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/maker/EntryDialog
  */
@@ -62,7 +62,8 @@ export function EntryDialog(props: {
   /** 本机用过的标签，挑着用。 */
   catalog: readonly TagChoice[]
   colors: TagColors
-  onSave(entry: DraftEntry): void
+  /** 存下；没存成（原因已经提示过）是 `false`。 */
+  onSave(entry: DraftEntry): Promise<boolean>
   onClose(): void
 }): React.JSX.Element {
   const { t, initial } = props
@@ -82,8 +83,12 @@ export function EntryDialog(props: {
   const badUrl = entry.url.trim() !== '' && !isEntryUrl(entry.url)
   const valid = missingFields(entry).length === 0
   const title = t(initial === null ? 'mk.addEntry' : 'mk.editEntry')
-  const submit = (): void => {
-    if (valid) props.onSave(tidyEntry(entry))
+  const [saving, setSaving] = useState(false)
+  const submit = async (): Promise<void> => {
+    if (!valid || saving) return
+    setSaving(true)
+    if (await props.onSave(tidyEntry(entry))) props.onClose()
+    else setSaving(false)
   }
   return (
     <Modal
@@ -97,7 +102,7 @@ export function EntryDialog(props: {
         className={overlay.sheetForm}
         onSubmit={(event) => {
           event.preventDefault()
-          submit()
+          void submit()
         }}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
@@ -107,7 +112,7 @@ export function EntryDialog(props: {
           }
           if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
             event.preventDefault()
-            submit()
+            void submit()
           }
         }}
       >
@@ -249,7 +254,7 @@ export function EntryDialog(props: {
           <button
             type="submit"
             className={cx(ui.btn, ui.small, ui.primary)}
-            disabled={!valid}
+            disabled={!valid || saving}
             data-testid="wl-mk-dialog-done"
           >
             <Icon name="check" size={14} />

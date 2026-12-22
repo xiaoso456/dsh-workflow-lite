@@ -10,7 +10,13 @@ import { stageEntry } from '../remote/fetchers.ts'
 import { checkOrigins, listOrigins, relinkOrigin, unlinkOrigin } from '../remote/origins.ts'
 import { probeMirrors } from '../remote/probe.ts'
 import { readLink } from '../remote/read.ts'
-import { addSource, listSources, refreshSources, removeSource } from '../remote/sources.ts'
+import {
+  addSource,
+  listSources,
+  refreshSources,
+  removeSource,
+  saveSource,
+} from '../remote/sources.ts'
 import { applyUpdate, previewUpdate } from '../remote/update.ts'
 import { readScope, remoteDeps } from './featureDeps.ts'
 import {
@@ -67,6 +73,11 @@ export async function dispatchRemote(
 
     case 'remote/sourceAdd': {
       const outcome = await addSource(remote, requireString(input, 'url'))
+      return outcome.ok ? ok(outcome.result) : failFrom(outcome.error)
+    }
+
+    case 'remote/sourceSave': {
+      const outcome = await saveSource(remote, optionalString(input, 'url'), input.index)
       return outcome.ok ? ok(outcome.result) : failFrom(outcome.error)
     }
 

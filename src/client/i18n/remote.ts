@@ -7,7 +7,7 @@
 /** 中文（默认）。 */
 export const zh = {
   // ── 导入入口 ────────────────────────────────────────────────
-  'imp.placeholder': '粘贴链接，或把 .wflite.zip 拖到这里',
+  'imp.placeholder': '粘贴链接，或把文件拖到这里',
   'imp.read': '读取',
   'imp.pick': '选择文件',
   'imp.clear': '清除',
@@ -18,7 +18,7 @@ export const zh = {
   'imp.notLink': '这不是 http 或 https 的链接',
   'imp.canRead': '能读的东西；文件和链接拖到这一页任意位置都行',
   'imp.fileTitle': '本机文件',
-  'imp.fileDesc': '.wflite.zip，选择文件或拖进来',
+  'imp.fileDesc': '工作流包 .wflite.zip，或来源 wflite.json',
   'imp.linkTitle': '下载链接',
   'imp.linkDesc': '包的下载地址或 GitHub Release 附件',
   'imp.indexDesc': 'wflite.json，加成来源，里面的工作流挑着导入',
@@ -31,7 +31,7 @@ export const zh = {
   'imp.step.verify': '校验包',
   'imp.step.list': '读到 {n} 个工作流',
   'imp.from': '来自',
-  'imp.notPackage': '「{name}」不是工作流包；链接请粘贴到输入框。',
+  'imp.notPackage': '「{name}」不是工作流包，也不是 wflite.json；链接请粘贴到输入框。',
   'imp.shapes':
     '能用的链接：工作流包（…/名字.wflite.zip）、源清单（…/wflite.json）、GitHub 或 Gitee 的仓库地址。',
   'imp.remember': '记住来源，之后能检查更新',
@@ -58,6 +58,8 @@ export const zh = {
   'src.entries': '{n} 个工作流',
   'src.import': '导入',
   'src.imported': '已导入',
+  'src.own': '本机已有',
+  'src.made': '自己做的来源',
   'src.viewUpdate': '查看更新',
   'src.latest': '最新 v{n}',
   'src.localAs': '本机叫「{name}」',
@@ -78,7 +80,10 @@ export const zh = {
   'disc.showImported': '在「工作流」里查看',
   'disc.search': '搜索来源',
   'disc.noMatch': '没有符合条件的来源',
+  'disc.group.place': '按位置',
   'disc.group.kind': '按类型',
+  'disc.bucket.local': '本地',
+  'disc.bucket.remote': '远程',
   'disc.bucket.builtin': '自带',
   'disc.bucket.added': '我添加的',
   'disc.sort.recent': '最近读到',
@@ -99,6 +104,7 @@ export const zh = {
   'disc.remove': '移除来源',
   'disc.removeTitle': '移除来源「{name}」？',
   'disc.removeDesc': '已经导入的工作流不受影响，照样能检查更新。',
+  'disc.removeMadeDesc': '本机的 wflite.json 会一起删掉，不能恢复；工作流不受影响。',
   'disc.empty': '还没有来源',
   'disc.indexEmpty': '这个源清单里还没有工作流',
   'disc.updates': '{n} 个有更新',
@@ -190,7 +196,7 @@ export const zh = {
 } as const
 
 export const en: Record<keyof typeof zh, string> = {
-  'imp.placeholder': 'Paste a link, or drop a .wflite.zip here',
+  'imp.placeholder': 'Paste a link, or drop a file here',
   'imp.read': 'Read',
   'imp.pick': 'Choose file',
   'imp.clear': 'Clear',
@@ -201,7 +207,7 @@ export const en: Record<keyof typeof zh, string> = {
   'imp.notLink': 'This is not an http or https link',
   'imp.canRead': 'What can be read; drop files or links anywhere on this page',
   'imp.fileTitle': 'Local file',
-  'imp.fileDesc': 'A .wflite.zip, chosen or dropped in',
+  'imp.fileDesc': 'A .wflite.zip package or a wflite.json source',
   'imp.linkTitle': 'Download link',
   'imp.linkDesc': 'A package URL or GitHub Release asset',
   'imp.indexDesc': 'A wflite.json, added as a source to pick workflows from',
@@ -214,7 +220,8 @@ export const en: Record<keyof typeof zh, string> = {
   'imp.step.verify': 'Verifying package',
   'imp.step.list': 'Found {n} workflows',
   'imp.from': 'From',
-  'imp.notPackage': '“{name}” is not a workflow package; paste links into the box.',
+  'imp.notPackage':
+    '“{name}” is neither a workflow package nor a wflite.json; paste links into the box.',
   'imp.shapes':
     'Usable links: a workflow package (…/name.wflite.zip), a source index (…/wflite.json), or a GitHub or Gitee repository.',
   'imp.remember': 'Remember the source to check for updates later',
@@ -239,6 +246,8 @@ export const en: Record<keyof typeof zh, string> = {
   'src.entries': '{n} workflows',
   'src.import': 'Import',
   'src.imported': 'Imported',
+  'src.own': 'On this machine',
+  'src.made': 'A source you made',
   'src.viewUpdate': 'View update',
   'src.latest': 'Latest v{n}',
   'src.localAs': 'Here as “{name}”',
@@ -258,7 +267,10 @@ export const en: Record<keyof typeof zh, string> = {
   'disc.showImported': 'View in Workflows',
   'disc.search': 'Search sources',
   'disc.noMatch': 'No matching sources',
+  'disc.group.place': 'Location',
   'disc.group.kind': 'Type',
+  'disc.bucket.local': 'Local',
+  'disc.bucket.remote': 'Remote',
   'disc.bucket.builtin': 'Built-in',
   'disc.bucket.added': 'Added by me',
   'disc.sort.recent': 'Last read',
@@ -279,6 +291,8 @@ export const en: Record<keyof typeof zh, string> = {
   'disc.remove': 'Remove source',
   'disc.removeTitle': 'Remove the source “{name}”?',
   'disc.removeDesc': 'Workflows already imported are not affected and can still check for updates.',
+  'disc.removeMadeDesc':
+    'Its wflite.json on this machine is deleted too and cannot be restored; workflows are not affected.',
   'disc.empty': 'No sources yet',
   'disc.indexEmpty': 'This source index has no workflows yet',
   'disc.updates': '{n} with updates',

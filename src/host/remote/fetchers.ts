@@ -1,5 +1,6 @@
 /**
  * dsh-workflow-lite — 来源相关的几样取法：读一个链接（包或清单）、取清单里的一条、把取回来的包暂存好。
+ * 自己做的来源（`made.ts`）也从这里取：清单和相对路径的包读它的文件夹，写网址的包照样下载。
  *
  * 大小上限：清单 {@link SOURCE_MAX_BYTES}，包沿用 {@link PACK_MAX_BYTES}；超时：清单 30 秒，包 3 分钟。
  *
@@ -20,6 +21,7 @@ import { sha256 } from '../pack/tree.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
 import { classify } from './classify.ts'
 import { type DownloadOptions, download, type FetchLike } from './download.ts'
+import { isMade, readMade, readMadePackage } from './made.ts'
 
 /** 来源相关的操作要的东西。 */
 export interface RemoteDeps {
@@ -65,6 +67,10 @@ export async function fetchAny(
   url: string,
   etag?: string,
 ): Promise<Outcome<Fetched>> {
+  if (isMade(url)) {
+    const made = await fetchMade(deps, url)
+    return made.ok ? ok({ kind: 'index', ...made.result }) : made
+  }
   const got = await download(url, options(deps, 'any', etag))
   if (!got.ok) return got
   const result = got.result
@@ -85,8 +91,15 @@ export async function fetchAny(
   return fail('invalid_args', what.message)
 }
 
+async function fetchMade(deps: RemoteDeps, url: string): Promise<Outcome<FetchedIndex>> {
+  const read = await readMade(deps.pack.dataDir, url)
+  if (!read.ok) return read
+  return ok({ index: read.result, base: url, trace: { url, final: url, bytes: 0 } })
+}
+
 /** 取一份清单（取回来不是清单就是错）。 */
 export async function fetchIndex(deps: RemoteDeps, url: string): Promise<Outcome<FetchedIndex>> {
+  if (isMade(url)) return fetchMade(deps, url)
   const got = await download(url, options(deps, 'index'))
   if (!got.ok) return got
   if (!got.result.changed) return fail('io_error', '服务器没给内容')
@@ -100,20 +113,46 @@ export async function fetchIndex(deps: RemoteDeps, url: string): Promise<Outcome
   return fail('invalid_args', what.message)
 }
 
+/** 清单里一条的包在哪：完整的网址；自己做的来源里的相对路径照原样（从它的文件夹里找）。 */
+export function entryAddress(base: string, url: string): string | null {
+  return resolveEntryUrl(base, url) ?? (isMade(base) ? url : null)
+}
+
+interface FetchedPackage {
+  bytes: Uint8Array
+  type: string
+  trace: FetchTrace
+}
+
+async function fetchPackageBytes(
+  deps: RemoteDeps,
+  base: string,
+  entry: SourceEntry,
+): Promise<Outcome<FetchedPackage>> {
+  const href = entryAddress(base, entry.url)
+  if (href === null)
+    return fail('invalid_args', `清单里「${entry.name}」的包地址不对：${entry.url}`)
+  if (isMade(base) && resolveEntryUrl(base, entry.url) === null) {
+    const read = await readMadePackage(deps.pack.dataDir, base, entry.url)
+    if (!read.ok) return read
+    const bytes = read.result
+    return ok({ bytes, type: '', trace: { url: base, final: base, bytes: bytes.length } })
+  }
+  const got = await download(href, options(deps, 'any'))
+  if (!got.ok) return got
+  return got.result.changed ? ok(got.result) : fail('io_error', '服务器没给内容')
+}
+
 /** 取清单里一条的包：地址按清单的地址解析，写了哈希就核对。 */
 export async function fetchEntryPackage(
   deps: RemoteDeps,
   base: string,
   entry: SourceEntry,
 ): Promise<Outcome<{ bytes: Uint8Array; trace: FetchTrace }>> {
-  const href = resolveEntryUrl(base, entry.url)
-  if (href === null)
-    return fail('invalid_args', `清单里「${entry.name}」的包地址不对：${entry.url}`)
-  const got = await download(href, options(deps, 'any'))
+  const got = await fetchPackageBytes(deps, base, entry)
   if (!got.ok) return got
-  if (!got.result.changed) return fail('io_error', '服务器没给内容')
   if (classify(got.result.bytes, got.result.type).kind !== 'package') {
-    return fail('invalid_args', `「${entry.name}」的包地址读到的不是工作流包：${href}`)
+    return fail('invalid_args', `「${entry.name}」的包地址读到的不是工作流包：${entry.url}`)
   }
   if (entry.sha256 !== undefined && sha256(got.result.bytes) !== entry.sha256) {
     return fail(

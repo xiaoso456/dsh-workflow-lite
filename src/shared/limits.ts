@@ -36,6 +36,8 @@ export const MEMORIES_DIR = 'memories'
 
 /** 记忆的版本：`memory-versions/<id>/<n>.json` 是元信息，`memory-versions/<id>/<n>/` 是那时整个文件夹的拷贝。 */
 export const MEMORY_VERSIONS_DIR = 'memory-versions'
+/** 自己做的来源（一个来源一个文件夹）。 */
+export const SOURCES_DIR = 'sources'
 
 /** 一条记忆最多留几个版本（到了就先删掉旧的再存）。 */
 export const MAX_MEMORY_VERSIONS = 100

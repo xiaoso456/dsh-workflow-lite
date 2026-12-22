@@ -8,7 +8,7 @@
  * 注册走 `ctx.inject(['connection'])` 的子上下文——这样**插件在没有 web 的 profile 里
  * 也能只带工具起来**（RPC 是画布专用，缺它不该让整个插件停摆）。
  *
- * 分派只按 endpoint 的前缀转给 `rpc/` 下各组（graph / plan / run / trigger / memory / host / config / pack / remote / source），
+ * 分派只按 endpoint 的前缀转给 `rpc/` 下各组（graph / plan / run / trigger / memory / host / config / pack / remote），
  * 每组各管自己的入参读取。
  *
  * @module @xiaoso/dsh-workflow-lite/host/rpc
@@ -31,7 +31,6 @@ import { dispatchPlan } from './rpc/plan.ts'
 import { dispatchRemote } from './rpc/remote.ts'
 import { dispatchRun } from './rpc/run.ts'
 import { fail, type RpcDeps, type RpcResult } from './rpc/shared.ts'
-import { dispatchSource } from './rpc/source.ts'
 import { dispatchTrigger } from './rpc/trigger.ts'
 
 /**
@@ -119,7 +118,6 @@ async function dispatch(
   if (inGroup(endpoint, 'config')) return dispatchConfig(deps, endpoint, payload)
   if (inGroup(endpoint, 'pack')) return dispatchPack(deps, endpoint, payload)
   if (inGroup(endpoint, 'remote')) return dispatchRemote(deps, endpoint, payload)
-  if (inGroup(endpoint, 'source')) return dispatchSource(endpoint, payload)
   const exhaustive: never = endpoint
   throw new Error(`unknown endpoint ${String(exhaustive)}`)
 }

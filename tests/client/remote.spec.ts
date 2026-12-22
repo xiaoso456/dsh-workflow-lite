@@ -258,6 +258,16 @@ describe('「发现」左栏怎么排（SOURCE_LIST）', () => {
     })
   })
 
+  it('默认按位置分组：自己做的在前，从网址读的（含自带）在后', () => {
+    const made = source('local:0123456789abcdef', { name: 'Made', file: 'C:/x/wflite.json' })
+    expect(SOURCE_VIEW.defaults.group).toBe('place')
+    const { groups } = arrangeList([...all, made], SOURCE_VIEW.defaults, SOURCE_LIST)
+    expect(groups.map((group) => [group.key, group.entries.map((item) => item.name)])).toEqual([
+      ['local', ['Made']],
+      ['remote', ['Alpha', 'Beta', 'Official']],
+    ])
+  })
+
   it('按类型分组：自带在前，我添加的在后', () => {
     expect(urls({ group: 'kind', sort: 'name', show: 'all' })).toEqual([
       ['builtin', ['Official']],

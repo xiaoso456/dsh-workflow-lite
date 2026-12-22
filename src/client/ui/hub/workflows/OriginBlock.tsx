@@ -19,6 +19,7 @@ import type { OriginView } from '../../../../shared/wire/remote.ts'
 import type { Origins } from '../../../app/useOrigins.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import { canSuggestMirror } from '../../../model/mirror.ts'
+import { addressText } from '../../../model/sources.ts'
 import { shortTime } from '../../../model/time.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
 import { Callout } from '../../kit/Callout.tsx'
@@ -102,7 +103,7 @@ export function OriginBlock(props: {
     editing === null ? (
       <span>
         <span className={css.url} data-testid="wl-origin-url">
-          {origin.url}
+          {addressText(origin.url, t('src.made'))}
         </span>
         {/* 空格而不是外边距隔开：地址占满一行时签折到下一行，行首的空格自然不占地方。 */}
         {!broken && origin.mirror !== undefined && ' '}
@@ -242,7 +243,7 @@ export function OriginBlock(props: {
                 type="button"
                 className={cx(ui.btn, ui.small)}
                 data-testid="wl-origin-relink"
-                onClick={() => setEditing(origin.url)}
+                onClick={() => setEditing(addressText(origin.url, ''))}
               >
                 <Icon name="pencil" size={13} />
                 {t('org.relink')}
