@@ -1,0 +1,98 @@
+/**
+ * dsh-workflow-lite — 导出第一步的版本时间线（ExportVersions.tsx）：线上的勾选圈、连起来的强调色线段。
+ * 时间线本身的尺寸（--tl-* 和 --lead）在 versions/versionTimeline.module.css。
+ */
+
+.pick {
+  cursor: pointer;
+}
+
+/*
+ * 勾选圈：全局那一个（ui.module.css 的 .check）缩到和版本页的圆点差不多大——没选时圆环是 12px，
+ * 选中收成 ✓ 时放回原来的大小，勾看得清。垫一块面板底色，竖线不从圈里穿过去。
+ */
+.ring {
+  --check-line: var(--wl-text-3);
+
+  position: absolute;
+  top: calc(var(--lead) + var(--tl-row) / 2 - 8px);
+  left: calc(var(--tl-when) + 1px);
+}
+
+.ring::before {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  background: var(--wl-panel);
+  content: "";
+}
+
+.ring svg {
+  position: relative;
+  transform: scale(0.75);
+  transition: transform 420ms var(--wl-ease-out);
+}
+
+.ring path {
+  stroke-width: 7.5;
+}
+
+.pick[data-picked="true"] .ring svg {
+  transform: none;
+}
+
+/* 选上的一版：版本号换成强调色，没写说明的摘要也提到正文色。 */
+.pick[data-picked="true"] {
+  --tl-n-color: var(--wl-accent-text);
+  --tl-quiet-color: var(--wl-text);
+}
+
+/* 连起来的线分两半画在每一行自己里面：上半段接上一版，下半段接下一版，都停在圈外面。 */
+.joinUp,
+.joinDown {
+  position: absolute;
+  left: calc(var(--tl-when) + 8.25px);
+  width: 1.5px;
+  background: var(--wl-accent);
+  opacity: 0;
+  transition: opacity 180ms linear;
+}
+
+.joinUp {
+  top: 0;
+  height: calc(var(--lead) + var(--tl-row) / 2 - 8px);
+}
+
+.joinDown {
+  top: calc(var(--lead) + var(--tl-row) / 2 + 8px);
+  bottom: 0;
+}
+
+.joinUp[data-on="true"],
+.joinDown[data-on="true"] {
+  opacity: 1;
+}
+
+.unsaved {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
+  padding-left: 10px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-meta);
+}
+
+button.save {
+  flex: none;
+  margin-left: 0;
+  font-size: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring svg,
+  .joinUp,
+  .joinDown {
+    transition: none;
+  }
+}

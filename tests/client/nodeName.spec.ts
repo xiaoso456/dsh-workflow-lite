@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { duplicateEdit } from '../../src/client/app/addStep.ts'
-import { copyTitle, nodeTitle } from '../../src/client/model/nodeName.ts'
+import { copyTitle } from '../../src/client/model/nodeName.ts'
+import { nodeTitle } from '../../src/shared/nodeTitle.ts'
 import type { WorkflowDocument } from '../../src/shared/types.ts'
 
 const doc = {

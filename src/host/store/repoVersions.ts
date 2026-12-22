@@ -10,7 +10,13 @@ import { randomUUID } from 'node:crypto'
 import { CONTROL_CHARS, MAX_VERSION_NOTE_CODEPOINTS, MAX_VERSIONS } from '../../shared/limits.ts'
 import { readDocument, withoutWorkflowId, writeDocument } from '../../shared/model.ts'
 import { switchedOnCount, withSwitchesOff } from '../../shared/trigger.ts'
-import type { VersionEntry, VersionSwitches, WorkflowDocument } from '../../shared/types.ts'
+import type {
+  VersionEntry,
+  VersionSwitches,
+  VersionTimeline,
+  WorkflowDocument,
+} from '../../shared/types.ts'
+import { versionChanges } from '../../shared/versionChanges.ts'
 import {
   ensureDir,
   hashOf,
@@ -109,6 +115,30 @@ export class VersionStore {
     const { name, key } = current.result
     const versions = await readVersions(this.core.dataDir, name)
     return ok(versions.map((version) => versionEntry(version, key)))
+  }
+
+  async versionTimeline(workflow: string): Promise<Outcome<VersionTimeline>> {
+    const current = await this.currentContent(workflow)
+    if (!current.ok) return current
+    const { name, key, document } = current.result
+    const stored = await readVersions(this.core.dataDir, name)
+    // 从最早的往后走，每一版和它前面最近一份读得出来的比。
+    let previous: WorkflowDocument | null = null
+    const versions: VersionEntry[] = []
+    for (const version of [...stored].reverse()) {
+      const changes =
+        previous === null || version.document === null
+          ? null
+          : versionChanges(previous, version.document)
+      versions.push({ ...versionEntry(version, key), ...(changes === null ? {} : { changes }) })
+      previous = version.document ?? previous
+    }
+    versions.reverse()
+    const unsaved =
+      document === null || previous === null || versions.some((entry) => entry.current)
+        ? null
+        : versionChanges(previous, document)
+    return ok({ versions, ...(unsaved === null ? {} : { unsaved }) })
   }
 
   async saveVersion(workflow: string, note: string): Promise<Outcome<VersionEntry>> {

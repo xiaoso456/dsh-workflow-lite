@@ -88,14 +88,15 @@ export function SwitchTrack(props: { on: boolean }): React.JSX.Element {
 /**
  * 勾选框：原生 `<input type="checkbox">` 透明地叠在方框上（键盘、`<label>` 点击、`checked` 都照旧），
  * 看得见的是方框——先填底色，✓ 再画出来（{@link CheckMark}）。除 `type` 外的属性都给 input。
+ * `radio`：只能选一个的那种（同一个 `name` 的互斥，方向键换），样子一样。
  */
 export function Checkbox(
-  props: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'>,
+  props: Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type'> & { radio?: boolean },
 ): React.JSX.Element {
-  const { className, ...rest } = props
+  const { className, radio, ...rest } = props
   return (
     <span className={cx(shared.checkbox, className)}>
-      <input type="checkbox" className={shared.checkInput} {...rest} />
+      <input type={radio === true ? 'radio' : 'checkbox'} className={shared.checkInput} {...rest} />
       <CheckBox />
     </span>
   )

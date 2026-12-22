@@ -63,16 +63,6 @@
   white-space: nowrap;
 }
 
-/* 旁注、链接这会儿用不上（导出成 Skill）：原地淡掉，位置留着，切回来时标题行不跳。 */
-.sectionNote {
-  transition: opacity 160ms linear;
-}
-
-.sectionNote[data-quiet="true"] {
-  opacity: 0;
-  pointer-events: none;
-}
-
 .rowLead {
   display: grid;
   place-items: center;
@@ -186,7 +176,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sectionNote,
   .rowChevron {
     transition: none;
   }

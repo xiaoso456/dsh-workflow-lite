@@ -15,12 +15,12 @@ import type { MemoryVersionEntry } from '../../shared/memoryLib.ts'
 import type { T } from '../i18n.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../rpc.ts'
 import { type ReadSignal, readCache } from './readCache.ts'
-import { useVersionCore, type VersionActions } from './useVersions.ts'
+import { useVersionCore, type VersionActions, type VersionsRead } from './useVersions.ts'
 
 /** 开着的时候多久悄悄重读一次。 */
 const POLL_MS = 5000
 
-const memoryVersionsRead = readCache<MemoryVersionEntry[]>({ entries: 40 })
+const memoryVersionsRead = readCache<VersionsRead<MemoryVersionEntry>>({ entries: 40 })
 
 /** 换到这条记忆之前先把版本读好；已经有了回 `null`。读不出来也算读完（换过去照常读、报错）。 */
 export function primeMemoryVersions(
@@ -30,7 +30,7 @@ export function primeMemoryVersions(
 ): Promise<void> | null {
   if (memoryVersionsRead.get(id, signal) !== undefined) return null
   return rpc.call('memory/versions', { id }).then(
-    (result) => memoryVersionsRead.put(id, signal, result.versions),
+    (result) => memoryVersionsRead.put(id, signal, result),
     () => undefined,
   )
 }
@@ -52,12 +52,12 @@ export function useMemoryVersions(options: {
   const outer = useRef(options)
   outer.current = options
   const load = useCallback(async () => {
-    const { versions } = await outer.current.rpc.call('memory/versions', { id })
+    const result = await outer.current.rpc.call('memory/versions', { id })
     const { signal } = outer.current
-    if (signal !== undefined) memoryVersionsRead.put(id, signal, versions)
-    return versions
+    if (signal !== undefined) memoryVersionsRead.put(id, signal, result)
+    return result
   }, [id])
-  const { list, setList, busy, notice, say, refresh, act } = useVersionCore({
+  const { read, setRead, patch, busy, notice, say, refresh, act } = useVersionCore({
     t,
     load,
     subject: id,
@@ -74,7 +74,7 @@ export function useMemoryVersions(options: {
       try {
         const next = await load()
         // 重读的路上用户点了按钮：那一边自己会重列，这一份是旧的。
-        if (live && !busyRef.current) setList(next)
+        if (live && !busyRef.current) setRead(next)
       } catch {
         // 悄悄重读，读不出来就留着现在的，不打扰。
       }
@@ -86,9 +86,9 @@ export function useMemoryVersions(options: {
       window.clearInterval(timer)
       window.removeEventListener('focus', poll)
     }
-  }, [load, setList])
+  }, [load, setRead])
   return {
-    list,
+    list: read?.versions ?? null,
     busy,
     notice,
     refresh,
@@ -107,7 +107,7 @@ export function useMemoryVersions(options: {
     setNote: async (n, note) => {
       try {
         const { version } = await rpc().call('memory/versionNote', { id, n, note })
-        setList((current) => current?.map((entry) => (entry.n === n ? version : entry)) ?? null)
+        patch(version)
         return true
       } catch (error) {
         say('error', errorMessage(error))

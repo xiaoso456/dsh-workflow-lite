@@ -494,7 +494,7 @@ function MemoryDetail(props: {
   ]
 
   return (
-    <div ref={detailRef} className={hub.wfDetail} data-testid="wl-hub-mem-detail">
+    <div ref={detailRef} className={cx(hub.wfDetail, css.hubPane)} data-testid="wl-hub-mem-detail">
       <div className={css.hubHead} data-swap-tier="0">
         <span className={css.hubIcon}>
           <Icon name="memory" size={18} />

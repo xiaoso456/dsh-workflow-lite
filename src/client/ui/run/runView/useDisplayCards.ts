@@ -7,6 +7,7 @@
 
 import { useCallback, useMemo, useRef, useState } from 'react'
 import { isResource, isStep } from '../../../../shared/model.ts'
+import { nodeTitle } from '../../../../shared/nodeTitle.ts'
 import type {
   LineFilter,
   ResourceItem,
@@ -17,7 +18,6 @@ import { useDisplayStats } from '../../../app/useDisplayStats.ts'
 import type { FileTarget } from '../../../app/useRunFile.ts'
 import { type Run, runPollMs } from '../../../app/useRuns.ts'
 import { fileBaseName } from '../../../model/fileKind.ts'
-import { nodeTitle } from '../../../model/nodeName.ts'
 import type { WorkflowLiteRpc } from '../../../rpc.ts'
 
 /** 查看框里打开着的文件。 */

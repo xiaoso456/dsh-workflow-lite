@@ -130,22 +130,19 @@ async function run(session) {
   await session.evaluate(clickTestId('wl-versions-open'))
   await waitFor(session, exists('wl-versions-dialog'))
   await waitFor(session, exists('wl-ver-state'))
-  check((await session.evaluate(textOf('wl-ver-state'))).includes('还没存成版本'), '应说还没存过')
+  check((await session.evaluate(textOf('wl-ver-state'))).includes('没存的改动'), '应说有没存的改动')
   await screenshot(session, 'ver-01-empty.png')
   pass('版本对话框：空状态')
 
-  // 2) 写说明、存为版本 → v1，按钮按住，状态说「现在的内容就是 v1」。
+  // 2) 写说明、存为版本 → v1 标着「当前」，内容没变就没有存的那一行。
   await setReactInput(session, '[data-testid="wl-ver-note"]', '第一版')
   await session.evaluate(clickTestId('wl-ver-save'))
   await waitFor(session, exists('wl-ver-1'))
   const saved = await versions(NAME)
   check(saved.length === 1 && saved[0].note === '第一版' && saved[0].current, '磁盘上应有 v1')
-  check(
-    await session.evaluate(`document.querySelector('[data-testid="wl-ver-save"]').disabled`),
-    '内容没变时存的按钮应按住',
-  )
-  check((await session.evaluate(textOf('wl-ver-state'))).includes('v1'), '状态应说就是 v1')
-  pass('存为版本 v1（带说明），内容没变时不能再存')
+  await waitFor(session, `${gone('wl-ver-state')} && ${gone('wl-ver-save')}`)
+  check((await session.evaluate(textOf('wl-ver-1'))).includes('当前'), 'v1 应标着「当前」')
+  pass('存为版本 v1（带说明），内容没变时没有存的那一行')
 
   // 2a) 关掉对话框后黄点退下；图改了（多一步）、存盘之后又亮起来。
   await pressKey(session, 'Escape')
@@ -162,7 +159,7 @@ async function run(session) {
   // 4) 再打开：现在的内容没存过；展开 v1，看到「切到这一版会删掉 c」。
   await session.evaluate(clickTestId('wl-versions-open'))
   await waitFor(session, exists('wl-ver-1'))
-  await waitFor(session, `${textOf('wl-ver-state')}.includes('还没存成版本')`)
+  await waitFor(session, `${textOf('wl-ver-state')}.includes('没存的改动')`)
   await session.evaluate(clickTestId('wl-ver-1-toggle'))
   await waitFor(session, exists('wl-ver-1-diff'))
   const diff = await session.evaluate(textOf('wl-ver-1-diff'))
@@ -293,7 +290,7 @@ async function run(session) {
     '换工作流时保留共有标签，增删各自的标签',
   )
   await session.evaluate('delete window.commonTagBeforePick')
-  await waitFor(session, `${textOf('wl-ver-state')}.includes('还没存成版本')`)
+  await waitFor(session, `${textOf('wl-ver-state')}.includes('没存的改动')`)
   await setReactInput(session, '[data-testid="wl-ver-note"]', '另一张的起点')
   await session.evaluate(clickTestId('wl-ver-save'))
   await waitFor(session, exists('wl-ver-1'))

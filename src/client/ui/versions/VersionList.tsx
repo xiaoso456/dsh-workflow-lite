@@ -1,15 +1,16 @@
 /**
- * dsh-workflow-lite — 一列版本：上面「说明 + 存为版本」，下面版本列表（新的在前）。
+ * dsh-workflow-lite — 一条版本时间线（新的在上）。
  *
  * 工作流的版本（{@link VersionList}）与记忆的版本（{@link MemoryVersionList}）同一个样子（{@link VersionShell}）。
  * 编辑页的「版本」对话框与工作流中心共用。存的、比的都是磁盘上那份
  * （编辑页正开着这张时先把改动写下去，见 {@link useVersions}）。
- * 现在的内容和某个版本一样时，存的按钮按住，旁边说「现在的内容就是 v3」。
+ * 现在的内容还没存成版本时，线顶上多一行「没存的改动」：在那里写说明、存为版本；
+ * 和某个版本一样时没有这一行，那一版的点是实心的，标着「当前」。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/versions/VersionList
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MemoryVersionEntry } from '../../../shared/memoryLib.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import type { MemoryStore } from '../../app/memories.ts'
@@ -18,14 +19,21 @@ import { useMemoryVersions } from '../../app/useMemoryVersions.ts'
 import { useVersions, type VersionNotice } from '../../app/useVersions.ts'
 import type { T } from '../../i18n.ts'
 import { formatBytes } from '../../model/fileKind.ts'
+import { changeCounts, type TimelineWhen, timelineWhens } from '../../model/versionTimeline.ts'
 import type { WorkflowLiteRpc } from '../../rpc.ts'
+import frame from '../chrome/frame.module.css'
 import { FolderDialog } from '../files/FolderDialog.tsx'
+import { Callout } from '../kit/Callout.tsx'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { useScrollFade } from '../kit/scrollFade.ts'
 import ui from '../kit/ui.module.css'
+import { ExitSeat, Presence } from '../motion/exits.tsx'
 import { useResizeFlip } from '../motion/flip.ts'
 import { Checkbox } from '../motion/marks.tsx'
-import { DiffView, type RowEntry, VersionRow } from './VersionRow.tsx'
+import { VersionDiff } from './VersionDiff.tsx'
+import { type RowEntry, VersionRow } from './VersionRow.tsx'
+import { TimelineList, TimelineNow } from './VersionTimeline.tsx'
 import v from './versions.module.css'
 
 /** 工作流的版本。`memories` 给了（这张引用的记忆条数）就在存的那一栏挂「连同记忆一起存」。 */
@@ -64,6 +72,7 @@ export function VersionList(props: {
       busy={versions.busy}
       notice={versions.notice}
       onSave={(note) => versions.save(note, count > 0 && withMemories)}
+      hint={versions.unsaved && changeCounts(t, versions.unsaved)}
       // 「连同记忆」勾着时，工作流本身没变也能存（记忆可能变了）：主机那边同样的工作流照样记一版。
       saveAnyway={count > 0 && withMemories}
       extra={
@@ -79,15 +88,16 @@ export function VersionList(props: {
           </label>
         )
       }
-      row={(entry, currentN) => (
+      row={(entry, when, currentN) => (
         <VersionRow
           key={entry.n}
           t={t}
           entry={entry}
+          when={when}
           versions={versions}
           currentN={currentN}
-          meta={t('ver.steps').replace('{n}', String(entry.nodeCount))}
-          detail={<DiffView t={t} entry={entry} versions={versions} />}
+          meta={t('ver.stepsShort').replace('{n}', String(entry.nodeCount))}
+          detail={<VersionDiff t={t} entry={entry} versions={versions} />}
         />
       )}
     />
@@ -112,16 +122,18 @@ export function MemoryVersionList(props: {
       <VersionShell
         t={t}
         testId="wl-memver"
+        className={v.memory}
         list={versions.list}
         busy={versions.busy}
         notice={versions.notice}
         onSave={versions.save}
         empty={t('ver.memEmptyText')}
-        row={(entry, currentN) => (
+        row={(entry, when, currentN) => (
           <VersionRow
             key={entry.n}
             t={t}
             entry={entry}
+            when={when}
             versions={versions}
             currentN={currentN}
             meta={`${t('mem.files').replace('{n}', String(entry.files))} · ${formatBytes(entry.bytes)}`}
@@ -144,30 +156,39 @@ export function MemoryVersionList(props: {
   )
 }
 
-/** 一列版本的样子：存的那一栏、状态、空白提示、版本行。 */
+/** 一条版本时间线的样子：顶上没存的改动、版本行、空白提示、结果。 */
 function VersionShell<E extends RowEntry>(props: {
   t: T
   /** 测试钩子前缀（缺省 `wl-ver`）。 */
   testId?: string
+  className?: string | undefined
   list: E[] | null
   busy: boolean
   notice: VersionNotice | null
   onSave(note: string): Promise<boolean>
+  /** 没存的改动有哪些（一句，写在说明的输入框里）。 */
+  hint?: string | undefined
   /** 和某一版一样也让存（工作流连同记忆一起存时）。 */
   saveAnyway?: boolean
-  /** 存的按钮左边挂的东西。 */
+  /** 存的按钮左边挂的东西；有它的话，现在的内容存过了也留着存的那一行。 */
   extra?: React.ReactNode
   /** 空的时候下面那句（缺省说工作流的）。 */
   empty?: string
-  row(entry: E, currentN: number | null): React.ReactNode
+  row(entry: E, when: TimelineWhen, currentN: number | null): React.ReactNode
 }): React.JSX.Element {
   const { t, list, notice } = props
   const id = props.testId ?? 'wl-ver'
   const [note, setNote] = useState('')
   const current = list?.find((entry) => entry.current) ?? null
-  const blocked = list === null || props.busy || (current !== null && props.saveAnyway !== true)
+  const blocked = props.busy || (current !== null && props.saveAnyway !== true)
+  const whens = useMemo(() => timelineWhens(list ?? []), [list])
   // 某一行展开、收起，存了新版、删了一版：下面的行滑到新位置，不是一下跳过去。
-  const listRef = useResizeFlip()
+  const listRef = useResizeFlip({ exit: true, enter: true })
+  const scrollFade = useScrollFade()
+  const hint =
+    props.hint === undefined
+      ? t('ver.notePlaceholder')
+      : t('ver.noteHint').replace('{changes}', props.hint)
 
   const save = (): void => {
     if (blocked) return
@@ -177,68 +198,73 @@ function VersionShell<E extends RowEntry>(props: {
   }
 
   return (
-    <div className={v.root} data-testid={id === 'wl-ver' ? 'wl-versions' : id}>
-      <div className={v.saveBar}>
-        <input
-          className={cx(ui.input, v.saveInput)}
-          value={note}
-          maxLength={500}
-          placeholder={t('ver.notePlaceholder')}
-          aria-label={t('ver.notePlaceholder')}
-          data-testid={`${id}-note`}
-          onChange={(event) => setNote(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter') save()
-          }}
-        />
-        <button
-          type="button"
-          className={cx(ui.btn, ui.small, ui.primary)}
-          disabled={blocked}
-          data-testid={`${id}-save`}
-          onClick={save}
-        >
-          <Icon name="bookmark" size={14} />
-          {t('ver.save')}
-        </button>
-      </div>
-      <div className={v.status}>
-        {list !== null && (
-          <span className={v.state} data-saved={current !== null} data-testid={`${id}-state`}>
-            <span className={v.stateDot} />
-            {current === null
-              ? t('ver.unsaved')
-              : t('ver.sameAs').replace('{n}', String(current.n))}
-          </span>
-        )}
-        {notice !== null && (
-          <span
-            key={notice.seq}
-            className={cx(v.notice, ui.fade)}
-            data-tone={notice.tone}
-            role="status"
-            data-testid={`${id}-notice`}
-          >
-            <Icon name={notice.tone === 'ok' ? 'check' : 'alert'} size={13} />
+    <div className={cx(v.root, props.className)} data-testid={id === 'wl-ver' ? 'wl-versions' : id}>
+      <Presence show={notice?.tone === 'error'}>
+        {notice?.tone === 'error' && (
+          <Callout tone="error" testId={`${id}-notice`}>
             {notice.text}
-          </span>
+          </Callout>
         )}
-        {props.extra}
-      </div>
-
-      {list !== null && list.length === 0 && (
-        <div className={v.empty}>
-          <span className={v.emptyIcon}>
-            <Icon name="history" size={20} />
-          </span>
-          <p className={v.emptyTitle}>{t('ver.empty')}</p>
-          <p className={v.emptyText}>{props.empty ?? t('ver.emptyText')}</p>
+      </Presence>
+      {list !== null && (
+        <div ref={scrollFade} className={cx(v.scroll, ui.scrollFade)}>
+          <TimelineList ref={listRef}>
+            {(current === null || Boolean(props.extra)) && (
+              <TimelineNow
+                key="now"
+                label={t(current === null ? 'ver.unsaved' : 'ver.now')}
+                unsaved={current === null}
+                labelTestId={`${id}-state`}
+              >
+                <div className={v.saveBar}>
+                  <input
+                    className={cx(ui.input, v.saveInput)}
+                    value={note}
+                    maxLength={500}
+                    placeholder={hint}
+                    aria-label={t('ver.notePlaceholder')}
+                    data-testid={`${id}-note`}
+                    onChange={(event) => setNote(event.currentTarget.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && !event.nativeEvent.isComposing) save()
+                    }}
+                  />
+                  {props.extra}
+                  <button
+                    type="button"
+                    className={cx(ui.btn, ui.small, ui.primary, v.save)}
+                    disabled={blocked}
+                    data-testid={`${id}-save`}
+                    onClick={save}
+                  >
+                    <Icon name="bookmark" size={14} />
+                    {t('ver.save')}
+                  </button>
+                </div>
+              </TimelineNow>
+            )}
+            {list.map((entry, index) =>
+              props.row(entry, whens[index] as TimelineWhen, current?.n ?? null),
+            )}
+          </TimelineList>
+          {list.length === 0 && (
+            <div className={v.empty}>
+              <span className={v.emptyIcon}>
+                <Icon name="history" size={20} />
+              </span>
+              <p className={v.emptyTitle}>{t('ver.empty')}</p>
+              <p className={v.emptyText}>{props.empty ?? t('ver.emptyText')}</p>
+            </div>
+          )}
         </div>
       )}
-      {list !== null && list.length > 0 && (
-        <div ref={listRef} className={v.list}>
-          {list.map((entry) => props.row(entry, current?.n ?? null))}
-        </div>
+      {notice?.tone === 'ok' && (
+        <ExitSeat className={frame.toastSeat} exit="down" key={notice.seq}>
+          <div className={cx(frame.toast, ui.rise)} role="status" data-testid={`${id}-notice`}>
+            <Icon name="check" size={14} />
+            <span>{notice.text}</span>
+          </div>
+        </ExitSeat>
       )}
     </div>
   )

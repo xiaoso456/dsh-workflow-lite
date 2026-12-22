@@ -27,6 +27,7 @@ import { Callout } from '../../kit/Callout.tsx'
 import { useConfirm } from '../../kit/Confirm.tsx'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
+import { useScrollFade } from '../../kit/scrollFade.ts'
 import ui from '../../kit/ui.module.css'
 import { HubSearch } from '../HubSearch.tsx'
 import hub from '../hub.module.css'
@@ -68,6 +69,7 @@ export function SourcePane(props: {
   const [applying, setApplying] = useState(false)
   const [failure, setFailure] = useState<ReadFailure | null>(null)
   const removeConfirm = useConfirm<HTMLButtonElement>()
+  const scrollFade = useScrollFade()
   const name = sourceTitle(source, t('disc.unnamed'))
 
   const entries = useMemo(() => {
@@ -184,9 +186,6 @@ export function SourcePane(props: {
           )}
         </div>
       </header>
-      {source.description !== '' && importing === null && (
-        <p className={css.desc}>{source.description}</p>
-      )}
       {source.error !== undefined && (
         <Callout tone="warn" testId="wl-disc-broken">
           {source.okAt === undefined
@@ -226,17 +225,26 @@ export function SourcePane(props: {
       )}
       {importing === null ? (
         <>
-          {source.entries.length > 0 && (
-            <HubSearch
-              t={t}
-              value={query}
-              placeholder={t('src.search')}
-              testId="wl-disc-search"
-              flush
-              onChange={setQuery}
-            />
+          {(source.description !== '' || source.entries.length > 0) && (
+            <div className={css.tools}>
+              <p className={css.desc} data-wl-tip={source.description} data-wl-tip-overflow>
+                {source.description}
+              </p>
+              {source.entries.length > 0 && (
+                <div className={css.search}>
+                  <HubSearch
+                    t={t}
+                    value={query}
+                    placeholder={t('src.search')}
+                    testId="wl-disc-search"
+                    flush
+                    onChange={setQuery}
+                  />
+                </div>
+              )}
+            </div>
           )}
-          <div className={css.entries}>
+          <div ref={scrollFade} className={cx(css.entries, ui.scrollFade)}>
             <SourceEntries
               t={t}
               entries={entries}
@@ -246,6 +254,7 @@ export function SourcePane(props: {
               onCancel={cancelImport}
               onUpdate={props.onUpdate}
               onShow={props.onShow}
+              onTag={setQuery}
             />
           </div>
         </>

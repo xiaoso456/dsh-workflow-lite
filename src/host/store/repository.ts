@@ -33,6 +33,7 @@ import type {
   ValidationProblem,
   VersionEntry,
   VersionSwitches,
+  VersionTimeline,
   WorkflowDocument,
   WriteResult,
 } from '../../shared/types.ts'
@@ -99,6 +100,8 @@ export interface Repository {
   adoptTagColors(colors: Readonly<Record<string, TagColor>>): Promise<Outcome<null>>
   /** 列一个工作流存下的版本（新的在前），标出哪个和磁盘上现在的内容一样。 */
   listVersions(workflow: string): Promise<Outcome<VersionEntry[]>>
+  /** 版本时间线：同上，另带每一版比前一版改了什么、现在没存的改动（界面上看用）。 */
+  versionTimeline(workflow: string): Promise<Outcome<VersionTimeline>>
   /** 把磁盘上现在的样子存成新版本。和已有的某个版本内容一样就不存（`invalid_args`，`detail.same`）。 */
   saveVersion(workflow: string, note: string): Promise<Outcome<VersionEntry>>
   /** 读一个版本的整张图（切换前看看会变什么）。 */
@@ -227,6 +230,7 @@ export function createRepository(options: RepositoryOptions): Repository {
     setTagColor: (tag, color) => tags.setColor(tag, color),
     adoptTagColors: (colors) => tags.adoptColors(colors),
     listVersions: (workflow) => versions.listVersions(workflow),
+    versionTimeline: (workflow) => versions.versionTimeline(workflow),
     saveVersion: (workflow, note) => versions.saveVersion(workflow, note),
     readVersion: (workflow, n) => versions.readVersion(workflow, n),
     restoreVersion: (workflow, n, switches) => versions.restoreVersion(workflow, n, switches),

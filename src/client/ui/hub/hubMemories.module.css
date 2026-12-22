@@ -52,7 +52,11 @@
   min-width: 0;
 }
 
-/* 标题栏末尾：查看文件、删除。 */
+/* 右栏：正文排成一栏还是两栏，按它自己的宽算（会话侧栏开着时，窗口宽不等于这里宽）。 */
+.hubPane {
+  container-type: inline-size;
+}
+
 /* 详情正文：左边这条记忆的信息（数、描述、谁在用），右边是它的版本，版本占满剩下的高度。 */
 .hubBody {
   display: grid;
@@ -85,8 +89,8 @@
   min-height: 0;
 }
 
-/* 窗口窄：上下叠着，整栏滚；版本框固定这么高、在里面滚。 */
-@media (max-width: 900px) {
+/* 右栏窄：上下叠着，整栏滚；版本框固定这么高、在里面滚。 */
+@container (max-width: 600px) {
   .hubBody {
     display: flex;
     flex: none;

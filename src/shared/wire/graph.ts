@@ -13,6 +13,7 @@ import type {
   ValidationProblem,
   VersionEntry,
   VersionSwitches,
+  VersionTimeline,
   WorkflowDocument,
 } from '../types.ts'
 import type { WireWarning } from './common.ts'
@@ -140,13 +141,11 @@ export interface GraphTagColorResponse {
 
 // ── 工作流版本 ─────────────────────
 
-/** `graph/versions` —— 一个工作流存下的版本，新的在前。 */
+/** `graph/versions` —— 一个工作流的版本时间线：存下的版本、每版比前一版改了什么、还有哪些改动没存。 */
 export interface GraphVersionsRequest {
   name: string
 }
-export interface GraphVersionsResponse {
-  versions: VersionEntry[]
-}
+export type GraphVersionsResponse = VersionTimeline
 
 /** `graph/versionSave` —— 把磁盘上现在的样子存成新版本。内容和已有版本一样时报 `invalid_args`（`detail.same`）。 */
 export interface GraphVersionSaveRequest {

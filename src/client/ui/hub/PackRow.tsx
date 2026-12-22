@@ -161,18 +161,14 @@ export function PackRow(props: {
 }
 
 /**
- * 一节：标题、旁注、可选的右端链接，下面一个圆角框；`flat` 不画框，内容直接铺在面板上（导入预览）。
- * `quiet`：旁注和链接这会儿用不上（导出成 Skill 时的「已选几个」「全选」）——原地淡掉、不能点，但位置留着，
- * 来回切时标题行不跳；标题换字也是原地换。
+ * 一节：标题、旁注、可选的右端控件，下面一个圆角框；`flat` 不画框，内容直接铺在面板上（导入预览）。
  */
 export function PackSection(props: {
   title: string
   note?: React.ReactNode
   hint?: string
-  action?: { label: string; onClick(): void }
   /** 标题行最右边放的控件（比如一个小分段）。 */
   end?: React.ReactNode
-  quiet?: boolean
   children: React.ReactNode
   box?: boolean
   /** 不画框、行间不画线：分节只靠标题和留白分开，能勾的行悬停铺一层淡底。 */
@@ -180,31 +176,13 @@ export function PackSection(props: {
   testId?: string
   className?: string
 }): React.JSX.Element {
-  const quiet = props.quiet === true
   return (
     <section className={cx(pack.section, props.className)} data-testid={props.testId}>
       <div className={css.sectionHead}>
         <p className={css.sectionTitle}>
           <SwapText text={props.title} />
         </p>
-        {props.note !== undefined && (
-          <span className={css.sectionNote} data-quiet={quiet} aria-hidden={quiet || undefined}>
-            {props.note}
-          </span>
-        )}
-        {props.action !== undefined && (
-          <button
-            type="button"
-            className={pack.sectionLink}
-            data-quiet={quiet}
-            disabled={quiet}
-            aria-hidden={quiet || undefined}
-            tabIndex={quiet ? -1 : undefined}
-            onClick={props.action.onClick}
-          >
-            <SwapText text={props.action.label} />
-          </button>
-        )}
+        {props.note !== undefined && <span className={css.sectionNote}>{props.note}</span>}
         {props.end !== undefined && <span className={css.sectionEnd}>{props.end}</span>}
         <span className={css.sectionRule} aria-hidden="true" />
       </div>

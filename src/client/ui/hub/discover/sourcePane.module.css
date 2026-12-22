@@ -23,19 +23,41 @@
   flex: none;
 }
 
-.desc {
+/* 来源的说明（放不下就省略，悬停看全），右边搜索框。 */
+.tools {
+  display: flex;
   flex: none;
-  margin: 0;
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-meta);
-  line-height: 1.6;
+  gap: 16px;
+  align-items: center;
 }
 
-/* 来源里的工作流：剩下的高都给它，自己滚。 */
+.desc {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search {
+  flex: none;
+  width: 220px;
+}
+
+/*
+ * 来源里的工作流：剩下的高都给它，自己滚。滚动条放在整栏的右内边距里，行的右边和标题栏的按钮对齐；
+ * 左边多伸出 10px，行往左伸出的底色不被裁掉。
+ */
 .entries {
   flex: 1 1 auto;
   min-height: 0;
+  margin: 0 -16px 0 -10px;
+  padding: 0 calc(16px - var(--wl-scrollbar, 10px)) 0 10px;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
 }
 

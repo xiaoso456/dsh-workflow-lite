@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 工作流中心「工作流」页右栏：导出一个工作流。
  *
- * 三步：① 选版本（只导出存成了版本的内容；现在的内容没存成版本就提醒一句，不自动存）；
+ * 三步：① 选版本（{@link ExportVersions}：只导出存成了版本的内容；现在的内容没存成版本就提醒一句，不自动存）；
  * ② 资源清单：按资源种类分类（Skill、文件、文件夹、网址、自定义、资料目录）。能打包的几类在分类标题右端
  * 各有一个开关，开着才列出逐项的勾选（能打包的缺省勾上）和其余各项不打包的原因；资料目录总是整个带上。
  * 工作流的会话设置放在清单最前，触发卡片及各自的会话设置在末尾（见 `ExportTriggers.tsx`）；
@@ -49,7 +49,6 @@ import {
   triggerBytes,
   triggerRequest,
 } from '../../model/packTriggers.ts'
-import { shortTime } from '../../model/time.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
 import { Callout } from '../kit/Callout.tsx'
 import { cx } from '../kit/cx.ts'
@@ -68,11 +67,12 @@ import { ExportCategory } from './ExportCategory.tsx'
 import { ChoiceCategory } from './ExportChoices.tsx'
 import { StepCategory } from './ExportSteps.tsx'
 import { TriggerCategory } from './ExportTriggers.tsx'
+import { ExportVersions } from './ExportVersions.tsx'
 import { HubSkillInfo, type SkillDraft } from './HubSkillInfo.tsx'
 import hub from './hub.module.css'
 import css from './hubExport.module.css'
 import { type DeliveryDraft, EMPTY_DELIVERY, PackDelivery } from './PackDelivery.tsx'
-import { PackRow, PackSection } from './PackRow.tsx'
+import { PackRow } from './PackRow.tsx'
 import pack from './pack.module.css'
 import { WorkflowHead } from './workflows/WorkflowHead.tsx'
 import detail from './workflows/workflowDetail.module.css'
@@ -210,6 +210,9 @@ export function HubExport(props: {
   const usable = (list ?? []).filter((entry) => entry.invalid !== true)
   const unsaved = list !== null && list.length > 0 && !list.some((entry) => entry.current)
   const multi = picked.size > 1
+  const allPicked = picked.size === usable.length
+  /** 「全选」只在挑版本、又能挑几个的时候用得上。 */
+  const pickAll = step === 0 && !skill && usable.length > 0 && busy === null
 
   /** 下面那一块此刻是什么：换了就整块交接（往后一步从右边进、往回从左边进，读完了原地淡入）。 */
   const phase =
@@ -290,27 +293,42 @@ export function HubExport(props: {
           ]}
         />
       </div>
-      <Steps
-        steps={[
-          {
-            label: t(skill ? 'pack.stepVersion' : 'pack.stepVersions'),
-            testId: 'wl-pack-step-versions',
-            disabled: busy !== null,
-          },
-          {
-            label: t('pack.stepResources'),
-            testId: 'wl-pack-step-resources',
-            disabled: busy !== null || picked.size === 0,
-          },
-          {
-            label: t(skill ? 'skillExport.step' : 'pack.stepDeliver'),
-            testId: skill ? 'wl-pack-step-skill' : 'wl-pack-step-deliver',
-            disabled: busy !== null || !canOpenLast,
-          },
-        ]}
-        at={step}
-        onPick={moveTo}
-      />
+      {/* 「全选」一直占着步骤那一行的右端：用不上时淡掉，来回切不跳。 */}
+      <div className={css.stepRow}>
+        <Steps
+          steps={[
+            {
+              label: t(skill ? 'pack.stepVersion' : 'pack.stepVersions'),
+              testId: 'wl-pack-step-versions',
+              disabled: busy !== null,
+            },
+            {
+              label: t('pack.stepResources'),
+              testId: 'wl-pack-step-resources',
+              disabled: busy !== null || picked.size === 0,
+            },
+            {
+              label: t(skill ? 'skillExport.step' : 'pack.stepDeliver'),
+              testId: skill ? 'wl-pack-step-skill' : 'wl-pack-step-deliver',
+              disabled: busy !== null || !canOpenLast,
+            },
+          ]}
+          at={step}
+          onPick={moveTo}
+        />
+        <button
+          type="button"
+          className={cx(ui.btn, ui.small, css.all)}
+          data-quiet={!pickAll}
+          disabled={!pickAll}
+          aria-hidden={!pickAll || undefined}
+          tabIndex={pickAll ? undefined : -1}
+          data-testid="wl-pack-all"
+          onClick={() => pickVersions(new Set(allPicked ? [] : usable.map((entry) => entry.n)))}
+        >
+          <SwapText text={t(allPicked ? 'pack.selectNone' : 'pack.selectAll')} />
+        </button>
+      </div>
       <Presence show={error !== null}>
         {error !== null && <Callout tone="error">{error}</Callout>}
       </Presence>
@@ -338,69 +356,15 @@ export function HubExport(props: {
           ) : (
             <>
               <div ref={scrollFade} className={cx(pack.scroll, ui.scrollFade)}>
-                {unsaved && (
-                  <Callout tone="warn" testId="wl-pack-unsaved">
-                    {t('pack.unsaved')}
-                  </Callout>
-                )}
-                {/* Skill 只带一个版本：「已选几个」「全选」淡掉但位置留着，来回切时标题行不跳。 */}
-                <PackSection
-                  title={skill ? t('pack.stepVersion') : t('pack.stepVersions')}
-                  note={t('pack.picked').replace('{n}', String(picked.size))}
-                  quiet={skill}
-                  action={{
-                    label:
-                      picked.size === usable.length ? t('pack.selectNone') : t('pack.selectAll'),
-                    onClick: () =>
-                      pickVersions(
-                        picked.size === usable.length
-                          ? new Set()
-                          : new Set(usable.map((entry) => entry.n)),
-                      ),
-                  }}
-                >
-                  {usable.map((entry) => (
-                    <PackRow
-                      key={entry.n}
-                      icon="bookmark"
-                      tone={entry.current ? 'accent' : undefined}
-                      title={
-                        <>
-                          v{entry.n}
-                          <span className={hub.wfSub}>
-                            {' '}
-                            {entry.note !== ''
-                              ? entry.note
-                              : entry.autoBefore !== undefined
-                                ? t('ver.autoNote').replace('{n}', String(entry.autoBefore))
-                                : t('ver.noNote')}
-                          </span>
-                        </>
-                      }
-                      badge={
-                        entry.current ? <span className={hub.tag}>{t('ver.current')}</span> : null
-                      }
-                      meta={[
-                        shortTime(entry.createdAt),
-                        t('ver.steps').replace('{n}', String(entry.nodeCount)),
-                      ]}
-                      checked={picked.has(entry.n)}
-                      dim={!picked.has(entry.n)}
-                      testId={`wl-pack-ver-${entry.n}`}
-                      onCheck={(on) => {
-                        // skill：单选，点哪个就是哪个（不能一个都不选）。
-                        if (skill) {
-                          if (!picked.has(entry.n)) pickVersions(new Set([entry.n]))
-                          return
-                        }
-                        const next = new Set(picked)
-                        if (on) next.add(entry.n)
-                        else next.delete(entry.n)
-                        pickVersions(next)
-                      }}
-                    />
-                  ))}
-                </PackSection>
+                <ExportVersions
+                  t={t}
+                  entries={usable}
+                  picked={picked}
+                  onPick={pickVersions}
+                  single={skill}
+                  unsaved={unsaved}
+                  onSave={props.onBack}
+                />
               </div>
               <div className={pack.foot}>
                 <div className={pack.footInfo}>

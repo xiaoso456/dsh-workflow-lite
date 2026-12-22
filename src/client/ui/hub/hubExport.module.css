@@ -251,7 +251,27 @@
   max-inline-size: 75%;
 }
 
-/* ── 导出成什么 ───────────────────────────────────────────── */
+/* ── 导出成什么、走到哪一步 ───────────────────────────────── */
+
+/* 步骤指示，右端「全选」。 */
+.stepRow {
+  display: flex;
+  flex: none;
+  gap: 12px;
+  align-items: center;
+}
+
+/* 「全选」：和标题栏的「返回版本」、行尾的步数右边对齐，所以也是小按钮，字离右边 8px。 */
+.all {
+  --btn-hover-text: var(--wl-accent-text);
+
+  margin-left: auto;
+  color: var(--wl-accent-text);
+}
+
+button.all[data-quiet="true"] {
+  opacity: 0;
+}
 
 .kindRow {
   display: flex;

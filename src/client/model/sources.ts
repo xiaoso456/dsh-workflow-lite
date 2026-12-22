@@ -14,6 +14,16 @@ export function entryStatus(entry: Pick<SourceEntryView, 'local' | 'version'>): 
   return entry.version > (entry.local.received ?? 0) ? 'update' : 'imported'
 }
 
+/** 清单按状态分组、有更新的排最前；空的组不给，组里照清单原来的先后。 */
+export function entryGroups<E extends Pick<SourceEntryView, 'local' | 'version'>>(
+  entries: readonly E[],
+): { status: EntryStatus; entries: E[] }[] {
+  return (['update', 'new', 'imported'] as const).flatMap((status) => {
+    const own = entries.filter((entry) => entryStatus(entry) === status)
+    return own.length === 0 ? [] : [{ status, entries: own }]
+  })
+}
+
 /** 一个来源里有几条本机导入过、来源又更新了。 */
 export function sourceUpdates(source: Pick<SourceView, 'entries'>): number {
   return source.entries.filter((entry) => entryStatus(entry) === 'update').length

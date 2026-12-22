@@ -1,29 +1,92 @@
 /**
- * dsh-workflow-lite — 源清单里的工作流（`SourceEntries.tsx`）：一个框（hub.box），一条一行，右边一个按钮占满行高。
+ * dsh-workflow-lite — 源清单里的工作流（`SourceEntries.tsx`）：不画框，一条一行，分组靠小标题和留白。
  *
+ * 每行往左伸出 10px（悬停的底色从那里铺起），图标正好和标题栏的图标左边对齐。
  * 动效只动 transform / opacity。
  */
 
 .empty {
   margin: 0;
-  padding: 28px;
+  padding: 40px 28px;
   color: var(--wl-text-3);
   font-size: var(--wl-fs-body);
   text-align: center;
 }
 
-.entry {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 4px 12px;
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.group {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 分组标题：小圆点 + 名字 + 几条，和左栏列表的分组一个样；名字和行里的图标左边对齐。 */
+.groupHead {
+  display: flex;
+  gap: 6px;
   align-items: center;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--wl-line);
+  margin: 0 0 4px;
+  padding: 0 3px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-micro);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.groupDot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--wl-text-3);
+}
+
+.groupHead[data-status="update"] > .groupDot {
+  background: var(--wl-accent);
+}
+
+.groupHead[data-status="imported"] > .groupDot {
+  background: var(--wl-ok-dot);
+}
+
+.groupCount {
+  font-family: var(--wl-mono);
+  font-weight: 400;
+  opacity: 0.75;
+}
+
+.entry {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) minmax(104px, max-content) 84px;
+  gap: 0 12px;
+  align-items: center;
+  min-height: 50px;
+  margin-left: -10px;
+  padding: 6px 0 6px 10px;
+  isolation: isolate;
   animation: entryIn 320ms var(--wl-ease) backwards;
 }
 
-.entry:last-child {
-  border-bottom: 0;
+.entry::before {
+  position: absolute;
+  /* 右边也多铺一点：按钮不贴着底色的边。 */
+  inset: 0 -6px 0 0;
+  z-index: -1;
+  border-radius: calc(9px * var(--wl-round, 1));
+  background: var(--wl-hover);
+  content: "";
+  opacity: 0;
+  transition: opacity 140ms linear;
+  pointer-events: none;
+}
+
+.entry:hover::before {
+  opacity: 1;
 }
 
 @keyframes entryIn {
@@ -33,72 +96,172 @@
   }
 }
 
+.mark {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-fill);
+  color: var(--wl-text-2);
+}
+
+/* 悬停时行有了底色，灰的图标底跟着深一档，不然看不见。 */
+.entry:hover > .mark {
+  background: var(--wl-fill-strong);
+}
+
+.entry > .mark[data-local="true"] {
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+}
+
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
 .name,
-.desc,
-.meta {
-  grid-column: 1;
+.desc {
   min-width: 0;
   margin: 0;
 }
 
 .name {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   align-items: center;
-  font-size: calc(var(--wl-fs-body) + 0.5px);
-  font-weight: 500;
+  overflow: hidden;
+  font-weight: 600;
 }
 
 .nameText {
-  min-width: 0;
+  flex: 0 1 auto;
+  min-width: 64px;
+  margin-right: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.desc {
-  color: var(--wl-text-2);
-  font-size: calc(var(--wl-fs-meta) + 0.5px);
-  line-height: 1.6;
-}
-
-.meta {
+/* 标签只用名字剩下的地方，放不下的折到第二行、看不见：不挤短名字，也不露出半个标签。 */
+.tags {
   display: flex;
+  flex: 1 1 0;
   flex-wrap: wrap;
   gap: 6px;
-  align-items: center;
+  min-width: 0;
+  height: 18px;
+  margin-left: -6px;
+  overflow: hidden;
+}
+
+/* 一行里总留得住第一个：垫一个空的打头，头一个标签放不下时也能折下去。 */
+.tags::before {
+  height: 18px;
+  content: "";
+}
+
+/* 点了就按它搜。 */
+button.tag {
+  border: 0;
+  font-family: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition: color 120ms linear;
+}
+
+button.tag:hover {
+  color: var(--wl-accent-text);
+}
+
+button.tag:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+}
+
+.desc {
+  overflow: hidden;
   color: var(--wl-text-3);
   font-size: var(--wl-fs-meta);
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .version {
-  font-family: var(--wl-mono);
+  color: var(--wl-text-3);
+  font-size: calc(var(--wl-fs-micro) + 0.5px);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
 }
 
-.bad {
-  color: var(--wl-warn);
-}
-
-.action {
-  display: flex;
-  grid-row: 1 / span 3;
-  grid-column: 2;
-  gap: 6px;
-}
-
-.button {
-  justify-content: center;
-  min-width: 84px;
-}
-
-/* 「查看更新」：主色描边。 */
-.outline {
-  border-color: var(--wl-accent);
+.versionN[data-status="update"] {
   color: var(--wl-accent-text);
+  font-weight: 600;
+}
+
+/* 一列按钮一样宽，上下对齐。 */
+.button {
+  width: 84px;
+  padding: 0;
+}
+
+/* 「导入」平时灰底，指到这一行、键盘移到它上面才亮成主按钮：一屏里不是一列实心蓝。 */
+.wake {
+  --btn-hover: var(--wl-accent);
+  --btn-hover-text: var(--wl-accent-on);
+
+  transition: color 120ms linear;
+}
+
+.entry:hover .wake:enabled::before,
+.wake:focus-visible::before {
+  opacity: 1;
+}
+
+.entry:hover .wake:enabled,
+.wake:focus-visible {
+  color: var(--wl-accent-on);
+}
+
+/* 「查看更新」：强调色浅底。 */
+.update {
+  --btn-hover: var(--wl-accent-soft);
+  --btn-hover-text: var(--wl-accent-text);
+
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
+}
+
+.done {
+  display: grid;
+  color: var(--wl-ok);
+}
+
+.spinner {
+  width: 12px;
+  height: 12px;
+}
+
+@media (hover: none) {
+  .wake:enabled {
+    background: var(--wl-accent);
+    color: var(--wl-accent-on);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .entry {
     animation: none;
+  }
+
+  .entry::before,
+  .wake,
+  button.tag {
+    transition: none;
   }
 }

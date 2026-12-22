@@ -827,10 +827,29 @@ export interface WorkflowEntry {
   tags?: string[]
 }
 
-/** 工作流的一个版本（`versions/<图名>/<序号>.json`）。 */
 /** 切换版本时触发卡片的开关：恢复成那一版的，或全部关掉。 */
 export type VersionSwitches = 'keep' | 'off'
 
+/** 一类改动里的卡片：点得下名的前几张，和一共几张。 */
+export interface ChangedCards {
+  names: string[]
+  total: number
+}
+
+/** 一版比前一版改了什么（摘要，见 `versionChanges.ts`）：没有的那几类不给。 */
+export interface VersionChanges {
+  added?: ChangedCards
+  changed?: ChangedCards
+  removed?: ChangedCards
+  /** 加了、改了、删了几条连线。 */
+  edges?: number
+  /** 工作流设置不同。 */
+  settings?: true
+  /** 别的都没变，只挪了卡片。 */
+  layout?: true
+}
+
+/** 工作流的一个版本（`versions/<图名>/<序号>.json`）。 */
 export interface VersionEntry {
   /** 序号：v1、v2……新存的接着现有最大的往上数。 */
   n: number
@@ -847,8 +866,18 @@ export interface VersionEntry {
   switchedOn?: number
   /** 内容和磁盘上现在的工作流一样。 */
   current: boolean
+  /** 比前一版改了什么：只有列时间线（`graph/versions`）时给；最早那版没有。 */
+  changes?: VersionChanges
   /** 文件坏了读不出来（只能删）。 */
   invalid?: true
+}
+
+/** 一个工作流的版本时间线。 */
+export interface VersionTimeline {
+  /** 新的在前。 */
+  versions: VersionEntry[]
+  /** 现在的内容哪一版都不是时：比最新那版改了什么（说不出改了什么就不给）。 */
+  unsaved?: VersionChanges
 }
 
 export interface ListResult {

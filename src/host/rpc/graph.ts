@@ -173,9 +173,9 @@ export async function dispatchGraph(
 
     case 'graph/versions': {
       const input = asRecord(payload)
-      const outcome = await deps.repository.listVersions(requireString(input, 'name'))
+      const outcome = await deps.repository.versionTimeline(requireString(input, 'name'))
       if (!outcome.ok) return failFrom(outcome.error)
-      return ok({ versions: outcome.result })
+      return ok(outcome.result)
     }
 
     case 'graph/versionSave': {

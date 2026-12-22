@@ -163,4 +163,31 @@ describe('版本管理', () => {
     expectOk(await repo.remove('x'))
     expect(await pathKind(versionsDir(root, 'x'))).toBe('missing')
   })
+
+  it('versionTimeline：每版比前一版改了什么，坏了的跳过去比；没存的改动比最新那版', async () => {
+    await seed('w', doc([step('a')]))
+    expectOk(await repo.saveVersion('w', ''))
+    await seed('w', doc([step('a'), step('b')]))
+    expectOk(await repo.saveVersion('w', ''))
+    await seed('w', doc([step('a', '改过'), step('b')]))
+    expectOk(await repo.saveVersion('w', ''))
+    const saved = expectOk(await repo.versionTimeline('w'))
+    expect(saved.versions.map((entry) => [entry.n, entry.changes])).toEqual([
+      [3, { changed: { names: ['a'], total: 1 } }],
+      [2, { added: { names: ['b'], total: 1 } }],
+      [1, undefined],
+    ])
+    expect(saved.unsaved).toBeUndefined()
+
+    await writeFile(versionFile(root, 'w', 2), '{')
+    await seed('w', doc([step('b')]))
+    const broken = expectOk(await repo.versionTimeline('w'))
+    expect(broken.versions[0]?.changes).toEqual({
+      added: { names: ['b'], total: 1 },
+      changed: { names: ['a'], total: 1 },
+    })
+    expect(broken.versions[1]).toMatchObject({ n: 2, invalid: true })
+    expect(broken.versions[1]?.changes).toBeUndefined()
+    expect(broken.unsaved).toEqual({ removed: { names: ['a'], total: 1 } })
+  })
 })

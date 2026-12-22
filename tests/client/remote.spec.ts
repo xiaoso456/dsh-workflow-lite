@@ -19,7 +19,12 @@ import {
   shownSource,
   sourceSearchText,
 } from '../../src/client/model/sourceList.ts'
-import { entryStatus, sourceTitle, sourceUpdates } from '../../src/client/model/sources.ts'
+import {
+  entryGroups,
+  entryStatus,
+  sourceTitle,
+  sourceUpdates,
+} from '../../src/client/model/sources.ts'
 import { updateRows } from '../../src/client/model/updateRows.ts'
 import { unreachableUrl, WorkflowLiteRpcError } from '../../src/client/rpc.ts'
 import type {
@@ -68,6 +73,13 @@ describe('清单条目与来源', () => {
     expect(entryStatus({ version: 2, local: { workflow: 'a', received: 2 } })).toBe('imported')
     expect(entryStatus({ version: 3, local: { workflow: 'a', received: 2 } })).toBe('update')
     expect(entryStatus({ version: 1, local: { workflow: 'a', received: null } })).toBe('update')
+    // 分组：有更新的排最前，空的组不给，组里照原来的先后。
+    const fresh = [{ version: 1 }, { version: 2 }]
+    const update = { version: 3, local: { workflow: 'a', received: 2 } }
+    expect(entryGroups([...fresh, update])).toEqual([
+      { status: 'update', entries: [update] },
+      { status: 'new', entries: fresh },
+    ])
     expect(
       sourceUpdates({
         entries: [{ version: 3, local: { workflow: 'a', received: 2 } }, { version: 1 }] as never,

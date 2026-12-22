@@ -6,10 +6,10 @@
 
 import { analyzeGraph } from '../../shared/graph.ts'
 import { findNode, isStep } from '../../shared/model.ts'
+import { nodeTitle } from '../../shared/nodeTitle.ts'
 import type { RunCursor } from '../../shared/runCursor.ts'
 import type { NodeStatus, RunState } from '../../shared/runState.ts'
 import type { WorkflowDocument } from '../../shared/types.ts'
-import { nodeTitle } from './nodeName.ts'
 
 export interface StepLine {
   id: string

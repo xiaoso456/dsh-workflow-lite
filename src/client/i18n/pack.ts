@@ -17,7 +17,8 @@ export const zh = {
   'pack.stepVersions': '选版本',
   'pack.stepResources': '外部资源清单',
   'pack.versionsHint': '仅导出已保存的版本，导入后保留原有的版本号与说明。',
-  'pack.unsaved': '现在的内容还没存成版本，不会导出。要带上现在的样子，先在版本页存一版。',
+  'pack.unsaved': '没存的改动不会导出。',
+  'pack.saveOne': '去存一版',
   'pack.noVersions': '还没有版本，没有能导出的内容',
   'pack.noVersionsText': '先在版本页把现在的样子存成一版，再来导出。',
   'pack.selectAll': '全选',
@@ -271,8 +272,8 @@ export const en: Record<keyof typeof zh, string> = {
   'pack.stepResources': 'External resources',
   'pack.versionsHint':
     'Only saved versions are exported. Their version numbers and descriptions are preserved on import.',
-  'pack.unsaved':
-    'The current content is not saved as a version and will not be exported. Save a version first to include it.',
+  'pack.unsaved': 'Unsaved changes are not exported.',
+  'pack.saveOne': 'Save a version',
   'pack.noVersions': 'No versions yet, nothing to export',
   'pack.noVersionsText': 'Save the current content as a version, then export it.',
   'pack.selectAll': 'Select all',

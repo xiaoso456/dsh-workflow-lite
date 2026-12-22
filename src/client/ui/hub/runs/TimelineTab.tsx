@@ -10,11 +10,11 @@
  */
 
 import { findNode } from '../../../../shared/model.ts'
+import { nodeTitle } from '../../../../shared/nodeTitle.ts'
 import type { InstanceView } from '../../../../shared/runState.ts'
 import type { FireRecord } from '../../../../shared/wire/trigger.ts'
 import type { T } from '../../../i18n.ts'
 import { dayHead } from '../../../model/fireView.ts'
-import { nodeTitle } from '../../../model/nodeName.ts'
 import { runTimeline } from '../../../model/runTimeline.ts'
 import { clockTime } from '../../../model/time.ts'
 import { Icon } from '../../kit/Icon.tsx'

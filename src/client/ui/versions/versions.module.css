@@ -1,18 +1,36 @@
 /**
- * dsh-workflow-lite — 工作流版本：存的那一栏、状态行、版本列表（一行一个版本，点开看会变什么）。
- *
- * 行上的「切换 / 编辑说明 / 删除」和工作流下拉的行一个做法：平时透明，悬停、键盘移进来、
- * 确认卡开着时淡入（只动透明度）。按钮的位置一直留着，说明文字不会钻到按钮底下。
+ * dsh-workflow-lite — 看版本（VersionList / VersionRow / VersionDiff / VersionsDialog）：时间线外面的滚动框、
+ * 存版本那一栏、行尾的按钮、点开看会变什么。时间线本身的样子在 versionTimeline.module.css。
  */
 
 .root {
+  position: relative;
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
-  gap: 10px;
-  flex: 0 1 auto;
+  min-width: 0;
   min-height: 0;
-  /* 上面的提示条收掉时列表往上滑，不透明才能把淡出的影子盖住（见 useResizeFlip）。 */
-  background: var(--wl-panel);
+}
+
+/*
+ * 只有时间线在框里滚。滚动条放在外面那一栏的右内边距（16px）里：
+ * 有没有滚动条，每一行的右边都和标题栏的按钮对齐。
+ */
+.scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-right: -16px;
+  padding-right: calc(16px - var(--wl-scrollbar, 10px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+}
+
+/* 记忆的版本：行尾写文件数和大小，比「几步」宽，四个按钮也放得下。 */
+.memory {
+  --tl-end: 128px;
+  --tl-acts-extra: 8px;
 }
 
 /* 编辑页的版本对话框：比普通的编辑框宽一点、高度固定（列表在里面滚）。 */
@@ -21,38 +39,10 @@ div.dialog {
   height: min(620px, 100%);
 }
 
-/* 对话框正文整块不滚：存版本那一栏钉在上面，只有版本框在框里滚（.list）。 */
+/* 对话框正文整块不滚：只有时间线在框里滚（.scroll）。 */
 div.body {
   overflow: hidden;
   scrollbar-gutter: auto;
-}
-
-.saveBar {
-  display: flex;
-  flex: none;
-  gap: 8px;
-  align-items: center;
-}
-
-.saveInput {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-/* 「连同记忆一起存」：勾选框 + 记忆图标 + 一句，在状态行最右边（不挤存的那一行）。 */
-.withMem {
-  display: inline-flex;
-  flex: none;
-  gap: 6px;
-  align-items: center;
-  color: var(--wl-text-2);
-  font-size: var(--wl-fs-meta);
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-.withMem:hover {
-  color: var(--wl-text);
 }
 
 /* 「版本」框标题栏里的「工作流 / 记忆」。 */
@@ -85,121 +75,63 @@ div.body {
   }
 }
 
-.status {
+/* ── 存版本：说明 + 连同记忆 + 按钮 ───────────────────────── */
+
+.saveBar {
   display: flex;
-  flex: none;
-  gap: 12px;
+  gap: 8px;
   align-items: center;
-  min-height: 20px;
-  padding: 0 2px;
-  font-size: var(--wl-fs-micro);
+  /* 上下各留 5px：输入框聚焦的描边不贴着滚动框的上沿、下一行。 */
+  padding: 5px 0;
 }
 
-/* 状态行里排最后的那一项靠右（只有它自己时不动）。 */
-.status > :last-child:not(:first-child) {
-  margin-left: auto;
+input.saveInput {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
 }
 
-.state {
+button.save {
+  height: 30px;
+}
+
+/* 「连同记忆一起存」：勾选框 + 记忆图标 + 一句。 */
+.withMem {
   display: inline-flex;
+  flex: none;
   gap: 6px;
   align-items: center;
-  color: var(--wl-text-3);
-}
-
-.stateDot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--wl-warn-dot);
-}
-
-.state[data-saved="true"] .stateDot {
-  background: var(--wl-ok-dot);
-}
-
-.notice {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  color: var(--wl-ok);
-  font-weight: 500;
-}
-
-.notice[data-tone="error"] {
-  color: var(--wl-danger);
-}
-
-/* ── 列表 ─────────────────────────────────────────────────── */
-
-.list {
-  display: flex;
-  flex: 0 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  /* 版本多了在框里滚，上面存版本那一栏不动；滚到头不带着外面一起滚。 */
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-  border: 1px solid var(--wl-line);
-  border-radius: calc(10px * var(--wl-round, 1));
-  background: var(--wl-panel);
-}
-
-.row {
-  position: relative;
-  /* 框放不下时是框在里面滚，行本身不被压扁。 */
-  flex: none;
-  /* 不透明：展开时下面的行从原位滑下去，像帘子一样盖着、再露出刚展开的变化。 */
-  background: var(--wl-panel);
-}
-
-.row + .row {
-  border-top: 1px solid var(--wl-line);
-}
-
-.main {
-  position: relative;
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  width: 100%;
-  min-height: 54px;
-  /* 右边一直给三个按钮留着位置。 */
-  padding: 8px 108px 8px 10px;
-  border: 0;
-  background: transparent;
-  color: var(--wl-text);
-  font: inherit;
-  text-align: left;
-  isolation: isolate;
-}
-
-button.main {
+  padding: 0 4px;
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-meta);
+  white-space: nowrap;
   cursor: pointer;
 }
 
-/* 悬停、展开时的底色画在 ::before 上、渐显（不在 background 上瞬切）。 */
-.main::before {
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: var(--wl-hover);
-  content: "";
-  opacity: 0;
-  transition: opacity 140ms linear;
-  pointer-events: none;
+.withMem:hover {
+  color: var(--wl-text);
 }
 
-.row:hover .main::before,
-.row[data-opened="true"] .main::before {
-  opacity: 1;
+/* ── 一行 ─────────────────────────────────────────────────── */
+
+.main {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
-/*
- * 通用的按下回弹（0.98 倍）在这里不要：这一行通栏，缩的时候底色会先从左右两边收进去，
- * 而展开后下面那块说明不缩，两块对不齐。按下的反馈有悬停底色顶着。
- */
+.main:disabled {
+  cursor: default;
+}
+
+/* 通用的按下回弹（0.98 倍）在这里不要：这一行通栏，一缩，字和竖线上的点就错开了。 */
 .main:active {
   scale: none;
 }
@@ -209,66 +141,10 @@ button.main {
   outline-offset: -2px;
 }
 
-.chevron {
-  display: grid;
-  flex: none;
-  order: -1;
-  place-items: center;
-  color: var(--wl-text-3);
-  transform: rotate(-90deg);
-  transition: transform 220ms var(--wl-ease);
-}
-
-.main[aria-expanded="true"] .chevron,
-.chevron[data-opened="true"],
-.chevron[data-view="true"] {
-  transform: rotate(0deg);
-}
-
-.badge {
-  display: grid;
-  flex: none;
-  place-items: center;
-  min-width: 34px;
-  height: 22px;
-  padding: 0 6px;
-  border-radius: calc(6px * var(--wl-round, 1));
-  background: var(--wl-fill);
-  color: var(--wl-text-2);
-  font-family: var(--wl-mono);
-  font-size: var(--wl-fs-micro);
-  font-weight: 600;
-}
-
-.badge[data-current="true"] {
-  background: var(--wl-ok-soft);
-  color: var(--wl-ok);
-}
-
-.text {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.note {
-  overflow: hidden;
-  font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.note[data-empty="true"] {
-  color: var(--wl-text-3);
-  font-weight: 400;
-}
-
-/* 改说明：底线的样子在 ui.module.css 的 `.lineField`；上下各收进一点，占的高度和原来那行字一样，整行不变高；字对齐原来说明的字。 */
+/* 改说明：底线的样子在 ui.module.css 的 `.lineField`；字对齐原来说明的字。 */
 .noteField {
   width: calc(100% + 6px);
-  margin: -2px 0 -2px -6px;
+  margin-left: -6px;
 }
 
 .noteInput {
@@ -276,60 +152,17 @@ button.main {
   font-weight: 500;
 }
 
-.meta {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  min-width: 0;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-micro);
-  white-space: nowrap;
-}
+/* 行尾的「切换」：不加底色的强调字，和旁边两枚图标一样高。 */
+.switch {
+  --btn-hover-text: var(--wl-accent-text);
 
-.time {
-  font-variant-numeric: tabular-nums;
-}
-
-.currentTag {
-  padding: 0 6px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-ok-soft);
-  color: var(--wl-ok);
-  font-weight: 600;
-}
-
-/* 来源那边的第几版：中性色，比「当前」淡。 */
-.upstream {
-  padding: 0 6px;
-  border-radius: calc(999px * var(--wl-round, 1));
-  background: var(--wl-fill-strong);
-  color: var(--wl-text-2);
-}
-
-/* ── 行上的按钮 ───────────────────────────────────────────── */
-
-.actions {
-  position: absolute;
-  top: 14px;
-  right: 10px;
-  display: flex;
-  gap: 2px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 120ms linear;
-}
-
-.row:hover .actions,
-.row:focus-within .actions,
-.row[data-busy="true"] .actions {
-  opacity: 1;
-  pointer-events: auto;
+  color: var(--wl-accent-text);
 }
 
 .action {
   display: grid;
   place-items: center;
-  width: 28px;
+  width: 26px;
   height: 26px;
   padding: 0;
   border: 0;
@@ -368,14 +201,12 @@ button.main {
 
 /*
  * ── 展开：切到这一版会变什么 ───────────────────────────────
- * 底色那一块不动（下面的行像帘子一样滑下去把它露出来），只动里面的字：标题淡出来、各条变化依次浮出。
- * 底色块本身不能淡入、不能位移：它和标题行的悬停底色都是半透明的一层，叠在一起或半透明时
- * 会在两块交界处多出一条更亮的带子（暗色下尤其明显）。
+ * 底色是整行的那一块（versionTimeline.module.css 的 .item::before），跟着高度长；这里只动里面的字：
+ * 标题淡出来、各条变化依次浮出。左边和说明的字对齐。
  */
 
 .diff {
-  padding: 2px 16px 12px 78px;
-  background: var(--wl-hover);
+  padding: 1px 14px 10px calc(var(--tl-when) + var(--tl-rail) + var(--tl-n) + 8px);
   color: var(--wl-text-3);
   font-size: var(--wl-fs-meta);
   line-height: 1.55;
@@ -392,29 +223,30 @@ button.main {
   }
 }
 
-/* 「正在比较」：比得慢才出现（VersionRow 的 SLOW_MS），和标题一样淡进来。 */
+/* 「正在比较」：比得慢才出现（VersionDiff 的 SLOW_MS），和标题一样淡进来。 */
 .diffLoading {
   display: block;
 }
 
 .diffTitle {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: var(--wl-fs-micro);
 }
 
 .diffList {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  margin: 0;
+  gap: 3px;
+  margin: 4px 0 0;
   padding: 0;
   color: var(--wl-text-2);
   list-style: none;
 }
 
 .diffLine {
-  position: relative;
-  padding-left: 14px;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
   animation: lineIn 240ms var(--wl-ease) backwards;
   animation-delay: calc(min(var(--i, 0), 12) * 24ms + 60ms);
 }
@@ -426,32 +258,41 @@ button.main {
   }
 }
 
-.diffLine::before {
-  position: absolute;
-  top: 0.62em;
-  left: 2px;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--wl-accent);
-  content: "";
+/* 加 / 改 / 删：一小块带色的图标，和第一行字居中。 */
+.diffMark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  margin-top: calc((1.55em - 14px) / 2);
+  border-radius: calc(4px * var(--wl-round, 1));
+  background: var(--wl-accent-soft);
+  color: var(--wl-accent-text);
 }
 
-.diffLine[data-kind="added"]::before {
-  background: var(--wl-ok-dot);
+.diffLine[data-kind="added"] > .diffMark {
+  background: var(--wl-ok-soft);
+  color: var(--wl-ok);
 }
 
-.diffLine[data-kind="removed"]::before {
-  background: var(--wl-danger);
+.diffLine[data-kind="removed"] > .diffMark {
+  background: var(--wl-danger-soft);
+  color: var(--wl-danger);
 }
 
-.diffLine b {
+.diffText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.diffText b {
   color: var(--wl-text);
   font-weight: 600;
 }
 
 .diffMore {
-  margin: 4px 0 0 14px;
+  margin: 4px 0 0 22px;
 }
 
 /* ── 空状态 ───────────────────────────────────────────────── */
@@ -490,29 +331,11 @@ button.main {
   line-height: 1.6;
 }
 
-@media (hover: none) {
-  .actions {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .chevron,
-  .actions,
   .action,
-  .main::before,
   .diff > *,
   .diffLine {
     transition: none;
     animation: none;
   }
-}
-
-/* 瑞士：成组的列表不再是一只圆角盒子，改成上下两道线（上面一道黑线），行与行之间照旧是细线。 */
-:global([data-look="swiss"]) .list {
-  border-width: 1px 0;
-  border-top-color: var(--wl-text);
-  border-bottom-color: var(--wl-line-strong);
-  background: transparent;
 }

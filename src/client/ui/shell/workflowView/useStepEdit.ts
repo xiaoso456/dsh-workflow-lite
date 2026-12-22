@@ -5,6 +5,7 @@
  */
 
 import { useCallback } from 'react'
+import { nodeTitle } from '../../../../shared/nodeTitle.ts'
 import type { Point } from '../../../../shared/types.ts'
 import { addFromSource, duplicateEdit, memoryToggle } from '../../../app/addStep.ts'
 import type { HostAccess } from '../../../app/host.ts'
@@ -14,7 +15,6 @@ import type { Workflow } from '../../../app/useWorkflow.ts'
 import type { T } from '../../../i18n.ts'
 import { findNode, type Selection } from '../../../model/editor.ts'
 import type { LibraryFocus, StepSource } from '../../../model/library.ts'
-import { nodeTitle } from '../../../model/nodeName.ts'
 import type { AddRequest } from '../../canvas/Canvas.tsx'
 
 export interface StepEditInput {

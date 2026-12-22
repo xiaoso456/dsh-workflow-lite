@@ -47,15 +47,6 @@
   text-decoration: underline;
 }
 
-.sectionLink {
-  transition: opacity 160ms linear;
-}
-
-.sectionLink[data-quiet="true"] {
-  opacity: 0;
-  pointer-events: none;
-}
-
 /* ── 一行：[勾选] 图标 文字 [右端] ──────────────────────────── */
 
 .row {
@@ -148,13 +139,13 @@
 /*
  * 导出 / 导入页：标题、步骤、说明固定在上面，中间一块（.scroll）自己滚，底部的按钮条固定在下面；
  * 滚动条只在中间那块的右边，位置一直留着——展开、收起让内容忽高忽矮，滚动条一出一没，
- * 内容宽度跟着变，每行就会重新换行、抖一下。
+ * 内容宽度跟着变，每行就会重新换行、抖一下。滚动条占的是右内边距：清单的右边和标题栏、底栏的按钮齐。
  */
 div.page {
-  /* 中间 .scroll 那条细滚动条占的宽（Chromium 10px）：底栏右边多留这么多，按钮才和清单的右边齐。 */
-  --wl-scrollbar: 10px;
   padding-bottom: 0;
   overflow: hidden;
+  /* 整页不滚，右边就不留滚动条的空：和版本页的右边对齐，底栏的线通到头。 */
+  scrollbar-gutter: auto;
 }
 
 .scroll {
@@ -164,7 +155,7 @@ div.page {
   gap: 14px;
   min-height: 0;
   margin: 0 -16px -14px;
-  padding: 0 16px 14px;
+  padding: 0 calc(16px - var(--wl-scrollbar, 10px)) 14px 16px;
   overflow-y: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -329,8 +320,7 @@ div.page {
   gap: 10px;
   align-items: center;
   margin: 0 -16px;
-  /* 右边让出上面清单滚动条那一条：按钮的右边和清单（分类开关、每行的大小）对齐。 */
-  padding: 12px calc(16px + var(--wl-scrollbar, 0px)) 12px 16px;
+  padding: 12px 16px;
   border-top: 1px solid var(--wl-line);
   background: var(--wl-panel);
 }
@@ -387,7 +377,6 @@ div.page {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sectionLink,
   .rowText {
     transition: none;
   }

@@ -14,6 +14,12 @@ export function clockTime(value: number): string {
   return `${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** 那一天的零点（按本地的日历日）：两个时刻是不是同一天就比它。 */
+export function dayTime(value: number): number {
+  const date = new Date(value)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
 /** `2026-10-02 14:30:05`：详情里的完整时刻。 */
 export function fullTime(value: number): string {
   const date = new Date(value)
@@ -28,16 +34,19 @@ export function shortTime(value: number | string | undefined): string {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
+/** `10-02`：只要哪一天。读不出来的原样给回。 */
+export function shortDate(value: number | string): string {
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return String(value)
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
+}
+
 /**
  * 过去的一个时刻，越近写得越短：今天的只写 `09:22`，昨天写「昨天 02:30」，再早写 `11-12 02:30`（按本地的日历日算）。
  * 触发记录、左栏按时间排时的行尾都这么写。
  */
 export function pastTime(t: T, at: number, now: number): string {
-  const day = (value: number): number => {
-    const date = new Date(value)
-    return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
-  }
-  const ago = Math.round((day(now) - day(at)) / 86_400_000)
+  const ago = Math.round((dayTime(now) - dayTime(at)) / 86_400_000)
   if (ago === 0) return clockTime(at)
   if (ago === 1) return `${t('common.yesterday')} ${clockTime(at)}`
   return shortTime(at)

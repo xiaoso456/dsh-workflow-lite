@@ -1,0 +1,338 @@
+/**
+ * dsh-workflow-lite — 版本时间线（VersionTimeline.tsx）：一行一版，[日期 时刻] ─●─ [版本号] [说明……] [行尾]。
+ *
+ * 竖线分段画在每一行自己里面：行被滑动、展开时线跟着走，头一行从点往下、末一行到点为止。
+ * 行要有不透明的底：展开、增删时下面的行像帘子一样滑过去（见 motion/flip.ts 的 useResizeFlip）。
+ * 动效只动 transform / opacity。
+ */
+
+.list {
+  --tl-when: 88px;
+  --tl-rail: 26px;
+  --tl-n: 40px;
+  --tl-row: 32px;
+  /* 隔了一天，两行之间多空这么一点。 */
+  --tl-day: 3px;
+
+  position: relative;
+  display: flex;
+  flex: none;
+  flex-direction: column;
+}
+
+.item {
+  --lead: 0px;
+
+  position: relative;
+  display: block;
+  flex: none;
+  padding-top: var(--lead);
+  background: var(--wl-panel);
+  isolation: isolate;
+}
+
+.item[data-day="true"]:not(:first-child) {
+  --lead: var(--tl-day);
+}
+
+/* 悬停、展开时的底色：只铺竖线右边那一块，展开的内容也在里面。 */
+.item::before {
+  position: absolute;
+  inset: var(--lead) 0 0 calc(var(--tl-when) + var(--tl-rail));
+  z-index: -1;
+  border-radius: calc(8px * var(--wl-round, 1));
+  background: var(--wl-hover);
+  content: "";
+  opacity: 0;
+  transition: opacity 140ms linear;
+  pointer-events: none;
+}
+
+.item:hover::before,
+.item:has(:focus-visible)::before,
+.item[data-held="true"]::before {
+  opacity: 1;
+}
+
+.rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--tl-when) + 8.25px);
+  width: 1.5px;
+  background: var(--wl-line-strong);
+}
+
+.item:first-child > .rail {
+  top: calc(var(--lead) + var(--tl-row) / 2);
+}
+
+.item:last-child > .rail {
+  bottom: auto;
+  height: calc(var(--lead) + var(--tl-row) / 2);
+}
+
+.item:only-child > .rail {
+  display: none;
+}
+
+.dot {
+  position: absolute;
+  top: calc(var(--lead) + var(--tl-row) / 2 - 5px);
+  left: calc(var(--tl-when) + 4px);
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--wl-text-3);
+  border-radius: 50%;
+  /* 宿主给所有圆角都设了超椭圆，点要正圆。 */
+  corner-shape: round;
+  background: var(--wl-panel);
+}
+
+.dot[data-current="true"] {
+  border-color: var(--wl-ok-dot);
+  background: var(--wl-ok-dot);
+}
+
+/* ── 一行里的几格 ─────────────────────────────────────────── */
+
+/*
+ * 外面能给的：行尾那一格（几步、多大）的宽 --tl-end，缺省放得下「24 步」；
+ * 版本号、没写说明的那种字的颜色 --tl-n-color / --tl-quiet-color（导出时选上的那几版）。
+ */
+.cells {
+  display: grid;
+  grid-template-columns: var(--tl-when) var(--tl-rail) var(--tl-n) minmax(0, 1fr) var(
+      --tl-end,
+      60px
+    );
+  align-items: center;
+  width: 100%;
+  height: var(--tl-row);
+}
+
+.when {
+  display: flex;
+  gap: 7px;
+  justify-content: flex-end;
+  padding-right: 8px;
+  color: var(--wl-text-3);
+  font-size: calc(var(--wl-fs-micro) + 0.5px);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.date {
+  color: var(--wl-text-2);
+  font-weight: 500;
+}
+
+.n {
+  grid-column: 3;
+  padding-left: 10px;
+  color: var(--tl-n-color, var(--wl-text-2));
+  font-family: var(--wl-mono);
+  font-size: var(--wl-fs-meta);
+  font-weight: 600;
+  transition: color 120ms linear;
+}
+
+.text {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+  padding-left: 8px;
+}
+
+.text[data-wide="true"] {
+  grid-column: 4 / -1;
+  padding-right: 4px;
+}
+
+.note {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wl-text);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.note[data-quiet="true"] {
+  color: var(--tl-quiet-color, var(--wl-text-3));
+  font-weight: 400;
+}
+
+.mark + .mark {
+  margin-left: 12px;
+}
+
+.markIcon {
+  display: inline-block;
+  margin-right: 5px;
+  color: var(--wl-accent-text);
+  vertical-align: -1.5px;
+}
+
+.markIcon > svg {
+  display: block;
+}
+
+.mark[data-kind="added"] > .markIcon {
+  color: var(--wl-ok);
+}
+
+.mark[data-kind="removed"] > .markIcon {
+  color: var(--wl-danger);
+}
+
+/* 说明后面的小标：「当前」绿的，来源那边的第几版中性色。 */
+.tag {
+  flex: none;
+  padding: 0 6px;
+  border-radius: calc(999px * var(--wl-round, 1));
+  background: var(--wl-fill-strong);
+  color: var(--wl-text-2);
+  font-size: var(--wl-fs-micro);
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.tag[data-tone="ok"] {
+  background: var(--wl-ok-soft);
+  color: var(--wl-ok);
+  font-weight: 600;
+}
+
+/*
+ * 行尾：几步 / 多大 和按钮占同一块地方，先后交接——悬停时字先淡掉、按钮再淡出来，离开时反过来，
+ * 两边不会半透明地叠在一起。
+ */
+.end {
+  /* 和小按钮的字一样离右边 8px：标题栏、步骤条右端的文字按钮和这一列对得齐。 */
+  padding-right: 8px;
+  color: var(--wl-text-3);
+  font-size: calc(var(--wl-fs-micro) + 0.5px);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  white-space: nowrap;
+  transition: opacity 70ms linear 70ms;
+}
+
+.actions {
+  position: absolute;
+  top: calc(var(--lead) + (var(--tl-row) - 26px) / 2);
+  /* 26px 的图标按钮里图标离边 6px，加起来也是 8px。 */
+  right: 2px;
+  display: flex;
+  gap: 2px;
+  align-items: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 70ms linear;
+}
+
+.item[data-acts="true"]:is(:hover, :has(:focus-visible), [data-held="true"]) .actions {
+  opacity: 1;
+  pointer-events: auto;
+  transition-delay: 70ms;
+}
+
+.item[data-acts="true"]:is(:hover, :has(:focus-visible), [data-held="true"]) .end {
+  opacity: 0;
+  transition-delay: 0s;
+}
+
+/* 按钮比行尾那一格宽：说明多让一截，不钻到按钮底下。 */
+.item[data-acts="true"]:is(:hover, :has(:focus-visible), [data-held="true"]) .text {
+  padding-right: var(--tl-acts-extra, 60px);
+}
+
+@media (hover: none) {
+  .actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .item[data-acts="true"] .end {
+    opacity: 0;
+  }
+
+  .item[data-acts="true"] .text {
+    padding-right: var(--tl-acts-extra, 60px);
+  }
+}
+
+/* ── 顶上「现在」那一行 ───────────────────────────────────── */
+
+.now {
+  display: grid;
+  grid-template-columns: var(--tl-when) var(--tl-rail) minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--tl-row);
+}
+
+.now::before {
+  display: none;
+}
+
+/* 这一行多高由里面的东西定（写说明的输入框比一行高）：点落在正中，线从点下面开始。 */
+.now > .dot {
+  top: calc(50% - 5px);
+}
+
+.now[data-unsaved="true"] > .when {
+  color: var(--wl-warn);
+}
+
+.now[data-unsaved="true"] > .dot {
+  border-color: var(--wl-warn-dot);
+}
+
+.now[data-hollow="true"] > .dot {
+  border-style: dashed;
+}
+
+.now:first-child > .rail {
+  top: calc(50% + 5px);
+}
+
+/* 还没存：从这里到最新那版的点是虚线，下一行点上面那半段也算。 */
+.now[data-unsaved="true"] > .rail,
+.now[data-unsaved="true"] + .item::after {
+  width: 0;
+  background: none;
+  border-left: 1.5px dashed var(--wl-line-strong);
+}
+
+.now[data-unsaved="true"] + .item::after {
+  position: absolute;
+  top: 0;
+  left: calc(var(--tl-when) + 8.25px);
+  height: calc(var(--lead) + var(--tl-row) / 2 - 5px);
+  content: "";
+}
+
+.now[data-unsaved="true"] + .item > .rail {
+  top: calc(var(--lead) + var(--tl-row) / 2);
+}
+
+.now[data-unsaved="true"] + .item:last-child > .rail {
+  display: none;
+}
+
+.nowBody {
+  grid-column: 3;
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .item::before,
+  .n,
+  .end,
+  .actions {
+    transition: none;
+  }
+}

@@ -13,11 +13,11 @@
 
 import { useEffect, useState } from 'react'
 import { findNode } from '../../../../shared/model.ts'
+import { nodeTitle } from '../../../../shared/nodeTitle.ts'
 import type { RunCursor } from '../../../../shared/runCursor.ts'
 import type { InstanceSummary, InstanceView, NodeStatus } from '../../../../shared/runState.ts'
 import { useNow } from '../../../app/useNow.ts'
 import type { T } from '../../../i18n.ts'
-import { nodeTitle } from '../../../model/nodeName.ts'
 import { runSpans, type SpanStatus, type StepSpan, spanTicks } from '../../../model/runSpans.ts'
 import { type StepLine, stepCounts } from '../../../model/runSteps.ts'
 import { clockTime, durationText, shortTime } from '../../../model/time.ts'
