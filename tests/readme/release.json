@@ -446,6 +446,68 @@
           }
         ]
       }
+    },
+    "0.16.0": {
+      "zh": {
+        "headline": "制作自己的来源，把工作流分享给别人",
+        "items": [
+          {
+            "icon": "hub",
+            "tone": "blue",
+            "title": "制作来源",
+            "tag": "Beta",
+            "text": "从本机选，自动填好各项"
+          },
+          {
+            "icon": "timeline",
+            "tone": "teal",
+            "title": "版本时间线",
+            "text": "没写说明也看得出改了什么"
+          },
+          {
+            "icon": "compass",
+            "tone": "green",
+            "title": "「发现」分组",
+            "text": "有更新、没导入的分开列"
+          },
+          {
+            "icon": "activity",
+            "tone": "gold",
+            "title": "切换更流畅",
+            "text": "只更新变化处，版本多也不卡"
+          }
+        ]
+      },
+      "en": {
+        "headline": "Make your own source and share it",
+        "items": [
+          {
+            "icon": "hub",
+            "tone": "blue",
+            "title": "Own sources",
+            "tag": "Beta",
+            "text": "Pick local ones, all filled in"
+          },
+          {
+            "icon": "timeline",
+            "tone": "teal",
+            "title": "Version timeline",
+            "text": "See what changed without notes"
+          },
+          {
+            "icon": "compass",
+            "tone": "green",
+            "title": "Grouped Discover",
+            "text": "Updates and new ones set apart"
+          },
+          {
+            "icon": "activity",
+            "tone": "gold",
+            "title": "Smoother hub",
+            "text": "Only what changed is updated"
+          }
+        ]
+      }
     }
   }
 }
