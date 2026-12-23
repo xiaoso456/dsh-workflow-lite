@@ -16,7 +16,7 @@ A workflow can be exported as `<workflow name>.wflite.zip`, containing the selec
 
 Click **Export workflow** next to **Versions** in the canvas top bar, or select a workflow on the **Workflows** page of the **Workflow hub** and click **Export**. Choose **Workflow package** under **Export as**; for **Skill** see [Export as a skill](#export-as-a-skill) below.
 
-**Step 1: choose versions.** Only saved versions are exported, and their version numbers and notes are kept on import. The version matching the current content is selected by default, and at least one must be selected. If the current content has not been saved as a version, it is not exported; save a version on the versions page first.
+**Step 1: choose versions.** Only saved versions are exported, and their version numbers and notes are kept on import. The version matching the current content is selected by default, and at least one must be selected. Unsaved changes are not exported; click **Save a version** to include them.
 
 **Step 2: external resources.** This lists the skills, files and folders that live outside the workflow, with one switch per kind. Ticked items travel with the package; unticked ones must be prepared on the importing machine.
 
@@ -31,11 +31,11 @@ Click **Export workflow** next to **Versions** in the canvas top bar, or select 
 | MCP server configured in DSH; not packed | Not packed; the recipient configures a server with the same name in their own DSH. |
 | Not in the memory library | Its content cannot be exported. |
 
-URLs, custom text and output files are not in the list, and the workflow's own materials folder is included as a whole. For memories you can choose per entry whether to bring the content; otherwise only the name and description are brought. Steps with an executor set are listed under **Steps**, where you choose per step whether to include its executor settings; by default they are not included, and unticked steps follow the workflow settings. Absolute paths that are not packed stay in the package as they are and contain local folder names; the list tells you how many.
+Kinds that are not used are named in the last line. URLs, custom text and output files are not in the list, and the workflow's own materials folder is included as a whole. For memories you can choose per entry whether to bring the content; otherwise only the name and description are brought. Steps with an executor set are listed under **Steps**, where you choose per step whether to include its executor settings; by default they are not included, and unticked steps follow the workflow settings. Absolute paths that are not packed stay in the package as they are and contain local folder names; the list tells you how many.
 
 A package is at most 200 MB and 5000 files, excluding `.git`, `node_modules` and links; beyond that it says "Over the limit, tick fewer items".
 
-**Step 3: delivery.** **Publish address** is optional; when filled in it is written into the package, so whoever imports it can check for updates later. Choose **Download** and click **Export** to download it in the browser; for **Publish to folder** see [Publish your own source](/dsh-workflow-lite/en/sources/publish/).
+Click **Export** to download it in the browser. To let others take updates later, see [Make your own source](/dsh-workflow-lite/en/sources/publish/).
 
 ## Import
 
@@ -87,7 +87,7 @@ An exported skill contains `SKILL.md`, a task description for each step and the 
 4. Fill in the name and description, and preview.
 5. Click **Install here** or **Download zip**.
 
-![The last step of exporting as a skill: preview the file tree, install here or download](../../../../assets/shots/en/skill-export.webp)
+![The last step of exporting as a skill: fill in the name and description, then install here or download](../../../../assets/shots/en/skill-export.webp)
 
 | Ticked | Goes to |
 |---|---|

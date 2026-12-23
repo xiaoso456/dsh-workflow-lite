@@ -15,7 +15,7 @@ When viewing an instance, the hub opens **Instances** with that instance selecte
 | Workflows | Manage workflows, tags and versions, export, and check sources for updates. |
 | Triggers | Triggers of every workflow and Pause all; see [The Triggers page and Pause all](/dsh-workflow-lite/en/trigger/manage/). |
 | Memory | Manage the memory library; see [Memory](/dsh-workflow-lite/en/materials/memory/). |
-| Discover | Add sources and import from links or files; see [The Discover page](/dsh-workflow-lite/en/sources/discover/). |
+| Discover | Add sources, import from links or files, and make your own source; see [The Discover page](/dsh-workflow-lite/en/sources/discover/). |
 | Storage | See local data usage and clean up. Next to the close button at the top right. |
 | Settings | Themes and plugin settings. Next to the close button at the top right. |
 

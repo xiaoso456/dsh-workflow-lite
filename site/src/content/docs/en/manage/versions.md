@@ -7,17 +7,19 @@ sidebar:
 
 Save a good state as a version, and switch back if later edits go wrong. A version stores the steps, connections and workflow settings as they were.
 
-![The versions dialog: save a version, see what changes, switch](../../../../assets/shots/en/versions.webp)
+![The version timeline: a version without a note says which cards changed](../../../../assets/shots/en/versions.webp)
 
 ## Use
 
 1. Click **Versions** in the canvas top bar.
 2. Write a short note (optional) and click **Save version**.
-3. To go back to a version, expand its row to see the changes that switching to this version brings, then click **Switch to this version** and confirm.
+3. To go back to a version, click its row to see the changes that switching to it brings; point at the row, click the switch button at its end and confirm.
 
 If the current content has not been saved as a version, one is saved automatically before switching, with the note "Auto-saved before switching to vN", so you can always switch back.
 
-A yellow dot on the **Versions** icon means the current content has not been saved as a version. In the list, the version matching the current content is marked **Current**. You can also **Edit description** or **Delete** a version.
+Versions are laid out on a timeline, newest first. A version without a note says which cards were added, changed or removed since the previous one. The version matching the current content is marked **Current**; when there are unsaved changes, an **Unsaved** row appears at the top and the **Versions** icon shows a yellow dot.
+
+Point at a row to switch to that version, edit its description or delete it.
 
 ## Limits
 

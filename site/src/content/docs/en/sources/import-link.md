@@ -17,7 +17,7 @@ Sources and updates are in beta: mostly stable, with details still being polishe
 
 | Give it | After reading |
 |---|---|
-| Local file | A `.wflite.zip` workflow package; the import preview is shown. |
+| Local file | A `.wflite.zip` workflow package opens the import preview; a `wflite.json` becomes [a source of your own](/dsh-workflow-lite/en/sources/publish/) that you can keep editing. |
 | Download link | A package download address or a GitHub Release asset; the import preview is shown. |
 | Source index | The address of a `wflite.json`; it is added as a source, and its workflows are picked on the [Discover page](/dsh-workflow-lite/en/sources/discover/). |
 | GitHub / Gitee repository | A repository address reads `wflite.json` at the root of the default branch; a folder link (`/tree/<branch>/<folder>`) reads the `wflite.json` in that folder; a file link (`/blob/…`) reads the raw file. |
@@ -27,7 +27,7 @@ Only http and https links are supported; intranet addresses work too. Web pages 
 ## Usage
 
 1. Paste a link and press Enter or click **Read**. Pasting a link into the empty box reads it right away.
-2. To read a local file, click **Choose file**, or drag a `.wflite.zip` anywhere onto the **Discover** page and release it. Links from the browser can be dragged in the same way.
+2. To read a local file, click **Choose file**, or drag the file anywhere onto the **Discover** page and release it. Links from the browser can be dragged in the same way.
 3. Reading is listed step by step: connecting, how much was downloaded, verifying.
 4. A workflow package opens the import preview, and nothing is written until you confirm; see [Import](/dsh-workflow-lite/en/manage/import-export/#import). A source index is added as a source and selected on the left.
 
@@ -35,7 +35,7 @@ Pasting a file or link on the **Discover** page (outside any input box) works th
 
 ## Remember the source
 
-When importing from a link or a source index, **Remember the source to check for updates later** at the bottom of the import preview is ticked by default. With it ticked, new versions from the author can be taken on the **Workflows** page; see [Check for and take updates](/dsh-workflow-lite/en/sources/updates/). A local package whose author filled in a publish address can be remembered in the same way.
+When importing from a link or a source index, **Remember the source to check for updates later** at the bottom of the import preview is ticked by default. With it ticked, new versions from the author can be taken on the **Workflows** page; see [Check for and take updates](/dsh-workflow-lite/en/sources/updates/).
 
 ## When GitHub is unreachable
 

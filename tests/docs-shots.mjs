@@ -24,6 +24,7 @@ import { DATABASE_FILE, PluginDatabase } from '../src/host/store/database.ts'
 import { createRepository } from '../src/host/store/repository.ts'
 import { newFireId, TriggerStore } from '../src/host/triggers/store.ts'
 import { addGlobalMemory } from '../src/shared/presets.ts'
+import { emptySourceIndex } from '../src/shared/source.ts'
 import {
   bootToCanvas,
   mouseClick,
@@ -907,7 +908,13 @@ async function chainRuns(ids) {
  * 本机这边：一张从来源导入了最新版（之后作者又发了两版 →「查看更新」），一张导入了最新版（「已导入」），
  * 一张没导入、但本机有一张同名的自己的工作流（导入预览里名字撞了，缺省「另存为新的」）。
  */
-const SOURCE_SHOT_NAMES = ['discover-add', 'discover-source', 'import-preview', 'update-dialog']
+const SOURCE_SHOT_NAMES = [
+  'discover-add',
+  'discover-source',
+  'import-preview',
+  'update-dialog',
+  'source-maker',
+]
 const SOURCE_SCRATCH = join(HERE, 'runs', 'docs-source')
 
 /** 来源里的一张工作流：几个步骤连成一串。`tail` 加在最后一步的任务后面，每版内容不一样（一样的版本存不下）。 */
@@ -1169,12 +1176,65 @@ async function sourceShots(session) {
       await waitFor(session, `document.querySelector('[data-testid="wl-update-dialog"]') === null`)
       await sleep(500)
     })
+    // 自己做的来源：和加来的一样列着，标题、说明、每一条都能就地改。
+    await step('source-maker', async () => {
+      const title = t('我的工作流', 'My workflows')
+      const made = await rpc('remote/sourceSave', {
+        index: {
+          ...emptySourceIndex(title),
+          description: t(
+            '平时在用的几张，欢迎拿去改。',
+            'The ones I use every day; feel free to adapt.',
+          ),
+          workflows: entries.map((entry, i) => ({
+            id: `example-${i + 1}`,
+            name: entry.name,
+            description: entry.description,
+            tags: entry.tags,
+            version: entry.notes.length,
+            updatedAt: new Date().toISOString(),
+            url: `${entry.name}.wflite.zip`,
+          })),
+        },
+      })
+      try {
+        await openDiscover()
+        await session.evaluate(
+          `[...document.querySelectorAll('[data-testid="wl-disc-source"]')].find((el) => el.textContent.includes(${JSON.stringify(title)}))?.click()`,
+        )
+        await waitFor(session, has('wl-mk-by-hand'))
+        await sleep(1200)
+        await mouseMove(session, { x: 8, y: 8 })
+        await snap(session, 'source-maker', await hubBox(480))
+      } finally {
+        await rpc('remote/sourceRemove', { url: made.url }).catch(() => {})
+      }
+    })
   } finally {
     for (const entry of entries) await rpc('graph/delete', { name: entry.name }).catch(() => {})
     await rpc('remote/sourceRemove', { url: index }).catch(() => {})
     server.close()
     await rm(SOURCE_SCRATCH, { recursive: true, force: true }).catch(() => {})
   }
+}
+
+/** 示例工作流先存两版再写成现在的样子：版本时间线上看得到每版改了哪些卡片。 */
+async function saveWithHistory() {
+  const now = documentFor()
+  const without = (...ids) => ({
+    ...now,
+    nodes: now.nodes.filter((node) => !ids.includes(node.id)),
+    edges: now.edges.filter((one) => !ids.includes(one.source) && !ids.includes(one.target)),
+  })
+  const save = async (document) => {
+    const disk = await rpc('graph/load', { name: NAME })
+    await rpc('graph/save', { name: NAME, document, baseHash: disk.hash })
+  }
+  await save(without('ask-module', 'spec'))
+  await rpc('graph/versionSave', { name: NAME, note: t('先跑通主线', 'Get the main path working') })
+  await save(without('ask-module'))
+  await rpc('graph/versionSave', { name: NAME, note: '' })
+  await save(now)
 }
 
 async function main(session) {
@@ -1191,8 +1251,7 @@ async function main(session) {
     name: t('审查经验', 'Review lessons'),
     description: t('常见问题与最省事的审查走法', 'Common problems and the cheapest way to review'),
   })
-  const disk = await rpc('graph/load', { name: NAME })
-  await rpc('graph/save', { name: NAME, document: documentFor(), baseHash: disk.hash })
+  await saveWithHistory()
   await bootToCanvas(session, NAME, {
     width: 1280,
     height: 780,
@@ -1327,11 +1386,11 @@ async function main(session) {
     await waitFor(session, has('wl-versions-dialog'))
     await sleep(600)
     await session.evaluate(clickText(t('存为版本', 'Save version')))
-    await sleep(1200)
+    await sleep(3500)
     await snap(
       session,
       'versions',
-      await session.evaluate(rectOf('[data-testid="wl-versions-dialog"]', 0)),
+      await session.evaluate(rectOf('[data-testid="wl-versions-dialog"]', 0, 300)),
     )
     await pressEscape(session)
     await sleep(500)
@@ -1346,10 +1405,26 @@ async function main(session) {
     await snap(session, 'pack-export', await session.evaluate(rectOf(hub, 0, 640)))
     await session.evaluate(clickTestId('wl-pack-kind-skill'))
     await sleep(1200)
-    for (let i = 0; i < 3 && !(await session.evaluate(has('wl-skill-name'))); i += 1) {
-      await session.evaluate(clickTestId('wl-pack-next'))
-      await sleep(1800)
-    }
+    // 第二步盘点完，才进得了第三步「Skill 信息」。
+    await session.evaluate(clickTestId('wl-pack-next'))
+    await waitFor(
+      session,
+      `document.querySelector('[data-testid="wl-pack-step-skill"]:not([disabled])') !== null`,
+    )
+    await sleep(1200)
+    await session.evaluate(clickTestId('wl-pack-step-skill'))
+    await waitFor(session, has('wl-skill-name'))
+    // 中文名拼不出 skill 名，要自己填；底下的安装位置带本机用户名，图里写成 `~`。
+    await session.evaluate(`(() => {
+      const input = document.querySelector('[data-testid="wl-skill-name"]')
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, 'code-review-loop')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      const walker = document.createTreeWalker(document.querySelector('[data-testid="wl-hub"]'), NodeFilter.SHOW_TEXT)
+      while (walker.nextNode()) {
+        walker.currentNode.nodeValue = walker.currentNode.nodeValue.replace(/\\S+(?=\\/\\.agents\\/skills)/u, '~')
+      }
+      return true
+    })()`)
     await sleep(800)
     await snap(session, 'skill-export', await session.evaluate(rectOf(hub, 0, 700)))
     // 回到版本页再关：不然「工作流」页下次打开还停在导出上，后面「工作流」页那张就拍错了。

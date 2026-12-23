@@ -15,7 +15,7 @@ sidebar:
 | 工作流 | 管理工作流、标签和版本，导出，检查来源的更新。 |
 | 触发 | 所有工作流的触发器与全部暂停，见[「触发」页与全部暂停](/dsh-workflow-lite/trigger/manage/)。 |
 | 记忆 | 管理记忆库，见[记忆](/dsh-workflow-lite/materials/memory/)。 |
-| 发现 | 添加来源，从链接或文件导入，见[「发现」页](/dsh-workflow-lite/sources/discover/)。 |
+| 发现 | 添加来源，从链接或文件导入，制作自己的来源，见[「发现」页](/dsh-workflow-lite/sources/discover/)。 |
 | 存储 | 查看本机数据占用，清理。在右上角关闭按钮旁。 |
 | 设置 | 配色与插件设置。在右上角关闭按钮旁。 |
 
