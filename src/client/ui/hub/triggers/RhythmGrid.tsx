@@ -91,23 +91,35 @@ export function RhythmGrid(props: {
       })}
       {/*
        * 点画在格子上面的几层里（见 rhythmMotion.ts）：不动的一层一直留着；换卡片时上一张独有的点
-       * 新起一层从不透明退到透明，退完这一张独有的点再新起一层淡入。
+       * 新起一层从不透明退到透明，退完这一张独有的点再新起一层淡入。几层包在一块里：直接插在格子旁边，
+       * 一百多个格子每次都要跟着重算样式。
        */}
-      <Dots
-        key="still"
-        days={tally.days}
-        marks={next.marks.filter((mark) => mark.layer === 'still')}
-        motion="still"
-      />
-      {next.outgoing.length > 0 && (
-        <Dots key={`out-${next.generation}`} days={tally.days} marks={next.outgoing} motion="out" />
-      )}
-      <Dots
-        key={`in-${next.generation}`}
-        days={tally.days}
-        marks={next.marks.filter((mark) => mark.layer === 'fresh')}
-        motion={next.outgoing.length > 0 ? 'after' : 'in'}
-      />
+      <span
+        className={css.layers}
+        style={{ '--rhythm-rows': tally.days.length } as CSSProperties}
+        aria-hidden
+      >
+        <Dots
+          key="still"
+          days={tally.days}
+          marks={next.marks.filter((mark) => mark.layer === 'still')}
+          motion="still"
+        />
+        {next.outgoing.length > 0 && (
+          <Dots
+            key={`out-${next.generation}`}
+            days={tally.days}
+            marks={next.outgoing}
+            motion="out"
+          />
+        )}
+        <Dots
+          key={`in-${next.generation}`}
+          days={tally.days}
+          marks={next.marks.filter((mark) => mark.layer === 'fresh')}
+          motion={next.outgoing.length > 0 ? 'after' : 'in'}
+        />
+      </span>
       <span className={css.axis}>
         {AXIS_HOURS.map((hour) => (
           <span
@@ -134,12 +146,7 @@ function Dots(props: {
   motion: 'still' | 'out' | 'in' | 'after'
 }): React.JSX.Element {
   return (
-    <span
-      className={css.dots}
-      data-motion={props.motion}
-      style={{ '--rhythm-rows': props.days.length } as CSSProperties}
-      aria-hidden
-    >
+    <span className={css.dots} data-motion={props.motion}>
       {props.days.map((start) => (
         <span key={start} className={css.track}>
           {props.marks

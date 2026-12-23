@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useMemo, useState } from 'react'
+import { analyzeGraph } from '../../../../shared/graph.ts'
 import { runCursor } from '../../../../shared/runCursor.ts'
 import type { InstanceSummary, RunStatus } from '../../../../shared/runState.ts'
 import type { FireRecord } from '../../../../shared/wire/trigger.ts'
@@ -57,11 +58,16 @@ export function RunDetail(props: {
 }): React.JSX.Element {
   const { t, rpc, item, tab } = props
   const { view, fires, error, retry } = useHubRun(rpc, item)
-  const steps = useMemo(() => (view === null ? null : stepLines(view.document, view.state)), [view])
-  const cursor = useMemo(
-    () => (view === null || view.state === null ? null : runCursor(view.document, view.state)),
-    [view],
-  )
+  // 图的结构只分析一遍，步骤的先后和停在哪一步都用它。
+  const { steps, cursor } = useMemo(() => {
+    if (view === null) return { steps: null, cursor: null }
+    const { document, state } = view
+    const analysis = analyzeGraph(document)
+    return {
+      steps: stepLines(document, state, analysis),
+      cursor: state === null ? null : runCursor(document, state, analysis),
+    }
+  }, [view])
   const at = steps === null ? undefined : keyStep(steps, cursor)
   // 点过的那一步按实例记：换了实例回到停在的那一步。
   const [picked, setPicked] = useState<{ id: string; step: string } | null>(null)

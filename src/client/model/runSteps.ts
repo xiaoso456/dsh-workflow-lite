@@ -4,7 +4,7 @@
  * @module @xiaoso/dsh-workflow-lite/client/model/runSteps
  */
 
-import { analyzeGraph } from '../../shared/graph.ts'
+import { analyzeGraph, type GraphAnalysis } from '../../shared/graph.ts'
 import { findNode, isStep } from '../../shared/model.ts'
 import { nodeTitle } from '../../shared/nodeTitle.ts'
 import type { RunCursor } from '../../shared/runCursor.ts'
@@ -18,8 +18,12 @@ export interface StepLine {
 }
 
 /** 图里的步骤按执行的先后（按批次，同一批按图里的顺序）；状态没记的是待执行。 */
-export function stepLines(doc: WorkflowDocument, state: RunState | null): StepLine[] {
-  const order = analyzeGraph(doc).batches.flatMap((batch) => batch.nodes)
+export function stepLines(
+  doc: WorkflowDocument,
+  state: RunState | null,
+  analysis: GraphAnalysis = analyzeGraph(doc),
+): StepLine[] {
+  const order = analysis.batches.flatMap((batch) => batch.nodes)
   const steps = doc.nodes.filter(isStep)
   const ids = [...new Set([...order, ...steps.map((node) => node.id)])]
   return ids.flatMap((id) => {

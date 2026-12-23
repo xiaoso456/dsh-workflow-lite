@@ -201,12 +201,18 @@
  * 换卡片时只有两层在动（不是几十个点各自动）：上一张独有的点先退（out），退完这一张独有的点再进（after）；
  * 两张都有的点在不动的那层（still）。
  */
+.layers {
+  position: absolute;
+  inset: 0;
+  grid-row: 1 / span var(--rhythm-rows);
+  grid-column: 2 / -1;
+  pointer-events: none;
+}
+
 .dots {
   position: absolute;
   inset: 0;
   display: grid;
-  grid-row: 1 / span var(--rhythm-rows);
-  grid-column: 2 / -1;
   grid-template-rows: repeat(var(--rhythm-rows), 1fr);
   row-gap: 3px;
   pointer-events: none;
