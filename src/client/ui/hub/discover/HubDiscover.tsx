@@ -19,6 +19,7 @@ import type { SourceView } from '../../../../shared/wire/remote.ts'
 import type { HostAccess } from '../../../app/host.ts'
 import type { ImportPlace } from '../../../app/importApply.ts'
 import { useListView } from '../../../app/listView.ts'
+import { useHubPick } from '../../../app/useHubPick.ts'
 import { useMadeSources } from '../../../app/useMadeSources.ts'
 import { useSources } from '../../../app/useSources.ts'
 import type { T } from '../../../i18n.ts'
@@ -33,6 +34,8 @@ import { sourceTitle } from '../../../model/sources.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../../rpc.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
+import { markSwap } from '../../motion/swap.tsx'
+import { SwapScope } from '../../motion/swapScope.tsx'
 import hub from '../hub.module.css'
 import { keepShown } from '../list/keepShown.ts'
 import pack from '../pack.module.css'
@@ -73,7 +76,9 @@ export function HubDiscover(props: {
   const onError = (text: string): void => noticeRef.current(text, 'error')
   const sources = useSources(rpc, props.active, onError)
   const made = useMadeSources(sources, onError)
-  const [picked, setPicked] = useState<string | null>(null)
+  /** 左栏高亮、右栏换过去的节奏和别的页一样。 */
+  const selection = useHubPick()
+  const picked = selection.committed
   const [pane, setPane] = useState<Pane>('source')
   /** 刚新建的那个来源：标题直接在改名；离开它就清掉。 */
   const [naming, setNaming] = useState<string | null>(null)
@@ -89,20 +94,35 @@ export function HubDiscover(props: {
     [list, sideQuery, view, t],
   )
   const selected = list === null ? undefined : shownSource(list, picked, arranged)
+  /** 左栏从上到下的先后：切换时字往哪个方向滚看它。 */
+  const ordered = useMemo(() => arranged.groups.flatMap((group) => group.entries), [arranged])
   const showAdd = list !== null && (pane === 'add' || selected === undefined)
   const openAdd = (): void => {
+    // 左栏刚点过、右栏还没换过去的不要了。
+    selection.cancel()
     setPane('add')
     setNaming(null)
   }
   // 把包或链接拖到、粘贴到这一页上：打开「添加」交进去（宿主那层「拖动到此处即可添加」不弹，见 useImportReceiver）。
   const receiver = useImportReceiver(props.active, openAdd)
 
-  const show = (url: string): void => {
+  /** 右栏要换到 `url`：离开「添加」，上一个来源的那句结果收掉。 */
+  const leaveFor = (url: string): void => {
     setPane('source')
     setNaming(null)
-    if (url === selected?.url) return
-    setPicked(url)
-    setNotice(null)
+    if (url !== selected?.url) setNotice(null)
+  }
+  const show = (url: string): void => {
+    leaveFor(url)
+    selection.setImmediate(url)
+  }
+  const pick = (url: string): void => {
+    selection.pick(url, {
+      onCommit: () => {
+        markSwap()
+        leaveFor(url)
+      },
+    })
   }
 
   /** 新建一个空的来源：左栏搜着别的也要看得见它。 */
@@ -116,8 +136,12 @@ export function HubDiscover(props: {
     setNaming(source.url)
   }
 
+  // 点下去左栏当下就跟上，右栏随后换（开着「添加」时只有刚点的那个亮）。
+  const pending = selection.highlighted !== selection.committed ? selection.highlighted : null
+  const highlighted = pending ?? (showAdd ? null : (selected?.url ?? null))
+
   const onView = (change: Partial<SourceListView>): void => {
-    keepShown(picked, selected?.url, setPicked)
+    keepShown(picked, selected?.url, selection.setImmediate)
     changeView(change)
   }
 
@@ -157,10 +181,10 @@ export function HubDiscover(props: {
         onQuery={setSideQuery}
         view={view}
         onView={onView}
-        selected={showAdd ? null : (selected?.url ?? null)}
-        adding={showAdd}
+        selected={highlighted}
+        adding={showAdd && highlighted === null}
         onAdd={() => receiver.receive(null)}
-        onPick={show}
+        onPick={pick}
       />
       {list === null ? (
         <div className={hub.empty} data-testid="wl-disc-empty">
@@ -195,32 +219,33 @@ export function HubDiscover(props: {
           onShow={props.onShow}
         />
       ) : (
-        <SourcePane
-          key={selected.url}
-          t={t}
-          rpc={rpc}
-          host={props.host}
-          source={selected}
-          place={place}
-          refreshing={sources.refreshing}
-          onRefresh={() => sources.refresh(selected.url)}
-          onEdit={(change) => made.edit(selected.url, change)}
-          naming={naming === selected.url}
-          onError={onError}
-          onRemove={() => {
-            sources.remove(selected.url).catch((caught: unknown) => {
-              props.onNotice(errorMessage(caught), 'error')
-            })
-          }}
-          notice={notice}
-          onNotice={setNotice}
-          onImported={(text, reload) => {
-            setNotice(text)
-            imported(reload)
-          }}
-          onShow={props.onShow}
-          onUpdate={props.onUpdate}
-        />
+        <SwapScope id={selected.url} order={ordered.indexOf(selected)}>
+          <SourcePane
+            t={t}
+            rpc={rpc}
+            host={props.host}
+            source={selected}
+            place={place}
+            refreshing={sources.refreshing}
+            onRefresh={() => sources.refresh(selected.url)}
+            onEdit={(change) => made.edit(selected.url, change)}
+            naming={naming === selected.url}
+            onError={onError}
+            onRemove={() => {
+              sources.remove(selected.url).catch((caught: unknown) => {
+                props.onNotice(errorMessage(caught), 'error')
+              })
+            }}
+            notice={notice}
+            onNotice={setNotice}
+            onImported={(text, reload) => {
+              setNotice(text)
+              imported(reload)
+            }}
+            onShow={props.onShow}
+            onUpdate={props.onUpdate}
+          />
+        </SwapScope>
       )}
     </div>
   )

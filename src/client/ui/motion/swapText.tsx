@@ -1,5 +1,5 @@
 /**
- * dsh-workflow-lite — 一小段字、一枚图标、一小块内容换了的时候，新旧两份滚动交接（{@link SwapText} / {@link SwapIcon} / {@link SwapNode} / {@link SwapRoll}）。
+ * dsh-workflow-lite — 一小段字、一枚图标、一小块内容换了的时候，新旧两份滚动交接（{@link SwapText} / {@link SwapIcon} / {@link SwapNode} / {@link SwapBlock} / {@link SwapRoll}）。
  * {@link useLast} 记着上一次的值，{@link useTrend} 判断数字是涨是跌。只动 `transform` / `opacity`。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/motion/swapText
@@ -217,6 +217,61 @@ export function SwapNode(props: {
       )}
       <span key={`in-${n}`} className={n > 0 ? css.nodeIn : undefined}>
         {props.render(props.id)}
+      </span>
+    </span>
+  )
+}
+
+/**
+ * 原地换一小块内容（几段字、小图标、小签混在一起的，{@link SwapText} 滚不了）：`id` 变了才换，旧的一整块滚出去、
+ * 新的滚进来，上下裁着；`id` 没变时内容照常更新、不动。节奏、方向和 SwapText 在切换时一样
+ * （{@link SwapScope}、`data-swap-tier`）。`className` 定排版，新旧两份都按它排。
+ */
+export function SwapBlock(props: {
+  id: string
+  children: React.ReactNode
+  className?: string | undefined
+}): React.JSX.Element {
+  const swap = useSwapSwitch()
+  const last = useRef(props.children)
+  const [state, setState] = useState<{
+    id: string
+    n: number
+    was: React.ReactNode
+    dir: 'up' | 'down'
+  }>({ id: props.id, n: 0, was: null, dir: 'up' })
+  if (props.id !== state.id) {
+    setState({
+      id: props.id,
+      n: state.n + 1,
+      was: last.current,
+      dir: switching(swap) ? swap.dir : 'up',
+    })
+  }
+  last.current = props.children
+  const { n, was } = state
+  useEffect(() => {
+    if (n === 0) return
+    const id = setTimeout(
+      () => setState((now) => (now.n === n ? { ...now, was: null } : now)),
+      SWITCH_HOLD_MS,
+    )
+    return () => clearTimeout(id)
+  }, [n])
+  return (
+    <span className={css.roll} data-dir={state.dir}>
+      {was !== null && (
+        <span
+          key={`out-${n}`}
+          className={cx(css.rollLine, css.blockOut, props.className)}
+          aria-hidden="true"
+          inert
+        >
+          {was}
+        </span>
+      )}
+      <span key={`in-${n}`} className={cx(css.rollLine, n > 0 && css.blockIn, props.className)}>
+        {props.children}
       </span>
     </span>
   )

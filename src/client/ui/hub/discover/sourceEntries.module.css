@@ -5,21 +5,8 @@
  * 动效只动 transform / opacity。
  */
 
-.empty {
-  margin: 0;
-  padding: 40px 28px;
-  color: var(--wl-text-3);
-  font-size: var(--wl-fs-body);
-  text-align: center;
-}
-
 .list {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-}
-
-.group {
+  position: relative;
   display: flex;
   flex-direction: column;
 }
@@ -29,12 +16,17 @@
   display: flex;
   gap: 6px;
   align-items: center;
-  margin: 0 0 4px;
-  padding: 0 3px;
+  margin: 0;
+  padding: 0 3px 4px;
+  background: var(--wl-panel);
   color: var(--wl-text-3);
   font-size: var(--wl-fs-micro);
   font-weight: 600;
   letter-spacing: 0.02em;
+}
+
+.entry + .groupHead {
+  padding-top: 14px;
 }
 
 .groupDot {
@@ -68,11 +60,22 @@
   min-height: 50px;
   margin-left: -10px;
   padding: 6px 0 6px 10px;
+  /* 不透明：增删时下面的行像帘子一样滑过去。 */
+  background: var(--wl-panel);
   isolation: isolate;
+  scroll-margin: 10px 0 30px;
 }
 
-.entry[data-enter] {
-  animation: entryIn 320ms var(--wl-ease) backwards;
+/* 自己做的：行尾多一格铅笔和 ✕，整行能点。 */
+.entry[data-editable="true"] {
+  grid-template-columns: 28px minmax(0, 1fr) minmax(104px, max-content) 84px 54px;
+  cursor: pointer;
+}
+
+.tools {
+  display: flex;
+  gap: 2px;
+  justify-content: flex-end;
 }
 
 .entry::before {
@@ -90,13 +93,6 @@
 
 .entry:hover::before {
   opacity: 1;
-}
-
-@keyframes entryIn {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
 }
 
 .mark {
@@ -193,6 +189,11 @@ button.tag:focus-visible {
   white-space: nowrap;
 }
 
+/* 占满这一格：换成短的时，旧字不被新字的宽度裁断。 */
+.desc > * {
+  width: 100%;
+}
+
 .version {
   color: var(--wl-text-3);
   font-size: calc(var(--wl-fs-micro) + 0.5px);
@@ -210,6 +211,10 @@ button.tag:focus-visible {
 .button {
   width: 84px;
   padding: 0;
+}
+
+.button > [data-swap-text] {
+  overflow-x: visible;
 }
 
 /* 「导入」平时灰底，指到这一行、键盘移到它上面才亮成主按钮：一屏里不是一列实心蓝。 */
@@ -257,10 +262,6 @@ button.tag:focus-visible {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .entry[data-enter] {
-    animation: none;
-  }
-
   .entry::before,
   .wake,
   button.tag {

@@ -609,7 +609,6 @@ function MemoryDetail(props: {
               {entry.versions > 0 && <span className={ins.count}>{entry.versions}</span>}
             </span>
             <MemoryVersionList
-              key={entry.id}
               t={t}
               rpc={props.rpc}
               store={store}

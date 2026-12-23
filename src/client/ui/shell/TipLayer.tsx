@@ -132,7 +132,11 @@ function inTriangle(p: Point, a: Point, b: Point, c: Point): boolean {
 
 /** 元素里的字有没有被截掉（放不下、出了省略号）。 */
 function clipped(element: HTMLElement): boolean {
-  return element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight
+  // 会原地换字的（SwapText），省略号打在它里面那层上。
+  const texts = element.querySelectorAll<HTMLElement>(':scope > [data-swap-text] > [data-swap-now]')
+  return [element, ...texts].some(
+    (one) => one.scrollWidth > one.clientWidth || one.scrollHeight > one.clientHeight,
+  )
 }
 
 export function TipLayer(props: {

@@ -16,7 +16,7 @@ export function MakeOffer(props: { t: T; onStart(): void }): React.JSX.Element {
   return (
     <div className={css.offer}>
       <span className={cx(ui.kind, hub.wfMark)} data-color="teal">
-        <Icon name="library" size={17} />
+        <Icon name="folder" size={17} />
       </span>
       <div className={css.offerText}>
         <p className={css.offerTitle}>{t('mk.title')}</p>

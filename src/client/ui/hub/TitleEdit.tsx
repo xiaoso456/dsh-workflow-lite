@@ -34,6 +34,8 @@ export function TitleEdit(props: {
   label: string
   /** 名字 `${testId}`、铅笔 `${testId}-rename`、输入框 `${testId}-input`。 */
   testId: string
+  /** 这一项的名字不能改（别人的来源）：样子、位置照旧，没有铅笔。 */
+  readOnly?: boolean
   /** 挂上就在改名（刚新建的，名字是代填的）。 */
   startEditing?: boolean
   /** 提交新名字（已去掉首尾空白）；回 `false` = 没成，留在输入框里。 */
@@ -55,7 +57,7 @@ export function TitleEdit(props: {
     nameRef.current?.focus({ preventScroll: true })
   }, [editing])
   const shown = props.display ?? props.value
-  if (editing) {
+  if (editing && props.readOnly !== true) {
     return (
       <TitleInput
         {...props}
@@ -72,7 +74,7 @@ export function TitleEdit(props: {
       label={props.label}
       testId={props.testId}
       nameRef={nameRef}
-      onEdit={() => setEditing(true)}
+      onEdit={props.readOnly === true ? undefined : () => setEditing(true)}
     />
   )
 }
@@ -89,16 +91,19 @@ export function TitleText(props: {
   testId: string
   size?: 'title' | 'row'
   nameRef?: React.Ref<HTMLButtonElement>
-  onEdit(): void
+  /** 不给就是不能改：铅笔淡掉，名字只是一行字。 */
+  onEdit?: (() => void) | undefined
 }): React.JSX.Element {
   const row = useRowSlide()
+  const fixed = props.onEdit === undefined
   return (
     <span ref={row} className={css.title} data-size={props.size ?? 'title'}>
       <button
         ref={props.nameRef}
         type="button"
         className={css.name}
-        aria-label={`${props.label}：${props.text}`}
+        disabled={fixed}
+        aria-label={fixed ? undefined : `${props.label}：${props.text}`}
         data-testid={props.testId}
         onPointerOverCapture={(event) =>
           tipWhenCut(
@@ -114,9 +119,11 @@ export function TitleText(props: {
       <button
         type="button"
         className={css.pen}
+        disabled={fixed}
         aria-label={props.label}
+        aria-hidden={fixed}
         data-wl-tip={props.label}
-        data-testid={`${props.testId}-rename`}
+        data-testid={fixed ? undefined : `${props.testId}-rename`}
         onClick={props.onEdit}
       >
         <Icon name="pencil" size={13} />

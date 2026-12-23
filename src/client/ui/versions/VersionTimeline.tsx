@@ -6,7 +6,7 @@
  *
  * - {@link TimelineList}：一列；
  * - {@link TimelineItem}：一行的底子：这一行的竖线、线上的记号、悬停底色（只铺竖线右边那一块）、行尾的按钮；
- * - {@link TimelineCells}：一行里的几格，放进按钮或 label 里；
+ * - {@link TimelineCells}：一行里的几格，放进按钮或 label 里；换了一版（列表换成另一张工作流的）时字原地换；
  * - {@link TimelineNow}：顶上「现在」那一行；
  * - {@link VersionNote}：说明那一格写什么。
  *
@@ -18,7 +18,20 @@ import type { T } from '../../i18n.ts'
 import { changeMarks, type TimelineWhen } from '../../model/versionTimeline.ts'
 import { cx } from '../kit/cx.ts'
 import { Icon } from '../kit/Icon.tsx'
+import { SwapText } from '../motion/swapText.tsx'
 import css from './versionTimeline.module.css'
+
+/** 竖线在一行里分两截：点上面、点下面。`none` 没有（一头一尾），`dash` 虚线（没存的改动和最新那版之间）。 */
+export type LineEnd = 'solid' | 'dash' | 'none'
+
+function Rail(props: { up: LineEnd; down: LineEnd }): React.JSX.Element {
+  return (
+    <>
+      <span className={css.up} data-line={props.up} />
+      <span className={css.down} data-line={props.down} />
+    </>
+  )
+}
 
 export function TimelineList(
   props: React.HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> },
@@ -30,6 +43,8 @@ export function TimelineList(
 export function TimelineItem(
   props: React.HTMLAttributes<HTMLElement> & {
     when: TimelineWhen
+    /** 竖线的上半截、下半截，见 {@link lineEnds}。 */
+    line: { up: LineEnd; down: LineEnd }
     /** 整行就是一个勾选框时用 `label`。 */
     as?: 'div' | 'label'
     /** 线上的记号；不给就是圆点。 */
@@ -44,6 +59,7 @@ export function TimelineItem(
 ): React.JSX.Element {
   const {
     when,
+    line,
     as: Tag = 'div',
     mark,
     current,
@@ -61,12 +77,22 @@ export function TimelineItem(
       data-held={held === true}
       data-acts={actions !== undefined}
     >
-      <span className={css.rail} />
+      <Rail {...line} />
       {mark ?? <span className={css.dot} data-current={current === true} />}
       {children}
       {actions !== undefined && <span className={css.actions}>{actions}</span>}
     </Tag>
   )
+}
+
+/** 第 `index` 行（一共 `count` 行）的竖线；`now` 是顶上「现在」那一行：没有，或者有没存的改动没有。 */
+export function lineEnds(
+  index: number,
+  count: number,
+  now: { unsaved: boolean } | null,
+): { up: LineEnd; down: LineEnd } {
+  const up = index > 0 ? 'solid' : now === null ? 'none' : now.unsaved ? 'dash' : 'solid'
+  return { up, down: index < count - 1 ? 'solid' : 'none' }
 }
 
 export function TimelineCells(props: {
@@ -75,20 +101,28 @@ export function TimelineCells(props: {
   /** 说明那一格。 */
   children: React.ReactNode
   /** 行尾那一格；不给，说明那一格就占到行尾（原地改说明）。 */
-  end?: React.ReactNode
+  end?: string
 }): React.JSX.Element {
   const { when } = props
   return (
     <span className={css.cells}>
       <span className={css.when}>
-        {when.date !== null && <span className={css.date}>{when.date}</span>}
-        {when.time}
+        <span className={css.date}>
+          <SwapText text={when.date ?? ''} />
+        </span>
+        <SwapText text={when.time} />
       </span>
-      <span className={css.n}>v{props.n}</span>
+      <span className={css.n}>
+        <SwapText text={`v${props.n}`} />
+      </span>
       <span className={css.text} data-wide={props.end === undefined}>
         {props.children}
       </span>
-      {props.end !== undefined && <span className={css.end}>{props.end}</span>}
+      {props.end !== undefined && (
+        <span className={css.end}>
+          <SwapText text={props.end} />
+        </span>
+      )}
     </span>
   )
 }
@@ -98,6 +132,8 @@ export function TimelineNow(props: {
   label: string
   /** 有没存的改动。 */
   unsaved: boolean
+  /** 下面有没有版本。 */
+  last: boolean
   /** 点画成虚线圈：这些改动不在下面的清单里（导出）。 */
   hollow?: boolean
   testId?: string
@@ -112,7 +148,7 @@ export function TimelineNow(props: {
       data-hollow={props.hollow === true}
       data-testid={props.testId}
     >
-      <span className={css.rail} />
+      <Rail up="none" down={props.last ? 'none' : props.unsaved ? 'dash' : 'solid'} />
       <span className={css.dot} />
       <span className={css.when} data-testid={props.labelTestId}>
         {props.label}

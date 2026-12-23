@@ -81,8 +81,8 @@ export interface VersionCore<E> {
 }
 
 /**
- * 版本列表的底子：`load` 换了就重读，上一份的回包不要；换了一张工作流、一条记忆（`subject` 变了）还先清空，
- * 只是改了名（`subject` 没变）就留着旧的列表等新的回来，不闪一下加载。
+ * 版本列表的底子：`load` 换了就重读，上一份的回包不要；换了一张工作流、一条记忆（`subject` 变了）当场换成
+ * 已经读过的那份（`initial`），没读过先空着；只是改了名（`subject` 没变）就留着旧的列表等新的回来，不闪一下加载。
  * 成功的提示过一会儿自己淡掉，出错的留着。
  */
 export function useVersionCore<E extends { n: number }>(options: {
@@ -90,7 +90,7 @@ export function useVersionCore<E extends { n: number }>(options: {
   load: () => Promise<VersionsRead<E>>
   /** 列的是谁：改名前后不变的那个身份。不给就当 `load` 一换就是换了一个。 */
   subject?: string | undefined
-  /** 挂上时已经有的一份（读过、缓存着）：先拿它显示，后台照常再读一遍，不闪「读取中」。 */
+  /** 挂上、换了 `subject` 时已经有的一份（读过、缓存着）：先拿它显示，后台照常再读一遍，不闪「读取中」。 */
   initial?: VersionsRead<E> | undefined
   before?: (() => Promise<boolean>) | undefined
   onChanged?: (() => void) | undefined
@@ -101,18 +101,24 @@ export function useVersionCore<E extends { n: number }>(options: {
   const [notice, setNotice] = useState<VersionNotice | null>(null)
   const outer = useRef(options)
   outer.current = options
-  /** 换了工作流之后，上一张的回包不要了。 */
-  const ticket = useRef(0)
-  /** 上一次列的是谁（见 `subject`）。挂上时就有一份的，算已经列着它了。 */
-  const listed = useRef<string | undefined>(
-    options.initial === undefined ? undefined : options.subject,
-  )
   const seq = useRef(0)
+  /** 列的是谁（见 `subject`）。换了就当场换成已经读过的那份，没读过先空着。 */
+  const [listed, setListed] = useState(options.subject)
+  if (options.subject !== listed) {
+    setListed(options.subject)
+    setRead(options.initial ?? null)
+    setNotice(null)
+  }
 
-  const say = useCallback((tone: VersionNotice['tone'], text: string): void => {
-    seq.current += 1
-    setNotice({ tone, text, seq: seq.current })
-  }, [])
+  // 下面几样都认着自己是给哪一份（`load`）做的：换走之后上一份晚到的回包、提示不要了。
+  const say = useCallback(
+    (tone: VersionNotice['tone'], text: string): void => {
+      if (outer.current.load !== load) return
+      seq.current += 1
+      setNotice({ tone, text, seq: seq.current })
+    },
+    [load],
+  )
 
   // 成功的那句过一会儿自己淡掉；出错的留着。
   useEffect(() => {
@@ -122,25 +128,22 @@ export function useVersionCore<E extends { n: number }>(options: {
   }, [notice])
 
   const refresh = useCallback(async (): Promise<void> => {
-    const mine = ticket.current
+    if (outer.current.load !== load) return
     try {
       const result = await load()
-      if (mine === ticket.current) setRead(result)
+      if (outer.current.load === load) setRead(result)
     } catch (error) {
-      if (mine !== ticket.current) return
+      if (outer.current.load !== load) return
       setRead({ versions: [] })
       say('error', errorMessage(error))
     }
   }, [load, say])
 
   useEffect(() => {
-    ticket.current += 1
-    const { subject } = outer.current
-    if (subject === undefined || subject !== listed.current) {
+    if (outer.current.subject === undefined) {
       setRead(null)
       setNotice(null)
     }
-    listed.current = subject
     void (async () => {
       // 先把编辑页的改动写下去，「当前」才比得准。
       await outer.current.before?.()
@@ -172,17 +175,21 @@ export function useVersionCore<E extends { n: number }>(options: {
     [refresh, say],
   )
 
-  const patch = useCallback((version: E): void => {
-    setRead(
-      (current) =>
-        current && {
-          ...current,
-          versions: current.versions.map((entry) =>
-            entry.n === version.n ? { ...entry, ...version } : entry,
-          ),
-        },
-    )
-  }, [])
+  const patch = useCallback(
+    (version: E): void => {
+      if (outer.current.load !== load) return
+      setRead(
+        (current) =>
+          current && {
+            ...current,
+            versions: current.versions.map((entry) =>
+              entry.n === version.n ? { ...entry, ...version } : entry,
+            ),
+          },
+      )
+    },
+    [load],
+  )
 
   return { read, setRead, patch, busy, notice, say, refresh, act }
 }
@@ -229,7 +236,9 @@ export function useVersions(options: {
   const load = useCallback(async () => {
     const timeline = await outer.current.rpc.call('graph/versions', { name })
     const { signal } = outer.current
-    if (signal !== undefined) versionsRead.put(name, signal, timeline)
+    // 读的路上换到了别的工作流：那时的信号不是这一张的。
+    if (signal !== undefined && outer.current.name === name)
+      versionsRead.put(name, signal, timeline)
     return timeline
   }, [name])
   const { read, patch, busy, notice, say, refresh, act } = useVersionCore({

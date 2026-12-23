@@ -1,7 +1,7 @@
 import { type RefObject, useLayoutEffect, useRef } from 'react'
 import { ghostClone } from '../../kit/ghost.ts'
-import { slideFrom, slideOffset } from '../../motion/flip.ts'
 import { REDUCED } from '../../motion/shared.ts'
+import { slideFrom, slideOffset } from '../../motion/slide.ts'
 
 const EXIT_MS = 120
 const MOVE_MS = 160

@@ -277,7 +277,7 @@ export function HubWorkflows(props: {
   }, [updated?.seq])
 
   // 顶上的结果条收掉：条在原地淡出，下面的版本列表滑上来；新出现的从左边浮入。
-  const detailRef = useResizeFlip({ exit: true, enter: true })
+  const detailRef = useResizeFlip({ exit: true, enter: true, bySlot: true })
   const paneMotion = usePaneTransition()
   const returnToVersions = (result: string | null): void => {
     paneMotion.change(() => {
@@ -613,8 +613,6 @@ export function HubWorkflows(props: {
                   />
                   {origin !== undefined && (
                     <OriginBlock
-                      // 和下面版本列表同在一层：键不能和它的（工作流名）重，否则换选中时旧的这一栏删不掉。
-                      key={`origin:${origin.workflow}`}
                       t={t}
                       rpc={rpc}
                       origin={origin}
@@ -633,7 +631,6 @@ export function HubWorkflows(props: {
                     </Callout>
                   )}
                   <VersionList
-                    key={detailKey}
                     t={t}
                     rpc={rpc}
                     name={selected.name}

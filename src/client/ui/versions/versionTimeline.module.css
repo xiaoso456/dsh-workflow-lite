@@ -1,8 +1,8 @@
 /**
  * dsh-workflow-lite — 版本时间线（VersionTimeline.tsx）：一行一版，[日期 时刻] ─●─ [版本号] [说明……] [行尾]。
  *
- * 竖线分段画在每一行自己里面：行被滑动、展开时线跟着走，头一行从点往下、末一行到点为止。
- * 行要有不透明的底：展开、增删时下面的行像帘子一样滑过去（见 motion/flip.ts 的 useResizeFlip）。
+ * 竖线分两截画在每一行自己里面：行被滑动、展开时线跟着走，头一行从点往下、末一行到点为止。
+ * 行要有不透明的底：展开时下面的行像帘子一样滑过去，增删的行从上一行背后拉出来、推回去（motion/unroll.ts）。
  * 动效只动 transform / opacity。
  */
 
@@ -56,26 +56,41 @@
   opacity: 1;
 }
 
-.rail {
+.up,
+.down {
   position: absolute;
-  top: 0;
-  bottom: 0;
   left: calc(var(--tl-when) + 8.25px);
   width: 1.5px;
-  background: var(--wl-line-strong);
+  /* 线色半透明，垫一层面板底：两截叠上的地方不变深。 */
+  background: linear-gradient(var(--wl-line-strong) 0 0), var(--wl-panel);
 }
 
-.item:first-child > .rail {
-  top: calc(var(--lead) + var(--tl-row) / 2);
-}
-
-.item:last-child > .rail {
-  bottom: auto;
+.up {
+  top: 0;
   height: calc(var(--lead) + var(--tl-row) / 2);
+  transform-origin: bottom;
 }
 
-.item:only-child > .rail {
-  display: none;
+.down {
+  top: calc(var(--lead) + var(--tl-row) / 2);
+  /* 多伸出隔天的那点空：行滑动时高矮差这么多，线也不断；平时压在下一行底下。 */
+  bottom: calc(-1 * var(--tl-day));
+  transform-origin: top;
+}
+
+:is(.up, .down)[data-line="dash"] {
+  width: 0;
+  border-left: 1.5px dashed var(--wl-line-strong);
+  background: none;
+}
+
+/*
+ * 成了头一行、最后一行：等旁边的行推回背后（motion/unroll.ts），剩下这半截再缩进点里。
+ * 反过来又接上一行时当场补满，拉出来的行接着它走，中间不断。
+ */
+:is(.up, .down)[data-line="none"] {
+  transform: scaleY(0);
+  transition: transform 120ms var(--wl-ease-out) 160ms;
 }
 
 .dot {
@@ -297,32 +312,8 @@
   border-style: dashed;
 }
 
-.now:first-child > .rail {
-  top: calc(50% + 5px);
-}
-
-/* 还没存：从这里到最新那版的点是虚线，下一行点上面那半段也算。 */
-.now[data-unsaved="true"] > .rail,
-.now[data-unsaved="true"] + .item::after {
-  width: 0;
-  background: none;
-  border-left: 1.5px dashed var(--wl-line-strong);
-}
-
-.now[data-unsaved="true"] + .item::after {
-  position: absolute;
-  top: 0;
-  left: calc(var(--tl-when) + 8.25px);
-  height: calc(var(--lead) + var(--tl-row) / 2 - 5px);
-  content: "";
-}
-
-.now[data-unsaved="true"] + .item > .rail {
-  top: calc(var(--lead) + var(--tl-row) / 2);
-}
-
-.now[data-unsaved="true"] + .item:last-child > .rail {
-  display: none;
+.now > .down {
+  top: 50%;
 }
 
 .nowBody {
@@ -332,6 +323,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .item::before,
+  .up,
+  .down,
   .n,
   .end,
   .actions {

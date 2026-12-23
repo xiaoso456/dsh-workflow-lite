@@ -9,14 +9,15 @@
  *   （回车保存、Esc 取消），存下后检查一次；右边「解除关联」浮出确认卡；
  * - 读不到、来源撤下了这一条时，卡片下面一句「不影响本机使用」。
  *
+ * 换了工作流还是这张卡片：字原地换，改到一半的收起来。
  * 检查、换地址、解除关联都在这里办完（记录在 {@link Origins} 里跟上），外面只管「查看更新」打开对话框。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/workflows/OriginBlock
  */
 
-import { useState } from 'react'
 import type { OriginView } from '../../../../shared/wire/remote.ts'
 import type { Origins } from '../../../app/useOrigins.ts'
+import { useOwnState } from '../../../app/useOwnState.ts'
 import type { LocaleKey, T } from '../../../i18n.ts'
 import { canSuggestMirror } from '../../../model/mirror.ts'
 import { addressText } from '../../../model/sources.ts'
@@ -27,6 +28,7 @@ import { useConfirm } from '../../kit/Confirm.tsx'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import ui from '../../kit/ui.module.css'
+import { SwapText } from '../../motion/swapText.tsx'
 import hub from '../hub.module.css'
 import { InfoCard, InfoRows } from '../pane/InfoCard.tsx'
 import { MirrorHint } from '../remote/MirrorHint.tsx'
@@ -59,10 +61,10 @@ export function OriginBlock(props: {
   onView(): void
 }): React.JSX.Element {
   const { t, rpc, origin, origins } = props
-  const [editing, setEditing] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const [editing, setEditing] = useOwnState<string | null>(origin.workflow, null)
+  const [saving, setSaving] = useOwnState(origin.workflow, false)
   /** 换地址、解除关联没成的原因。 */
-  const [problem, setProblem] = useState<string | null>(null)
+  const [problem, setProblem] = useOwnState<string | null>(origin.workflow, null)
   const unlink = useConfirm<HTMLButtonElement>()
   const checking = origins.checking === '*' || origins.checking === origin.workflow
 
@@ -103,7 +105,7 @@ export function OriginBlock(props: {
     editing === null ? (
       <span>
         <span className={css.url} data-testid="wl-origin-url">
-          {addressText(origin.url, t('src.made'))}
+          <SwapText text={addressText(origin.url, t('src.made'))} />
         </span>
         {/* 空格而不是外边距隔开：地址占满一行时签折到下一行，行首的空格自然不占地方。 */}
         {!broken && origin.mirror !== undefined && ' '}
@@ -142,7 +144,9 @@ export function OriginBlock(props: {
     )
   const checked = (
     <span className={css.checked}>
-      <span>{origin.checkedAt === undefined ? t('org.never') : shortTime(origin.checkedAt)}</span>
+      <SwapText
+        text={origin.checkedAt === undefined ? t('org.never') : shortTime(origin.checkedAt)}
+      />
       {broken && origin.error !== undefined && (
         <span className={css.reason} data-testid="wl-origin-reason">
           {origin.okAt === undefined
@@ -170,7 +174,7 @@ export function OriginBlock(props: {
             data-tone={STATE_TONE[origin.state]}
             data-testid="wl-origin-state"
           >
-            {stateText}
+            <SwapText text={stateText} />
           </span>
         }
       >
@@ -180,10 +184,13 @@ export function OriginBlock(props: {
             [
               t('org.using'),
               <span key="using" data-testid="wl-origin-using">
-                {using}
+                <SwapText text={using} />
               </span>,
             ],
-            [t('org.latest'), origin.latest === null ? '—' : `v${origin.latest}`],
+            [
+              t('org.latest'),
+              <SwapText key="latest" text={origin.latest === null ? '—' : `v${origin.latest}`} />,
+            ],
             [t('org.checked'), checked],
           ]}
         />

@@ -23,7 +23,7 @@ export function MadePreview(props: { t: T; source: SourceView }): React.JSX.Elem
     <>
       <button
         type="button"
-        className={cx(ui.btn, ui.small)}
+        className={cx(ui.btn, ui.small, ui.fade)}
         data-testid="wl-mk-preview"
         onClick={() => setOpen(true)}
       >

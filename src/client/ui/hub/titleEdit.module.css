@@ -44,8 +44,18 @@
   max-width: 100%;
 }
 
-.name:hover {
+.name:enabled:hover {
   background: var(--wl-hover);
+}
+
+.name:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.pen:disabled {
+  opacity: 0;
+  cursor: default;
 }
 
 .name:focus-visible,
@@ -69,7 +79,8 @@
   cursor: pointer;
   transition:
     background-color 120ms linear,
-    color 120ms linear;
+    color 120ms linear,
+    opacity 140ms linear;
 }
 
 .pen:hover,

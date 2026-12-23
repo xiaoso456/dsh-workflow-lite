@@ -153,7 +153,6 @@ export function VersionsDialog(props: {
             </div>
             <div className={v.memPane}>
               <MemoryVersionList
-                key={selected.id}
                 t={t}
                 rpc={props.rpc}
                 store={props.memories}

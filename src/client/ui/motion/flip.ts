@@ -22,63 +22,9 @@ import {
   REDUCED,
   seen,
 } from './shared.ts'
+import { FLIP_MS, slideFrom, slideOffset } from './slide.ts'
 import { swappedAt } from './swap.tsx'
-
-const FLIP_MS = 240
-
-/** 正在滑的项：位置又变了时，从它此刻看上去的地方接着滑，不是先跳回上一次的起点。 */
-const sliding = new WeakMap<HTMLElement, Animation>()
-
-export function slideOffset(child: HTMLElement): readonly [number, number] {
-  if (sliding.get(child)?.playState !== 'running') return [0, 0]
-  const [across = 0, down = 0] = getComputedStyle(child).translate.split(' ').map(Number.parseFloat)
-  return [across || 0, down || 0]
-}
-
-/**
- * 让一项看上去还在 `offset`（新位置之上多少像素）、`across`（新位置左边多少像素）的地方，再滑到新位置。
- * 纵向列表只有 `offset`；一排会折行的小件（时刻框）两个方向都有；图上的点（定时的「接下来 7 天」）只有 `across`。
- * 还在半路又变了，从此刻看上去的地方接着滑。
- *
- * 动的是单独的 `translate` 属性，不是 `transform`：它排在 `scale` / `transform` 外面，
- * 项自己的缩放（下一次的点放大一圈）不会把位移也放大，项自己的 transform（入场的小位移）也不会被盖掉。
- * `ms`：滑多久，缺省和列表一样；跟着别的动画一起动时（{@link useRowSlide} 跟着 useGlide）给它的时长。
- */
-export function slide(child: HTMLElement, offset: number, across = 0, ms = FLIP_MS): void {
-  const [currentX, currentY] = slideOffset(child)
-  const fromX = across + currentX
-  const fromY = offset + currentY
-  slideFrom(child, fromY, fromX, ms)
-}
-
-export function slideFrom(
-  child: HTMLElement,
-  fromY: number,
-  fromX: number,
-  ms: number,
-  delay = 0,
-  easing = EASE,
-): void {
-  const running = sliding.get(child)
-  if (running !== undefined) {
-    running.cancel()
-    child.style.removeProperty('z-index')
-  }
-  if (Math.abs(fromY) < 0.5 && Math.abs(fromX) < 0.5) return
-  const anim = child.animate([{ translate: `${fromX}px ${fromY}px` }, { translate: '0 0' }], {
-    duration: ms,
-    easing,
-    delay,
-    fill: 'backwards',
-  })
-  sliding.set(child, anim)
-  // 滑动的项盖在新出现 / 正在淡出的项上面（项有不透明底色时像帘子一样把它们盖住再露出来）：
-  // 放完（或被下一次滑动接手）再还原。
-  child.style.zIndex = '1'
-  anim.addEventListener('finish', () => {
-    if (sliding.get(child) === anim) child.style.removeProperty('z-index')
-  })
-}
+import { type Gone, unroll } from './unroll.ts'
 
 const ENTER_MS = 240
 /** 第一次挂上时各项错开多少、最多错开几项（再往后的和第 12 项一起出来）。 */
@@ -262,7 +208,7 @@ function isScroller(list: HTMLElement): boolean {
 }
 
 /** 一项在列表里占的地方（相对列表的内边距框）：删掉后影子照这个摆回去。 */
-interface Slot {
+export interface Slot {
   top: number
   left: number
   width: number
@@ -329,17 +275,21 @@ function enterIn(child: Element): void {
  * 尺寸一变（布局之后、绘制之前）就比一遍各项的 `offsetTop`；项按元素本身认（React 按 key 留着同一个元素）。
  *
  * - `exit`：删掉的项留个影子原地淡出（见 {@link leaveAt}），列表要 `position: relative`；
- * - `enter`：新加的项从左边淡入（项自己带入场动画的不用开）。
+ * - `enter`：新加的项从左边淡入（项自己带入场动画的不用开）；
+ * - `unroll`：增删的行不淡入淡出，从上一行背后拉出来、推回去，像抽屉（版本时间线，见 unroll.ts）；不用再给前两个；
+ * - `bySlot`：整列换成另一份时行按位置沿用（useSlotKeys），增删的只是末尾多出来、少掉的几行——换内容时也照样放增删。
  *
  * 返回一个回调 ref，挂到列表上（列表可以晚挂上、可以换）。项要有不透明的底色：
  * 往下滑的项像帘子一样盖着、再露出上面刚展开的内容。
  */
 export function useResizeFlip(
-  options: { exit?: boolean; enter?: boolean } = {},
+  options: { exit?: boolean; enter?: boolean; bySlot?: boolean; unroll?: boolean } = {},
 ): (list: HTMLElement | null) => void {
   const stop = useRef<(() => void) | null>(null)
   const exit = options.exit === true
   const enter = options.enter === true
+  const bySlot = options.bySlot === true
+  const drawer = options.unroll === true
   useEffect(() => () => stop.current?.(), [])
   return useCallback(
     (list: HTMLElement | null) => {
@@ -371,6 +321,8 @@ export function useResizeFlip(
       // 当场量会逼浏览器先把这一下改脏的整页样式、布局算一遍——换选中时右栏整块换掉，就卡在这里。
       let slots: Map<HTMLElement, Slot> | null = null
       let alive = true
+      /** `unroll`：刚删掉的几行，影子已经摆回原处，等这一帧排完版知道要收到哪再动。 */
+      let going: Gone[] = []
       /** 由 ResizeObserver 直接记录容器是否 0×0，避免在 rAF 脏 DOM 上读 clientHeight 逼整页同步排版。 */
       let zeroSized = false
       const settle = (): void => {
@@ -383,6 +335,14 @@ export function useResizeFlip(
         const next = measure()
         const before = slots
         slots = next
+        const gone = going
+        going = []
+        if (drawer && before !== null && REDUCED?.matches !== true) {
+          if (gone.length > 0 || [...next.keys()].some((child) => !before.has(child))) {
+            unroll(list, before, next, gone, clipBand(list))
+            return
+          }
+        }
         // 列表里有 Presence 正在长 / 收（它每一帧都在改布局，后面的项本来就是跟着走的）：不再补位移，
         // 两边叠起来，后面的项会被甩到别的项上面。
         if (
@@ -469,16 +429,19 @@ export function useResizeFlip(
           0,
         )
         const still =
-          REDUCED?.matches === true || performance.now() - swappedAt < 80 || changed > BULK_CHANGE
+          REDUCED?.matches === true ||
+          (!bySlot && performance.now() - swappedAt < 80) ||
+          // 抽屉只动看得见的几行，换多少都不怕。
+          (!drawer && changed > BULK_CHANGE)
         // 还没量过（刚挂上）：没有旧位置可比，不放退场 / 入场。
-        if (!still && (exit || enter) && slots !== null) {
+        if (!still && (exit || enter || drawer) && slots !== null) {
           const band = clipBand(list)
           const origin = list.getBoundingClientRect().top - (isScroller(list) ? list.scrollTop : 0)
           // 先读完（删掉的原来在哪、新来的在不在视野里），再一起放影子、动画：读写不交错。
           const gone: (readonly [HTMLElement, Slot])[] = []
           const fresh: HTMLElement[] = []
           for (const record of records) {
-            if (exit) {
+            if (exit || drawer) {
               for (const node of record.removedNodes) {
                 // 挪了位置（删了又插回来）的不算删。
                 if (!(node instanceof HTMLElement) || node.isConnected || leaving.has(node))
@@ -498,7 +461,13 @@ export function useResizeFlip(
               }
             }
           }
-          leaveAll(list, gone)
+          if (drawer) {
+            for (const [node, slot] of gone) {
+              const ghost = ghostAt(node, slot)
+              ghost.place(list)
+              going.push({ node, slot, ghost })
+            }
+          } else leaveAll(list, gone)
           for (const node of fresh) enterIn(node)
         }
         watch()
@@ -519,7 +488,7 @@ export function useResizeFlip(
         children.disconnect()
       }
     },
-    [exit, enter],
+    [exit, enter, bySlot, drawer],
   )
 }
 

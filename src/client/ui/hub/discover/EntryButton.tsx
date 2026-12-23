@@ -13,6 +13,7 @@ import { entryStatus } from '../../../model/sources.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
 import ui from '../../kit/ui.module.css'
+import { SwapText } from '../../motion/swapText.tsx'
 import hub from '../hub.module.css'
 import css from './sourceEntries.module.css'
 
@@ -24,65 +25,80 @@ export interface EntryActions {
   onCancel(): void
   /** 本机导入过、来源又更新了：打开更新对话框。 */
   onUpdate(workflow: string): void
-  /** 本机导入过：在「工作流」页选中它（不给就不能点）。 */
-  onShow?: (workflow: string) => void
+  /** 本机导入过：在「工作流」页选中它。 */
+  onShow(workflow: string): void
+}
+
+interface Face {
+  testId: string
+  label: string
+  /** 按钮的样子（类名）。 */
+  look: string | undefined
+  icon?: React.ReactNode
+  tip?: string
+  disabled?: boolean
+  onClick(): void
 }
 
 export function EntryButton(
   props: EntryActions & { t: T; entry: SourceEntryView },
 ): React.JSX.Element {
-  const { t, entry, onShow } = props
-  const { local } = entry
-  const status = entryStatus(entry)
-  if (status === 'new' || local === undefined) {
-    return props.busy === entry.id ? (
-      <button
-        type="button"
-        className={cx(ui.btn, ui.small, ui.soft, css.button)}
-        data-testid={`wl-src-cancel-${entry.id}`}
-        onClick={props.onCancel}
-      >
-        <span className={cx(hub.spinner, css.spinner)} />
-        {t('common.cancel')}
-      </button>
-    ) : (
-      <button
-        type="button"
-        className={cx(ui.btn, ui.small, ui.soft, css.button, css.wake)}
-        disabled={props.busy !== null || entry.href === null}
-        data-testid={`wl-src-import-${entry.id}`}
-        onClick={() => props.onImport(entry)}
-      >
-        {t('src.import')}
-      </button>
-    )
-  }
-  if (status === 'update') {
-    return (
-      <button
-        type="button"
-        className={cx(ui.btn, ui.small, css.button, css.update)}
-        disabled={props.busy !== null}
-        data-testid={`wl-src-update-${entry.id}`}
-        onClick={() => props.onUpdate(local.workflow)}
-      >
-        {t('src.viewUpdate')}
-      </button>
-    )
-  }
+  const face = faceOf(props)
   return (
     <button
       type="button"
-      className={cx(ui.btn, ui.small, ui.inRow, css.button)}
-      disabled={onShow === undefined}
-      data-wl-tip={onShow === undefined ? undefined : t('src.showTip')}
-      data-testid={`wl-src-imported-${entry.id}`}
-      onClick={() => onShow?.(local.workflow)}
+      className={cx(ui.btn, ui.small, css.button, face.look)}
+      disabled={face.disabled}
+      data-wl-tip={face.tip}
+      data-testid={`${face.testId}-${props.entry.id}`}
+      onClick={face.onClick}
     >
-      <span className={css.done}>
-        <Icon name="check" size={13} />
-      </span>
-      {t(local.own === true ? 'src.own' : 'src.imported')}
+      {face.icon}
+      <SwapText text={face.label} />
     </button>
   )
+}
+
+function faceOf(props: EntryActions & { t: T; entry: SourceEntryView }): Face {
+  const { t, entry, busy, onShow } = props
+  const { local } = entry
+  const status = entryStatus(entry)
+  if (status === 'new' || local === undefined) {
+    return busy === entry.id
+      ? {
+          testId: 'wl-src-cancel',
+          label: t('common.cancel'),
+          look: ui.soft,
+          icon: <span className={cx(hub.spinner, css.spinner)} />,
+          onClick: props.onCancel,
+        }
+      : {
+          testId: 'wl-src-import',
+          label: t('src.import'),
+          look: cx(ui.soft, css.wake),
+          disabled: busy !== null || entry.href === null,
+          onClick: () => props.onImport(entry),
+        }
+  }
+  if (status === 'update') {
+    return {
+      testId: 'wl-src-update',
+      label: t('src.viewUpdate'),
+      look: css.update,
+      disabled: busy !== null,
+      onClick: () => props.onUpdate(local.workflow),
+    }
+  }
+  return {
+    testId: 'wl-src-imported',
+    label: t(local.own === true ? 'src.own' : 'src.imported'),
+    look: ui.inRow,
+    icon: (
+      <span className={cx(css.done, ui.fade)}>
+        <Icon name="check" size={13} />
+      </span>
+    ),
+    tip: t('src.showTip'),
+    onClick: () => onShow(local.workflow),
+  }
 }

@@ -19,8 +19,8 @@ import {
 import { cx } from '../kit/cx.ts'
 import { ghostClone } from '../kit/ghost.ts'
 import css from './exits.module.css'
-import { slide, slideFrom, slideOffset } from './flip.ts'
 import { afterPaint, EASE, fadeAway, leaving, REDUCED } from './shared.ts'
+import { slide, slideFrom, slideOffset } from './slide.ts'
 import { swappedAt } from './swap.tsx'
 import {
   EASE_GLIDE,

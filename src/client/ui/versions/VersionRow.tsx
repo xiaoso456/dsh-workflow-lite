@@ -12,8 +12,9 @@
  * @module @xiaoso/dsh-workflow-lite/client/ui/versions/VersionRow
  */
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef } from 'react'
 import type { VersionEntry, VersionSwitches } from '../../../shared/types.ts'
+import { useOwnState } from '../../app/useOwnState.ts'
 import type { VersionActions } from '../../app/useVersions.ts'
 import type { T } from '../../i18n.ts'
 import type { TimelineWhen } from '../../model/versionTimeline.ts'
@@ -25,7 +26,8 @@ import { Segmented } from '../kit/Segmented.tsx'
 import ui from '../kit/ui.module.css'
 import type { Approach } from '../kit/useApproach.ts'
 import { Presence, useLineExit } from '../motion/exits.tsx'
-import { TimelineCells, TimelineItem, VersionNote } from './VersionTimeline.tsx'
+import { SwapBlock } from '../motion/swapText.tsx'
+import { type LineEnd, TimelineCells, TimelineItem, VersionNote } from './VersionTimeline.tsx'
 import v from './versions.module.css'
 
 /** 一行版本要的：工作流的版本、记忆的版本都有这几样。 */
@@ -54,9 +56,13 @@ export interface RowDetail {
 
 export function VersionRow(props: {
   t: T
+  /** 哪张工作流、哪条记忆的哪一版：行按位置沿用，换了一版就从平时的样子开始，说明那一格滚着换。 */
+  id: string
   entry: RowEntry
   /** 左边的日期与时刻怎么写（一天只写一次日期，要看整列才知道）。 */
   when: TimelineWhen
+  /** 竖线的上半截、下半截。 */
+  line: { up: LineEnd; down: LineEnd }
   versions: Pick<VersionActions<unknown>, 'busy' | 'restore' | 'setNote' | 'remove'>
   /** 和现在内容一样的那个版本号（切换的确认卡据此说"切回来不丢"）。 */
   currentN: number | null
@@ -72,10 +78,10 @@ export function VersionRow(props: {
   testPrefix?: string
 }): React.JSX.Element {
   const { t, entry, when, versions } = props
-  const [editing, setEditing] = useState(false)
+  const [editing, setEditing] = useOwnState(props.id, false)
   const restore = useConfirm<HTMLButtonElement>()
   const remove = useConfirm<HTMLButtonElement>()
-  const [switches, setSwitches] = useState<VersionSwitches>('keep')
+  const [switches, setSwitches] = useOwnState<VersionSwitches>(props.id, 'keep')
   const switchedOn = entry.switchedOn ?? 0
   const testId = `${props.testPrefix ?? 'wl-ver'}-${entry.n}`
   const { detail } = props
@@ -143,6 +149,7 @@ export function VersionRow(props: {
     <TimelineItem
       {...detail?.approach}
       when={when}
+      line={props.line}
       current={entry.current}
       held={open || restore.open || remove.open}
       actions={editing ? undefined : actions}
@@ -171,7 +178,9 @@ export function VersionRow(props: {
           onClick={detail?.onToggle ?? props.onView}
         >
           <TimelineCells when={when} n={entry.n} end={broken ? '' : props.meta}>
-            <VersionNote t={t} entry={entry} upstreamTestId={`${testId}-upstream`} />
+            <SwapBlock id={props.id} className={v.noteLine}>
+              <VersionNote t={t} entry={entry} upstreamTestId={`${testId}-upstream`} />
+            </SwapBlock>
           </TimelineCells>
         </button>
       )}

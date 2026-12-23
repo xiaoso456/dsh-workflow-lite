@@ -13,8 +13,8 @@
  */
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { slide } from '../../motion/flip.ts'
 import { afterPaint, REDUCED } from '../../motion/shared.ts'
+import { slide } from '../../motion/slide.ts'
 import { SwapText, useTrend } from '../../motion/swapText.tsx'
 import css from './paneTabs.module.css'
 

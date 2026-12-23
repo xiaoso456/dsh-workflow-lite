@@ -15,6 +15,7 @@ import { type TimelineWhen, timelineWhens } from '../../model/versionTimeline.ts
 import { cx } from '../kit/cx.ts'
 import { Checkbox } from '../motion/marks.tsx'
 import {
+  lineEnds,
   TimelineCells,
   TimelineItem,
   TimelineList,
@@ -58,7 +59,13 @@ export function ExportVersions(props: {
       aria-label={t(single ? 'pack.stepVersion' : 'pack.stepVersions')}
     >
       {props.unsaved && (
-        <TimelineNow label={t('ver.now')} unsaved hollow testId="wl-pack-unsaved">
+        <TimelineNow
+          label={t('ver.now')}
+          unsaved
+          hollow
+          last={entries.length === 0}
+          testId="wl-pack-unsaved"
+        >
           <span className={css.unsaved}>
             {t('pack.unsaved')}
             <button
@@ -79,6 +86,7 @@ export function ExportVersions(props: {
             key={entry.n}
             as="label"
             when={when}
+            line={lineEnds(index, entries.length, props.unsaved ? { unsaved: true } : null)}
             className={css.pick}
             mark={
               <>

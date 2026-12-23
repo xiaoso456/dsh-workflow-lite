@@ -23,24 +23,71 @@
   flex: none;
 }
 
-/* 来源的说明（放不下就省略，悬停看全），右边搜索框。 */
+/* 说明（放不下就省略，悬停看全）、自己做的来源加工作流的按钮、搜索框。 */
 .tools {
   display: flex;
   flex: none;
-  gap: 16px;
+  gap: 12px;
   align-items: center;
   min-height: 32px;
 }
 
-.desc {
+/* 说明：自己做的来源点了改，换成同一个位置、同样大小的输入框（两边都有 6px 内边距，字往左伸出去和上下对齐）。 */
+.desc,
+.descField {
   flex: 1 1 auto;
   min-width: 0;
-  margin: 0;
+  height: 24px;
+  margin: 0 0 0 -6px;
+}
+
+.desc {
+  padding: 0 6px;
   overflow: hidden;
+  border: 0;
+  border-radius: calc(6px * var(--wl-round, 1));
+  background: none;
+  color: var(--wl-text-2);
+  font: inherit;
+  font-size: var(--wl-fs-meta);
+  text-align: left;
+  white-space: nowrap;
+  cursor: text;
+  transition: background-color 120ms linear;
+}
+
+.desc[data-empty="true"] {
+  color: var(--wl-text-3);
+}
+
+/* 占满这一格：换成短的时，旧字不被新字的宽度裁断。 */
+.desc > * {
+  width: 100%;
+}
+
+.desc:enabled:hover {
+  background: var(--wl-hover);
+}
+
+.desc:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.desc:focus-visible {
+  outline: 2px solid var(--wl-accent);
+  outline-offset: -2px;
+}
+
+/* 这一行通栏，一缩字就错位。 */
+.desc:active {
+  scale: none;
+}
+
+.descField > input {
+  height: 24px;
   color: var(--wl-text-2);
   font-size: var(--wl-fs-meta);
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* 搜索框底下自带 4px（给菜单里的行留的），这里抵掉，和同一行的字、按钮对齐。 */
@@ -62,6 +109,15 @@
   overflow-y: auto;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
+}
+
+/* 一条都没有、搜不到。 */
+.none {
+  margin: 0;
+  padding: 40px 28px;
+  color: var(--wl-text-3);
+  font-size: var(--wl-fs-body);
+  text-align: center;
 }
 
 /*
@@ -93,4 +149,10 @@ div.preview {
   border-radius: 0;
   background: transparent;
   border-block: 1px solid var(--wl-line);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .desc {
+    transition: none;
+  }
 }

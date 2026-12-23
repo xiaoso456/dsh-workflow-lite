@@ -54,7 +54,8 @@ export function useMemoryVersions(options: {
   const load = useCallback(async () => {
     const result = await outer.current.rpc.call('memory/versions', { id })
     const { signal } = outer.current
-    if (signal !== undefined) memoryVersionsRead.put(id, signal, result)
+    // 读的路上换到了别的记忆：那时的信号不是这一条的。
+    if (signal !== undefined && outer.current.id === id) memoryVersionsRead.put(id, signal, result)
     return result
   }, [id])
   const { read, setRead, patch, busy, notice, say, refresh, act } = useVersionCore({

@@ -45,7 +45,7 @@ const textOf = (testId) => `(${byId(testId)}?.textContent ?? '')`
 const enabled = (testId) => `${byId(testId)}?.disabled === false`
 const clickId = (testId) =>
   `(() => { const el = ${byId(testId)}; if (el === null) return false; el.click(); return true; })()`
-const ENTRIES = `[...document.querySelectorAll('[data-testid="wl-mk-entry"]')]`
+const ENTRIES = `[...document.querySelectorAll('[data-testid^="wl-src-entry-"]')]`
 const entryCount = `${ENTRIES}.length`
 /** 「从本机选」里这一项灰着、点不了。 */
 const unavailable = (name) =>
@@ -95,6 +95,9 @@ const tap = async (expression, at) => mouseClick(session, await pointOn(expressi
 const hover = async (expression) =>
   session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...(await pointOn(expression)) })
 const tapId = (testId) => tap(byId(testId))
+/** 第几条；它的图标、名字和说明、版本是前三格。 */
+const row = (at) => `${ENTRIES}[${at}]`
+const cell = (at, n) => `${row(at)}?.children[${n}]`
 /** 第几条里的一颗按钮。 */
 const inEntry = (at, testId) => `${ENTRIES}[${at}]?.querySelector('[data-testid="${testId}"]')`
 /** 编辑框里的一颗按钮（背后「工作流」页也挂着一排标签）。 */
@@ -175,22 +178,22 @@ try {
   pass('点标题、点铅笔一次就能改名，Esc 撤回')
 
   // ── 说明：点了直接改 ──
-  const described = `${byId('wl-mk-desc')}.value`
-  await tapId('wl-mk-desc')
+  const describedAs = (want) => titleIs('wl-disc-desc', want)
+  await tapId('wl-disc-desc')
+  await waitFor(session, `document.activeElement === ${byId('wl-mk-desc')}`)
   await session.send('Input.insertText', { text: '打错了' })
   await pressKey(session, 'Escape')
-  check((await session.evaluate(described)) === '', 'Esc 应撤回打的字')
+  await describedAs('写一句说明，别人添加后会看到')
   check(await session.evaluate(exists('wl-discover')), 'Esc 只退出说明')
-  await tapId('wl-mk-desc')
+  await tapId('wl-disc-desc')
   await session.send('Input.insertText', { text: '团队常用' })
   await pressKey(session, 'Enter')
   await onDisk(MINE, (now) => now.description === '团队常用', '回车应存下说明')
-  await tapId('wl-mk-desc')
-  await pressKey(session, 'End')
+  await tapId('wl-disc-desc')
   await session.send('Input.insertText', { text: '的两张' })
   await tap(`document.querySelector('[data-testid="wl-mk-empty"]')`)
   await onDisk(MINE, (now) => now.description === '团队常用的两张', '点别处应存下说明')
-  check((await session.evaluate(described)) === '团队常用的两张', '存下后照样显示')
+  await describedAs('团队常用的两张')
   pass('点说明直接改：回车、点别处存下，Esc 撤回')
 
   // ── 从本机选：点一个加一条，菜单留着，加过的灰着 ──
@@ -210,16 +213,15 @@ try {
   pass('「从本机选」填好名称、版本、地址和标签，加过的、没版本的点不了')
 
   // ── 一行里点哪儿都打开编辑框：图标、说明、空白处、版本、铅笔 ──
-  for (const [what, x, y] of [
-    ['图标', 0.05, 0.5],
-    ['名称', 0.1, 0.3],
-    ['说明', 0.12, 0.75],
-    ['中间空白', 0.6, 0.5],
-    ['版本', 0.95, 0.5],
-    ['铅笔'],
+  for (const [what, target, at] of [
+    ['图标', cell(0, 0)],
+    ['名称', cell(0, 1), { x: 0.05, y: 0.25 }],
+    ['说明', cell(0, 1), { x: 0.05, y: 0.8 }],
+    ['中间空白', cell(0, 1), { x: 0.9, y: 0.5 }],
+    ['版本', cell(0, 2)],
+    ['铅笔', inEntry(0, 'wl-mk-entry-pencil')],
   ]) {
-    if (what === '铅笔') await tap(inEntry(0, 'wl-mk-entry-pencil'))
-    else await tap(inEntry(0, 'wl-mk-entry-open'), { x, y })
+    await tap(target, at)
     await waitFor(session, exists('wl-mk-dialog'), { timeoutMs: 3_000 }).catch(() => {
       throw new Error(`FAIL: 点一行的「${what}」没有打开编辑框`)
     })
@@ -363,9 +365,9 @@ try {
     const page = ${byId('wl-discover')}
     const parts = {
       title: ${byId('wl-disc-title')},
-      description: ${byId('wl-mk-desc')},
-      first: ${inEntry(0, 'wl-mk-entry-open')},
-      second: ${inEntry(1, 'wl-mk-entry-open')},
+      description: ${byId('wl-disc-desc')},
+      first: ${row(0)},
+      second: ${row(1)},
     }
     const tick = () => {
       frames.push(Object.entries(parts).map(([key, el]) => {
@@ -379,7 +381,7 @@ try {
     }
     tick()
   })()`)
-  await tap(inEntry(1, 'wl-mk-entry-open'))
+  await tap(cell(1, 0))
   await waitFor(session, exists('wl-mk-entry-desc'))
   await setReactInput(session, input('wl-mk-entry-desc'), '改过的说明')
   await tapId('wl-mk-dialog-done')
@@ -417,11 +419,26 @@ try {
   await start()
   check((await session.evaluate(entryCount)) === 0, '新做的不该带着以前的内容')
   check((await folders()).length === 2, '应是另一份')
+  // 左栏换来换去：右栏是同一套元素，只换里面的字。
+  await pressKey(session, 'Escape')
+  await waitFor(session, exists('wl-disc-title'))
+  await session.evaluate(`(() => {
+    window.__kept = ['wl-disc-title', 'wl-disc-desc', 'wl-disc-search', 'wl-mk-local', 'wl-src-entries', 'wl-disc-remove']
+      .map((id) => [id, document.querySelector('[data-testid="' + id + '"]')])
+  })()`)
+  const kept = async (when) => {
+    const lost = await session.evaluate(
+      '(() => window.__kept.filter(([, el]) => !el?.isConnected).map(([id]) => id).join())()',
+    )
+    check(lost === '', `${when}右栏不该重挂：${lost}`)
+  }
   await tap(inSide('团队工作流'))
   await titleIs('wl-disc-title', '团队工作流')
   await waitFor(session, `${entryCount} === 2`)
+  await kept('换到另一个来源，')
   await tap(inSide('我的来源'))
   await titleIs('wl-disc-title', '我的来源')
+  await kept('换回来，')
   check(!(await session.evaluate(NAMING)), '再打开它不该又在改名')
   await tapId('wl-disc-remove')
   await tapId('wl-disc-remove-confirm')

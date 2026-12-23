@@ -489,6 +489,25 @@
   }
 }
 
+/* 切换时整块换（SwapBlock）：时长、缓动、错峰和换字的那几条一样。 */
+.blockIn {
+  animation: rollTextIn 200ms cubic-bezier(0.16, 1, 0.3, 1) calc(var(--wl-swap-delay, 0ms) + 54ms)
+    backwards;
+}
+
+.blockOut {
+  pointer-events: none;
+  animation: rollTextOut 90ms cubic-bezier(0.4, 0, 1, 1) var(--wl-swap-delay, 0ms) forwards;
+}
+
+.roll[data-dir="down"] > .blockIn {
+  animation-name: rollTextInDown;
+}
+
+.roll[data-dir="down"] > .blockOut {
+  animation-name: rollTextOutDown;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .swapIcon > [data-ok].iconIn {
     animation: none;
@@ -500,7 +519,8 @@
   .swapText[data-pop][data-dir][data-fresh] > .swapNow,
   .iconIn,
   .nodeIn,
-  .rollIn {
+  .rollIn,
+  .blockIn {
     animation: none;
   }
 
@@ -508,7 +528,8 @@
   .swapPart[data-was]::after,
   .iconOut,
   .nodeOut,
-  .rollOut {
+  .rollOut,
+  .blockOut {
     display: none;
   }
 }

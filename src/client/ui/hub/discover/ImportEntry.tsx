@@ -26,7 +26,7 @@ import css from './importEntry.module.css'
 
 const KIND_ICON: Record<LinkKind, IconName> = {
   package: 'package',
-  index: 'library',
+  index: 'globe',
   repo: 'branch',
   link: 'link',
 }
@@ -223,7 +223,7 @@ const KIND_CARDS: readonly {
 }[] = [
   { key: 'file', icon: 'folderOpen', color: 'blue', title: 'imp.fileTitle', desc: 'imp.fileDesc' },
   { key: 'link', icon: 'link', color: 'green', title: 'imp.linkTitle', desc: 'imp.linkDesc' },
-  { key: 'index', icon: 'library', color: 'teal', title: 'imp.kind.index', desc: 'imp.indexDesc' },
+  { key: 'index', icon: 'globe', color: 'teal', title: 'imp.kind.index', desc: 'imp.indexDesc' },
   { key: 'repo', icon: 'branch', color: 'amber', title: 'imp.repoTitle', desc: 'imp.repoDesc' },
 ]
 

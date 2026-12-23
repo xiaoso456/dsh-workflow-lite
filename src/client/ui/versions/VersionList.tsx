@@ -17,6 +17,8 @@ import type { Desktop } from '../../app/desktop.ts'
 import type { MemoryStore } from '../../app/memories.ts'
 import type { ReadSignal } from '../../app/readCache.ts'
 import { useMemoryVersions } from '../../app/useMemoryVersions.ts'
+import { useOwnState } from '../../app/useOwnState.ts'
+import { useSlotKeys } from '../../app/useSlotKeys.ts'
 import { useVersionDiff } from '../../app/useVersionDiff.ts'
 import { useVersions, type VersionNotice, type Versions } from '../../app/useVersions.ts'
 import type { T } from '../../i18n.ts'
@@ -36,7 +38,7 @@ import { useResizeFlip } from '../motion/flip.ts'
 import { Checkbox } from '../motion/marks.tsx'
 import { VersionDiff } from './VersionDiff.tsx'
 import { type RowEntry, VersionRow } from './VersionRow.tsx'
-import { TimelineList, TimelineNow } from './VersionTimeline.tsx'
+import { lineEnds, TimelineList, TimelineNow } from './VersionTimeline.tsx'
 import v from './versions.module.css'
 
 /** 工作流的版本。`memories` 给了（这张引用的记忆条数）就在存的那一栏挂「连同记忆一起存」。 */
@@ -91,16 +93,8 @@ export function VersionList(props: {
           </label>
         )
       }
-      row={(entry, when, currentN) => (
-        <WorkflowVersionRow
-          key={entry.n}
-          t={t}
-          entry={entry}
-          when={when}
-          versions={versions}
-          currentN={currentN}
-        />
-      )}
+      subject={props.subject ?? props.name}
+      row={(row) => <WorkflowVersionRow key={row.key} t={t} row={row} versions={versions} />}
     />
   )
 }
@@ -108,28 +102,29 @@ export function VersionList(props: {
 /** 工作流的一版：点开看切到它会变什么。 */
 function WorkflowVersionRow(props: {
   t: T
-  entry: VersionEntry
-  when: TimelineWhen
+  row: ShellRow<VersionEntry>
   versions: Versions
-  currentN: number | null
 }): React.JSX.Element {
-  const { t, entry, versions } = props
-  const [open, setOpen] = useState(false)
+  const { t, versions } = props
+  const { id, entry, when, line, currentN } = props.row
+  const [open, setOpen] = useOwnState(id, false)
   const approach = useApproach()
   const diff = useVersionDiff(entry, versions, open || approach.near)
   return (
     <VersionRow
       t={t}
+      id={id}
       entry={entry}
-      when={props.when}
+      when={when}
+      line={line}
       versions={versions}
-      currentN={props.currentN}
+      currentN={currentN}
       meta={t('ver.stepsShort').replace('{n}', String(entry.nodeCount))}
       detail={{
         open,
         ready: diff !== undefined || entry.invalid === true,
         content: <VersionDiff t={t} entry={entry} diff={diff} />,
-        onToggle: () => setOpen((value) => !value),
+        onToggle: () => setOpen(!open),
         approach: approach.handlers,
       }}
     />
@@ -160,12 +155,15 @@ export function MemoryVersionList(props: {
         notice={versions.notice}
         onSave={versions.save}
         empty={t('ver.memEmptyText')}
-        row={(entry, when, currentN) => (
+        subject={props.id}
+        row={({ key, id, entry, when, line, currentN }) => (
           <VersionRow
-            key={entry.n}
+            key={key}
             t={t}
+            id={id}
             entry={entry}
             when={when}
+            line={line}
             versions={versions}
             currentN={currentN}
             meta={`${t('mem.files').replace('{n}', String(entry.files))} · ${formatBytes(entry.bytes)}`}
@@ -188,12 +186,33 @@ export function MemoryVersionList(props: {
   )
 }
 
-/** 一条版本时间线的样子：顶上没存的改动、版本行、空白提示、结果。 */
+/** 交给调用方画的一行。 */
+interface ShellRow<E> {
+  /** React 的键：换了一张工作流时行按位置沿用。 */
+  key: string
+  /** 哪张工作流（记忆）的哪一版。 */
+  id: string
+  entry: E
+  when: TimelineWhen
+  /** 竖线的上半截、下半截。 */
+  line: ReturnType<typeof lineEnds>
+  currentN: number | null
+}
+
+/**
+ * 一条版本时间线的样子：顶上没存的改动、版本行、空白提示、结果。
+ *
+ * 换了一张工作流（一条记忆）时整条不重挂：竖线、圆点原地不动，每一行里的字滚着换，多出来的行从末尾拉出来、少掉的推回去。
+ * 新的那份还没读到时先留着上一份的样子（点不了），读到了再换，中间不空一下。
+ */
 function VersionShell<E extends RowEntry>(props: {
   t: T
   /** 测试钩子前缀（缺省 `wl-ver`）。 */
   testId?: string
   className?: string | undefined
+  /** 列的是谁（工作流、记忆的身份，改名前后不变）。 */
+  subject: string
+  /** 还没读到是 `null`。 */
   list: E[] | null
   busy: boolean
   notice: VersionNotice | null
@@ -206,16 +225,22 @@ function VersionShell<E extends RowEntry>(props: {
   extra?: React.ReactNode
   /** 空的时候下面那句（缺省说工作流的）。 */
   empty?: string
-  row(entry: E, when: TimelineWhen, currentN: number | null): React.ReactNode
+  row(row: ShellRow<E>): React.ReactNode
 }): React.JSX.Element {
-  const { t, list, notice } = props
+  const { t, notice } = props
+  const waiting = props.list === null
+  const last = useRef<{ subject: string; list: E[] } | null>(null)
+  if (props.list !== null) last.current = { subject: props.subject, list: props.list }
+  const { subject, list } = last.current ?? { subject: props.subject, list: null }
   const id = props.testId ?? 'wl-ver'
-  const [note, setNote] = useState('')
+  const [note, setNote] = useOwnState(props.subject, '')
   const current = list?.find((entry) => entry.current) ?? null
   const blocked = props.busy || (current !== null && props.saveAnyway !== true)
   const whens = useMemo(() => timelineWhens(list ?? []), [list])
-  // 某一行展开、收起，存了新版、删了一版：下面的行滑到新位置，不是一下跳过去。
-  const listRef = useResizeFlip({ exit: true, enter: true })
+  // 某一行展开、收起：下面的行滑到新位置；多一版、少一版：从上一行背后拉出来、推回去。
+  const listRef = useResizeFlip({ bySlot: true, unroll: true })
+  const now = current === null || props.extra ? { unsaved: current === null } : null
+  const rowKey = useSlotKeys(subject, list?.map((entry) => String(entry.n)) ?? [])
   const scrollFade = useScrollFade()
   const hint =
     props.hint === undefined
@@ -239,13 +264,14 @@ function VersionShell<E extends RowEntry>(props: {
         )}
       </Presence>
       {list !== null && (
-        <div ref={scrollFade} className={cx(v.scroll, ui.scrollFade)}>
+        <div ref={scrollFade} className={cx(v.scroll, ui.scrollFade)} inert={waiting}>
           <TimelineList ref={listRef}>
-            {(current === null || Boolean(props.extra)) && (
+            {now !== null && (
               <TimelineNow
                 key="now"
-                label={t(current === null ? 'ver.unsaved' : 'ver.now')}
-                unsaved={current === null}
+                label={t(now.unsaved ? 'ver.unsaved' : 'ver.now')}
+                unsaved={now.unsaved}
+                last={list.length === 0}
                 labelTestId={`${id}-state`}
               >
                 <div className={v.saveBar}>
@@ -276,11 +302,18 @@ function VersionShell<E extends RowEntry>(props: {
               </TimelineNow>
             )}
             {list.map((entry, index) =>
-              props.row(entry, whens[index] as TimelineWhen, current?.n ?? null),
+              props.row({
+                key: rowKey(String(entry.n)),
+                id: `${subject}\n${entry.n}`,
+                entry,
+                when: whens[index] as TimelineWhen,
+                line: lineEnds(index, list.length, now),
+                currentN: current?.n ?? null,
+              }),
             )}
           </TimelineList>
           {list.length === 0 && (
-            <div className={v.empty}>
+            <div className={cx(v.empty, ui.fade)}>
               <span className={v.emptyIcon}>
                 <Icon name="history" size={20} />
               </span>

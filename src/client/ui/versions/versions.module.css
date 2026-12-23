@@ -112,6 +112,13 @@ button.save {
   color: var(--wl-text);
 }
 
+/* 说明那一格：说明和后面的小签一起换。 */
+.noteLine {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
 /* ── 一行 ─────────────────────────────────────────────────── */
 
 .main {

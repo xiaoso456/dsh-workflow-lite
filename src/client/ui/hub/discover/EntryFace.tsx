@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 来源里一条工作流的样子：图标、名字和标签、第二行一句话、版本号和更新日期。
  *
- * 加来的来源（`SourceEntries.tsx`）和自己做的来源（`maker/MadeEntry.tsx`）的行都用它。
+ * 行按位置沿用（换了来源还是这一行）：字原地滚着换，标签和小签淡入。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hub/discover/EntryFace
  */
@@ -12,6 +12,8 @@ import { entryStatus } from '../../../model/sources.ts'
 import { shortDate, shortTime } from '../../../model/time.ts'
 import { cx } from '../../kit/cx.ts'
 import { Icon } from '../../kit/Icon.tsx'
+import ui from '../../kit/ui.module.css'
+import { SwapText } from '../../motion/swapText.tsx'
 import hub from '../hub.module.css'
 import css from './sourceEntries.module.css'
 
@@ -20,8 +22,8 @@ export function EntryFace(props: {
   entry: SourceEntryView
   /** 第二行；空的就不占。 */
   second: string
-  /** 点了标签（按它搜）；不给标签就只是看的。 */
-  onTag?: (tag: string) => void
+  /** 点了标签：按它搜。 */
+  onTag(tag: string): void
 }): React.JSX.Element {
   const { t, entry, second, onTag } = props
   const { local } = entry
@@ -38,44 +40,38 @@ export function EntryFace(props: {
       <span className={css.text}>
         <span className={css.name}>
           <span className={css.nameText} data-wl-tip={entry.name} data-wl-tip-overflow>
-            {entry.name}
+            <SwapText text={entry.name} lead />
           </span>
           {renamed && (
-            <span className={hub.tag} data-tone="plain">
+            <span className={cx(hub.tag, ui.fade)} data-tone="plain">
               {t('src.localAs').replace('{name}', local.workflow)}
             </span>
           )}
           {entry.href === null && (
-            <span className={hub.tag} data-tone="warn">
+            <span className={cx(hub.tag, ui.fade)} data-tone="warn">
               {t('src.badUrl')}
             </span>
           )}
           {entry.tags.length > 0 && (
             <span className={css.tags}>
-              {entry.tags.map((tag) =>
-                onTag === undefined ? (
-                  <span key={tag} className={cx(hub.tag, css.tag)} data-tone="plain">
-                    {tag}
-                  </span>
-                ) : (
-                  <button
-                    key={tag}
-                    type="button"
-                    className={cx(hub.tag, css.tag)}
-                    data-tone="plain"
-                    data-wl-tip={t('src.onlyTag').replace('{tag}', tag)}
-                    onClick={() => onTag(tag)}
-                  >
-                    {tag}
-                  </button>
-                ),
-              )}
+              {entry.tags.map((tag) => (
+                <button
+                  key={tag}
+                  type="button"
+                  className={cx(hub.tag, ui.fade, css.tag)}
+                  data-tone="plain"
+                  data-wl-tip={t('src.onlyTag').replace('{tag}', tag)}
+                  onClick={() => onTag(tag)}
+                >
+                  {tag}
+                </button>
+              ))}
             </span>
           )}
         </span>
         {second !== '' && (
           <span className={css.desc} data-wl-tip={second} data-wl-tip-overflow>
-            {second}
+            <SwapText text={second} />
           </span>
         )}
       </span>
@@ -97,11 +93,17 @@ export function EntryVersion(props: { t: T; entry: SourceEntryView }): React.JSX
           : t('src.updatedAt').replace('{time}', shortTime(entry.updatedAt))
       }
     >
-      {typeof received === 'number' && `v${received} → `}
       <span className={css.versionN} data-status={status}>
-        v{entry.version}
+        <SwapText
+          text={`${typeof received === 'number' ? `v${received} → ` : ''}v${entry.version}`}
+        />
       </span>
-      {entry.updatedAt !== '' && ` · ${shortDate(entry.updatedAt)}`}
+      {entry.updatedAt !== '' && (
+        <>
+          {' · '}
+          <SwapText text={shortDate(entry.updatedAt)} />
+        </>
+      )}
     </span>
   )
 }
