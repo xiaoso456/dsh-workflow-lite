@@ -10,7 +10,7 @@
  */
 
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef } from 'react'
-import { type Ghost, ghostClone } from '../kit/ghost.ts'
+import { ghostClone } from '../kit/ghost.ts'
 import { isCanvasMoving, whenStill } from './canvasMoving.ts'
 import {
   afterLayout,
@@ -23,8 +23,9 @@ import {
   seen,
 } from './shared.ts'
 import { FLIP_MS, slideFrom, slideOffset } from './slide.ts'
+import { ghostAt, type Slot } from './slot.ts'
 import { swappedAt } from './swap.tsx'
-import { type Gone, unroll } from './unroll.ts'
+import { unroll } from './unroll.ts'
 
 const ENTER_MS = 240
 /** 第一次挂上时各项错开多少、最多错开几项（再往后的和第 12 项一起出来）。 */
@@ -202,17 +203,14 @@ function clipBand(list: HTMLElement): [number, number] {
   return [-32, window.innerHeight + 32]
 }
 
+/** 两次量到的是不是同样几项。 */
+function sameKeys<K>(a: ReadonlyMap<K, unknown>, b: ReadonlyMap<K, unknown>): boolean {
+  return a.size === b.size && [...a.keys()].every((key) => b.has(key))
+}
+
 /** 列表自己就是滚动的那一层（项的位置要减去它滚走的部分才是视口里的位置）。 */
 function isScroller(list: HTMLElement): boolean {
   return list.scrollHeight > list.clientHeight && getComputedStyle(list).overflowY !== 'visible'
-}
-
-/** 一项在列表里占的地方（相对列表的内边距框）：删掉后影子照这个摆回去。 */
-export interface Slot {
-  top: number
-  left: number
-  width: number
-  height: number
 }
 
 const LEAVE_MS = 180
@@ -236,26 +234,6 @@ function leaveAll(list: HTMLElement, gone: readonly (readonly [HTMLElement, Slot
     const drop = (): void => ghost.node.remove()
     out.finished.then(drop, drop)
   }
-}
-
-/** 一项的影子，摆在它原来的位置（还没挂上）。 */
-function ghostAt(node: HTMLElement, slot: Slot): Ghost {
-  const ghost = ghostClone(node)
-  ghost.node.removeAttribute('data-flip')
-  ghost.node.removeAttribute('data-selected')
-  Object.assign(ghost.node.style, {
-    position: 'absolute',
-    top: `${slot.top}px`,
-    left: `${slot.left}px`,
-    width: `${slot.width}px`,
-    height: `${slot.height}px`,
-    margin: '0',
-    boxSizing: 'border-box',
-    // 压在滑动的项（z-index 1）下面：它们滑过时盖住淡出中的影子，不叠出重影。
-    zIndex: '0',
-  })
-  leaving.add(ghost.node)
-  return ghost
 }
 
 /** 新加的一项：从左边一点淡入（和 {@link useFlip} 的入场一样）。 */
@@ -321,8 +299,6 @@ export function useResizeFlip(
       // 当场量会逼浏览器先把这一下改脏的整页样式、布局算一遍——换选中时右栏整块换掉，就卡在这里。
       let slots: Map<HTMLElement, Slot> | null = null
       let alive = true
-      /** `unroll`：刚删掉的几行，影子已经摆回原处，等这一帧排完版知道要收到哪再动。 */
-      let going: Gone[] = []
       /** 由 ResizeObserver 直接记录容器是否 0×0，避免在 rAF 脏 DOM 上读 clientHeight 逼整页同步排版。 */
       let zeroSized = false
       const settle = (): void => {
@@ -335,13 +311,9 @@ export function useResizeFlip(
         const next = measure()
         const before = slots
         slots = next
-        const gone = going
-        going = []
-        if (drawer && before !== null && REDUCED?.matches !== true) {
-          if (gone.length > 0 || [...next.keys()].some((child) => !before.has(child))) {
-            unroll(list, before, next, gone, clipBand(list))
-            return
-          }
+        if (drawer && before !== null && REDUCED?.matches !== true && !sameKeys(before, next)) {
+          unroll(list, before, next, clipBand(list))
+          return
         }
         // 列表里有 Presence 正在长 / 收（它每一帧都在改布局，后面的项本来就是跟着走的）：不再补位移，
         // 两边叠起来，后面的项会被甩到别的项上面。
@@ -424,6 +396,10 @@ export function useResizeFlip(
           watch()
           return
         }
+        // 只是影子摆上、放完拿走：没有哪一项变了，不用再量一遍。
+        const real = (nodes: NodeList): boolean =>
+          [...nodes].some((node) => !(node instanceof Element && leaving.has(node)))
+        if (!records.some((record) => real(record.addedNodes) || real(record.removedNodes))) return
         const changed = records.reduce(
           (sum, record) => sum + record.removedNodes.length + record.addedNodes.length,
           0,
@@ -431,17 +407,16 @@ export function useResizeFlip(
         const still =
           REDUCED?.matches === true ||
           (!bySlot && performance.now() - swappedAt < 80) ||
-          // 抽屉只动看得见的几行，换多少都不怕。
-          (!drawer && changed > BULK_CHANGE)
+          changed > BULK_CHANGE
         // 还没量过（刚挂上）：没有旧位置可比，不放退场 / 入场。
-        if (!still && (exit || enter || drawer) && slots !== null) {
+        if (!still && (exit || enter) && slots !== null) {
           const band = clipBand(list)
           const origin = list.getBoundingClientRect().top - (isScroller(list) ? list.scrollTop : 0)
           // 先读完（删掉的原来在哪、新来的在不在视野里），再一起放影子、动画：读写不交错。
           const gone: (readonly [HTMLElement, Slot])[] = []
           const fresh: HTMLElement[] = []
           for (const record of records) {
-            if (exit || drawer) {
+            if (exit) {
               for (const node of record.removedNodes) {
                 // 挪了位置（删了又插回来）的不算删。
                 if (!(node instanceof HTMLElement) || node.isConnected || leaving.has(node))
@@ -461,13 +436,7 @@ export function useResizeFlip(
               }
             }
           }
-          if (drawer) {
-            for (const [node, slot] of gone) {
-              const ghost = ghostAt(node, slot)
-              ghost.place(list)
-              going.push({ node, slot, ghost })
-            }
-          } else leaveAll(list, gone)
+          leaveAll(list, gone)
           for (const node of fresh) enterIn(node)
         }
         watch()

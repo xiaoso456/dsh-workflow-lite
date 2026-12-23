@@ -16,6 +16,7 @@ import type { VersionEntry } from '../../../shared/types.ts'
 import type { Desktop } from '../../app/desktop.ts'
 import type { MemoryStore } from '../../app/memories.ts'
 import type { ReadSignal } from '../../app/readCache.ts'
+import { useGrowingRows } from '../../app/useGrowingRows.ts'
 import { useMemoryVersions } from '../../app/useMemoryVersions.ts'
 import { useOwnState } from '../../app/useOwnState.ts'
 import { useSlotKeys } from '../../app/useSlotKeys.ts'
@@ -38,7 +39,7 @@ import { useResizeFlip } from '../motion/flip.ts'
 import { Checkbox } from '../motion/marks.tsx'
 import { VersionDiff } from './VersionDiff.tsx'
 import { type RowEntry, VersionRow } from './VersionRow.tsx'
-import { lineEnds, TimelineList, TimelineNow } from './VersionTimeline.tsx'
+import { lineEnds, TimelineList, TimelineNow, TimelineRest } from './VersionTimeline.tsx'
 import v from './versions.module.css'
 
 /** 工作流的版本。`memories` 给了（这张引用的记忆条数）就在存的那一栏挂「连同记忆一起存」。 */
@@ -241,6 +242,8 @@ function VersionShell<E extends RowEntry>(props: {
   const listRef = useResizeFlip({ bySlot: true, unroll: true })
   const now = current === null || props.extra ? { unsaved: current === null } : null
   const rowKey = useSlotKeys(subject, list?.map((entry) => String(entry.n)) ?? [])
+  // 版本很多时只挂看得见的，滚到哪接到哪。
+  const { shown, rest } = useGrowingRows(list === null ? '' : subject, list?.length ?? 0)
   const scrollFade = useScrollFade()
   const hint =
     props.hint === undefined
@@ -301,7 +304,7 @@ function VersionShell<E extends RowEntry>(props: {
                 </div>
               </TimelineNow>
             )}
-            {list.map((entry, index) =>
+            {list.slice(0, shown).map((entry, index) =>
               props.row({
                 key: rowKey(String(entry.n)),
                 id: `${subject}\n${entry.n}`,
@@ -312,6 +315,7 @@ function VersionShell<E extends RowEntry>(props: {
               }),
             )}
           </TimelineList>
+          {shown < list.length && <TimelineRest ref={rest} rows={list.length - shown} />}
           {list.length === 0 && (
             <div className={cx(v.empty, ui.fade)}>
               <span className={v.emptyIcon}>

@@ -9,39 +9,32 @@
  */
 
 import { type RowMove, rowPath, unrollPlan } from '../../model/unroll.ts'
-import type { Ghost } from '../kit/ghost.ts'
-import type { Slot } from './flip.ts'
 import { EASE_OUT, easeOutAt, leaving, seen } from './shared.ts'
 import { leftToSlide, slideAlong, slideFrom, slideOffset, slidePath } from './slide.ts'
+import { ghostAt, type Slot } from './slot.ts'
 
 /** 走得远的久一点，短的不拖。 */
 const MS = { least: 260, most: 380, perPx: 0.4 }
 
-/** 删掉的一行：它的影子已经按 `slot` 摆回原处。 */
-export interface Gone {
-  node: HTMLElement
-  slot: Slot
-  ghost: Ghost
-}
-
 /** 每一列上一次动的那批：又变了，叠放次序由新的一批来收拾。 */
 const batches = new WeakMap<HTMLElement, object>()
 
-/** 排完版、画之前叫：`before`、`after` 是各行增删前后占的地方，`band` 是视口里看得见的上下边。 */
+/**
+ * 排完版、画之前叫：`before`、`after` 是各行增删前后占的地方，`band` 是视口里看得见的上下边。
+ * 删掉的行的影子也在这时才做：读位置是现成的，不为它多排一遍版。
+ */
 export function unroll(
   list: HTMLElement,
   before: ReadonlyMap<HTMLElement, Slot>,
   after: ReadonlyMap<HTMLElement, Slot>,
-  gone: readonly Gone[],
   band: [number, number],
 ): void {
   // 先读完，再一起写。
   const origin = list.getBoundingClientRect().top
   const visible = (slot: Slot): boolean => seen(band, origin + slot.top, slot.height)
-  const own = new Set(gone.map(({ ghost }) => ghost.node))
-  const stale = [...list.children].filter(
-    (child): child is HTMLElement =>
-      child instanceof HTMLElement && leaving.has(child) && !own.has(child),
+  const layer = list.querySelector<HTMLElement>(':scope > [data-unroll-ghosts]') ?? list
+  const stale = [...layer.children].filter(
+    (child): child is HTMLElement => child instanceof HTMLElement && leaving.has(child),
   )
   const tip = Math.max(0, ...stale.map((el) => el.getBoundingClientRect().bottom - origin))
   const plan = unrollPlan(before, after, band[1] - origin, tip)
@@ -75,42 +68,61 @@ export function unroll(
     if (slot === undefined || !visible(slot)) return []
     return [{ row, move, path: pathOf(slot, move.by, 0, move) }]
   })
-  const leaves = gone.flatMap(({ node, slot, ghost }) => {
-    const move = plan.leaving.get(node)
-    if (move === undefined) return []
-    return [{ el: ghost.node, slot, move, path: pathOf(slot, leftToSlide(node), move.by, move) }]
+  const leaves = [...plan.leaving].flatMap(([row, move]) => {
+    const slot = before.get(row)
+    if (slot === undefined || !visible(slot)) return []
+    return [{ row, slot, move, path: pathOf(slot, leftToSlide(row), move.by, move) }]
   })
 
+  // 变的几行都看不见（很长的一列在底下补行）：没有东西要动。
+  if (enters.length + leaves.length + moves.size === 0) return
   const far = Math.max(0, ...[...enters, ...leaves].map(({ move }) => Math.abs(move.by)))
   const ms = Math.min(MS.most, MS.least + far * MS.perPx)
   if (enters.some(({ move }) => move.tail)) for (const el of stale) el.remove()
+  const moving: (Animation | null)[] = []
   for (const { row, move, path } of enters) {
-    slideAlong(row, path, ms)
+    moving.push(slideAlong(row, path, ms))
     if (move.fade) row.animate({ opacity: [0, 0, 1], offset: [0, 0.3, 0.8] }, ms)
   }
-  for (const [row, fromY] of moves) slideFrom(row, fromY, 0, ms, 0, EASE_OUT)
-  for (const { el, slot, move, path } of leaves) {
+  for (const [row, fromY] of moves) moving.push(slideFrom(row, fromY, 0, ms, 0, EASE_OUT))
+  const ghosts = leaves.map(({ row, slot, ...rest }) => ({
+    ghost: ghostAt(row, slot),
+    slot,
+    ...rest,
+  }))
+  for (const { ghost } of ghosts) ghost.place(layer)
+  for (const { ghost, slot, move, path } of ghosts) {
+    const el = ghost.node
     // 末尾的几行跟着列表的底边走：上面那一行正在收起时，底边一路往上，推回去的地方也跟着上去。
     if (move.tail) el.style.top = `calc(100% + ${slot.top - height}px)`
     const out = el.animate({ translate: slidePath(path) }, { duration: ms, fill: 'forwards' })
     // 同一处换成别的：先淡掉，新的再淡出来，两行字不叠在一起。
     if (move.fade)
       el.animate({ opacity: [1, 0, 0], offset: [0, 0.4, 1] }, { duration: ms, fill: 'forwards' })
+    moving.push(out)
     const drop = (): void => el.remove()
     out.finished.then(drop, drop)
   }
-  stack(list, [...after.keys()], ms)
+  stack(
+    list,
+    [...after].flatMap(([row, slot]) => (visible(slot) ? [row] : [])),
+    moving.filter((anim) => anim !== null),
+  )
 }
 
 /** 动的这一会儿越靠上的行叠得越高（影子都垫在最底下），动完还原。 */
-function stack(list: HTMLElement, rows: readonly HTMLElement[], ms: number): void {
+function stack(
+  list: HTMLElement,
+  rows: readonly HTMLElement[],
+  moving: readonly Animation[],
+): void {
   const batch = {}
   batches.set(list, batch)
   rows.forEach((row, index) => {
     row.style.zIndex = String(rows.length - index)
   })
-  // 一段空动画当表：和各行同时走完。
-  list.animate(null, ms).addEventListener('finish', () => {
+  // 等这几段位移自己放完，不另放一段空动画当表：空动画交不给合成器，放着时整页每帧都要在主线程走一遍。
+  void Promise.allSettled(moving.map((anim) => anim.finished)).then(() => {
     if (batches.get(list) !== batch) return
     for (const row of rows) row.style.removeProperty('z-index')
   })

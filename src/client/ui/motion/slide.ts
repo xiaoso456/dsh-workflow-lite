@@ -41,14 +41,22 @@ export function slideFrom(
   ms: number,
   delay = 0,
   easing = EASE,
-): void {
+): Animation | null {
   const still = Math.abs(fromY) < 0.5 && Math.abs(fromX) < 0.5
-  run(child, still ? [] : [`${fromX}px ${fromY}px`, '0px 0px'], { duration: ms, delay, easing })
+  return run(child, still ? [] : [`${fromX}px ${fromY}px`, '0px 0px'], {
+    duration: ms,
+    delay,
+    easing,
+  })
 }
 
 /** 照 `path` 滑：一串等间隔时刻离落定处多远（竖向），最后落定。 */
-export function slideAlong(child: HTMLElement, path: readonly number[], ms: number): void {
-  run(child, slidePath(path), { duration: ms })
+export function slideAlong(
+  child: HTMLElement,
+  path: readonly number[],
+  ms: number,
+): Animation | null {
+  return run(child, slidePath(path), { duration: ms })
 }
 
 /** 一串竖向位移写成关键帧里的 `translate`。 */
@@ -61,13 +69,13 @@ function run(
   child: HTMLElement,
   translate: readonly string[],
   timing: KeyframeAnimationOptions,
-): void {
+): Animation | null {
   const running = sliding.get(child)
   if (running !== undefined) {
     running.cancel()
     child.style.removeProperty('z-index')
   }
-  if (translate.length === 0) return
+  if (translate.length === 0) return null
   const anim = child.animate({ translate: [...translate] }, { ...timing, fill: 'backwards' })
   sliding.set(child, anim)
   // 滑动的项盖在新出现 / 正在淡出的项上面（项有不透明底色时像帘子一样把它们盖住再露出来）：
@@ -76,6 +84,7 @@ function run(
   anim.addEventListener('finish', () => {
     if (sliding.get(child) === anim) child.style.removeProperty('z-index')
   })
+  return anim
 }
 
 /**

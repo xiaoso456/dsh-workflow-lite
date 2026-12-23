@@ -22,6 +22,16 @@
   flex-direction: column;
 }
 
+.ghosts {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.rest {
+  height: calc(32px * var(--tl-rest));
+}
+
 .item {
   --lead: 0px;
 
@@ -78,6 +88,11 @@
   transform-origin: top;
 }
 
+/* 收到上一行背后的影子不多伸：不然藏好了还从那一行底下露出一点线头。 */
+.ghosts .down {
+  bottom: 0;
+}
+
 :is(.up, .down)[data-line="dash"] {
   width: 0;
   border-left: 1.5px dashed var(--wl-line-strong);
@@ -127,6 +142,8 @@
   align-items: center;
   width: 100%;
   height: var(--tl-row);
+  /* 尺寸不看里面：悬停时说明给按钮让位，只重排这一行。 */
+  contain: size layout;
 }
 
 .when {

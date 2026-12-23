@@ -190,6 +190,17 @@ it('不按祖先的内联 style 匹配后代（平移每帧都会写视口的 st
   expect(hits).toEqual([])
 })
 
+it('选中文字的颜色只写在一个元素自己身上，不写后代选择器', () => {
+  // `.root ::selection` 给每个元素各算一份，而且任何元素的样式一变，它里面的整棵都跟着重算；写在根上里面的自己会继承。
+  const hits = cssFiles.flatMap((file) => {
+    const css = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\//g, ' ')
+    return [...css.matchAll(/[^{};]*\s::(?:selection|highlight)[^{]*\{/g)].map(
+      (found) => `${show(file)}: ${found[0].trim()}`,
+    )
+  })
+  expect(hits).toEqual([])
+})
+
 describe('CSS 模块的类引用', () => {
   it("源码抹除器：注释、字符串、模板字符串的字面部分不算；模板插值里的代码和 `名字['类名']` 保留", () => {
     const code = codeOf(

@@ -392,8 +392,12 @@
   transition: none;
 }
 
-/* 选中的文字：系统整块深蓝太扎眼，换成半透明的强调色，字还是原来的颜色。 */
-.root ::selection {
+/*
+ * 选中的文字：系统整块深蓝太扎眼，换成半透明的强调色，字还是原来的颜色。
+ * 只写在根上，里面的元素自己继承：写成后代选择器（`.root ::selection`）每个元素都要多算一份，
+ * 而且任何一个元素的样式一变，它里面的整棵都跟着重算。
+ */
+.root::selection {
   background: color-mix(in srgb, var(--wl-accent) 32%, transparent);
 }
 

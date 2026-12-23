@@ -8,6 +8,7 @@
  * - {@link TimelineItem}：一行的底子：这一行的竖线、线上的记号、悬停底色（只铺竖线右边那一块）、行尾的按钮；
  * - {@link TimelineCells}：一行里的几格，放进按钮或 label 里；换了一版（列表换成另一张工作流的）时字原地换；
  * - {@link TimelineNow}：顶上「现在」那一行；
+ * - {@link TimelineRest}：还没挂上的几行占的地方；
  * - {@link VersionNote}：说明那一格写什么。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/versions/VersionTimeline
@@ -33,11 +34,17 @@ function Rail(props: { up: LineEnd; down: LineEnd }): React.JSX.Element {
   )
 }
 
+/** 末尾那一层空的装收回去的行的影子（motion/unroll.ts）：影子摆上、拿走不牵动旁边的行。 */
 export function TimelineList(
   props: React.HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> },
 ): React.JSX.Element {
-  const { className, ...rest } = props
-  return <div {...rest} className={cx(css.list, className)} />
+  const { className, children, ...rest } = props
+  return (
+    <div {...rest} className={cx(css.list, className)}>
+      {children}
+      <div className={css.ghosts} aria-hidden="true" data-no-flip data-unroll-ghosts />
+    </div>
+  )
 }
 
 export function TimelineItem(
@@ -80,7 +87,11 @@ export function TimelineItem(
       <Rail {...line} />
       {mark ?? <span className={css.dot} data-current={current === true} />}
       {children}
-      {actions !== undefined && <span className={css.actions}>{actions}</span>}
+      {actions !== undefined && (
+        <span className={css.actions} data-ghost-skip={held === true ? undefined : ''}>
+          {actions}
+        </span>
+      )}
     </Tag>
   )
 }
@@ -155,6 +166,20 @@ export function TimelineNow(props: {
       </span>
       <div className={css.nowBody}>{props.children}</div>
     </div>
+  )
+}
+
+/** 列表末尾还没挂上的 `rows` 行：先占住高度，滚动条不跟着变。 */
+export function TimelineRest(props: {
+  rows: number
+  ref?: React.Ref<HTMLDivElement>
+}): React.JSX.Element {
+  return (
+    <div
+      ref={props.ref}
+      className={css.rest}
+      style={{ '--tl-rest': props.rows } as React.CSSProperties}
+    />
   )
 }
 

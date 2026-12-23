@@ -10,6 +10,7 @@
 
 import { useMemo } from 'react'
 import type { VersionEntry } from '../../../shared/types.ts'
+import { useGrowingRows } from '../../app/useGrowingRows.ts'
 import type { T } from '../../i18n.ts'
 import { type TimelineWhen, timelineWhens } from '../../model/versionTimeline.ts'
 import { cx } from '../kit/cx.ts'
@@ -20,6 +21,7 @@ import {
   TimelineItem,
   TimelineList,
   TimelineNow,
+  TimelineRest,
   VersionNote,
 } from '../versions/VersionTimeline.tsx'
 import css from './exportVersions.module.css'
@@ -37,6 +39,8 @@ export function ExportVersions(props: {
   onSave(): void
 }): React.JSX.Element {
   const { t, entries, picked, single } = props
+  // 版本很多时只挂看得见的，滚到哪接到哪。
+  const { shown, rest } = useGrowingRows('', entries.length)
   const whens = useMemo(() => timelineWhens(entries), [entries])
   /** 第 `index` 行和它下面那一行都选上了。 */
   const joined = (index: number): boolean => {
@@ -54,66 +58,69 @@ export function ExportVersions(props: {
     props.onPick(next)
   }
   return (
-    <TimelineList
-      role={single ? 'radiogroup' : 'group'}
-      aria-label={t(single ? 'pack.stepVersion' : 'pack.stepVersions')}
-    >
-      {props.unsaved && (
-        <TimelineNow
-          label={t('ver.now')}
-          unsaved
-          hollow
-          last={entries.length === 0}
-          testId="wl-pack-unsaved"
-        >
-          <span className={css.unsaved}>
-            {t('pack.unsaved')}
-            <button
-              type="button"
-              className={cx(pack.sectionLink, css.save)}
-              data-testid="wl-pack-unsaved-save"
-              onClick={props.onSave}
-            >
-              {t('pack.saveOne')}
-            </button>
-          </span>
-        </TimelineNow>
-      )}
-      {entries.map((entry, index) => {
-        const when = whens[index] as TimelineWhen
-        return (
-          <TimelineItem
-            key={entry.n}
-            as="label"
-            when={when}
-            line={lineEnds(index, entries.length, props.unsaved ? { unsaved: true } : null)}
-            className={css.pick}
-            mark={
-              <>
-                <span className={css.joinUp} data-on={joined(index - 1)} />
-                <span className={css.joinDown} data-on={joined(index)} />
-                <Checkbox
-                  className={css.ring}
-                  radio={single}
-                  name={single ? 'wl-pack-version' : undefined}
-                  checked={picked.has(entry.n)}
-                  onChange={(event) => toggle(entry.n, event.currentTarget.checked)}
-                />
-              </>
-            }
-            data-picked={picked.has(entry.n)}
-            data-testid={`wl-pack-ver-${entry.n}`}
+    <>
+      <TimelineList
+        role={single ? 'radiogroup' : 'group'}
+        aria-label={t(single ? 'pack.stepVersion' : 'pack.stepVersions')}
+      >
+        {props.unsaved && (
+          <TimelineNow
+            label={t('ver.now')}
+            unsaved
+            hollow
+            last={entries.length === 0}
+            testId="wl-pack-unsaved"
           >
-            <TimelineCells
+            <span className={css.unsaved}>
+              {t('pack.unsaved')}
+              <button
+                type="button"
+                className={cx(pack.sectionLink, css.save)}
+                data-testid="wl-pack-unsaved-save"
+                onClick={props.onSave}
+              >
+                {t('pack.saveOne')}
+              </button>
+            </span>
+          </TimelineNow>
+        )}
+        {entries.slice(0, shown).map((entry, index) => {
+          const when = whens[index] as TimelineWhen
+          return (
+            <TimelineItem
+              key={entry.n}
+              as="label"
               when={when}
-              n={entry.n}
-              end={t('ver.stepsShort').replace('{n}', String(entry.nodeCount))}
+              line={lineEnds(index, entries.length, props.unsaved ? { unsaved: true } : null)}
+              className={css.pick}
+              mark={
+                <>
+                  <span className={css.joinUp} data-on={joined(index - 1)} />
+                  <span className={css.joinDown} data-on={joined(index)} />
+                  <Checkbox
+                    className={css.ring}
+                    radio={single}
+                    name={single ? 'wl-pack-version' : undefined}
+                    checked={picked.has(entry.n)}
+                    onChange={(event) => toggle(entry.n, event.currentTarget.checked)}
+                  />
+                </>
+              }
+              data-picked={picked.has(entry.n)}
+              data-testid={`wl-pack-ver-${entry.n}`}
             >
-              <VersionNote t={t} entry={entry} />
-            </TimelineCells>
-          </TimelineItem>
-        )
-      })}
-    </TimelineList>
+              <TimelineCells
+                when={when}
+                n={entry.n}
+                end={t('ver.stepsShort').replace('{n}', String(entry.nodeCount))}
+              >
+                <VersionNote t={t} entry={entry} />
+              </TimelineCells>
+            </TimelineItem>
+          )
+        })}
+      </TimelineList>
+      {shown < entries.length && <TimelineRest ref={rest} rows={entries.length - shown} />}
+    </>
   )
 }

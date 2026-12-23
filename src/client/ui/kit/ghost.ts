@@ -21,6 +21,7 @@ export interface Ghost {
  * - 影子不接指针、不进无障碍树，也不带 `data-testid` / `role`：后面的界面马上能点，查找也找不到它；
  *   里面自己定义的 `id`（遮罩、渐变、箭头）换个新名字、引用跟着改（{@link renameIds}），不和原来的重名，也不失效；
  * - 影子里的入场动画、过渡都关掉（写在行内），不然复制出来的元素会把入场重放一遍；
+ * - 平时看不见的（`data-ghost-skip`：悬停才出来的按钮）不带上，影子轻一点；
  * - 滚动位置、输入框里的字在复制时记下、挂上后照抄，放动画时不跳；
  *   iframe 不复制（挂上就会重新加载页面），换成同样大小的空块。
  */
@@ -65,6 +66,7 @@ export function ghostClone(node: HTMLElement, options?: GhostCloneOptions): Ghos
     element.style.animation = 'none'
     element.style.transition = 'none'
   }
+  for (const unseen of clone.querySelectorAll('[data-ghost-skip]')) unseen.remove()
   clone.style.pointerEvents = 'none'
   clone.setAttribute('aria-hidden', 'true')
   clone.setAttribute('inert', '')

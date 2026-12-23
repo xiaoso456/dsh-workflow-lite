@@ -8,11 +8,12 @@
   animation: none;
 }
 
-.scope:global(:active-view-transition-type(wl-forward)) {
+/* 方向写在过渡层上，不写在外框上：写在外框上会被里面的每个元素继承，过渡开始、结束各要把它们的样式重算一遍。 */
+.scope:global(:active-view-transition-type(wl-forward))::view-transition {
   --wl-pane-shift: 8px;
 }
 
-.scope:global(:active-view-transition-type(wl-backward)) {
+.scope:global(:active-view-transition-type(wl-backward))::view-transition {
   --wl-pane-shift: -8px;
 }
 

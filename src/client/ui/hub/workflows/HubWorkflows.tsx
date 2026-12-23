@@ -278,7 +278,7 @@ export function HubWorkflows(props: {
 
   // 顶上的结果条收掉：条在原地淡出，下面的版本列表滑上来；新出现的从左边浮入。
   const detailRef = useResizeFlip({ exit: true, enter: true, bySlot: true })
-  const paneMotion = usePaneTransition()
+  const paneMotion = usePaneTransition('pane', '[data-detail-pane] > header ~ *')
   const returnToVersions = (result: string | null): void => {
     paneMotion.change(() => {
       setNotice(result)

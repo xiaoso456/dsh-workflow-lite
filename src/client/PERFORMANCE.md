@@ -24,6 +24,11 @@
 - 子元素、伪元素上把不继承的属性写成 `inherit`（如 `border-radius: inherit`），父元素每算一次样式，整棵子树都跟着重算。
   卡片进场、飞回、悬停浮起时父元素每帧都在算，100 张卡的图上切编辑 / 展示一帧要多算几千个元素。
   要跟父元素一样的圆角，父元素写进 `--wl-r-self`，子元素读变量（见 `faces/card.module.css`）。
+- `::selection` 只写在根上（`.root::selection`，里面的自己继承），不写 `.root ::selection`：后一种给每个元素各算一份，
+  而且任何元素的样式一变，它里面的整棵都跟着重算（工作流中心右栏一次过渡多算两遍、共三千多个元素）。
+- 过渡中（`:active-view-transition-type(…)`）的规则最右边别写 `*`：过渡开始、结束时整页重算（约 7600 个元素、110ms）。
+  要动的几块由 `usePaneTransition` 的 `body` 放动画；只给过渡层用的变量写在 `::view-transition` 上，不写在外框上。
+- `el.animate(null, ms)` 这样的空动画交不给合成器，放着时页面每帧都要在主线程走一遍；要等动画放完就等真的那几段。
 - 挂在视图根上来回换的类，后代选择器最右边别是 `:not(...)`（如 `.x .viewport > :not(.nodes)`）：
   浏览器认不出会碰到哪些元素，换一次类整个视图重算（一次几十毫秒）；把要管的几层按类名点出来。
 - `:has()` 放在祖先位置（`.node:has(.a) .b`）时，即使里面只写类名，画布里每插拔一个元素也要多查一遍
@@ -68,6 +73,8 @@
 | 抓起卡片那一下打开右侧面板，头几帧卡住 | 拖动的卡片松手时才选中 | `ui/canvas/Canvas.tsx` |
 | 切编辑 / 展示时卸旧画布的长帧落在进场途中 | 旧画布藏着挂到进场放完再卸，藏着时跳过渲染 | `ui/show/useCanvasModeSwitch.ts`、`ui/chrome/frame.module.css` |
 | 提交期同步强排拖慢选卡、换图、切展示 | `scrollFade` / `ShowLineMark` / `useOverflow` 改由 `ResizeObserver` 批处理（平移与切图期延后）；`legendSwap` / `PickThumb` / `useSwap` 延后量取并避开浮动面板的 `pinOver` | `ui/kit/scrollFade.ts`、`ui/show/ShowLineMark.tsx`、`ui/display/views/follow.ts`、`ui/chrome/legendSwap.ts`、`ui/motion/thumb.tsx`、`ui/motion/swap.tsx` |
+| 版本很多的工作流换过来、打开导出时一下占满主线程（98 版切过去最忙的 500ms 从约 50% 降到约 30%，打开导出从 64% 降到 31%） | 时间线（版本页、导出页）只挂看得见的一屏，滚到末尾再往下接，高度先占住；收回的影子等排完版再做，不带看不见的按钮，放进列表末尾单独一层，摆上、拿走不牵动各行；叠放次序等各行的位移放完再还原，不另放空动画当表 | `model/growingRows.ts`、`app/useGrowingRows.ts`、`ui/versions/VersionTimeline.tsx`、`ui/motion/unroll.ts`、`ui/motion/flip.ts` |
+| 列表变高矮、滚到两头时框里每个元素都重算样式 | 上下渐隐直接写 `mask-image`，不用会继承的自定义属性；值没变不写，放得下就不要遮罩 | `ui/kit/scrollFade.ts` |
 | 选卡、切卡、取消选中触发全图边改类、光带与右栏插拔 | 聚光灯压暗下沉到画布根 `data-spotlight` CSS；步骤间切卡复用 `NodePanel`；`InspectorSlot` 常驻右栏槽位（收起走合成器退场后 `content-visibility: hidden`、不摘 DOM，切卡改用 `.panel[data-swap] > .body` 原地过渡不克隆影子）；`FlowStreaks` 改由标签层 DOM 槽位池复用、不摘 DOM；未激活的边不订阅移动/遮盖上下文 | `ui/canvas/canvas.module.css`、`ui/canvas/flow/buildEdges.ts`、`ui/chrome/InspectorSlot.tsx`、`ui/shell/workflowView/InspectorPanes.tsx`、`ui/motion/swap.tsx`、`ui/editor/Inspector.tsx`、`ui/faces/streakPool.ts`、`ui/faces/FlowStreaks.tsx` |
 | 点节点聚焦并平移画布（`revealNode` / `locate`）掉帧与中途卡顿 | 程序平移与定位显式走 `PAN_TRANSITION`（`interpolate: 'linear'` + 三次缓出），消除 `d3.interpolateZoom` 默认先缩小再放大弧线引发的每帧重光栅化、缩放抖动与误触发裁剪；`revealNode` 改按画布几何与 `viewportStore` 尺寸纯算术算偏移（零 DOM 量取）；程序飞行态与手动拖拽态解耦（`usePanThrough` 不在程序平移时翻 `.root[data-panning]`），飞行中不中途挂过客区域，视野仍被已挂区全覆盖时把 `'later'` 重新定区推迟 220ms 至右栏入场落定后；`prewarmStreakPool` 在画布初始化时预热 6 枚空闲光带槽位；`FadeRing` 与步骤卡 `roleTag` 常驻单层不插拔 DOM、资源卡平移中忽略悬停；`useResizeFlip` 直接按 `ResizeObserverEntry` 判隐藏且平移期延后量取；`Inspector` 按节点种类复用面板、保活分组容器，`RunView` 右栏接入 `InspectorSlot` 并复用 `RunStepDetail` | `app/reveal.ts`、`model/cull.ts`、`ui/motion/canvasMoving.ts`、`ui/canvas/hooks/useCulling.ts`、`ui/shell/workflowView/usePanThrough.ts`、`ui/faces/streakPool.ts`、`ui/motion/marks.tsx`、`ui/canvas/cards/StepCard.tsx`、`ui/canvas/cards/ResourceCard.tsx`、`ui/motion/flip.ts`、`ui/editor/Inspector.tsx`、`ui/run/RunView.tsx` |
 | 切换列表隐藏/展开或换图时逐行重排 | `useFlip` / `useResizeFlip` 在隐藏祖先下跳过量取并清空基线（提交期微任务只查 DOM 属性不读 `clientHeight`）；可见项读写彻底分离并用算术筛可视区，消除逐行 `getBoundingClientRect` 交替强排 | `ui/motion/flip.ts` |

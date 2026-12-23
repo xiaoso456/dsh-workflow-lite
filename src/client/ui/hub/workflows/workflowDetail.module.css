@@ -50,22 +50,8 @@
   line-height: 28px;
 }
 
-/* 两页的页头原位交接，位移只给新进入的正文。 */
+/* 两页的页头原位交接，位移只给新进入的正文（motion/paneTransition.ts 的 `body`）。 */
 .scope:global(:active-view-transition-type(wl-pane)::view-transition-old(root)),
 .scope:global(:active-view-transition-type(wl-pane)::view-transition-new(root)) {
   --wl-pane-shift: 0px;
-}
-
-.scope:global(:active-view-transition-type(wl-forward)) > [data-detail-pane="export"] > header ~ *,
-.scope:global(:active-view-transition-type(wl-backward))
-  > [data-detail-pane="versions"]
-  > header
-  ~ * {
-  animation: bodyIn 180ms var(--wl-ease-out) both;
-}
-
-@keyframes bodyIn {
-  from {
-    transform: translateX(var(--wl-pane-shift));
-  }
 }
