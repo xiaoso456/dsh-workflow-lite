@@ -14,6 +14,7 @@ import type { SkillViewer } from '../hostFs.ts'
 import type { LiveValues, SettingsPort } from '../pluginConfig.ts'
 import type { FetchLike } from '../remote/download.ts'
 import type { RunService } from '../runs/service.ts'
+import type { DataReady } from '../store/readiness.ts'
 import type { DocumentValidator } from '../store/repoCore.ts'
 import type { Repository } from '../store/repository.ts'
 import type { TriggerService } from '../triggers/service.ts'
@@ -21,6 +22,8 @@ import type { SessionPort } from '../triggers/sessions.ts'
 
 /** 路由需要的活依赖。 */
 export interface RpcDeps {
+  /** 数据目录准备好了没有：碰工作流数据的路由先问它（见 `rpc.ts` 的 `needsData`）。 */
+  ready: DataReady
   repository: Repository
   dataDir: () => string
   /** 画布要用的两个活配置值（`graph/list` 一并回给它，见 `GraphListResponse`）。 */

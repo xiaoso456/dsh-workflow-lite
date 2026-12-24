@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { RunService } from '../../src/host/runs/service.ts'
 import { DATABASE_FILE, PluginDatabase } from '../../src/host/store/database.ts'
 import { assetsDir } from '../../src/host/store/paths.ts'
+import type { DataReady } from '../../src/host/store/readiness.ts'
+import { fail, ok } from '../../src/host/store/repoResult.ts'
 import {
   createRepository,
   type Repository,
@@ -102,9 +104,14 @@ async function claim(
   states.set(instance, status === undefined ? {} : { status, at: clock })
 }
 
-function service(pid = 100, alive: (pid: number) => boolean = () => true): TriggerService {
+function service(
+  pid = 100,
+  alive: (pid: number) => boolean = () => true,
+  ready?: DataReady,
+): TriggerService {
   return new TriggerService({
     dataDir: () => dataDir,
+    ...(ready === undefined ? {} : { ready }),
     store,
     graphs: createTriggerGraphs(repository),
     sessions,
@@ -260,6 +267,24 @@ describe('开关、负责权与工作流标识', () => {
       state: 'unavailable',
       problem: unavailable,
     })
+  })
+
+  it('数据没准备好时不触发、不争负责权，好了之后下一轮照常', async () => {
+    await saveGraph('patrol')
+    let usable = false
+    const ready: DataReady = async () => (usable ? ok(null) : fail('io_error', '读不了'))
+    const triggers = service(100, () => true, ready)
+    await triggers.set('patrol', 'tick', { enabled: true, workspace })
+    clock += 31 * MINUTE
+    await triggers.tick()
+    expect(sent).toHaveLength(0)
+    expect((await triggers.list('patrol')).owner).toBeUndefined()
+
+    usable = true
+    await own(triggers)
+    clock += 31 * MINUTE
+    await triggers.tick()
+    expect(sent).toHaveLength(1)
   })
 
   it('开启中改规则立即重算 next；非法表达式记 invalid 不触发', async () => {

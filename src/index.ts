@@ -39,6 +39,7 @@ import { createSkillViewer } from './host/skillView.ts'
 import { DATABASE_FILE, PluginDatabase } from './host/store/database.ts'
 import { upgradeWorkflowIdentity } from './host/store/migrations/workflowIdentity.ts'
 import { memoryMetaFile } from './host/store/paths.ts'
+import { createDataReady } from './host/store/readiness.ts'
 import { createRepository, type Repository, reportProblems } from './host/store/repository.ts'
 import { registerWorkflowLiteTool } from './host/tool/tool.ts'
 import { registerTriggerSkill } from './host/triggerSkill.ts'
@@ -72,7 +73,7 @@ export const inject = ['tools']
  * @param ctx - host 插件上下文。
  * @param config - 解析后的活配置（`Volatile` 引用，写入时就地更新）。
  */
-export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise<void> {
+export function apply(ctx: Context, config: WorkflowLiteSettings): void {
   // 仓储不认识 Config：`maxNodes` 这类活值由装配方闭包进来。
   // 数据根在装配时定住：仓储、实例、工具、画布都用这同一个，改了设置要重启才换（设置页会这么说）。
   // 要是各处各读活值，改到一半就会出现「图在旧目录、实例在新目录」。
@@ -103,13 +104,15 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
   )
 
   // 首次启动按需建 `workflows/` 与 `templates/nodes/`；**不建 `.dispatch/`**
-  // （那是派生物，编译时才出现）。目录不可用只是警告——工具会把它翻成 `invalid_args`。
-  const layout = await stored.ensureLayout()
-  if (!layout.ok) {
-    ctx.logger.warn(`[workflow-lite] 数据目录不可用：${layout.error.message}`)
-  } else {
-    await upgradeWorkflowIdentity(dataDirAtStart)
-  }
+  // （那是派生物，编译时才出现）。这里不等它：用到数据的入口各自先问 `dataReady`，没做成的下次再试。
+  const dataReady = createDataReady(
+    async () => {
+      const layout = await stored.ensureLayout()
+      if (layout.ok) await upgradeWorkflowIdentity(dataDirAtStart)
+      return layout
+    },
+    (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
+  )
 
   // 工作流实例：建实例、出计划、读写运行状态、把用户的改动通知给模型。
   const runs = new RunService({
@@ -125,6 +128,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
   const sessions = createSessionPort(ctx)
   const triggers = new TriggerService({
     dataDir,
+    ready: dataReady,
     store: triggerStore,
     graphs: createTriggerGraphs(stored),
     sessions,
@@ -217,6 +221,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
   ctx.effect(
     () =>
       registerWorkflowLiteTool(ctx, {
+        ready: dataReady,
         repository,
         dataDir,
         maxResultBytes: () => config.maxResultBytes.get(),
@@ -258,6 +263,7 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
   // 画布 RPC：只在 connection 可用时挂。
   ctx.inject(['connection'], (connectionCtx) => {
     registerWorkflowLiteRpc(connectionCtx, {
+      ready: dataReady,
       repository,
       dataDir,
       limits: () => ({

@@ -47,6 +47,7 @@ import type { SessionRef } from '../runs/runCore.ts'
 import type { RunService } from '../runs/service.ts'
 import { hasMemory, listMemories, type MemoryDeps } from '../store/memories.ts'
 import { assetsDir } from '../store/paths.ts'
+import type { DataReady } from '../store/readiness.ts'
 import type { NodeUpsert } from '../store/repoNodes.ts'
 import { problemsToWarnings } from '../store/repoResult.ts'
 import type { Repository } from '../store/repository.ts'
@@ -86,6 +87,8 @@ import {
 
 /** 工具需要的三个活依赖（`dataDir` / `maxResultBytes` 是活配置，所以取函数而不是值）。 */
 export interface ToolDeps {
+  /** 数据目录准备好了没有：每次调用先问它；不给就当随时能用。 */
+  ready?: DataReady
   repository: Repository
   dataDir: () => string
   maxResultBytes: () => number
@@ -198,6 +201,8 @@ export function createWorkflowLiteHandler(
   deps: ToolDeps,
 ): (args: WorkflowLiteArgs, exec?: ToolExecView) => Promise<JsonValue> {
   return async (args, exec) => {
+    const ready = await deps.ready?.()
+    if (ready?.ok === false) return errorValue(ready)
     const action = args.action as Action
     const repository = deps.repository
     const cap = deps.maxResultBytes()

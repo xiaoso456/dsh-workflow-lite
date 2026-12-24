@@ -30,7 +30,7 @@ import { dispatchPack } from './rpc/pack.ts'
 import { dispatchPlan } from './rpc/plan.ts'
 import { dispatchRemote } from './rpc/remote.ts'
 import { dispatchRun } from './rpc/run.ts'
-import { fail, type RpcDeps, type RpcResult } from './rpc/shared.ts'
+import { fail, failFrom, type RpcDeps, type RpcResult } from './rpc/shared.ts'
 import { dispatchTrigger } from './rpc/trigger.ts'
 
 /**
@@ -104,11 +104,23 @@ function inGroup<Group extends string>(
   return endpoint.startsWith(`${group}/`)
 }
 
+/**
+ * 这条路由碰不碰工作流数据。设置页用到的几组不碰：数据目录有问题时，正要靠设置页去改它。
+ */
+function needsData(endpoint: WorkflowLiteEndpoint): boolean {
+  if (inGroup(endpoint, 'config') || inGroup(endpoint, 'host')) return false
+  return endpoint !== 'trigger/shells' && endpoint !== 'trigger/shell'
+}
+
 async function dispatch(
   deps: RpcDeps,
   endpoint: WorkflowLiteEndpoint,
   payload: unknown,
 ): Promise<RpcResult<unknown>> {
+  if (needsData(endpoint)) {
+    const ready = await deps.ready()
+    if (!ready.ok) return failFrom(ready.error)
+  }
   if (inGroup(endpoint, 'graph')) return dispatchGraph(deps, endpoint, payload)
   if (inGroup(endpoint, 'plan')) return dispatchPlan(deps, endpoint, payload)
   if (inGroup(endpoint, 'run')) return dispatchRun(deps, endpoint, payload)

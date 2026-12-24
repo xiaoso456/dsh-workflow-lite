@@ -73,6 +73,7 @@ import type {
 import { ensureDir } from '../store/atomic.ts'
 import { mapLimited, READ_AHEAD } from '../store/concurrency.ts'
 import { assetsDir } from '../store/paths.ts'
+import type { DataReady } from '../store/readiness.ts'
 import { fail, type Outcome, ok } from '../store/repoResult.ts'
 import { afterInfo, afterProblem, type RunWatch } from './after.ts'
 import {
@@ -145,6 +146,8 @@ const OUTPUT_PAGE_MAX = 1000
 const CAP_NOTE_MS = 10 * 60_000
 
 export interface TriggerServiceDeps {
+  /** 数据目录准备好了没有：没好之前每一轮都不做事，也不争负责权；不给就当随时能用。 */
+  ready?: DataReady
   dataDir: () => string
   store: TriggerStore
   graphs: TriggerGraphs
@@ -166,6 +169,7 @@ export interface TriggerServiceDeps {
 }
 
 export class TriggerService {
+  private readonly ready: DataReady | undefined
   private readonly store: TriggerStore
   private readonly graphs: TriggerGraphs
   private readonly sessions: SessionPort
@@ -196,6 +200,7 @@ export class TriggerService {
   /** 建过的数据目录（每一轮都要组一遍命令，别每次都去碰磁盘）。 */
 
   constructor(deps: TriggerServiceDeps) {
+    this.ready = deps.ready
     this.store = deps.store
     this.graphs = deps.graphs
     this.sessions = deps.sessions
@@ -280,6 +285,7 @@ export class TriggerService {
 
   private async runRound(): Promise<void> {
     this.nextDue = undefined
+    if ((await this.ready?.())?.ok === false) return
     // 这个进程发不了会话：不争负责权，留给发得了的。
     if (this.sessions.unavailable() !== null) {
       await this.runtime.stopAll()
