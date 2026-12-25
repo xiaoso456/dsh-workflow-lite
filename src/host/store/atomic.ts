@@ -48,11 +48,18 @@ export async function writeFileAtomic(target: string, content: string): Promise<
  * 其余失败照抛——那是真 IO 故障，不该被伪装成"文件不存在"。
  */
 export async function readFileText(target: string): Promise<string | null> {
-  try {
-    return await readFile(target, 'utf8')
-  } catch (error) {
-    if (isMissingOrUnreadableAsFile(error)) return null
-    throw error
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await readFile(target, 'utf8')
+    } catch (error) {
+      if (isMissingOrUnreadableAsFile(error)) return null
+      const code = (error as NodeJS.ErrnoException | undefined)?.code
+      if ((code === 'EMFILE' || code === 'ENFILE' || code === 'EAGAIN') && attempt < 4) {
+        await new Promise((resolve) => setTimeout(resolve, (attempt + 1) * 40))
+        continue
+      }
+      throw error
+    }
   }
 }
 

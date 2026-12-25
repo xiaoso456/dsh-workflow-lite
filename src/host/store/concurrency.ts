@@ -5,7 +5,7 @@
  */
 
 /** 同时读几个文件（几百份文件时串行太慢，一下全开又可能撞上打开文件数的上限）。 */
-export const READ_AHEAD = 16
+export const READ_AHEAD = 4
 
 /** 按 `items` 的次序给出结果，同时最多 `limit` 个在跑。 */
 export async function mapLimited<T, R>(

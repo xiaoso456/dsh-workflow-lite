@@ -108,7 +108,13 @@ export async function apply(ctx: Context, config: WorkflowLiteSettings): Promise
   if (!layout.ok) {
     ctx.logger.warn(`[workflow-lite] 数据目录不可用：${layout.error.message}`)
   } else {
-    await upgradeWorkflowIdentity(dataDirAtStart)
+    try {
+      await upgradeWorkflowIdentity(dataDirAtStart)
+    } catch (error) {
+      ctx.logger.warn(
+        `[workflow-lite] 启动迁移跳过：${error instanceof Error ? error.message : String(error)}`,
+      )
+    }
   }
 
   // 工作流实例：建实例、出计划、读写运行状态、把用户的改动通知给模型。
