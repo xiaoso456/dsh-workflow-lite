@@ -12,10 +12,12 @@ import type { Context } from '@deepseek-ai/cordis'
 // 只借类型：`ctx.agents` 的 Context 合并。
 import type {} from '@deepseek-ai/dsh-agent'
 import { boundContextSummary, type ContextFormed, createUserMessage } from '@deepseek-ai/dsh-llm'
+// 只借类型：下面往它的消息来源表里加一条。
+import type {} from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import type { Notify } from './runCore.ts'
 
-declare module '@deepseek-ai/dsh-llm' {
+declare module '@deepseek-ai/dsh-llm/types' {
   interface MessageSourceMap {
     'workflow-lite': { kind: 'workflow-lite' } & ContextFormed
   }

@@ -12,11 +12,11 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { PACKAGE_NAME } from '../src/shared/identity.ts'
 
-// Supported DSH line: every 0.3.x build (rc / beta / final), nothing past 0.4.
-// DSH checks peers with `includePrerelease`, so `^` would also admit 0.4 previews.
-const DSH_RANGE = '>=0.3.0-0 <0.4.0-0'
-const DEV_VERSION = '0.3.0-rc.1'
-const BADGE = 'DeepSeek%20Harness-0.3.x-'
+// Supported DSH line: every 0.4.x build (rc / beta / final), nothing past 0.5.
+// DSH checks peers with `includePrerelease`, so `^` would also admit 0.5 previews.
+const DSH_RANGE = '>=0.4.0-0 <0.5.0-0'
+const DEV_VERSION = '0.4.0-rc.1'
+const BADGE = 'DeepSeek%20Harness-0.4.x-'
 
 const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')
 const pkg = JSON.parse(read('package.json')) as Record<string, Record<string, string>>
@@ -35,7 +35,7 @@ describe('DSH version pinning', () => {
     for (const [name, range] of peers) expect(range, name).toBe(DSH_RANGE)
   })
 
-  it('builds against exact 0.3 versions, never a range', () => {
+  it('builds against exact 0.4 versions, never a range', () => {
     const dev = Object.entries(pkg.devDependencies).filter(
       ([name]) => isDsh(name) || name === '@deepseek-ai/cordis',
     )

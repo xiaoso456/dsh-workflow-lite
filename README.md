@@ -14,7 +14,7 @@
 [![npm version](https://img.shields.io/npm/v/@xiaoso/dsh-workflow-lite.svg)](https://www.npmjs.com/package/@xiaoso/dsh-workflow-lite)
 [![license](https://img.shields.io/npm/l/@xiaoso/dsh-workflow-lite.svg)](./LICENSE)
 [![node](https://img.shields.io/node/v/@xiaoso/dsh-workflow-lite.svg)](https://nodejs.org)
-[![DeepSeek Harness 0.3.x](https://img.shields.io/badge/DeepSeek%20Harness-0.3.x-4d6bfe.svg)](https://github.com/deepseek-ai/deepseek-harness)
+[![DeepSeek Harness 0.4.x](https://img.shields.io/badge/DeepSeek%20Harness-0.4.x-4d6bfe.svg)](https://github.com/deepseek-ai/deepseek-harness)
 [![docs](https://img.shields.io/badge/docs-xiaoso456.github.io-3e7ce4.svg)](https://xiaoso456.github.io/dsh-workflow-lite/)
 
 </div>
@@ -31,7 +31,7 @@
 
 ## 安装
 
-适配 DeepSeek Harness 0.3.x，包括各个预览版（如 0.3.0-rc.1）；DeepSeek Harness 0.2.x 请用本插件 0.13.1（`@xiaoso/dsh-workflow-lite@0.13.1`）。
+适配 DeepSeek Harness 0.4.x，包括各个预览版（如 0.4.0-rc.1）；DeepSeek Harness 0.3.x 请用本插件 0.16.1（`@xiaoso/dsh-workflow-lite@0.16.1`）。
 
 ### 网页版
 

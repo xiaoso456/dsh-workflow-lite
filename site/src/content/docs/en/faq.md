@@ -5,7 +5,7 @@ description: Common questions about installing, running and settings.
 
 ## I do not see the Workflow tab after installing
 
-Make sure DeepSeek Harness is 0.3.x (0.2.x needs version 0.13.1 of this plugin, see [Install](/dsh-workflow-lite/en/start/install/)) and restart it; for the web version, run `dsh web` again and refresh the page.
+Make sure DeepSeek Harness is 0.4.x (0.3.x needs version 0.16.1 of this plugin, see [Install](/dsh-workflow-lite/en/start/install/)) and restart it; for the web version, run `dsh web` again and refresh the page.
 
 ## There is no Workflow row in the sidebar
 

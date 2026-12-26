@@ -82,7 +82,7 @@ export async function enterSession(
   {
     timeoutMs = 30_000,
     searchLabel = '搜索会话',
-    searchPlaceholder = '搜索会话名称',
+    searchPlaceholder = '搜索会话',
     sessionTitle = process.env.DSH_SESSION_TITLE,
   } = {},
 ) {
@@ -546,7 +546,7 @@ export async function bootToCanvas(
   if (probe !== 'workflow-lite') throw new Error(`e2e 探针应为 workflow-lite，实得 ${JSON.stringify(probe)}`)
   // `lang`：DSH 界面是哪种语言（英文界面下按钮、标签页的文字不同）。
   const row = await enterSession(session, {
-    ...(lang === 'en' ? { searchLabel: 'Search sessions', searchPlaceholder: 'Search session names' } : {}),
+    ...(lang === 'en' ? { searchLabel: 'Search sessions', searchPlaceholder: 'Search sessions' } : {}),
     ...(sessionTitle === undefined ? {} : { sessionTitle }),
   })
   await openCanvasTab(session, lang === 'en' ? { label: 'Workflow' } : {})

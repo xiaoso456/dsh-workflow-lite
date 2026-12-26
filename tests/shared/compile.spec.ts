@@ -556,7 +556,10 @@ describe('确定性、整卷版与设置开关', () => {
     const team = planFor({ ...base, settings: { mode: 'team' } })
     for (const tool of ['`subagent`', '`wait_agent`', '`team_task_create`'])
       expect(team).toContain(tool)
-    expect(team).toContain('使用智能体团队')
+    expect(team).toContain('智能体团队协作')
+    // DSH 0.4 没有 workflow 工具了，「自动」不能再叫模型用它。
+    expect(planFor(base)).toContain('不限定')
+    expect(planFor(base)).not.toContain('workflow 工具')
 
     expect(planFor({ ...base, settings: { mode: 'subagent' } })).not.toContain('复用执行者')
     expect(planFor({ ...base, settings: { mode: 'subagent', reuse: 'reuse' } })).toContain(

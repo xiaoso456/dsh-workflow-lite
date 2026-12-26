@@ -68,7 +68,7 @@ export function apply(ctx: ClientContext): void {
 
   // 「用其他程序打开」产出文件：借宿主的 `remote.desktopFiles`，可选。
   const desktop = createDesktop()
-  ctx.inject(['remote', 'remote.desktopFiles'], (sub) => {
+  ctx.inject(['remote', 'remote:desktopFiles'], (sub) => {
     const remote = sub.get('remote') as unknown as { desktopFiles?: DesktopFilesRemote } | undefined
     if (remote?.desktopFiles === undefined) return
     desktop.attach(remote.desktopFiles)

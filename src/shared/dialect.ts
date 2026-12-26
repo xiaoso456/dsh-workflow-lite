@@ -5,7 +5,7 @@
  *   `send_message` / `wait_agent` / `list_agents`、Agent Team 的共享任务板（`team_task_*`）、`create_goal` / `update_goal`、
  *   skill 工具、`workflow_lite` 的 `state` / `resume`。运行状态由插件建好、经 `state` 动作改。
  *   DSH 的 Agent Team 没有专门建队员的工具：队员就是 `subagent` 建的子代理，团队只多一块共享任务板和
- *   一段团队规则（任务板怎么用由 DSH 自己交代），而且只在会话开了「使用智能体团队」时才有。
+ *   一段团队规则（任务板怎么用由 DSH 自己交代），而且只在会话开了「智能体团队协作」时才有。
  * - **通用口径**（{@link PORTABLE_DIALECT}）：导出成 skill，在哪个 agent 里跑都行。不点名任何工具和方法，
  *   只说要做成什么（"用你的环境里派子代理的方式"）；运行状态是工作区里的一份 YAML，由模型自己建、自己改。
  *
@@ -276,11 +276,11 @@ const DISPATCHED_EXCEPT = '下面「插件派发」里列的步骤除外'
 /** DSH 口径的执行方式；`except` 是插在 `subagent` 后面的例外说明（没有插件派发的步骤时为空）。 */
 function dshModes(except: string): Record<ExecutionMode, string> {
   return {
-    auto: '不限定——你可以派子代理、可以用 workflow 工具编排、也可以自己直接做。',
+    auto: '不限定——你可以派子代理，也可以自己直接做。',
     serial:
       '串行。由你本人按批次顺序一次做一个步骤，不派子代理、不建团队；同一批次也逐个做完再做下一个。',
     subagent: `主 agent + 子代理。你是 leader，不亲自做步骤的活：每个步骤交给一个子代理（\`subagent\` 工具${except ? `，${except}` : ''}），prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容；等结果回来、核对产出，再推进。同一批次里互不依赖的步骤可以一起派。选分支、推进循环、最后汇报都由你负责。${DSH_MODE_FALLBACK}`,
-    team: `Agent Team。用户为这张工作流指定了 Agent Team，你是 Team Lead，队员就是子代理：用 \`subagent\` 给每个步骤建一名队员${except ? `（${except}）` : ''}，prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容，要求它做完把结论、判定和产出路径报给你；每派一个步骤，在共享任务板上登记一条任务并指派给对应的队员。用 \`wait_agent\` 等回报，核对产出再推进。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。看不到 \`team_task_create\` 这些任务板工具，说明这个会话没开「使用智能体团队」：先告诉用户可以在模型菜单里打开，这次改成主 agent + 子代理的方式执行；连 \`subagent\` 也不可用时，先告诉用户，再改成你本人逐个执行。`,
+    team: `Agent Team。用户为这张工作流指定了 Agent Team，你是 Team Lead，队员就是子代理：用 \`subagent\` 给每个步骤建一名队员${except ? `（${except}）` : ''}，prompt 里写明它的任务描述路径、产出路径、产出要求与交接内容，要求它做完把结论、判定和产出路径报给你；每派一个步骤，在共享任务板上登记一条任务并指派给对应的队员。用 \`wait_agent\` 等回报，核对产出再推进。选分支、推进循环、最后汇报都由你负责；必需的队员回报之前不要给最终答复。看不到 \`team_task_create\` 这些任务板工具，说明这个会话没开「智能体团队协作」：先告诉用户可以在模型菜单里打开，这次改成主 agent + 子代理的方式执行；连 \`subagent\` 也不可用时，先告诉用户，再改成你本人逐个执行。`,
   }
 }
 
@@ -420,7 +420,6 @@ export const DSH_ONLY_TERMS = [
   '`resume`',
   'resume`',
   'skill 工具',
-  'workflow 工具',
   'dataDir',
   '插件',
   '画布',

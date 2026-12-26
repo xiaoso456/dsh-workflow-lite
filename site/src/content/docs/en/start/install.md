@@ -5,7 +5,7 @@ sidebar:
   order: 1
 ---
 
-Supports DeepSeek Harness 0.3.x. For DeepSeek Harness 0.2.x, install version 0.13.1 of this plugin: use `@xiaoso/dsh-workflow-lite@0.13.1` as the package name in the commands below.
+Supports DeepSeek Harness 0.4.x. For DeepSeek Harness 0.3.x, install version 0.16.1 of this plugin: use `@xiaoso/dsh-workflow-lite@0.16.1` as the package name in the commands below.
 
 ## Web version
 

@@ -2,7 +2,7 @@
  * dsh-workflow-lite — 唯一的模型可见工具 `workflow_lite`。
  *
  * **一个工具 + 一个 action 枚举**：枚举本身就是能力清单，模型看枚举就知道这张图能干什么，
- * 不必先记住一长串工具名再挑；也避开 DSH 内置的 `workflow` 工具（跑 JS 编排脚本）。
+ * 不必先记住一长串工具名再挑。
  *
  * 返回通道只有三条：
  * - **被规则拒绝** → 一律 `{ error: { code, message, detail? } }`（`code ∈ {not_found, invalid_args,
