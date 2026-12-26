@@ -5,6 +5,19 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，
 版本号遵循 [Semantic Versioning](https://semver.org/lang/zh-CN/)。
 
+## [0.16.2] - 2026-12-27
+
+这一版适配 DeepSeek Harness 0.4，不再支持 0.3。升级前先把 DeepSeek Harness 升到 0.4.x；工作流、运行实例、记忆和插件设置原样保留，不需要迁移。
+
+### Fixed
+
+- 修复执行方式为「自动」时，计划仍提到 DeepSeek Harness 0.4 已移除的 `workflow` 工具的问题。
+- 修复窗口较窄时顶栏右边的按钮被切掉、点不到的问题；放不下时按钮收成图标，悬停可看名称。
+
+### Other
+
+- 支持 DeepSeek Harness 0.4.x，不再支持 0.3.x：仍在用 0.3.x 的请安装本插件 0.16.1（`@xiaoso/dsh-workflow-lite@0.16.1`），否则升级后「工作流」标签页不会出现。
+
 ## [0.16.1] - 2026-12-24
 
 这一版修复启动时读取工作流失败会让整个插件用不了的问题。
