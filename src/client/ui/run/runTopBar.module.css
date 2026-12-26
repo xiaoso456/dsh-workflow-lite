@@ -26,6 +26,24 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 放不下时先把右边两个按钮收成图标，再收掉时间；档位的来历见 topbar.module.css 的「放不下时」。 */
+@container (max-width: 1270px) {
+  .action {
+    width: 26px;
+    padding: 0;
+  }
+
+  .actionText {
+    display: none;
+  }
+}
+
+@container (max-width: 1060px) {
+  .switchTime {
+    display: none;
+  }
+}
+
 /* ── 实例列表（顶栏下拉里的一行）──────────────────── */
 
 /*

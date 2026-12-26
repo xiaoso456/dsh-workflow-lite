@@ -163,12 +163,16 @@ export function ShowPicker(props: {
         <button
           type="button"
           className={cx(ui.btn, css.pickButton)}
+          data-wl-tip={`${t('show.pick.title')} · ${label}`}
+          aria-label={`${t('show.pick.title')} · ${label}`}
           aria-expanded={open}
           data-testid="wl-show-pick"
           onClick={() => setOpen(!open)}
         >
           <Icon name="sliders" size={14} />
-          <SwapText text={label} />
+          <span className={css.pickText}>
+            <SwapText text={label} />
+          </span>
           <Icon name="chevronDown" size={13} />
         </button>
       }

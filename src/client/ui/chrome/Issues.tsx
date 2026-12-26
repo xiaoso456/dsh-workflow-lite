@@ -56,11 +56,15 @@ export function Issues(props: {
           className={cx(ui.btn, css.issueChip)}
           data-tone={tone}
           data-testid="wl-issues"
+          data-wl-tip={counted === 0 ? t('issues.none') : undefined}
+          aria-label={counted === 0 ? t('issues.none') : countText}
           aria-expanded={open}
           onClick={() => setOpen((value) => !value)}
         >
           <SwapIcon name={tone === 'ok' ? 'check' : 'alert'} size={15} />
-          <SwapText text={counted === 0 ? t('issues.none') : countText} />
+          <span className={css.chipText}>
+            <SwapText text={counted === 0 ? t('issues.none') : countText} />
+          </span>
         </button>
       }
     >

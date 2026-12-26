@@ -170,24 +170,26 @@ export function RunTopBar(
             <div className={cx(ui.panel, top.pill, top.tools)}>
               <button
                 type="button"
-                className={cx(ui.btn, ui.small)}
+                className={cx(ui.btn, ui.small, css.action)}
                 disabled={!props.workflows.some((entry) => entry.name === summary.workflow)}
                 data-wl-tip={
                   props.workflows.some((entry) => entry.name === summary.workflow)
-                    ? undefined
+                    ? t('run.openTemplate')
                     : t('run.templateGone')
                 }
+                aria-label={t('run.openTemplate')}
                 data-testid="wl-run-open-template"
                 onClick={() => props.onOpenTemplate(summary.workflow)}
               >
                 <Icon name="pencil" size={14} />
-                {t('run.openTemplate')}
+                <span className={css.actionText}>{t('run.openTemplate')}</span>
               </button>
               {summary.statePath !== undefined && (
                 <button
                   type="button"
-                  className={cx(ui.btn, ui.small)}
-                  data-wl-tip={summary.statePath}
+                  className={cx(ui.btn, ui.small, css.action)}
+                  data-wl-tip={`${t('run.copyPath')}  ${summary.statePath}`}
+                  aria-label={t('run.copyPath')}
                   onClick={() =>
                     void copyText(summary.statePath ?? '').then((ok) => {
                       setCopied(ok)
@@ -196,10 +198,12 @@ export function RunTopBar(
                   }
                 >
                   <SwapIcon name={copied ? 'check' : 'copy'} size={14} />
-                  <SwapText
-                    text={copied ? t('common.copied') : t('run.copyPath')}
-                    reserve={[t('common.copied'), t('run.copyPath')]}
-                  />
+                  <span className={css.actionText}>
+                    <SwapText
+                      text={copied ? t('common.copied') : t('run.copyPath')}
+                      reserve={[t('common.copied'), t('run.copyPath')]}
+                    />
+                  </span>
                 </button>
               )}
               {!props.narrow && (

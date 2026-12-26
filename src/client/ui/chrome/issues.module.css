@@ -25,6 +25,18 @@
   padding: 6px;
 }
 
+/* 顶栏放不下时：没有问题就只留对勾，有问题时数字留着（见 topbar.module.css 的「放不下时」）。 */
+@container (max-width: 940px) {
+  .issueChip[data-tone="ok"] {
+    width: 32px;
+    padding: 0;
+  }
+
+  .issueChip[data-tone="ok"] .chipText {
+    display: none;
+  }
+}
+
 /* 清单顶上那一行：问题数 + 「交给模型修」。 */
 .head {
   display: flex;

@@ -367,6 +367,21 @@
   pointer-events: none;
 }
 
+/*
+ * 放不下时：两边的药丸都不收缩，要按视图宽度一档一档收，不然右边的按钮会被切掉。档位按最宽的情形
+ * （名字撑满、英文界面、两种模式）量出来：
+ * - 1270：实例视图的「打开模板」「复制状态文件路径」只留图标（run/runTopBar.module.css）；
+ * - 1060：名字收窄（shell/workflowSwitcher.module.css），实例的创建时间收掉；
+ * - 940：「已保存」「没有问题」「编辑 / 展示」只留图标（这里、issues.module.css、show/showControls.module.css）。
+ * - 840：名字再收，「执行」「显示」只留图标（shell/launch.module.css、show/showControls.module.css）。
+ * 保存失败要点它重试，字留到窄视图才收。
+ */
+@container (max-width: 940px) {
+  .status:not([data-tone="error"]) span:not(.dot) {
+    display: none;
+  }
+}
+
 @container (max-width: 760px) {
   .status span:not(.dot) {
     display: none;

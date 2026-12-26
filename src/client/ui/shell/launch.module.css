@@ -170,7 +170,7 @@
   opacity: 1;
 }
 
-@container (max-width: 760px) {
+@container (max-width: 840px) {
   .runText {
     display: none;
   }

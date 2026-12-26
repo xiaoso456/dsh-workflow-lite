@@ -187,9 +187,16 @@
   transform: rotate(180deg);
 }
 
-@container (max-width: 760px) {
+/* 顶栏放不下时名字先让（见 chrome/topbar.module.css 的「放不下时」）。 */
+@container (max-width: 1060px) {
   .switch {
-    max-width: 150px;
+    max-width: 160px;
+  }
+}
+
+@container (max-width: 840px) {
+  .switch {
+    max-width: 130px;
   }
 }
 

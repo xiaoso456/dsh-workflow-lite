@@ -40,8 +40,8 @@
   pointer-events: none;
 }
 
-/* 窄窗口：只留图标，悬停看提示。 */
-@container (max-width: 760px) {
+/* 顶栏放不下时只留图标，悬停看提示。 */
+@container (max-width: 940px) {
   .mode {
     width: 32px;
     padding: 0;
@@ -90,6 +90,12 @@
   gap: 6px;
   padding: 0 10px;
   color: var(--wl-text-2);
+}
+
+@container (max-width: 840px) {
+  .pickText {
+    display: none;
+  }
 }
 
 .pop {
