@@ -34,12 +34,16 @@
   color: var(--dsw-alias-state-error-primary);
 }
 
+.rows {
+  border-block-start: 0.5px solid var(--dsw-alias-border-l1);
+}
+
 .row {
   display: flex;
   align-items: center;
   gap: 24px;
   padding-block: 12px;
-  border-block: 0.5px solid var(--dsw-alias-border-l1);
+  border-block-end: 0.5px solid var(--dsw-alias-border-l1);
 }
 
 .text {
@@ -67,4 +71,21 @@
 
 .more {
   margin: 0;
+}
+
+.link {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.link:hover {
+  text-decoration-color: currentColor;
 }

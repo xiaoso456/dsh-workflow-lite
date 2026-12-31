@@ -1,6 +1,7 @@
 /**
- * dsh-workflow-lite — 按需 skill `workflow-run-state`：运行状态的字段、`state` 动作的用法与维护规矩。
+ * dsh-workflow-lite — 按需 skill `workflow-run-state`：怎么执行一个现成的工作流，运行状态的字段、`state` 动作的用法与维护规矩。
  *
+ * 它也是「看看有哪些工作流」「跑一下某个工作流」的入口：工具按需加载时，模型先读它才拿得到工具（见 `tool/onDemand.ts`）。
  * 计划末尾的「运行状态」段只放执行时离不开的几条；字段全表、例子、恢复步骤、常见错误都在这里，
  * 模型拿不准时才读（目录里只常驻一句摘要）。状态由插件写——模型经 `workflow_lite` 的 `state`
  * 动作改，插件补时间、轮次、流水并当场校验，所以这里不教怎么手写 YAML。
@@ -8,19 +9,28 @@
  * @module @xiaoso/dsh-workflow-lite/host/runs/skill
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-// 只借类型：`ctx.skills` 的 Context 合并。
-import type {} from '@deepseek-ai/dsh-skill'
+import type { Guide } from '../guides.ts'
 
 export const RUN_STATE_SKILL = 'workflow-run-state'
 
 const DESCRIPTION =
-  'workflow-lite 工作流实例的运行状态：用 workflow_lite 的 state 动作记进度，字段含义、什么时候记、中断后怎么接着跑。'
+  '查看、执行 workflow-lite 工作流：用工具 workflow_lite 列出和执行现成的工作流、记录运行状态、中断后接着跑。'
 
 const WHEN_TO_USE =
-  '执行一个开了「记录运行状态」的工作流（计划末尾有「运行状态」段）、要记进度或恢复、中途停下来等用户确认（微停）、state 报错看不懂、或收到「用户修改了运行状态 / 图」的通知时。'
+  '用户要看有哪些工作流或触发器、跑一个现成的工作流、问执行到哪了、要接着跑，执行中要记进度（计划末尾有「运行状态」段）、中途停下来等用户确认（微停）、state 报错看不懂、或收到「用户修改了运行状态 / 图」的通知时。'
 
-const CONTENT = `# 工作流运行状态（workflow-lite）
+const CONTENT = `# 执行工作流与运行状态（workflow-lite）
+
+## 执行一个现成的工作流
+
+1. 不知道准确名字时先 \`list\`。
+2. \`compile\`（给 workflow，\`goal\` 写用户这次要做的事）：新建一个工作流实例，回执行计划。要先看计划、不执行，加 \`full: true\`。
+3. 回了 \`input_missing\` 就是有必填的问题没回答：用户的话里已经说了的直接写进 \`answers\`，没说的问用户，再编译一次。
+4. 按计划做。计划末尾有「运行状态」段的，照下面记进度。
+
+接着跑以前的执行用 \`runs\` 找实例、\`resume\` 取计划，不要重新 \`compile\`：那会另建一个实例。
+
+## 工作流实例
 
 每次执行一个工作流都是一个**工作流实例**：插件拍一份图的快照，在工作区建好实例目录 \`.workflow-lite/runs/<实例 id>/\`（\`tasks/\` 是各步骤的任务描述，\`out/\` 是默认的产出目录）。开了「记录运行状态」的工作流还带一份运行状态，计划末尾有「运行状态」段。执行期间由你记进度，用户在画布上实时看着，也可能在画布上改。
 
@@ -156,16 +166,9 @@ summary、verdict、error、by 写空串 = 清掉；outputs 给空列表 = 清�
 - 在 summary 里贴大段原文。
 `
 
-/**
- * 注册 skill；`skills` 服务不在时什么也不做（计划里的「运行状态」段照写）。
- * @returns 注销器。
- */
-export function registerRunStateSkill(ctx: Context): () => void {
-  return ctx.skills.register({
-    name: RUN_STATE_SKILL,
-    description: DESCRIPTION,
-    whenToUse: WHEN_TO_USE,
-    source: 'runtime',
-    content: CONTENT,
-  })
+export const RUN_STATE_GUIDE: Guide = {
+  name: RUN_STATE_SKILL,
+  description: DESCRIPTION,
+  whenToUse: WHEN_TO_USE,
+  content: CONTENT,
 }

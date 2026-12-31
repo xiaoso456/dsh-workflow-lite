@@ -1,14 +1,15 @@
 /**
  * dsh-workflow-lite — 配置面。
  *
- * 十二个键，默认值全部写在 schema 里（**不硬编码在代码里**）。字段类型是
+ * 十三个键，默认值全部写在 schema 里（**不硬编码在代码里**）。字段类型是
  * `Volatile`：设置表单投影的正是这些字段，写入落进当前 profile 的 Cordis patch，
  * 运行中的插件读的是**活引用**——一次配置写入就地更新它，不重挂插件。
  *
  * 部署相关的取值一律走这里：`dataDir`（数据根）、`maxNodes`、`maxResultBytes`
  * （单次返回字节上限）、`saveDebounceMs`、`routePrefix`、`installSkill`、`triggerPort` / `triggerHost`（HTTP 触发的端口与监听地址）、
  * `triggerShell`（定时检查、监听默认用的 shell）、`triggerOutputLines`（定时检查、监听最近的输出每张卡片留几行）、
- * `downloadMirror`（从链接导入、检查更新时 GitHub 的地址经哪个镜像下载）、`sidebarEntry`（DSH 左侧边栏里放不放「工作流」入口）。
+ * `downloadMirror`（从链接导入、检查更新时 GitHub 的地址经哪个镜像下载）、`sidebarEntry`（DSH 左侧边栏里放不放「工作流」入口）、
+ * `toolOnDemand`（会话加载过相关 skill 才带上工具）。
  *
  * @module @xiaoso/dsh-workflow-lite/host/config
  */
@@ -58,6 +59,8 @@ export interface WorkflowLiteSettings {
   downloadMirror: Volatile<string>
   /** DSH 左侧边栏里放不放「工作流」入口（浏览器那半读它，主机这半不用）。 */
   sidebarEntry: Volatile<boolean>
+  /** 会话加载过相关 skill 才带上 `workflow_lite`；关掉则每个会话都一直带着。 */
+  toolOnDemand: Volatile<boolean>
 }
 
 /**
@@ -86,9 +89,10 @@ export const Config = z.object({
     .volatile(),
   downloadMirror: z.string().default('').volatile(),
   sidebarEntry: z.boolean().default(true).volatile(),
+  toolOnDemand: z.boolean().default(false).volatile(),
 })
 
-/** 十二个键的名字（测试与文档用，避免两处各写一遍）。 */
+/** 十三个键的名字（测试与文档用，避免两处各写一遍）。 */
 export const CONFIG_KEYS = [
   'dataDir',
   'saveDebounceMs',
@@ -102,4 +106,5 @@ export const CONFIG_KEYS = [
   'triggerOutputLines',
   'downloadMirror',
   'sidebarEntry',
+  'toolOnDemand',
 ] as const

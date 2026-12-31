@@ -155,7 +155,12 @@ function selectorOf(agent: AgentLike | undefined): ((selection: object) => void)
 const messageOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error)
 
-export function createSessionPort(ctx: Context): SessionPort {
+export interface SessionPortOptions {
+  /** 往会话里发消息之前叫一声。 */
+  beforeSend?: (session: string) => void
+}
+
+export function createSessionPort(ctx: Context, options: SessionPortOptions = {}): SessionPort {
   const get = <T>(name: string): T | undefined => ctx.get(name as never) as T | undefined
   const controller = (): SessionControllerLike | undefined => get('sessionController')
   const workspaces = (): WorkspaceRegistryLike | undefined => get('workspaceRegistry')
@@ -403,6 +408,7 @@ export function createSessionPort(ctx: Context): SessionPort {
       if (sessions === undefined) throw new Error('会话服务不在')
       const { agent, error } = await sessions.resolveAgent(session)
       if (agent === undefined) throw error instanceof Error ? error : new Error('会话不在')
+      options.beforeSend?.(session)
       agent.followup(
         createUserMessage({
           content: [{ type: 'text', text }],

@@ -23,26 +23,28 @@ import type {} from '@deepseek-ai/dsh-client-connection'
 import type {} from '@deepseek-ai/dsh-settings'
 // 只借类型：`ctx.tools` 的 Context 合并。
 import type {} from '@deepseek-ai/dsh-tools'
-import { registerAuthoringSkill } from './host/authoringSkill.ts'
+import { AUTHORING_GUIDE } from './host/authoringSkill.ts'
 import { registerBoardSkill } from './host/boardSkill.ts'
 import { CONFIG_KEYS, Config, type WorkflowLiteSettings } from './host/config.ts'
 import { DispatchService } from './host/executors/dispatch.ts'
 import { createExecutorPort } from './host/executors/subagents.ts'
+import { registerGuides } from './host/guides.ts'
 import type { SkillLister } from './host/hostFs.ts'
 import { createMcpServers } from './host/mcp/discovery.ts'
 import type { SettingsPort } from './host/pluginConfig.ts'
 import { registerWorkflowLiteRpc } from './host/rpc.ts'
 import { createNotify } from './host/runs/notice.ts'
 import { RunService } from './host/runs/service.ts'
-import { registerRunStateSkill } from './host/runs/skill.ts'
+import { RUN_STATE_GUIDE } from './host/runs/skill.ts'
 import { createSkillViewer } from './host/skillView.ts'
 import { DATABASE_FILE, PluginDatabase } from './host/store/database.ts'
 import { upgradeWorkflowIdentity } from './host/store/migrations/workflowIdentity.ts'
 import { memoryMetaFile } from './host/store/paths.ts'
 import { createDataReady } from './host/store/readiness.ts'
 import { createRepository, type Repository, reportProblems } from './host/store/repository.ts'
-import { registerWorkflowLiteTool } from './host/tool/tool.ts'
-import { registerTriggerSkill } from './host/triggerSkill.ts'
+import { createOnDemand, NEXT_STEP_NOTE } from './host/tool/onDemand.ts'
+import { createWorkflowLiteTool } from './host/tool/tool.ts'
+import { TRIGGER_SKILL, triggerGuide } from './host/triggerSkill.ts'
 import { createFireClaims } from './host/triggers/claims.ts'
 import { createTriggerGraphs, followWorkflows, wakeOnGraphWrites } from './host/triggers/graphs.ts'
 import { OwnerLock } from './host/triggers/owner.ts'
@@ -114,18 +116,26 @@ export function apply(ctx: Context, config: WorkflowLiteSettings): void {
     (message) => ctx.logger.warn(`[workflow-lite] ${message}`),
   )
 
+  // 工具按会话给：加载过相关 skill 才看得到（设置「按需加载工具」，缺省关：每个会话都看得到）；插件自己往会话里发消息前先给上。
+  /** 教用工具的几份 skill 注册着没有：不在就没法按需加载。 */
+  let guided = false
+  const onDemand = createOnDemand(ctx, {
+    enabled: () => config.toolOnDemand.get(),
+    guided: () => guided,
+  })
+
   // 工作流实例：建实例、出计划、读写运行状态、把用户的改动通知给模型。
   const runs = new RunService({
     dataDir,
     validate,
-    notify: createNotify(ctx),
+    notify: createNotify(ctx, onDemand.give),
     origins: createFireClaims(triggerStore),
   })
 
   // 触发卡片：到点、条件满足、收到通知时在会话里发起一次执行。
   // 同一个数据目录只有一个 DSH 进程负责（命令、端口都在它那里），它退出后别的接手。
   // 进会话（新建、发消息、预设与模型）：触发器和画布「执行」共用这一个。
-  const sessions = createSessionPort(ctx)
+  const sessions = createSessionPort(ctx, { beforeSend: onDemand.give })
   const triggers = new TriggerService({
     dataDir,
     ready: dataReady,
@@ -173,25 +183,26 @@ export function apply(ctx: Context, config: WorkflowLiteSettings): void {
     skillsCtx.effect(
       () => () => {
         skills = undefined
+        guided = false
       },
       'workflow-lite: skill catalog',
     )
     if (!config.installSkill.get()) return
+    guided = true
+    const trigger = triggerGuide()
+    if (trigger === null) {
+      ctx.logger.warn(`[workflow-lite] 没找到随包的 skill ${TRIGGER_SKILL}，不注册`)
+    }
     skillsCtx.effect(
-      () => registerAuthoringSkill(skillsCtx),
-      'workflow-lite: workflow-authoring skill',
-    )
-    skillsCtx.effect(
-      () => registerRunStateSkill(skillsCtx),
-      'workflow-lite: workflow-run-state skill',
+      () =>
+        registerGuides(
+          skillsCtx,
+          [AUTHORING_GUIDE, RUN_STATE_GUIDE, ...(trigger === null ? [] : [trigger])],
+          () => (config.toolOnDemand.get() ? NEXT_STEP_NOTE : undefined),
+        ),
+      'workflow-lite: skills for the tool',
     )
     skillsCtx.effect(() => registerBoardSkill(skillsCtx), 'workflow-lite: workflow-board skill')
-    skillsCtx.effect(() => {
-      const registered = registerTriggerSkill(skillsCtx)
-      if (typeof registered === 'function') return registered
-      ctx.logger.warn(`[workflow-lite] ${registered}`)
-      return () => {}
-    }, 'workflow-lite: workflow-trigger skill')
   })
 
   const liveConfig = () => ({
@@ -206,6 +217,7 @@ export function apply(ctx: Context, config: WorkflowLiteSettings): void {
     triggerOutputLines: config.triggerOutputLines.get(),
     downloadMirror: config.downloadMirror.get(),
     sidebarEntry: config.sidebarEntry.get(),
+    toolOnDemand: config.toolOnDemand.get(),
   })
   // 导入导出（工具与画布共用）：skill 装进各家 agent 通用的那个目录（DSH 也从这里发现 skill）。
   const skillViewer = createSkillViewer(ctx, () => skills)
@@ -218,29 +230,27 @@ export function apply(ctx: Context, config: WorkflowLiteSettings): void {
 
   // 唯一的工具：**始终注册**，没有 `off`/`read`/`readwrite` 那套档位——
   // 装不装这个插件才是开关；要临时限制用 DSH 自己的工具过滤。
-  ctx.effect(
-    () =>
-      registerWorkflowLiteTool(ctx, {
-        ready: dataReady,
+  onDemand.mount(
+    createWorkflowLiteTool({
+      ready: dataReady,
+      repository,
+      dataDir,
+      maxResultBytes: () => config.maxResultBytes.get(),
+      runs,
+      triggers,
+      sessions,
+      config: liveConfig,
+      executors: executorSupport,
+      mcp: mcpServers,
+      dispatch,
+      pack: () => ({
+        dataDir: dataDir(),
         repository,
-        dataDir,
-        maxResultBytes: () => config.maxResultBytes.get(),
-        runs,
-        triggers,
-        sessions,
-        config: liveConfig,
-        executors: executorSupport,
-        mcp: mcpServers,
-        dispatch,
-        pack: () => ({
-          dataDir: dataDir(),
-          repository,
-          skills: skillViewer,
-          ...pack,
-          catalog: () => sessions.catalog(),
-        }),
+        skills: skillViewer,
+        ...pack,
+        catalog: () => sessions.catalog(),
       }),
-    'workflow-lite: workflow_lite tool',
+    }),
   )
 
   // DSH 的设置服务（可选）：工作流中心「设置」页经它读写本插件那一行配置。
@@ -274,6 +284,7 @@ export function apply(ctx: Context, config: WorkflowLiteSettings): void {
       triggers,
       sessions,
       executors: executorSupport,
+      giveTool: onDemand.give,
       skills: skillViewer,
       mcp: mcpServers,
       config: { port: () => settings, live: liveConfig },
@@ -282,5 +293,5 @@ export function apply(ctx: Context, config: WorkflowLiteSettings): void {
   })
 }
 
-/** 七个配置键（文档与测试用）。`dataDir` 改动需要重启——仓储在装配时定住数据根。 */
+/** 全部配置键（文档与测试用）。`dataDir` 改动需要重启——仓储在装配时定住数据根。 */
 export { CONFIG_KEYS }

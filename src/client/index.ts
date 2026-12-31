@@ -17,6 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import { createDesktop, type DesktopFilesRemote } from './app/desktop.ts'
+import { createPluginSwitches } from './app/pluginSwitches.ts'
 import {
   type ConversationService,
   createSessionBridge,
@@ -24,7 +25,6 @@ import {
   type UiWorkspaceService,
   type WorkspacesService,
 } from './app/sessions.ts'
-import { createSidebarEntry } from './app/sidebarEntry.ts'
 import { registerHostEntries } from './hostEntries.ts'
 import { en, NS, zh } from './i18n.ts'
 import { createWorkflowLiteRpc, requireRpcCarrier } from './rpc.ts'
@@ -75,7 +75,7 @@ export function apply(ctx: ClientContext): void {
     sub.effect(() => () => desktop.detach(), 'workflow-lite: desktop bridge')
   })
 
-  registerHostEntries(ctx, { rpc, sessions, desktop, entry: createSidebarEntry() })
+  registerHostEntries(ctx, { rpc, sessions, desktop, switches: createPluginSwitches() })
 
   ctx.slots.inject('conversation.view', () =>
     ctx.slots.register(

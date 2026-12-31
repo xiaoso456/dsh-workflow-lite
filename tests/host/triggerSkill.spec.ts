@@ -9,9 +9,9 @@ import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import {
-  registerTriggerSkill,
   TRIGGER_SKILL,
   TRIGGER_SKILL_PATH,
+  triggerGuide,
   triggerSkillDir,
 } from '../../src/host/triggerSkill.ts'
 
@@ -32,19 +32,9 @@ const read = (rel: string): string => readFileSync(join(DIR, rel), 'utf8')
 const main = read('SKILL.md')
 
 describe('skill workflow-trigger', () => {
-  it('注册取随包 SKILL.md 并配置 resourceBase 与 package.json files 打包规则', () => {
+  it('内容取随包 SKILL.md 并配置 resourceBase 与 package.json files 打包规则', () => {
     expect(triggerSkillDir()).toBe(DIR)
-    let registered: Record<string, unknown> | undefined
-    const ctx = {
-      skills: {
-        register: (skill: Record<string, unknown>) => {
-          registered = skill
-          return () => {}
-        },
-      },
-    }
-    expect(typeof registerTriggerSkill(ctx as never)).toBe('function')
-    expect(registered).toMatchObject({
+    expect(triggerGuide()).toMatchObject({
       name: TRIGGER_SKILL,
       content: main,
       resourceBase: { kind: 'directory', path: DIR },

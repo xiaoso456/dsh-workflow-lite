@@ -81,6 +81,7 @@ beforeEach(async () => {
       maxResultBytes: 262_144,
       installSkill: true,
       sidebarEntry: true,
+      toolOnDemand: true,
       triggerPort: 3791,
       triggerHost: '127.0.0.1',
       triggerShell: '',

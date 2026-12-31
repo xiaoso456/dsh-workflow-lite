@@ -19,6 +19,7 @@ export const PLUGIN_CONFIG_KEYS = [
   'triggerOutputLines',
   'downloadMirror',
   'sidebarEntry',
+  'toolOnDemand',
 ] as const
 export type PluginConfigKey = (typeof PLUGIN_CONFIG_KEYS)[number]
 
@@ -39,6 +40,8 @@ export interface PluginConfigValues {
   downloadMirror: string
   /** DSH 左侧边栏里有没有「工作流」这一行（插件详情页也能改）。 */
   sidebarEntry: boolean
+  /** 会话加载过相关 skill 才带上工具（插件详情页也能改）；关了 `installSkill` 时不起作用。 */
+  toolOnDemand: boolean
 }
 
 /** 最近的输出每张卡片留几行：能填的范围和缺省。 */

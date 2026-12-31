@@ -23,11 +23,15 @@ declare module '@deepseek-ai/dsh-llm/types' {
   }
 }
 
-/** 造一个投递函数：会话的 agent 不在运行时回 `false`（调用方把通知暂存起来）。 */
-export function createNotify(ctx: Context): Notify {
+/**
+ * 造一个投递函数：会话的 agent 不在运行时回 `false`（调用方把通知暂存起来）。
+ * @param beforeSend - 往会话里发之前叫一声。
+ */
+export function createNotify(ctx: Context, beforeSend?: (session: string) => void): Notify {
   return async (session, text, summary) => {
     const agent = ctx.get('agents')?.get(session as SessionId)
     if (agent === undefined) return false
+    beforeSend?.(session)
     agent.steer(
       createUserMessage({
         content: [{ type: 'text', text }],

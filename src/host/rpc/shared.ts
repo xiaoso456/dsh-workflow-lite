@@ -36,6 +36,8 @@ export interface RpcDeps {
   sessions: SessionPort
   /** 插件能不能建执行者、能不能指定预设与模型（随 `host/agents` 一起回）；没给就不回这一项。 */
   executors?: () => ExecutorSupport
+  /** 让这个会话看得到工具（见 `tool/onDemand`）；不给就是没有按需加载。 */
+  giveTool?: (session: string) => void
   /** 看 DSH 的 skill（选 Skill、预览 SKILL.md 用）；没给就当没装 skill 服务。 */
   skills?: SkillViewer
   /** 主机上配了哪些 MCP 服务（选服务、校验用）。 */

@@ -14,9 +14,7 @@
 
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Context } from '@deepseek-ai/cordis'
-// 只借类型：`ctx.skills` 的 Context 合并。
-import type {} from '@deepseek-ai/dsh-skill'
+import type { Guide } from './guides.ts'
 import { packageRoot } from './packageRoot.ts'
 
 export const TRIGGER_SKILL = 'workflow-trigger'
@@ -37,21 +35,15 @@ export function triggerSkillDir(from?: string): string | null {
   return existsSync(join(dir, 'SKILL.md')) ? dir : null
 }
 
-/**
- * 注册 skill；`skills` 服务不在时由调用方跳过。
- * 找不到随包的目录时不注册，回一句原因（由调用方记日志）。
- * @returns 注销器，或找不到目录时的原因。
- */
-export function registerTriggerSkill(ctx: Context): (() => void) | string {
+/** 这份 skill；找不到随包的目录时回 `null`。 */
+export function triggerGuide(): Guide | null {
   const dir = triggerSkillDir()
-  if (dir === null)
-    return `没找到随包的 ${TRIGGER_SKILL_PATH}/SKILL.md，skill ${TRIGGER_SKILL} 不注册`
-  return ctx.skills.register({
+  if (dir === null) return null
+  return {
     name: TRIGGER_SKILL,
     description: DESCRIPTION,
     whenToUse: WHEN_TO_USE,
-    source: 'runtime',
     content: readFileSync(join(dir, 'SKILL.md'), 'utf8'),
     resourceBase: { kind: 'directory', path: dir },
-  })
+  }
 }

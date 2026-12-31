@@ -25,6 +25,7 @@ For settings marked **After restart**, restart DSH after saving.
 | Storage | Data folder | `~/.dsh/workflow-lite` | Where workflows, versions and instance records are kept. Takes effect after restart. |
 | Canvas | Max steps per workflow | 400 steps | Beyond this the canvas stops auto-arranging and the workflow cannot run. |
 | Canvas | Autosave delay | 400 ms | How long the canvas waits after you stop before writing to disk. |
+| Model | Load the tool on demand | Off | When on, a session gets the workflow tool only after it loads one of the workflow guides, so it takes no context until then. When off, every session always carries it. Has no effect while **Guides for the model** is off. |
 | Model | Model read limit | 256 KB | The most the model gets when it reads a workflow or run state; raise it if reading a very large workflow fails. |
 | Model | Guides for the model | On | Registers four guides the model reads on demand: designing a workflow, recording run state, writing a canvas dashboard, adding triggers. Takes effect after restart. |
 | Triggers | HTTP trigger listen address | This machine only (127.0.0.1) | Where [HTTP trigger](/dsh-workflow-lite/en/trigger/http/) requests are received: this machine only, all interfaces (0.0.0.0) or one interface address of this machine. Picking anything other than this machine asks for confirmation first: requests are plain HTTP, so use it only on a trusted network. |
@@ -33,7 +34,7 @@ For settings marked **After restart**, restart DSH after saving.
 | Triggers | Recent output kept | 300 lines | How many lines of output each trigger that runs a command keeps (20 to 5000); older lines are dropped, and lines over 2000 characters are cut. |
 | Import and updates | Download mirror | Off | Downloads packages and source indexes from GitHub through a mirror: gh-proxy.com, gh-proxy.org, jsDelivr, or a custom prefix; when the mirror fails, the original address is tried once more. |
 
-**Show in the sidebar** can also be switched on the DSH **Plugins** page: open **Workflow Lite** and use the switch under **Workflow settings** in its details; it saves on click.
+**Show in the sidebar** and **Load the tool on demand** can also be switched on the DSH **Plugins** page: open **Workflow Lite** and use the switches under **Workflow settings** in its details; each saves on click. Select **Workflow hub → Settings** there to open the rest.
 
 ![Workflow settings in the plugin details](../../../../assets/shots/en/plugin-detail.webp)
 

@@ -24,6 +24,7 @@ const LABEL_KEY = {
   triggerOutputLines: 'cfg.triggerOutputLines',
   downloadMirror: 'cfg.downloadMirror',
   sidebarEntry: 'cfg.sidebarEntry',
+  toolOnDemand: 'cfg.toolOnDemand',
 }
 
 const PAGE = '../src/content/docs/settings/plugin.md'

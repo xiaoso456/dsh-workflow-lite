@@ -15,6 +15,7 @@ import { resolveSessionChoice } from '../../../shared/sessionChoice.ts'
 import type { Point } from '../../../shared/types.ts'
 import { agentCatalog, useDocCatalog, useHostProblems, withHostProblems } from '../../app/agents.ts'
 import type { Desktop } from '../../app/desktop.ts'
+import type { HubRequest } from '../../app/hubRequest.ts'
 import { useDocMcp } from '../../app/mcp.ts'
 import { readSessionPick, writeSessionPick } from '../../app/sessionPick.ts'
 import type { SessionBridge } from '../../app/sessions.ts'
@@ -93,6 +94,8 @@ export interface WorkflowViewInjected {
   sessions?: SessionBridge
   /** 用系统程序打开文件；宿主没有桌面能力时不给。 */
   desktop?: Desktop
+  /** 别的页面请这里打开工作流中心「设置」；只有侧边栏页面收。 */
+  hubRequest?: HubRequest
 }
 
 /** 槽位给这个组件的 props（会话页的 tab 和侧边栏页面都只用到这些）。 */
@@ -135,6 +138,7 @@ export function WorkflowView(props: WorkflowViewProps): React.JSX.Element {
             place={props.place}
             {...(props.sessions === undefined ? {} : { sessions: props.sessions })}
             {...(props.desktop === undefined ? {} : { desktop: props.desktop })}
+            {...(props.hubRequest === undefined ? {} : { hubRequest: props.hubRequest })}
           />
         </CanvasSessionProvider>
       </ReactFlowProvider>
@@ -148,6 +152,7 @@ function Shell(props: {
   place: ViewPlace
   sessions?: SessionBridge
   desktop?: Desktop
+  hubRequest?: HubRequest
 }): React.JSX.Element {
   const { t } = props
   /** 开着弹窗时视图被盖住：背后的动画停下、轮询不问（见 kit/viewCover.ts）。 */
@@ -380,6 +385,17 @@ function Shell(props: {
     setHubFocus({ kind: 'settings', jump: 'trigger' })
     setHubOpen(true)
   }, [])
+
+  // 插件详情里点了「工作流中心 → 设置」。
+  const hubRequest = props.hubRequest
+  useEffect(
+    () =>
+      hubRequest?.receive(() => {
+        setHubFocus({ kind: 'settings' })
+        setHubOpen(true)
+      }),
+    [hubRequest],
+  )
 
   // 跳到一个会话（排着的触发在等的那个）。
   const sessionBridge = props.sessions

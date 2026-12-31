@@ -193,6 +193,8 @@ export async function dispatchRun(
         agent: readSessionAgent(input.agent),
       })
       if (!outcome.ok) return failFrom(outcome.error)
+      // 画布接着就往会话里发「执行」那句话，里面让模型马上调工具。
+      deps.giveTool?.(session)
       return ok(outcome.result)
     }
 

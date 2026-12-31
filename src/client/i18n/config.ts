@@ -43,8 +43,12 @@ export const zh = {
   'cfg.groupEntry': '入口',
   'cfg.sidebarEntry': '在侧边栏显示入口',
   'cfg.sidebarEntryDesc': 'DSH 左侧边栏里放一行「工作流」，不在会话里也能打开工作流。',
+  'cfg.toolOnDemand': '按需加载工具',
+  'cfg.toolOnDemandDesc':
+    '打开后，会话加载了工作流的使用指南才带上工作流工具，平时不占上下文。关着时每个会话都一直带着。',
   'cfg.detailTitle': '工作流设置',
-  'cfg.detailMore': '其他设置在「工作流中心 → 设置」里。',
+  'cfg.detailMore': '其他设置在「{settings}」里。',
+  'cfg.detailMoreLink': '工作流中心 → 设置',
   'cfg.detailSaving': '正在保存',
   'cfg.groupStorage': '存储',
   'cfg.groupCanvas': '画布',
@@ -162,8 +166,12 @@ export const en: Record<keyof typeof zh, string> = {
   'cfg.sidebarEntry': 'Show in the sidebar',
   'cfg.sidebarEntryDesc':
     'Adds a Workflow row to the DSH left sidebar, so workflows open outside a session too.',
+  'cfg.toolOnDemand': 'Load the tool on demand',
+  'cfg.toolOnDemandDesc':
+    'When on, a session gets the workflow tool only after it loads one of the workflow guides, so it takes no context until then. When off, every session always carries it.',
   'cfg.detailTitle': 'Workflow settings',
-  'cfg.detailMore': 'Other settings are in Workflow hub → Settings.',
+  'cfg.detailMore': 'Other settings are in {settings}.',
+  'cfg.detailMoreLink': 'Workflow hub → Settings',
   'cfg.detailSaving': 'Saving',
   'cfg.groupStorage': 'Storage',
   'cfg.groupCanvas': 'Canvas',

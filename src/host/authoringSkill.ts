@@ -1,7 +1,7 @@
 /**
  * dsh-workflow-lite — 按需 skill `workflow-authoring`：怎么设计一张工作流图。
  *
- * 工具描述只列能力（有哪些 action、参数是什么）；步骤怎么拆、产物怎么传、资源说明怎么写、
+ * 分工：工具说明只写 what（有哪些动作、参数填什么），怎么做、为什么、怎么选（how）都在 skill 里。步骤怎么拆、产物怎么传、资源说明怎么写、
  * 建完怎么自检，都放在这里，模型要建图、改图时才读（目录里只常驻一句摘要）。
  * 内容来自真实使用里反复出现的问题：步骤拆得太碎、中间产物没接给下游、提示词说要改的文件图里没连、
  * 循环跑几轮后台账和状态文档越写越长、每轮写法都不一样、自检时反复编译留下一堆实例。
@@ -9,12 +9,10 @@
  * @module @xiaoso/dsh-workflow-lite/host/authoringSkill
  */
 
-import type { Context } from '@deepseek-ai/cordis'
-// 只借类型：`ctx.skills` 的 Context 合并。
-import type {} from '@deepseek-ai/dsh-skill'
 import { DEFAULT_ZOOM, VIEW_SIZES } from '../shared/display.ts'
 import { LINE_CONTEXT_MAX } from '../shared/model.ts'
 import { VIEW_LIMITS } from '../shared/types.ts'
+import type { Guide } from './guides.ts'
 
 export const AUTHORING_SKILL = 'workflow-authoring'
 
@@ -22,11 +20,11 @@ const DESCRIPTION =
   '设计 workflow-lite 工作流图：步骤怎么拆、产出和更新怎么分、资源说明怎么写才不会越跑越长、输入节点的默认值怎么设、要不要加记忆、建完怎么自检（不靠编译）。'
 
 const WHEN_TO_USE =
-  '要用 workflow_lite 新建或修改工作流图（create / write_node / write_resource / connect …）、把一件事整理成工作流、检查一张图有没有问题，或要改工作流设置、存版本、管标签、导入导出、导出成 skill 时。只执行现成的工作流不用读。'
+  '要用 workflow_lite 新建或修改工作流图（create / write_node / write_resource / connect …）、把一件事整理成工作流、检查一张图有没有问题，或要改工作流设置、存版本、管标签、导入导出、导出成 skill 时。只查看、执行现成的工作流读 workflow-run-state。'
 
 const CONTENT = `# 设计工作流（workflow-lite）
 
-一张图由四种节点组成：**步骤**（一段提示词，交给执行者做）、**资源**（文件、文件夹、网址、Skill、MCP 服务、自定义文字）、**输入**（执行前问用户的问题）和它们之间的**线**。执行时图被编译成一份计划，执行者（你自己、子代理或队员）按计划一步步做。
+一张图里有四种节点：**步骤**（一段提示词，交给执行者做）、**资源**（文件、文件夹、网址、Skill、MCP 服务、自定义文字）、**输入**（执行前问用户的问题）和**触发卡片**（让工作流自动执行，不连线，见 skill \`workflow-trigger\`）。前三种之间用**线**连起来。执行时图被编译成一份计划，执行者（你自己、子代理或队员）按计划一步步做。
 
 每一步的执行者拿到的是它的**任务描述**：提示词原文，末尾由编译器附上这一步读写的资源（路径已拼好、资源说明原样照抄）、写文件的规矩和判定行要求。它看不到别的步骤的提示词，只能看到上游交过来的结果和连给它的资源。
 
@@ -95,7 +93,7 @@ const CONTENT = `# 设计工作流（workflow-lite）
 - **每份产出都要有人读**：从资源连线到真正需要它的步骤。只写不读的文件等于没传——下游只拿到交接里的几句话。终点步骤交给用户的成品除外。
 - **逐步核对输入来源**：每个步骤要用到的信息，来自哪条交接线或哪个资源？找不到来源就补线。
 - **提示词和图一致**：提示词里说要写、要改、要读的每个文件，图里都要有对应的资源和方向正确的线。只写在提示词里的文件，执行者拿不到路径约定和资源说明，也不会出现在计划的读写表里。
-- **一份文件只有一个产出者**：同一份文件被几个步骤写时，第一个是产出，其余都是更新（不然后写的会覆盖先写的，校验报 \`resource_overwritten\`）。
+- **一份文件只有一个产出者**：同一份文件被几个步骤写时，第一个是产出，其余都是更新（不然后写的会覆盖先写的，校验报 \`resource_overwritten\`）。\`connect\` 不给 \`update\` 时，插件就按这条定：第一个写的是产出，后来的是更新；第一个写的也该是更新的（台账、现状文档），要自己给 \`update: true\`。
 - **循环里的产出每轮覆盖**。需要跨轮保留的信息（计数、当前最优、已排除的方案）只能放进「更新」的资源。要留下每一轮的全文，见「好的做法」。
 
 ### 交接
@@ -287,6 +285,21 @@ SCOREBOARD.md（更新，只有 judge 写）。结构固定，不加别的节：
 
 循环里的产出每轮覆盖。只是想让人回头看各轮，开 \`run_state\` 就够了：插件每轮存一份，展示卡和查看框里都能翻。后面的步骤要读之前几轮的全文时，才建一个**文件夹**资源（如 \`rounds/\`），连**更新**线，说明写「每轮新增 \`rounds/R<轮次>-judge.md\`，不改旧文件」；不要让执行者自己去备份上一轮的文件。
 
+### 微停：做完一步先停下等用户
+
+步骤带 \`pause_after: true\`，这一步做完、产出写好后，这次执行就停下，等用户看过、确认了再往下走。
+
+- **只在用户要求时开**：用户说了「这一步先给我看」「等我确认再继续」才设，不要自己加。
+- 设在**产出要给用户看的那一步**上，不要为了停下单独加一个「等待确认」步骤。
+- **关掉「设定目标」**（\`configure\` 的 \`set_goal: false\`）：它让主 agent 把整次执行一口气做完，和微停冲突，开着时 \`check\` 报 \`pause_after_goal_conflict\`。
+- **有触发卡片时**：停下的这段时间不算执行结束，「上次执行未结束时」选了跳过、排队的卡片会一直跳过或排队（\`pause_after_trigger_overlap\`）。把 \`launch.overlap\` 改成 \`parallel\`，或不用微停，由用户定。
+
+### 节点模板
+
+\`list\` 的 \`templates.nodes\` 是用户存下的步骤（画布步骤库的「我的步骤」）。用户点名要用某个模板，或要建的步骤和它是同一件事时，\`write_node\` 带 \`from_template\`，要改的字段一起给，其余照模板。它带过来那一步的提示词、各项设置和产出文件，不带 id 和线：读线、步骤之间的线自己连。
+
+用户说「这个步骤以后还要用」时，用 \`save_as_template\` 存下来，\`to\` 是模板名；重名的自动加序号，不会覆盖。
+
 ### 判定步骤
 
 只做判定：读规格里写死的标准和这一次的产出，写本次判定记录（产出），给台账加一行（更新），回复最后一行写判定词。归档、写文档、刷新看板这些事，要么让台账一行就够，要么交给另一个更新文件的步骤——别让判定步骤一次写七八份文件。
@@ -333,7 +346,7 @@ SCOREBOARD.md（更新，只有 judge 写）。结构固定，不加别的节：
 - **\`output_root\`**：缺省每个实例单独一个 \`out\` 目录（推荐，互不覆盖）；\`.\` = 工作区根目录。
 - **\`mode\`**：\`serial\` 适合短而连贯的流程；步骤需要隔离（独立审查）或能并行时用 \`subagent\` / \`team\`；拿不准用 \`auto\`。
 - **\`reuse\`**（复用执行者）：循环里的步骤要记住上一轮试过什么（修复类）用 \`reuse\`；每轮都要不带偏见地重看（独立审查）用 \`fresh\`；拿不准留 \`auto\`。\`serial\` 时不起作用。
-- **\`set_goal\`**（设定目标，缺省开）：让主 agent 开始前把这次执行设成会话目标，长流程不会做一半就停。只有一两步的小流程可以关掉。
+- **\`set_goal\`**（设定目标，缺省开）：让主 agent 开始前把这次执行设成会话目标，长流程不会做一半就停。只有一两步的小流程可以关掉；有微停的步骤时要关掉。
 - **\`run_state\`**：步骤多、有循环、可能中断或要在画布上看进度、回看各轮产出时打开。
 - **新建会话用的预设、模型、权限**（\`preset\` / \`model\` / \`permission\`）：插件自己新建会话时用（画布上点「执行」新开会话、触发卡片新建会话）；发进现成的会话时沿用那个会话的。用户没提就不设，跟随 DSH 的默认。
   - id 先用 \`host_info\` 查（\`presets\`、\`models.providers\`、\`permissions.options\`），不要猜；写了这台机器上没有的，返回的 \`warnings\` 会说，执行时回退默认。
@@ -473,6 +486,7 @@ SCOREBOARD.md（更新，只有 judge 写）。结构固定，不加别的节：
 
 - 只带存下的版本：缺省带和现在一样的那一版。现在的内容还没存时会报错：问过用户后先 \`version\` 的 \`save\`，或用 \`versions\` 指定要带的版本。
 - 本机找得到的文件、文件夹、skill 和记忆都打进包。返回的 \`notPacked\` 是原样留在图里的引用（相对工作区的路径、内置 skill、本机找不到的），\`absoluteRoots\` 是绝对路径的产出根目录：告诉用户对方要自己备好。
+- 工作流、步骤和触发卡片上设的模型、预设不带（别的机器上不一定有，导入的人按自己的默认跑），包里没有它们是正常的；运行权限带上。要带请用户在工作流中心导出。
 - 触发卡片的密钥和脚本自己记的数据不带（\`secretsLeftOut\` 列出有密钥的卡片）；要带请用户在工作流中心导出。
 - \`path\` 缺省写在会话工作区里；文件已经有了就换个名字，或问过用户后带 \`replace\`。
 
@@ -500,16 +514,9 @@ SCOREBOARD.md（更新，只有 judge 写）。结构固定，不加别的节：
 - 改完同样过一遍自检清单。
 `
 
-/**
- * 注册 skill；`skills` 服务不在时由调用方跳过。
- * @returns 注销器。
- */
-export function registerAuthoringSkill(ctx: Context): () => void {
-  return ctx.skills.register({
-    name: AUTHORING_SKILL,
-    description: DESCRIPTION,
-    whenToUse: WHEN_TO_USE,
-    source: 'runtime',
-    content: CONTENT,
-  })
+export const AUTHORING_GUIDE: Guide = {
+  name: AUTHORING_SKILL,
+  description: DESCRIPTION,
+  whenToUse: WHEN_TO_USE,
+  content: CONTENT,
 }

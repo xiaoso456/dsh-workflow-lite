@@ -15,9 +15,8 @@
  * @module @xiaoso/dsh-workflow-lite/host/tool/tool
  */
 
-import type { Context } from '@deepseek-ai/cordis'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { defineTool, type ToolDefinition } from '@deepseek-ai/dsh-tools'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type { DisplaySpec } from '../../shared/display.ts'
 import { compareByCodepoint } from '../../shared/graph.ts'
@@ -953,30 +952,26 @@ export function createWorkflowLiteHandler(
 }
 
 /**
- * 注册那唯一的工具。
- * @param ctx - 插件上下文（`tools` 已就绪）。
+ * 那唯一的工具；什么时候给会话看由 `onDemand.ts` 决定。
  * @param deps - 仓储与两个活配置。
- * @returns 注销器。
  */
-export function registerWorkflowLiteTool(ctx: Context, deps: ToolDeps): () => void {
-  return ctx.tools.register(
-    defineTool({
-      name: TOOL_NAME,
-      description: DESCRIPTION,
-      parameters: PARAMETERS,
-      output: {
-        schema: { type: 'json' },
-        render: (_args, value) => {
-          const text =
-            typeof value === 'object' && value !== null && 'error' in value
-              ? renderError(value as ToolErrorValue)
-              : renderSuccess(value)
-          return [text]
-        },
+export function createWorkflowLiteTool(deps: ToolDeps): ToolDefinition {
+  return defineTool({
+    name: TOOL_NAME,
+    description: DESCRIPTION,
+    parameters: PARAMETERS,
+    output: {
+      schema: { type: 'json' },
+      render: (_args, value) => {
+        const text =
+          typeof value === 'object' && value !== null && 'error' in value
+            ? renderError(value as ToolErrorValue)
+            : renderSuccess(value)
+        return [text]
       },
-      execute: createWorkflowLiteHandler(deps),
-    }),
-  )
+    },
+    execute: createWorkflowLiteHandler(deps),
+  })
 }
 
 /** `check` 的排序：挡得越多越靠前。 */

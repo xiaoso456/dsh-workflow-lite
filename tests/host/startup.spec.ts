@@ -40,6 +40,7 @@ function settings(dataDir: string): WorkflowLiteSettings {
     triggerOutputLines: 200,
     downloadMirror: '',
     sidebarEntry: true,
+    toolOnDemand: true,
   }
   return Object.fromEntries(
     Object.entries(values).map(([key, value]) => [key, { get: () => value }]),
@@ -74,9 +75,8 @@ beforeEach(async () => {
     ctx.set(service as never, value as never)
   }
   provide('tools', {
-    getAll: () => [],
-    register: (tool: Tool) => {
-      tools.push(tool)
+    include: (source: { getAll: () => Tool[] }) => {
+      tools.push(...source.getAll())
       return () => {}
     },
   })

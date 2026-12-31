@@ -3,7 +3,7 @@
  *
  * - 侧边栏页面挂在宿主的主区（`main`），就是会话页那张工作流视图，只是不绑会话（执行时选工作区）。
  *   侧边栏那一行跟着插件设置 `sidebarEntry` 挂上、摘下；页面本身一直挂着，正看着时关掉不会把页面抽走。
- * - 插件详情只放「在侧边栏显示入口」一项（`plugins.bundle.config`，按包名挂）。
+ * - 插件详情只放几项开关和去工作流中心「设置」的链接（见 `app/pluginSwitches.ts`；`plugins.bundle.config`，按包名挂）。
  *
  * 每样都等宿主的那个槽位出现了才挂：精简的 profile 里没有侧边栏或插件页，就少这个入口，别的照常。
  *
@@ -18,8 +18,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar/client'
 import { CONFIG_ROW_ID, PACKAGE_NAME } from '../shared/identity.ts'
 import type { Desktop } from './app/desktop.ts'
+import { createHubRequest } from './app/hubRequest.ts'
+import { type PluginSwitches, switchesFromForm } from './app/pluginSwitches.ts'
 import type { SessionBridge } from './app/sessions.ts'
-import { entryFromForm, type SidebarEntry } from './app/sidebarEntry.ts'
 import { PAGE_PLACE } from './app/viewPlace.ts'
 import { en, NS, zh } from './i18n.ts'
 import type { WorkflowLiteRpc } from './rpc.ts'
@@ -37,7 +38,7 @@ export interface HostEntryDeps {
   rpc: WorkflowLiteRpc
   sessions: SessionBridge
   desktop: Desktop
-  entry: SidebarEntry
+  switches: PluginSwitches
 }
 
 /** 当前界面语言下的一句（槽位的名字是 thunk，每次读取时重新求值，切语言不用重新注册）。 */
@@ -46,23 +47,21 @@ function label(ctx: ClientContext, key: keyof typeof zh): () => string {
 }
 
 export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): void {
-  const { rpc, sessions, desktop, entry } = deps
+  const { rpc, sessions, desktop, switches } = deps
+  const hubRequest = createHubRequest()
 
-  // 侧边栏一行开不开：启动读一次插件设置；有设置表单服务时跟着它（哪里改的都当场跟上）。
+  // 那几项开关（侧边栏那一行看其中一项）：启动读一次插件设置；有设置表单服务时跟着它（哪里改的都当场跟上）。
   rpc
     .call('config/get', {})
-    .then((view) => entry.set(view.values.sidebarEntry))
+    .then((view) => switches.set(view.values))
     .catch(() => {})
   ctx.inject(['configForms'], (sub) => {
     const form = sub.configForms.get<unknown>(CONFIG_ROW_ID)
-    const sync = (): void => {
-      const value = entryFromForm(form.getSnapshot())
-      if (value !== undefined) entry.set(value)
-    }
+    const sync = (): void => switches.set(switchesFromForm(form.getSnapshot()))
     sub.effect(() => {
       sync()
       return form.subscribe(sync)
-    }, 'workflow-lite: sidebar entry setting')
+    }, 'workflow-lite: plugin switches')
   })
 
   ctx.slots.inject('main', () =>
@@ -71,7 +70,13 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
         name: 'main',
         key: PANEL_ID,
         locale: NS,
-        inject: (): WorkflowViewInjected => ({ rpc, place: PAGE_PLACE, sessions, desktop }),
+        inject: (): WorkflowViewInjected => ({
+          rpc,
+          place: PAGE_PLACE,
+          sessions,
+          desktop,
+          hubRequest,
+        }),
       },
       WorkflowView,
     ),
@@ -80,7 +85,7 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
   ctx.slots.inject('sidebar.panellist', () => {
     let off: (() => void) | null = null
     const sync = (): void => {
-      if (entry.get()) {
+      if (switches.get().sidebarEntry) {
         off ??= ctx.slots.register(
           {
             name: 'sidebar.panellist',
@@ -97,7 +102,7 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
         off = null
       }
     }
-    const stop = entry.subscribe(sync)
+    const stop = switches.subscribe(sync)
     sync()
     return () => {
       stop()
@@ -106,15 +111,22 @@ export function registerHostEntries(ctx: ClientContext, deps: HostEntryDeps): vo
     }
   })
 
-  ctx.slots.inject('plugins.bundle.config', () =>
-    ctx.slots.register(
-      {
-        name: 'plugins.bundle.config',
-        key: PACKAGE_NAME,
-        locale: NS,
-        inject: (): PluginDetailInjected => ({ rpc, entry }),
-      },
-      PluginDetailSettings,
-    ),
-  )
+  ctx.inject(['layout'], (sub) => {
+    /** 切到侧边栏页面，直接停在工作流中心「设置」（侧边栏那一行关着也能去）。 */
+    const openSettings = (): void => {
+      sub.layout.selectPanel(PANEL_ID)
+      hubRequest.settings()
+    }
+    sub.slots.inject('plugins.bundle.config', () =>
+      sub.slots.register(
+        {
+          name: 'plugins.bundle.config',
+          key: PACKAGE_NAME,
+          locale: NS,
+          inject: (): PluginDetailInjected => ({ rpc, switches, openSettings }),
+        },
+        PluginDetailSettings,
+      ),
+    )
+  })
 }

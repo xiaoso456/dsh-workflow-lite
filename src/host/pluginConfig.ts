@@ -133,6 +133,8 @@ function checkValue(key: PluginConfigKey, value: unknown): string | null {
       return typeof value === 'boolean' ? null : 'installSkill 要是开或关'
     case 'sidebarEntry':
       return typeof value === 'boolean' ? null : 'sidebarEntry 要是开或关'
+    case 'toolOnDemand':
+      return typeof value === 'boolean' ? null : 'toolOnDemand 要是开或关'
     case 'maxNodes':
       return isInt(value, 1) ? null : '步骤数上限至少是 1'
     case 'saveDebounceMs':

@@ -1,8 +1,8 @@
 /**
- * dsh-workflow-lite — DSH「插件」页里本插件详情下的设置：只有「在侧边栏显示入口」一项，其余在工作流中心「设置」里。
+ * dsh-workflow-lite — DSH「插件」页里本插件详情下的设置：只放几项开关（见 `app/pluginSwitches.ts`），其余在工作流中心「设置」里。
  *
  * 长在宿主的页面里，所以用宿主的开关和配色（`--dsw-*`），不套本插件的主题。
- * 一项开关不设「保存」：拨一下就存，存不下开关弹回去、标题旁说原因。
+ * 开关不设「保存」：拨一下就存，存不下开关弹回去、标题旁说原因。
  *
  * @module @xiaoso/dsh-workflow-lite/client/ui/hostEntry/PluginDetailSettings
  */
@@ -10,15 +10,27 @@
 import { Switch } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { useEffect, useId, useState, useSyncExternalStore } from 'react'
 import type { PluginConfigView } from '../../../shared/wire/config.ts'
-import { type SidebarEntry, saveSidebarEntry } from '../../app/sidebarEntry.ts'
-import type { T } from '../../i18n.ts'
+import {
+  type PluginSwitches,
+  SWITCH_KEYS,
+  type SwitchKey,
+  savePluginSwitch,
+} from '../../app/pluginSwitches.ts'
+import type { LocaleKey, T } from '../../i18n.ts'
 import { errorMessage, type WorkflowLiteRpc } from '../../rpc.ts'
 import css from './pluginDetail.module.css'
 
 /** 客户端入口注入的那几样。 */
 export interface PluginDetailInjected {
   rpc: WorkflowLiteRpc
-  entry: SidebarEntry
+  switches: PluginSwitches
+  /** 去工作流中心「设置」。 */
+  openSettings(): void
+}
+
+const TEXT: Record<SwitchKey, { label: LocaleKey; desc: LocaleKey }> = {
+  sidebarEntry: { label: 'cfg.sidebarEntry', desc: 'cfg.sidebarEntryDesc' },
+  toolOnDemand: { label: 'cfg.toolOnDemand', desc: 'cfg.toolOnDemandDesc' },
 }
 
 export function PluginDetailSettings(
@@ -29,9 +41,8 @@ export function PluginDetailSettings(
   },
 ): React.JSX.Element | null {
   const t = props.t as T
-  const { rpc, entry } = props
-  const descId = useId()
-  const on = useSyncExternalStore(entry.subscribe, entry.get, entry.get)
+  const { rpc, switches } = props
+  const values = useSyncExternalStore(switches.subscribe, switches.get, switches.get)
   /** 改不改得了（读回来之前先当能改）。 */
   const [config, setConfig] = useState<PluginConfigView | null>(null)
   const [saving, setSaving] = useState(false)
@@ -44,7 +55,7 @@ export function PluginDetailSettings(
       .then((view) => {
         if (!live) return
         setConfig(view)
-        entry.set(view.values.sidebarEntry)
+        switches.set(view.values)
       })
       .catch((caught: unknown) => {
         if (live) setError(errorMessage(caught))
@@ -52,21 +63,22 @@ export function PluginDetailSettings(
     return () => {
       live = false
     }
-  }, [rpc, entry])
+  }, [rpc, switches])
 
   if (props.view !== 'page') return null
   const locked = config !== null && !config.writable
-  const toggle = (next: boolean): void => {
+  const toggle = (key: SwitchKey, next: boolean): void => {
     setSaving(true)
     setError(null)
-    saveSidebarEntry(rpc, next)
+    savePluginSwitch(rpc, key, next)
       .then((view) => {
         setConfig(view)
-        entry.set(view.values.sidebarEntry)
+        switches.set(view.values)
       })
       .catch((caught: unknown) => setError(errorMessage(caught)))
       .finally(() => setSaving(false))
   }
+  const [before = '', after = ''] = t('cfg.detailMore').split('{settings}')
   const status = saving
     ? t('cfg.detailSaving')
     : error !== null
@@ -86,24 +98,61 @@ export function PluginDetailSettings(
           {status}
         </span>
       </header>
-      <div className={css.row}>
-        <div className={css.text}>
-          <span className={css.label}>{t('cfg.sidebarEntry')}</span>
-          <span id={descId} className={css.desc}>
-            {t('cfg.sidebarEntryDesc')}
-          </span>
-        </div>
-        <span className={css.control} data-testid="wl-plugin-detail-sidebarEntry">
-          <Switch
-            checked={on}
-            onChange={toggle}
-            label={t('cfg.sidebarEntry')}
+      <div className={css.rows}>
+        {SWITCH_KEYS.map((key) => (
+          <SwitchRow
+            key={key}
+            name={key}
+            label={t(TEXT[key].label)}
+            desc={t(TEXT[key].desc)}
+            checked={values[key]}
             disabled={saving || locked}
-            describedBy={descId}
+            onChange={(next) => toggle(key, next)}
           />
+        ))}
+      </div>
+      <p className={css.more}>
+        {before}
+        <button
+          type="button"
+          className={css.link}
+          data-testid="wl-plugin-detail-more"
+          onClick={props.openSettings}
+        >
+          {t('cfg.detailMoreLink')}
+        </button>
+        {after}
+      </p>
+    </div>
+  )
+}
+
+function SwitchRow(props: {
+  name: SwitchKey
+  label: string
+  desc: string
+  checked: boolean
+  disabled: boolean
+  onChange(next: boolean): void
+}): React.JSX.Element {
+  const descId = useId()
+  return (
+    <div className={css.row}>
+      <div className={css.text}>
+        <span className={css.label}>{props.label}</span>
+        <span id={descId} className={css.desc}>
+          {props.desc}
         </span>
       </div>
-      <p className={css.more}>{t('cfg.detailMore')}</p>
+      <span className={css.control} data-testid={`wl-plugin-detail-${props.name}`}>
+        <Switch
+          checked={props.checked}
+          onChange={props.onChange}
+          label={props.label}
+          disabled={props.disabled}
+          describedBy={descId}
+        />
+      </span>
     </div>
   )
 }

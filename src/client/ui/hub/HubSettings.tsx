@@ -51,6 +51,7 @@ const DESC: Record<PluginConfigKey, LocaleKey> = {
   triggerOutputLines: 'cfg.triggerOutputLinesDesc',
   downloadMirror: 'cfg.downloadMirrorDesc',
   sidebarEntry: 'cfg.sidebarEntryDesc',
+  toolOnDemand: 'cfg.toolOnDemandDesc',
 }
 
 const ICON: Record<PluginConfigKey, IconName> = {
@@ -65,6 +66,7 @@ const ICON: Record<PluginConfigKey, IconName> = {
   triggerOutputLines: 'rows',
   downloadMirror: 'download',
   sidebarEntry: 'panel',
+  toolOnDemand: 'wrench',
 }
 
 /** 从链接进来时直接滚到的那一组。 */
@@ -162,6 +164,9 @@ export function HubSettings(props: {
         </Group>
 
         <Group title={t('cfg.groupModel')}>
+          <Row {...field} name="toolOnDemand">
+            <Toggle {...field} name="toolOnDemand" />
+          </Row>
           <Row {...field} name="maxResultBytes">
             <NumberInput {...field} name="maxResultBytes" unit={t('cfg.kb')} />
           </Row>
@@ -413,6 +418,7 @@ function shown(
   switch (name) {
     case 'installSkill':
     case 'sidebarEntry':
+    case 'toolOnDemand':
       return values[name] ? 'ON' : 'OFF'
     case 'maxResultBytes':
       return `${Math.round(values.maxResultBytes / 1024)} ${t('cfg.kb')}`
