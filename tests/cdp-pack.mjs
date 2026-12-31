@@ -22,7 +22,7 @@ import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { strFromU8, unzipSync } from 'fflate'
 import { assetsDir } from '../src/host/store/paths.ts'
-import { bootToCanvas, screenshot, setReactInput } from './lib/canvas-harness.mjs'
+import { bootToCanvas, screenshot, setReactInput, settleAnimations } from './lib/canvas-harness.mjs'
 import { openPage, waitFor } from './lib/cdp-session.mjs'
 import { rpc } from './lib/web-session.mjs'
 
@@ -102,6 +102,9 @@ async function showImported(session) {
   const text = await session.evaluate(textOf('wl-disc-add-done'))
   await session.evaluate(clickTestId('wl-disc-add-show'))
   await waitFor(session, exists('wl-hub-wf-export'))
+  // 从「发现」切过来的头几十毫秒里点右栏的按钮会落空（真人点不了这么快）：等切换停稳再往下走。
+  await sleep(100)
+  await settleAnimations(session)
   return text
 }
 
