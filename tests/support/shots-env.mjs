@@ -156,6 +156,10 @@ ${extra}
   name: "@deepseek-ai/dsh-permission-presets"
   config:
     defaultPreset: danger-full-access
+
+# 它给每个会话在系统临时目录存一份工作区快照，只在正常退出时删；这里的实例是强制结束的，开着就每跑一次漏一份。
+- id: workspace-changes
+  disabled: true
 ${presets}${extraPatch}`
 }
 
