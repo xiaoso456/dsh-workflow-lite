@@ -39,7 +39,7 @@ Queued triggers show as **{n} queued** on the card, and under **Queued** in the 
 
 | Setting | Default | Notes |
 |---|---|---|
-| Run missed triggers | On | Scheduled triggers missed while DSH was not running fire once after startup. When off, they are skipped. |
+| Run missed triggers | Off | Scheduled triggers missed while DSH was not running fire once after startup. When off, they are skipped. |
 | Hourly trigger limit | 60 | Triggers beyond the limit within an hour are skipped; queued ones count too. Leave empty for no limit. |
 | Failures before auto-off | 3 | Disabled automatically after this many failures in a row. Leave empty to never disable it. |
 

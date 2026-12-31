@@ -20,7 +20,7 @@
 | `session` | `new` | `new` 每次新建会话；`last` 接着上一次的会话（上下文会越来越长）；`fixed` 发进用户选定的会话（`local.session`，`"current"` 是当前会话） |
 | `overlap` | `skip` | 上一次触发的执行还没结束时：`skip` 跳过；`queue` 排队，结束一个再发下一个；`parallel` 同时运行 |
 | `queueMax` | 10 | 排队时最多排几个，排满了再来的跳过；0 = 不限 |
-| `catchUp` | true | 定时：DSH 没开时错过的，启动后补一次 |
+| `catchUp` | false | 定时：DSH 没开时错过的，启动后要不要补一次。错过了也得做的（日报、备份）设成 true |
 | `maxPerHour` | 60 | 每小时最多触发几次，超过的跳过（排队的也算）；0 = 不限，用户明说才这样写 |
 | `maxFailures` | 3 | 连续失败几次自动停用；0 = 不停用，用户明说才这样写 |
 | `preset` | 跟随工作流 | 新建会话用的 Agent 预设 id；空串 = 跟随工作流 |
